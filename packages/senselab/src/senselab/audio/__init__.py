@@ -26,6 +26,7 @@ __all__ = [
     "TurnTaking",
     "TurnTakingEvents",
     "VoiceFeatures",
+    "WordConsensus",
     "align",
     "backchannels",
     "classify",
@@ -42,6 +43,7 @@ __all__ = [
     "turn_taking",
     "turn_taking_events",
     "voice_features",
+    "word_consensus",
 ]
 
 if TYPE_CHECKING:
@@ -63,6 +65,7 @@ if TYPE_CHECKING:
     TurnTaking = _namespace.TurnTaking
     TurnTakingEvents = _namespace.TurnTakingEvents
     VoiceFeatures = _namespace.VoiceFeatures
+    WordConsensus = _namespace.WordConsensus
     align = _namespace.align
     backchannels = _namespace.backchannels
     classify = _namespace.classify
@@ -79,6 +82,7 @@ if TYPE_CHECKING:
     turn_taking = _namespace.turn_taking
     turn_taking_events = _namespace.turn_taking_events
     voice_features = _namespace.voice_features
+    word_consensus = _namespace.word_consensus
 
 
 def __getattr__(name: str) -> Any:

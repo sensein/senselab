@@ -98,6 +98,8 @@ The engine is not to interpret the data or repeat what pydra does.
   (called on a list of them, mapped over a dataset of one list per person, or run over a participant key in a
   pipeline), `audio.speaker_similarity` scores two embeddings by cosine, and `audio.embedding_mean` and
   `audio.embedding_centre` centre them; all run on the host and rerun no model.
+  `audio.word_consensus` makes one transcript of several recognizers' and says for each word how many read it and how
+  far apart they place it, by an alignment on the host.
   `signal.group_embeddings` sorts embeddings into groups, such as one per person, and says which are unsure. For a
   dialogue of two, `signal.mask_by_label`
   gives each speaker a channel by masking the mix with their turns (any number of speakers), `audio.backchannels` finds the short units said inside

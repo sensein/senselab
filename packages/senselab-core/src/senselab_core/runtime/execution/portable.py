@@ -52,7 +52,7 @@ from senselab_core.runtime.equivalence import (
 from senselab_core.runtime.equivalence import split as split_class
 from senselab_core.runtime.execution.absence import ENVIRONMENT, Absences
 from senselab_core.runtime.execution.events import run_dir_of
-from senselab_core.runtime.execution.executor import EntryAddress, JobRef, Stored
+from senselab_core.runtime.execution.executor import EntryAddress, JobRef, Stored, UpstreamRef
 from senselab_core.runtime.execution.job import Job, job_context
 from senselab_core.runtime.execution.lineage import (
     READS_ATTRIBUTE,
@@ -151,6 +151,8 @@ LINEAGE = "lineage"
 """The key of `JOB`'s section holding the entry's lineage digest (`lineage.lineage_digest`)."""
 LINEAGE_ATTRIBUTE = "senselab:lineage"
 """The attribute of every execution and reuse holding the lineage digest of the entry it made or served."""
+EXTERNAL_ATTRIBUTE = "senselab:externalReads"
+"""The attribute of an activity listing the entries its job read that an earlier run stored."""
 STORED_RUN_ATTRIBUTE = "senselab:storedRun"
 """The attribute of a reuse naming the run whose execution made the entry served, as `plan:<hash>`."""
 UNPLACED_ATTRIBUTE = "senselab:unplaced"
@@ -188,12 +190,12 @@ class JobCarry:
     """What a pool job carries beside its node's inputs, unkeyed (`Carried.job`): no value of any input.
 
     `job` is the senselab job, its upstream inputs as refs and no graph-input value; `inputs` locates each graph input
-    by port (a file `held_form` wrote). `placement` is keyed by the formation the job's length picked; `context` is
-    the lookup context, built where the job is submitted, and `lookup` whether entries are ranked in it rather than in
-    the execute context (`lookup_context`). `decoder` reads the job's file-backed inputs. `reads` is what
-    the job reads (`read_records`); `attempt` is the run attempt that
-    submitted the job; `store` and `work` open the store its worker reads upstream entries from (`open_store`).
-    `units` is the job's size (`fragments.job_units`): recording seconds, else held characters; None when unknown.
+    by port (a file `held_form` wrote). `placement` holds the batch formation the job is keyed by; `context` is the
+    lookup context, built where the job is submitted, and `lookup` whether entries are ranked in it rather than in the
+    execute context (`lookup_context`). `decoder` reads the job's file-backed inputs. `reads` is what the job reads
+    (`read_records`); `attempt` is the run attempt that submitted the job; `store` and `work` open the store its worker
+    reads upstream entries from (`open_store`). `units` is the job's size (`fragments.job_units`): recording seconds,
+    else held characters; None when unknown.
     """
 
     job: Job
@@ -263,6 +265,12 @@ class CarriedJob:
     def inputs(self) -> dict[str, object]:
         """Each port's reference as the record reads it (`nodes.port_references`)."""
         return port_references(self.task)
+
+    @property
+    def outside(self) -> list[dict[str, object]]:
+        """The address of each entry the job reads that an earlier run stored, as `senselab:externalReads` lists it."""
+        reads = [r for up in self.job.upstream.values() if up.outside for r in up.refs if isinstance(r, UpstreamRef)]
+        return [r.entry.model_dump(mode="json") for r in reads]
 
     @property
     def environment(self) -> str | None:
@@ -344,6 +352,7 @@ def stored_context(context: Mapping[str, Any]) -> ExecutionContext:
 
 _RAN: dict[str, dict[str, Any]] = {}
 _VERIFIED: dict[str, str] = {}
+_OUTSIDE: dict[str, list[dict[str, object]]] = {}
 _RULED_OUT: set[tuple[str, str]] = set()
 _RAN_LOCK = threading.Lock()
 
@@ -364,18 +373,18 @@ def ran(  # noqa: PLR0913 - the job and what its call gave
     cut: Sequence[Mapping[str, object]] = (),
     blobs: Sequence[Mapping[str, object]] = (),
     formats: Sequence[str] = (),
+    outside: Sequence[dict[str, object]] = (),
 ) -> None:
     """Note, where job `checksum` ran, its call's start and end, output identity, port identities, lengths, absences.
 
     `ports` is each port's `{identity, hasher}`; `lengths` holds `LENGTHS`, `ELEMENT_LENGTHS`, `PORT_CLOCKS` and
-    `ELEMENT_CLOCKS`; `absent` the
-    absence classes its outputs hold and `absent_ports` the `Absent` form of each port whose whole value is one;
-    `notes` the segments its item left unplaced, as `Unplaced` records; `encodings` how its item encoded a video, as
-    `EncodeMode` records; `validations` what its backend counted validating a model reply, as `Validation` records;
-    `languages` how its item's language came about, as `LanguageNote` records;
-    `cut` the files it read that end too early, as `CutFile` records;
-    `blobs` the files its entry names, which reuse checks are still there; `formats` the wire
-    formats its outputs hold, which reuse refuses once one is retired.
+    `ELEMENT_CLOCKS`; `absent` the absence classes its outputs hold and `absent_ports` the `Absent` form of each port
+    whose whole value is one; `notes` the segments its item left unplaced, as `Unplaced` records; `encodings` how its
+    item encoded a video, as `EncodeMode` records; `validations` what its backend counted validating a model reply, as
+    `Validation` records; `languages` how its item's language came about, as `LanguageNote` records; `cut` the files it
+    read that end too early, as `CutFile` records; `blobs` the files its entry names, which reuse checks are still
+    there; `formats` the wire formats its outputs hold, which reuse refuses once one is retired; `outside` the entries
+    of earlier runs it read, for its activity alone.
     """
     with _RAN_LOCK:
         _RAN[checksum] = {
@@ -395,6 +404,7 @@ def ran(  # noqa: PLR0913 - the job and what its call gave
             FORMATS: list(formats),
         }
         _VERIFIED.pop(checksum, None)
+        _OUTSIDE[checksum] = list(outside)
 
 
 def _verified(checksum: str, evidence: str) -> None:
@@ -868,6 +878,10 @@ def record_execution(  # noqa: PLR0913 - the run root, then pydra's `on_commit` 
         READS_ATTRIBUTE: section[READS],
         LINEAGE_ATTRIBUTE: section[LINEAGE],
     }
+    with _RAN_LOCK:
+        outside = _OUTSIDE.pop(checksum, None)
+    if outside:
+        attributes[EXTERNAL_ATTRIBUTE] = outside
     if notes := recorded_notes(context):
         attributes[UNPLACED_ATTRIBUTE] = notes
     if encodings := recorded_encodings(context):
@@ -934,6 +948,8 @@ def record_reuse(
         "senselab:reusePolicy": policy.value,
         POLICY_ATTRIBUTE: policy_record(doc.run.identity_policy, doc.backend, section[IDENTITY_POLICY]["types"]),
     }
+    if doc.outside:
+        own[EXTERNAL_ATTRIBUTE] = doc.outside
     if stored.env_license is None:
         own["senselab:unlicensedReuse"] = True
     if policy is ReusePolicy.EQUIVALENT:

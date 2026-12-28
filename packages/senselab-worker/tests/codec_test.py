@@ -620,7 +620,7 @@ def _line_for(slot: str, wire: dict[str, Any]) -> tuple[dict[str, Any], str]:
 
 
 @pytest.mark.contract
-@settings(max_examples=300, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@settings(max_examples=300, suppress_health_check=[HealthCheck.function_scoped_fixture])
 @given(
     slot=st.sampled_from(["outputs", "inputs", "params", "init"]),
     offset=st.integers(-4, 1),
@@ -724,7 +724,7 @@ def _shared_dags(draw: st.DrawFn) -> tuple[dict[str, object], int, int]:
 
 
 @pytest.mark.contract
-@settings(max_examples=200, deadline=None)
+@settings(max_examples=200)
 @given(case=_shared_dags())
 def test_depth_check_of_a_shared_dag_matches_the_tree_and_enters_each_container_once(
     case: tuple[dict[str, object], int, int],

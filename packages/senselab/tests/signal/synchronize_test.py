@@ -278,7 +278,7 @@ def _honest(kind: str, offset_s: float, drift_ppm: float, seconds: int = 120, wi
     return found
 
 
-@settings(max_examples=40, deadline=None)
+@settings(max_examples=40)
 @given(kind=st.sampled_from(KINDS), offset_s=st.floats(-3.0, 3.0), drift_ppm=st.floats(-300.0, 300.0))
 @pytest.mark.logic
 def test_whenever_a_map_is_returned_its_error_is_within_its_uncertainty(

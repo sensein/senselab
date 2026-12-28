@@ -33,6 +33,7 @@ from senselab_core.kernel.results import (
 )
 from senselab_core.kernel.signals import Accelerometry, Audio, PlainText, Recording, RegularGroup, SourceReader
 from senselab_core.kernel.time import TimeMap
+from senselab_core.kernel.word_agreement import WordAgreement
 
 
 def _tag(cls: type[Formatted]) -> str:
@@ -43,6 +44,7 @@ _FORMATTED: tuple[type[Formatted], ...] = (
     Absent,
     TimeMap,
     RecognizerAgreement,
+    WordAgreement,
     Annotation,
     Embedding,
     EmbeddingGroups,

@@ -26,7 +26,7 @@ HERE = Path(__file__).resolve().parent
 MEMBERS = HERE.parent / "consolidation" / "members.yaml"
 GOLDEN = json.loads((HERE / "data" / "spectrum_1x.json").read_text())
 NS = 1_000_000_000
-SLOW = settings(max_examples=40, deadline=None)
+SLOW = settings(max_examples=40)
 
 
 def _zeros(seconds: float, rate: float) -> Audio:

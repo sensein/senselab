@@ -25,3 +25,5 @@ policies:
       canonical: quantised
     transcript@3:
       canonical: quantised
+    word-agreement@1:
+      canonical: quantised

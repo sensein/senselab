@@ -26,7 +26,7 @@ MEMBERS = HERE.parent / "consolidation" / "members.yaml"
 GOLDEN = json.loads((HERE / "data" / "signal_qc_1x.json").read_text())
 MS = 1_000_000
 CLOCK = "clock:a"
-SLOW = settings(max_examples=60, deadline=None)
+SLOW = settings(max_examples=60)
 
 
 def _ms(*pairs: tuple[int, int], clock: str = CLOCK, step: int = MS, labels: list[int] | None = None) -> Intervals:

@@ -2,7 +2,7 @@
 
 `check_cause` refuses a cause outside `data/absent_causes.yaml` where an absence enters the runtime (a backend's
 output, a pydra `Absent`), and `check_rows` that of a row of `EmbeddingRows` or of a value that
-`EmbeddingGroups` names as absent. `to_pydra` and `from_pydra` map a kernel
+`EmbeddingGroups` or `WordAgreement` names as absent. `to_pydra` and `from_pydra` map a kernel
 `Absent` to pydra's, whose free-text cause is `<class>:<cause>`. `absences_in` finds every absence in a job's outputs
 and `classes_in` their classes, which the job's recorded context notes so that an environment absence is not served.
 `check_accepted` refuses an absence inside a value read for a port that does not accept one, which pydra, reading
@@ -26,6 +26,7 @@ from senselab_core.kernel.formats import ABSENT_CAUSES_FORMAT, readable
 from senselab_core.kernel.identity import IdentityPolicy
 from senselab_core.kernel.results import EmbeddingRows, Intervals
 from senselab_core.kernel.wire import from_wire_form
+from senselab_core.kernel.word_agreement import WordAgreement
 from senselab_core.runtime.execution.executor import AbsentRead, Producer
 from senselab_core.runtime.storage import load_policy_values
 from senselab_core.vendor.pydra.engine.absent import NOT_ROUTED
@@ -102,7 +103,8 @@ def check_cause(absent: Absent) -> Absent:
 def check_rows(value: object) -> None:
     """Return when what `value`, or each member of a list, says to be missing has content causes.
 
-    That is the rows without an embedding of `EmbeddingRows`, and the absent values of `EmbeddingGroups`.
+    That is the rows without an embedding of `EmbeddingRows`, and the absent values of `EmbeddingGroups` and
+    `WordAgreement`.
 
     Raises:
         UnknownCause: naming the cause and the vocabulary.
@@ -111,7 +113,7 @@ def check_rows(value: object) -> None:
         causes: tuple[str | None, ...] = ()
         if isinstance(held, EmbeddingRows):
             causes = held.missing
-        elif isinstance(held, EmbeddingGroups):
+        elif isinstance(held, EmbeddingGroups | WordAgreement):
             causes = held.absent_cause
         for cause in sorted({cause for cause in causes if cause is not None}):
             check_cause(Absent(cause_class="content", cause=cause))

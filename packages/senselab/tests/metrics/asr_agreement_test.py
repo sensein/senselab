@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from senselab.metrics.tasks import _agreement, asr_agreement
 from senselab.metrics.tasks._edits import edit_distance
 from senselab.untimed import UNTIMED
+from senselab.words import tokens
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals, RecognizerAgreement, Transcript, TranscriptNode
@@ -139,23 +140,36 @@ def test_the_packaged_defaults_are_1x_s() -> None:
 
 @pytest.mark.logic
 @pytest.mark.parametrize(
-    ("text", "tokens"),
+    ("text", "words"),
     [
         ("Go.", ["go"]),
         ("[cough]", []),
         ("<unk> yes", ["yes"]),
         ("(maybe)", ["maybe"]),
         ("don't", ["don't"]),
-        ("it’s", ["it", "s"]),
         ("well-known", ["well", "known"]),
         ("20 twenty colour", ["20", "twenty", "colour"]),
         ("[loud noise] so, uh, yes", ["so", "yes"]),
         ("", []),
     ],
 )
-def test_normalisation_is_1x_s(text: str, tokens: list[str]) -> None:
+def test_normalisation_is_1x_s(text: str, words: list[str]) -> None:
     """Brackets go with their contents, case and punctuation are dropped; numbers and spellings stay as written."""
-    assert _agreement.tokens(text, frozenset(_agreement.packaged()["filler_words"])) == tokens
+    assert tokens(text, frozenset(_agreement.packaged()["filler_words"])) == words
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("primary", "secondary", "words", "edits"),
+    [("它 很好。", "它很坏", 3, 1), ("don’t go", "don't go", 2, 0), ("हिन्दी में", "हिन्दी में", 2, 0)],
+)
+def test_words_differ_from_1x_s_where_1x_cut_or_joined_them(
+    primary: str, secondary: str, words: int, edits: int
+) -> None:
+    """A letter of a script without spaces is a word, a curly apostrophe is an apostrophe, a vowel sign cuts nothing."""
+    [row] = _rows(_output({"primary": untimed(primary), "secondary": untimed(secondary)}))
+    assert (row["n_primary_words"], row["n_secondary_words"]) == (words, words)
+    assert row["inter_system_disagreement"] == edits / words
 
 
 @pytest.mark.logic

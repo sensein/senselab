@@ -5,20 +5,15 @@ from pathlib import Path
 
 import numpy
 import pytest
-from api_test import _this_interpreter
 from senselab._api.call import ApiError
-from senselab._api.packaged import CATALOGUE
 from senselab.video.tasks.localize_events.api import Label
-from senselab_core.kernel.declare import REGISTRY, Env, Registry
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio
 from senselab_core.runtime import clips
-from senselab_core.runtime.call import Packaged, use_packaged
 from senselab_core.runtime.execution.events import terminal_events
-from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.synth_video import synth_video
-from senselab_core.testing.workers import mit_lock_records
+from stubbed_fixture import stubbed
 
 import senselab as sl
 
@@ -32,23 +27,8 @@ EQUAL_NS = 400_000_000
 @pytest.fixture(autouse=True)
 def stub_frames(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Cut on the stub frames in this environment, with a store and a cache of its own."""
-    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
-    registry = Registry()
-    for task in REGISTRY.tasks():
-        registry.add_task(task)
-        for backend in REGISTRY.backends(task.name):
-            worker = STUBS.get((task.name, backend.name))
-            hosted: dict[str, object] = {"env": Env.host(), "worker": worker, "worker_sources": {}}
-            registry.add_backend(type(backend)(**{**dict(backend), **hosted}) if worker else backend)
-    previous = use_packaged(Packaged(CATALOGUE, _this_interpreter, registry, mit_lock_records))
-    profile = ExecutionProfile.load(
-        "laptop", {"devices": ["cpu"], "stack_preferences": {t: ["pyav"] for t, _ in STUBS}}
-    )
-    try:
-        with sl.use(execution=profile, store=tmp_path / "store"):
-            yield
-    finally:
-        use_packaged(previous)
+    with stubbed(STUBS, tmp_path, monkeypatch):
+        yield
 
 
 @pytest.fixture

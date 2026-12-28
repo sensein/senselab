@@ -126,7 +126,7 @@ def _by_definition(truth: Sequence[str], predicted: Sequence[str]) -> dict[str, 
     return {"balanced_accuracy": sum(recalls) / len(recalls), "macro_f1": sum(f1s) / len(f1s), "mcc": mcc}
 
 
-@settings(max_examples=100, deadline=None)
+@settings(max_examples=100)
 @given(st.lists(st.tuples(st.sampled_from("abc"), st.sampled_from("abc")), min_size=1, max_size=40), st.randoms())
 def test_label_metrics_follow_their_definitions_in_any_row_order(rows: list[tuple[str, str]], random: Any) -> None:  # noqa: ANN401
     """Each metric is what a count of the rows gives, whatever their order."""

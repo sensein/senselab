@@ -63,6 +63,7 @@ from senselab_core.runtime.execution.fragments import (
 from senselab_core.runtime.execution.hashing import register_identity_digests
 from senselab_core.runtime.execution.outputs import ResultIdentities
 from senselab_core.runtime.execution.providers import HOST, WORKER
+from senselab_core.runtime.execution.stored_inputs import StoredRead
 from senselab_core.runtime.execution.workers import service_of
 from senselab_core.runtime.keys import (
     call_identity_of,
@@ -434,6 +435,8 @@ def _input_key(
     Raises:
         ValueError: as `content_identity`.
     """
+    if isinstance(value, StoredRead):
+        return value.key
     if not is_gather(manifest_identity):
         return graph_input_identity(manifest_identity, value, policy)
     assert isinstance(value, list)

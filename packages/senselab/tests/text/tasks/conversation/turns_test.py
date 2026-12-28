@@ -140,7 +140,7 @@ LONG = st.tuples(st.integers(0, 10), st.integers(20, 40))
 
 
 @pytest.mark.logic
-@settings(max_examples=300, deadline=None)
+@settings(max_examples=300)
 @given(
     spans=st.tuples(st.lists(SHORT, min_size=1, max_size=20), st.lists(LONG, max_size=2)).flatmap(
         lambda drawn: st.permutations([*drawn[0], *drawn[1]])
@@ -220,7 +220,7 @@ LINES = st.lists(
 
 
 @pytest.mark.logic
-@settings(max_examples=60, deadline=None)
+@settings(max_examples=60)
 @given(LINES)
 def test_every_word_is_in_one_turn_and_every_unit_inside_its_own(drawn: Any) -> None:  # noqa: ANN401
     """Turns hold every word once, in time order, and each unit lies in a turn of its speaker."""

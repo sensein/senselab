@@ -250,7 +250,7 @@ def test_real_speech_is_gone_from_what_is_masked_and_untouched_elsewhere(
     pad_ms=st.integers(0, 40),
     offset_us=st.integers(0, 999),
 )
-@settings(max_examples=40, deadline=None)
+@settings(max_examples=40)
 def test_every_sample_of_every_padded_word_is_masked_and_none_a_sample_beyond(
     starts: list[int], durations: list[int], pad_ms: int, offset_us: int
 ) -> None:
@@ -893,7 +893,7 @@ def _segment_of(
     ),
     pad_ms=st.integers(0, 50),
 )
-@settings(max_examples=150, deadline=None)
+@settings(max_examples=150)
 def test_each_mask_is_its_word_where_the_words_spell_the_text_and_its_segment_span_otherwise(
     layout: list[tuple[list[str], str, int, int, int]], pad_ms: int
 ) -> None:
