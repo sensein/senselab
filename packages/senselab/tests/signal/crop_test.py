@@ -34,7 +34,7 @@ HERE = Path(__file__).resolve().parent
 MEMBERS = HERE.parent / "consolidation" / "members.yaml"
 GOLDEN = json.loads((HERE / "data" / "preprocessing_1x.json").read_text())
 RATE = 1024.0
-SLOW = settings(max_examples=30, deadline=None)
+SLOW = settings(max_examples=30)
 PERIOD_NS = NS_PER_S // 1000
 """One sample period of the 1000 Hz series the tiling test cuts: a gap of at least this holds a sample."""
 

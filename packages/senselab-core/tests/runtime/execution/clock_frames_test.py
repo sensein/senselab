@@ -142,7 +142,7 @@ MEMBERS = st.lists(st.dictionaries(st.sampled_from(["a", "b", "c"]), ANCHORS, ma
 
 
 @pytest.mark.logic
-@settings(max_examples=200, deadline=None)
+@settings(max_examples=200)
 @given(MEMBERS)
 def test_undeclared_members_never_refuse_and_bind_only_what_every_binder_agrees_on(
     members: list[dict[str, TimeAnchor]],

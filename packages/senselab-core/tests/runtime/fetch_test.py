@@ -757,7 +757,7 @@ _FOLD_CLASSES = [
 
 
 @pytest.mark.contract
-@settings(max_examples=300, deadline=None)
+@settings(max_examples=300)
 @given(
     picks=st.lists(st.tuples(st.integers(0, len(_FOLD_CLASSES) - 1), st.integers(0, 9), st.integers(0, 9)), max_size=6)
 )
@@ -771,7 +771,7 @@ def test_path_key_joins_every_spelling_of_one_caseless_name(picks: list[tuple[in
 
 
 @pytest.mark.logic
-@settings(max_examples=150, deadline=None)
+@settings(max_examples=150)
 @given(paths=manifest_path_sets())
 def test_no_manifest_path_addresses_store_owned_name(paths: list[str]) -> None:
     """Accepted path sets are exactly the plain prefix-free ones; each fetched path lands in files/ with its bytes."""

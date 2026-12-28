@@ -41,7 +41,7 @@ GRANT = Grant(max_workers=1, memory_bytes=10**10, quantum_items=64, quantum_s=36
 PROFILE = ExecutionProfile.load("laptop")
 HEADROOM = PROFILE.sizing.memory_headroom
 PROBE_S = PROFILE.probe_s
-FAST = settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+FAST = settings(max_examples=60, suppress_health_check=[HealthCheck.too_slow])
 _ids = itertools.count()
 
 

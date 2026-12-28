@@ -225,7 +225,7 @@ _FAILURES = st.sampled_from([None, ValueError("v"), RuntimeError("r"), Generator
 
 
 @pytest.mark.logic
-@settings(max_examples=200, deadline=None)
+@settings(max_examples=200)
 @given(
     raise_str=_FAILURES,
     raise_repr=_FAILURES,

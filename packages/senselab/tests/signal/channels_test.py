@@ -26,7 +26,7 @@ GOLDEN = json.loads((HERE / "data" / "preprocessing_1x.json").read_text())
 RATE = 1024.0
 FLOAT32_STEPS = 4 * 2.0**-23
 """The 1.x float32 mean and the float64 mean rounded once differ by at most a few float32 steps of the input's scale."""
-SLOW = settings(max_examples=25, deadline=None)
+SLOW = settings(max_examples=25)
 
 
 def _golden(key: str, shape: tuple[int, ...]) -> numpy.ndarray:
