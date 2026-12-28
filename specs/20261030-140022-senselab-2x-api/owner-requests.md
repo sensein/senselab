@@ -185,3 +185,4 @@ be a future enhancement. the voice dataset is bids-like."
   that person is the way for video, not one face picked in each frame.
   Added the same day: "pipelines don't need to interpret, but certain pipelines can have rules". So a pipeline may simply
   return what its tools measured; one that chooses or judges does it by rules it states.
+  And: "a robust pipeline does the right thing for a user. right thing can be opinionated but made clear".
