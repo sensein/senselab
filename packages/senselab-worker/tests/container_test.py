@@ -8,7 +8,7 @@ from typing import Any
 import numpy
 import pytest
 from senselab_worker import container, fake_av
-from senselab_worker.fake_av import BLOCK, RATE, Container, Frame, Picture, Resampler, Stream, install
+from senselab_worker.fake_av import BLOCK, MP4, RATE, Container, Frame, Picture, Resampler, Stream, install
 from senselab_worker.faults import ContentFault
 
 pytestmark = pytest.mark.logic
@@ -269,3 +269,143 @@ def test_first_ns_is_the_first_frames_timestamp_on_a_millisecond_time_base(monke
     install(monkeypatch, Container([Stream(0, "audio", sample_rate=RATE)], [Frame(3, time_base=MS)]))
     decoded = container.decode_audio(io.BytesIO(), 0)
     assert decoded.first_ns == 3_000_000 and decoded.samples.shape == (2, BLOCK)
+
+
+def _numbered(count: int, first: int = 0) -> list[Frame]:
+    """Return `count` contiguous frames from tick `first` on, each holding its own number."""
+    return [Frame(first + n * BLOCK, value=n) for n in range(count)]
+
+
+def _reading(monkeypatch: pytest.MonkeyPatch, codec: str, frames: list[Frame], name: str = MP4) -> Container:
+    opened = Container([Stream(0, "audio", sample_rate=RATE, codec=codec)], frames, name)
+    install(monkeypatch, opened)
+    return opened
+
+
+RANGES = [
+    (0, 10),
+    (BLOCK - 3, BLOCK + 3),
+    (5 * BLOCK, 6 * BLOCK),
+    (19 * BLOCK + 9, 20 * BLOCK),
+    (19 * BLOCK, 99 * BLOCK),
+]
+"""Ranges of samples of 20 frames: the start, across two frames, one frame, the end, and past it."""
+
+
+@pytest.mark.parametrize(
+    ("codec", "name", "exact"),
+    [
+        ("pcm_s16le", MP4, True),
+        ("pcm_s16le", "avi", True),
+        ("flac", MP4, True),
+        ("alac", MP4, True),
+        ("aac", MP4, False),
+        ("opus", MP4, False),
+        ("mp3", MP4, False),
+        ("adpcm_ima_qt", MP4, False),
+        ("pcm_s16le", "mxf", False),
+        ("pcm_s16le", "wav", False),
+        ("flac", "ogg", False),
+    ],
+)
+@pytest.mark.parametrize(("low", "high"), RANGES)
+def test_a_range_is_that_of_the_whole_decode(  # noqa: PLR0913 - the file and the range
+    monkeypatch: pytest.MonkeyPatch,
+    codec: str,
+    name: str,
+    exact: bool,
+    low: int,
+    high: int,  # noqa: FBT001
+) -> None:
+    """The samples are the slice of the whole, on a stream that starts late; no frame after the range is decoded."""
+    frames = _numbered(20, first=333)
+    _reading(monkeypatch, codec, frames, name)
+    whole = container.decode_audio(io.BytesIO(), 0)
+    opened = _reading(monkeypatch, codec, frames, name)
+    part = container.decode_audio(io.BytesIO(), 0, lambda _first_ns: (low, high))
+    assert numpy.array_equal(part.samples, whole.samples[:, low:high])
+    assert (part.first_ns, part.sampling_rate) == (whole.first_ns, whole.sampling_rate)
+    touched = len(range(low // BLOCK, min(20, -(-high // BLOCK))))
+    sought = exact and low >= BLOCK
+    assert opened.decoded == (1 + touched if sought else low // BLOCK + touched)
+    assert opened.sought == ([333 + low] if sought else [])
+
+
+@pytest.mark.parametrize("codec", ["flac", "alac"])
+@pytest.mark.parametrize("off", [1, -1])
+def test_timestamps_one_sample_off_do_not_shift_a_range(monkeypatch: pytest.MonkeyPatch, codec: str, off: int) -> None:
+    """The whole decode counts samples and lets such a timestamp pass, so the range is counted from the start."""
+    frames = [Frame(n * BLOCK + (off if n >= 6 else 0), value=n) for n in range(20)]
+    opened = _reading(monkeypatch, codec, frames)
+    part = container.decode_audio(io.BytesIO(), 0, lambda _: (9 * BLOCK, 10 * BLOCK))
+    assert part.samples[0].tolist() == [9.0] * BLOCK and len(opened.sought) == 2
+
+
+def test_the_frames_of_a_trimmed_file_are_sought(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A first frame cut short by an edit list, and a short last one, do not make the timestamps wrong."""
+    first, short = Frame(0, samples=300, value=0), Frame(300 + 9 * BLOCK, samples=7, value=10)
+    opened = _reading(monkeypatch, "flac", [first, *_numbered(9, first=300), short])
+    part = container.decode_audio(io.BytesIO(), 0, lambda _: (300 + 5 * BLOCK, 300 + 6 * BLOCK))
+    assert part.samples[0].tolist() == [5.0] * BLOCK and opened.decoded == 2
+
+
+def test_the_range_is_asked_for_with_the_time_of_the_first_frame(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The caller places the range by the stream's first decoded timestamp."""
+    _reading(monkeypatch, "aac", _numbered(3, first=RATE))
+    asked: list[int | None] = []
+
+    def window(first_ns: int | None) -> tuple[int, int]:
+        asked.append(first_ns)
+        return 0, 1
+
+    container.decode_audio(io.BytesIO(), 0, window)
+    assert asked == [10**9]
+
+
+def test_a_stream_whose_ticks_are_no_whole_part_of_a_sample_is_decoded_from_its_start(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A millisecond does not say which sample a frame starts at, so PCM in Matroska is not sought."""
+    frames = _millisecond_frames(44_100, 1024, 20)
+    opened = Container([Stream(0, "audio", sample_rate=44_100, codec="pcm_s16le")], frames)
+    install(monkeypatch, opened)
+    assert container.decode_audio(io.BytesIO(), 0, lambda _: (9000, 9500)).samples.shape == (2, 500)
+    assert opened.sought == [] and opened.decoded == 10
+
+
+def test_a_range_past_the_end_holds_no_samples(monkeypatch: pytest.MonkeyPatch) -> None:
+    """It is empty, in the stream's channels, whether sought or decoded up to the end."""
+    for codec in ("flac", "aac"):
+        _reading(monkeypatch, codec, _numbered(4))
+        assert container.decode_audio(io.BytesIO(), 0, lambda _: (9 * BLOCK, 10 * BLOCK)).samples.shape == (2, 0)
+
+
+@pytest.mark.parametrize("landing", [7, 20])
+def test_a_seek_that_misses_is_followed_by_a_read_from_the_start(monkeypatch: pytest.MonkeyPatch, landing: int) -> None:
+    """Behind the cut of a file a seek finds nothing: the range is then what the whole decode gives, its fault too."""
+    frames = _numbered(20)
+    opened = _reading(monkeypatch, "flac", frames)
+    monkeypatch.setattr(opened, "seek", lambda ticks, *, stream: vars(opened).update(_at=landing if ticks else 0))  # noqa: ARG005
+    part = container.decode_audio(io.BytesIO(), 0, lambda _: (5 * BLOCK, 6 * BLOCK))
+    assert part.samples[0].tolist() == [5.0] * BLOCK and opened.decoded == 2 + 6 - (landing == 20)
+
+
+def test_a_stream_that_cannot_be_read_from_its_start_again_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The range is never filled with other samples."""
+    opened = _reading(monkeypatch, "flac", _numbered(20))
+    monkeypatch.setattr(opened, "seek", lambda _ticks, *, stream: vars(opened).update(_at=7))  # noqa: ARG005
+    with pytest.raises(ContentFault, match="from its start again"):
+        container.decode_audio(io.BytesIO(), 0, lambda _: (2 * BLOCK, 3 * BLOCK))
+
+
+def test_a_jump_inside_the_range_is_a_content_fault_and_one_after_it_is_not_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The part that is read is held to its timestamps as a whole decode is."""
+    for codec in ("flac", "aac"):
+        frames = [*_numbered(6), Frame(9 * BLOCK)]
+        _reading(monkeypatch, codec, frames)
+        with pytest.raises(ContentFault, match="timestamp jump"):
+            container.decode_audio(io.BytesIO(), 0, lambda _: (5 * BLOCK, 7 * BLOCK))
+        _reading(monkeypatch, codec, frames)
+        assert container.decode_audio(io.BytesIO(), 0, lambda _: (5 * BLOCK, 6 * BLOCK)).samples.shape == (2, BLOCK)

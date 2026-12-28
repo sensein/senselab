@@ -22,7 +22,8 @@ from senselab_core.testing.synth_video import AVI_AUDIO_RATE, scratch_directory,
 from senselab_worker import container
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.fake_av import Container, Frame, Stream, install
-from senselab_worker.faults import ContentFault, UnsupportedInput
+from senselab_worker.faults import ContentFault
+from senselab_worker.units import frame_at
 
 LOCK_RECORDS = packaged_lock_records("senselab")
 RATE = float(AVI_AUDIO_RATE)
@@ -128,14 +129,17 @@ class _Fake:
         self.streams, self.samples, self.first_ns, self.rate = streams, samples, first_ns, rate
         self.decoded: list[int] = []
         self.read_bytes: list[bytes] = []
+        self.windows: list[tuple[int, int]] = []
 
     def probe(self, source: BinaryIO) -> list[dict[str, Any]]:
         return self.streams
 
-    def decode_audio(self, source: BinaryIO, index: int) -> container.Decoded:
+    def decode_audio(self, source: BinaryIO, index: int, window: container.Window) -> container.Decoded:
         self.decoded.append(index)
         self.read_bytes.append(source.read())
-        return container.Decoded(self.samples, self.rate, self.first_ns)
+        self.windows.append(window(self.first_ns))
+        low, high = self.windows[-1]
+        return container.Decoded(self.samples[:, low:high], self.rate, self.first_ns)
 
 
 def _plain(video_start: int = 0, audio_start: int = 0, audio_index: int = 1) -> list[dict[str, Any]]:
@@ -354,17 +358,50 @@ def _clip(video: Video, root: str, span: tuple[int, int]) -> Video:
     )
 
 
+SPANS = [(0, NS // 100), (NS // 8 - 1, NS // 8 + 1), (NS // 500, NS // 250 + 77), (3_000_001, 5 * NS)]
+"""Spans of the clips of 40 samples at 8 kHz: from the start, around an eighth of a second, inside, past the end."""
+
+
 @pytest.mark.logic
-@pytest.mark.parametrize("stub", [True, False])
-def test_a_clip_is_refused_naming_demux_of_its_source_then_a_crop_of_the_audio(stub: bool) -> None:  # noqa: FBT001
-    """A clip has no audio of its own: demux the source video, then crop the audio by the clip's span."""
-    clip = _clip(_video(), "ab" * 32, (NS // 5, 2 * NS // 5))
-    fake = _Fake(_plain(), _samples())
-    state = worker.load({"stub": True}) if stub else _real(fake)
-    [result] = _handle(state, clip)
-    error = result["error"]
-    assert isinstance(error, UnsupportedInput)
-    assert "multimodal.demux" in str(error) and "signal.crop" in str(error) and fake.decoded == []
+@pytest.mark.parametrize("first_ns", [0, NS // 8, -1_000_000])
+@pytest.mark.parametrize("span", SPANS)
+def test_the_audio_of_a_clip_is_the_slice_of_its_sources(first_ns: int, span: tuple[int, int]) -> None:
+    """It has the samples in the span, silence before a late stream among them, on the clip's own clock."""
+    video = _video()
+    clip = _clip(video, "ab" * 32, span)
+    fake = _Fake(_plain(), _samples(), first_ns=first_ns)
+    whole = _audio(_handle(_real(fake), video)[0]).read()
+    low, high = (frame_at(t, RATE) for t in span)
+    [result] = _handle(_real(fake), clip)
+    if low >= whole.shape[1]:
+        assert result["outputs"]["audio"] == worker.NO_AUDIO
+        return
+    audio = _audio(result)
+    assert numpy.array_equal(audio.read(), whole[:, low:high]) and audio.anchor == clip.anchor
+
+
+@pytest.mark.logic
+def test_the_decoder_is_asked_for_the_samples_of_the_clip_alone() -> None:
+    """The window is the clip's span on the stream: the source's sound before and after it is not held."""
+    fake = _Fake(_plain(), _samples(400), first_ns=NS // 100)
+    _handle(_real(fake), _clip(_video(), "ab" * 32, (NS // 50, NS // 25)))
+    assert fake.windows == [(80, 240)]
+
+
+@pytest.mark.logic
+def test_the_stub_audio_of_a_clip_is_the_slice_of_its_sources() -> None:
+    """Graphs planned on the stub see what the real engine gives."""
+    video = _video("s", frames=9)
+    whole = _audio(_run([_item("a", video)])[0]).read()
+    clip = _clip(video, "ab" * 32, (0, NS // 1000))
+    assert numpy.array_equal(_audio(_run([_item("a", clip)])[0]).read(), whole[:, :8])
+
+
+@pytest.mark.logic
+def test_a_clip_of_a_video_with_no_audio_has_an_absent_audio() -> None:
+    """The clip's source has no audio stream."""
+    [result] = _handle(_real(_Fake(_plain()[:1], _samples())), _clip(_video(), "ab" * 32, (0, NS)))
+    assert result["outputs"]["audio"] == worker.NO_AUDIO
 
 
 @pytest.mark.contract
