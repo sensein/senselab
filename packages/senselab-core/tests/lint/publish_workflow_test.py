@@ -80,18 +80,19 @@ def test_an_upload_job_sends_the_checked_files_and_can_do_nothing_else(workflow:
 
 
 @pytest.mark.logic
-def test_an_action_in_a_job_that_can_sign_in_to_pypi_is_a_commit() -> None:
-    """A tag can be moved to other code; no action of a 2.x job with ``id-token: write`` is named by one."""
-    named = [
-        step["uses"]
+def test_the_jobs_that_make_or_send_the_uploaded_files_use_actions_by_commit_and_no_shared_cache() -> None:
+    """A tag can be moved to other code, and any job of a branch can write its cache."""
+    sending = [
+        job
         for path in WORKFLOWS.glob("2x-*.yaml")
         for workflow in [_load(path.name)]
         for job in workflow["jobs"].values()
         if job.get("permissions", workflow.get("permissions", {})).get("id-token") == "write"
-        for step in job["steps"]
-        if "uses" in step
     ]
-    assert named and all(re.fullmatch(r"[\w-]+/[\w-]+@[0-9a-f]{40}", uses) for uses in named)
+    assert len(sending) == len(UPLOADS)
+    steps = [s for job in [*sending, _load("2x-build.yaml")["jobs"]["build"]] for s in job["steps"] if "uses" in s]
+    assert all(re.fullmatch(r"[\w-]+/[\w-]+@[0-9a-f]{40}", step["uses"]) for step in steps)
+    assert all(step["with"]["enable-cache"] is False for step in steps if "setup-uv" in step["uses"])
 
 
 @pytest.mark.logic

@@ -44,13 +44,14 @@ jobs:
     outputs:
       artifact-id: ${{ steps.kept.outputs.artifact-id }}
     steps:
-    - uses: actions/checkout@v5
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0
       with:
         fetch-depth: 0   # hatch_version.py derives the version from tags
     - name: Install uv
-      uses: astral-sh/setup-uv@v5
+      uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86   # v5.4.2
       with:
         version: 0.13.9
+        enable-cache: false
     - name: Build the wheels and sdists and check what they hold
       env: &version
         TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
@@ -61,7 +62,7 @@ jobs:
       run: echo "commit=$(git rev-parse --short=10 HEAD)" >> "$GITHUB_OUTPUT"
     - name: Keep the wheels and sdists
       id: kept
-      uses: actions/upload-artifact@v5
+      uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4   # v5.0.0
       with:
         name: senselab-dist-${{ steps.built.outputs.commit }}
         path: dist/
