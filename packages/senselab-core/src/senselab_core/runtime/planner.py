@@ -46,8 +46,10 @@ from senselab_core.kernel.placement import NodePlacement, PlanPlacement
 from senselab_core.kernel.plan import LogicalPlan, plan_hash, slice_identity
 from senselab_core.kernel.refused import Refused
 from senselab_core.runtime import clips
+from senselab_core.runtime.audio_form import audio_taken, refuse_other_forms
 from senselab_core.runtime.calibration import Estimate, LengthProfile
 from senselab_core.runtime.call import (
+    ClocksGiven,
     RunConfig,
     TaskCall,
     env_license,
@@ -432,7 +434,8 @@ def plan_absent(logical: LogicalPlan) -> dict[str, Absent]:
 class Resolved:
     """A resolved plan with what it runs over: its input manifest, input sources, live values and slice values.
 
-    `slice_values` maps each task node to the value of each profile slice it declares, by resolved name.
+    `slice_values` maps each task node to the value of each profile slice it declares, by resolved name; `given` says
+    what each input is, by identity.
     """
 
     logical: LogicalPlan
@@ -440,6 +443,7 @@ class Resolved:
     sources: Mapping[str, Any]
     live: Mapping[InputIdentity, object]
     slice_values: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    given: ClocksGiven = field(default_factory=dict)
 
 
 def resolve(  # noqa: PLR0913 - the target and records, then keyword-only resolution inputs
@@ -532,7 +536,7 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
     models = {n.id: _pinned(specs[n.id], n.node, catalogue, resolver, admit) for n in nodes}
     values = {n.id: declared_slices(specs[n.id], config.settings, dataset_profile, n.node.params) for n in nodes}
     slices = {node: slice_identities(cut) for node, cut in values.items()}
-    manifest, sources, live, bound = bind_manifest(
+    manifest, sources, live, bound, given = bind_manifest(
         graph, dataset, call, spec, bind or {}, inputs or {}, accepting_inputs(leaves, specs)
     )
     record_groups(graph, manifest)
@@ -544,7 +548,7 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
         bind=bound,
         reuse=config.reuse,
     )
-    return Resolved(plan, manifest, sources, live, {node: thawed(dict(cut)) for node, cut in values.items()})
+    return Resolved(plan, manifest, sources, live, {node: thawed(dict(cut)) for node, cut in values.items()}, given)
 
 
 @dataclass(frozen=True)
@@ -973,6 +977,7 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
         UnlistedSource: a model's organisation is not an allowed source.
         BackendParamsMismatch, UnsupportedParams, NoBackend, NoDevice, LicenseConflict: as `place`.
         QosCapTooSmall: a resource class needs more CPUs than the substrate's QOS cap.
+        OtherForm: audio among the inputs has channels or a rate the placed backend that reads it does not take.
         UnsupportedInput: a call's input is a clip and its placed backend does not read clips (`clips.refuse_unread`).
         StorageUnsupported, LeaseBoundError: the store's or the run directory's root is refused (`check_storage_roots`).
     """
@@ -1004,6 +1009,9 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
         [node] = placed.nodes.values()
         [backend] = [b for b in packaged().registry.backends(target.task) if b.name == node.backend]
         clips.refuse_unread(backend, target.inputs)
+    models, registry = found.logical.models, packaged().registry
+    taken = audio_taken(found.logical.graph, placed.nodes, models, registry, catalogue)
+    refuse_other_forms(taken, found.manifest, found.given)
     _warn_too_short(profile, session)
     return Plan(
         logical=found.logical,

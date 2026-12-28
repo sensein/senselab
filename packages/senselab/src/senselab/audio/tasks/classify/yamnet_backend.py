@@ -4,7 +4,7 @@ from pathlib import Path
 
 from senselab_core.kernel.declare import Env, backend
 
-from senselab.audio.tasks.classify.yamnet import MODEL_ID, WORKER_MODULE
+from senselab.audio.tasks.classify.yamnet import EXPECTED_RATE, MODEL_ID, WORKER_MODULE
 
 _HERE = Path(__file__).parent
 _WORKER_SOURCES = {
@@ -19,6 +19,8 @@ _WORKER_SOURCES = {
     task="audio.classify",
     name="yamnet",
     version="1",
+    audio_channels=1,
+    audio_rate=EXPECTED_RATE,
     stack="tensorflow",
     env=Env.isolated("yamnet"),
     models=(MODEL_ID,),

@@ -7,6 +7,7 @@ from typing import Any
 
 import numpy
 import pytest
+import soundfile
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from senselab.signal.tasks import channels as ch
@@ -64,6 +65,38 @@ def test_vector_magnitude_over_named_channels_leaves_the_others_out() -> None:
     series = _accel(numpy.array([[3.0], [4.0], [12.0]]))
     out = ch.combine("vector_magnitude", series.channels, series.read().astype(numpy.float64), ("x", "y"))
     numpy.testing.assert_array_equal(out[1], [[5.0]])
+
+
+def _mean_of_file(path: Path, data: numpy.ndarray, subtype: str) -> numpy.ndarray:
+    soundfile.write(path, data.T, 16_000, subtype=subtype)
+    samples, _ = soundfile.read(path, dtype="float32", always_2d=True)
+    named = tuple(ChannelInfo(name=f"ch{i}", type="audio", units="FS") for i in range(len(data)))
+    return ch.combine("mean", named, samples.T.astype(numpy.float64), ())[1]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("subtype", ["PCM_16", "PCM_24", "FLOAT"])
+def test_channels_that_cancel_are_refused_and_silent_ones_are_not(tmp_path: Path, subtype: str) -> None:
+    """A tone beside the same with its sign turned, loud or quiet; silence, dither and one channel of many pass."""
+    tone = numpy.sin(numpy.arange(1600) / 5)
+    for level in (1.0, 0.01):
+        with pytest.raises(ContentFault, match="cancel each other"):
+            _mean_of_file(tmp_path / "a.wav", level * numpy.stack([tone, -tone]), subtype)
+    noise = numpy.random.default_rng(0).uniform(-0.5, 0.5, (2, 2, 1600)).sum(axis=0) / 2**15
+    alone = numpy.zeros((16, 1600))
+    alone[3] = 0.003 * tone
+    for data in (numpy.zeros((2, 1600)), noise, numpy.stack([noise[0], -noise[0]]), alone):
+        _mean_of_file(tmp_path / "b.wav", data, subtype)
+
+
+@pytest.mark.logic
+def test_other_channels_cancel_only_at_exactly_zero() -> None:
+    """A step of 16 bits says nothing of a series in another unit."""
+    named = _accel(numpy.zeros((3, 1))).channels[:2]
+    tone = _noise(1, 64, 0).astype(numpy.float64)
+    with pytest.raises(ContentFault, match="cancel each other"):
+        ch.combine("mean", named, numpy.concatenate([tone, -tone]), ())
+    assert ch.combine("mean", named, numpy.concatenate([tone, 1e-6 - tone]), ())[1].any()
 
 
 @pytest.mark.logic

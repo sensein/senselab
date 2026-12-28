@@ -364,6 +364,8 @@ entries:
   backends: [vllm]
   stacks: [vllm]
   default_for: [video.localize_events]
+  input:
+    audio_rate: {value: 16000, source: {file: preprocessor_config.json, key: sampling_rate}}
   license:
     expression: Apache-2.0
     source: Qwen/Qwen3-Omni-30B-A3B-Instruct README.md at 26291f793822fb6be9555850f06dfe95f2d7e695 (license other, license_name apache-2.0; the repository ships no license file)
