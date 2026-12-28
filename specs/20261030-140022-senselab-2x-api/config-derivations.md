@@ -2894,7 +2894,7 @@ The first run passed. Cosines of all pairs:
 Two pairs of one person are no higher than the highest of different people: 0.226 and 0.235, both with the picture
 `p02/2`, whose counted box is no face (below). 28 pairs of different people are no lower than 0.226. The
 pairs of one person that are 18 to 23 years apart have 0.51 to 0.80, and no fall with the years is seen in the 31 pairs.
-That is no finding on ageing, and says nothing about children, whose faces change quickly.
+That is no finding on aging, and says nothing about children, whose faces change quickly.
 
 Diagnosis after the numbers: in `p02/2` and `p10/1` the detector found two faces. The test prints since then the box, the
 score, the height and the likeness of each face of such a picture. The last column is the median cosine with the person's
