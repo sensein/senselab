@@ -195,3 +195,7 @@ be a future enhancement. the voice dataset is bids-like."
   core pydra feature that provnance can get passed alongside inputs". So the link from an input to the result it came
   from belongs in pydra, and senselab keeps its own terms and the export. The four layers (data types, tools,
   pipelines, engine) are in the README of the code branch; the changes to make before the release were agreed with it.
+- On what a tool and a pipeline are (2026-12-28): "tools do what tools do. a wrapped tool can be an entire complex pipeline
+  that someone created. effectively a tool or pipeline is simply y = f(x) where y and x can be multiples (and pydra's
+  framework already has those abstractions)". So they are one kind of thing, not two layers. This replaces the four
+  layers above: there are data types, functions (tools and pipelines) and the engine.
