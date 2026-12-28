@@ -41,7 +41,6 @@ from senselab_core.runtime import blobs, clips, locks
 from senselab_core.runtime.call import host_hardware, packaged
 from senselab_core.runtime.catalogue import backend_params_digest
 from senselab_core.runtime.execution.absence import classes_in
-from senselab_core.runtime.execution.batching import recording_span_ns
 from senselab_core.runtime.execution.events import PoolHold, runs_root
 from senselab_core.runtime.execution.executor import (
     NOTE,
@@ -54,7 +53,7 @@ from senselab_core.runtime.execution.executor import (
     Unplaced,
     Validation,
 )
-from senselab_core.runtime.execution.job import Job, read_inputs
+from senselab_core.runtime.execution.job import Job, read_inputs, recording_span_ns
 from senselab_core.runtime.execution.nodes import NodeOutputs
 from senselab_core.runtime.execution.outputs import (
     PORTS,
@@ -87,7 +86,7 @@ from senselab_core.runtime.execution.providers import (
 )
 from senselab_core.runtime.execution.workers import WorkerLoadFailed
 from senselab_core.runtime.execution_settings import ResourceClass, is_service_class
-from senselab_core.runtime.keys import MIXED, Call, fixed_formation
+from senselab_core.runtime.keys import MIXED, Call, request_components
 from senselab_core.runtime.launch import OPT_OUTS
 from senselab_core.runtime.licenses import LicenseRefused
 from senselab_core.runtime.measures import resolve_roots
@@ -338,7 +337,7 @@ def batched(loader: Loader, backend_params: BaseModel) -> bool:
     the backend params (`Catalogue.batch_evidence`).
     """
     backend, found = loader.backend, packaged()
-    return fixed_formation(backend, found.registry.spec(backend.task)) == MIXED and found.catalogue.batch_evidence(
+    return request_components(backend)["batch_formation"] == MIXED and found.catalogue.batch_evidence(
         backend_label(found.registry, backend),
         backend.version,
         None if loader.model is None else loader.model.identity,

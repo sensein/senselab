@@ -8,7 +8,6 @@ from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.identity import Attestation, EnvLock, ModelIdentity, gather_identity
 from senselab_core.kernel.placement import NodePlacement
 from senselab_core.kernel.time import ClockFrame, TimeAnchor
-from senselab_core.runtime.execution.batching import BucketGrid
 from senselab_core.runtime.execution.events import Event, LoopEnd, PlacementRecord, PoolHold
 from senselab_core.runtime.execution.executor import (
     AbsentRead,
@@ -78,8 +77,6 @@ def _placement() -> NodePlacement:
 
 def register_execution_samples(register: Register) -> None:
     """Register the samples of every type here through `register` (`values.register_samples`)."""
-    grids = (BucketGrid.load_default(), BucketGrid(id="g", edges_ns=(5,)))
-    register(BucketGrid, lambda: list(grids), invalid_updates=[{"id": ""}, {"edges_ns": ()}, {"edges_ns": (2, 1)}])
     live = TimeAnchor(clock_id="s", absolute_start_ns=2**60).model_dump()
     register(
         ClockFrame,

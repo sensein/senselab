@@ -329,12 +329,6 @@ EXACT_SLICE: Final = identity_digest("identity-slice@1", {})
 """The slice of a key whose inputs were all hashed exact (`policy_slice` of no quantised hasher)."""
 
 
-def _formation_class(formation: str) -> str:
-    if formation.startswith("bucket:") and formation.count(":") > 1:
-        raise ValueError(f"a call identity holds a formation class, not the bucket {formation!r}")
-    return formation
-
-
 def _dumped(models: Mapping[str, ModelIdentity]) -> dict[str, dict[str, Any]]:
     return {role: m.model_dump() for role, m in models.items()}
 
@@ -344,7 +338,7 @@ class CallIdentity(Frozen):
 
     `model` is a pinned model's identity; `params` and `backend_params` are canonicalised (NFC strings, JCS numbers)
     at construction and refused if they are not JSON; `profile_slices` maps slice names to `profile:` identities;
-    `batch_formation` is the formation class (`single`, `mixed` or `bucket:<grid id>`), never a bucket's index;
+    `batch_formation` is `single` or `mixed`;
     `service` is the attestation of the service a server backend's call is answered by, None for any other backend;
     `companion_models` are the identities of the companion models the call runs, by role, in the digest when it runs
     any. No input, execution context, code or environment is part of it.
@@ -359,7 +353,7 @@ class CallIdentity(Frozen):
     params: Params
     backend_params: Params
     profile_slices: ProfileSlices = FrozenMapping({})
-    batch_formation: Annotated[str, StringConstraints(pattern=r"^\S+$"), AfterValidator(_formation_class)] | None = None
+    batch_formation: Annotated[str, StringConstraints(pattern=r"^\S+$")] | None = None
     chunk_grid: NonEmptyStr | None = None
     service: Attestation | None = None
     companion_models: Annotated[

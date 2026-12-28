@@ -7,7 +7,7 @@ logical plan under an execution profile on this host (`runtime.placement`), givi
 
 import functools
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -579,14 +579,13 @@ class _UnitReads:
 
 @dataclass(frozen=True)
 class _NodeRead:
-    """One node as read: its placement, estimate, lengths, why it has no estimate, its unit's label, bucket edges."""
+    """One node as read: its placement, estimate, lengths, why it has no estimate, its unit's label."""
 
     placed: NodePlacement
     estimate: Estimate | None
     work: LengthProfile | None
     why: str
     label: str | None
-    edges: Sequence[float]
 
 
 @dataclass(frozen=True)
@@ -767,7 +766,6 @@ class Plan:
                 hardware,
                 why_no_estimate=read.why,
                 unit_label=read.label,
-                bucket_edges=read.edges,
                 why_no_lengths=f"lengths unknown: {reading.unbound}" if reading.unbound else None,
             )
         found, bound, unbound, resolver = reading.store, reading.bound, reading.unbound, reading.resolver
@@ -878,7 +876,7 @@ class Plan:
         lengths: Mapping[str, LengthProfile] | None,
         estimates: "Mapping[str, tuple[MeasureUnit | Unresolved, Estimate | None]] | None" = None,
     ) -> "dict[str, _NodeRead]":
-        """Return each node's unit, estimate, lengths and bucket edges, read, never probed.
+        """Return each node's unit, estimate, and lengths, read, never probed.
 
         `estimates` are what `_estimates` read, when the caller has them.
         """
@@ -898,7 +896,6 @@ class Plan:
                 work,
                 unit.reason if isinstance(unit, Unresolved) else "no estimate for its unit",
                 None if isinstance(unit, Unresolved) else unit.label(),
-                () if estimate is None else plan_reads.node_edges(self, node_id, estimate),
             )
         return found
 
@@ -937,7 +934,6 @@ class Plan:
                     read.work,
                     hardware,
                     why_no_estimate=read.why,
-                    bucket_edges=read.edges,
                     why_no_lengths=f"lengths unknown: {reading.unbound}" if reading.unbound else None,
                 )
             )

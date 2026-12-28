@@ -605,16 +605,6 @@ The suite's table profile; it overrides `length_strata` and `batched_sizes` and 
 
 900 *provisional*: the seconds of warm probe work a point's probe may take, `Probe.plan`'s seconds budget in place of the profile's `probe_s` (`load_share × target_wall_s` = 90). The table probe runs up to 923 jobs at two batch sizes over three strata, which 90 s would end early; 900 is half of `sizing.target_wall_s` (1800), the most of a worker's target wall one unit's probe should take. Task 20R-10 replaces it with the maximum measured warm probe seconds over the ORCD ladder's points.
 
-## packages/senselab-core/src/senselab_core/runtime/data/batching.yaml
-
-### id
-
-The grid's name, which every bucketed formation `bucket:<id>:<index>` carries into its key. It names the edges below, so a change of edges takes a new id and never reuses keys made under the old buckets.
-
-### edges_ns
-
-1, 2, 4, 8, 16 and 30 s. Not measured. Doubling edges keep, in each interior bucket ([1, 2) s to [16, 30) s), a batch's shortest item at least half its longest, so padding stays under half of a padded batch's samples there; bucket 0 (under 1 s) and the last, unbounded bucket (30 s and over) have no such bound. The top edge is the 30 s input window of the Whisper encoder behind the transformers ASR backend, the one Phase 2 backend that keys its batch formation; longer inputs share the last, unbounded bucket. The basis to measure is the Phase 3 Task 18 ORCD comparison: batch of 1 against bucketed batches on the held-out split, by kernel type under the run-config thresholds. Batch sizes are not here: they are the placement's, sized from the resource tables (`size`, Task 20). The edges are recalibrated from the Task 20 Step 4 ladder: per-item cost by input length on the transformers backend, with padding cost per bucket; a changed grid takes a new id.
-
 ## packages/senselab/src/senselab/data/env_locks/inputs.yaml
 
 ### quarantine

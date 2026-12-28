@@ -320,6 +320,6 @@ def register_measure_samples(register: Register) -> None:
     )
     register(
         MeasureUnit,
-        lambda: [UNIT, UNIT.model_copy(update={"model": None, "formation": "bucket:g1", "hardware": _CPU})],
+        lambda: [UNIT, UNIT.model_copy(update={"model": None, "formation": "single", "hardware": _CPU})],
         invalid_updates=[{"formation": "pooled"}, {"task": ""}, {"chunk_grid": ""}, {"service": ""}],
     )

@@ -17,8 +17,6 @@ from senselab_core.kernel.rounds import edges_into, round_of
 from senselab_core.kernel.time import AmbiguousClock, ClockFrame
 from senselab_core.runtime.calibration import UnitKind
 from senselab_core.runtime.call import TaskCall, packaged
-from senselab_core.runtime.execution import batching
-from senselab_core.runtime.execution.batching import job_length_ns, job_text_chars
 from senselab_core.runtime.execution.executor import (
     AbsentRead,
     FaultRecord,
@@ -28,9 +26,9 @@ from senselab_core.runtime.execution.executor import (
     ResultRef,
     UpstreamRef,
 )
-from senselab_core.runtime.execution.job import Job, Upstream
+from senselab_core.runtime.execution.job import Job, Upstream, job_length_ns, job_text_chars
 from senselab_core.runtime.execution.outputs import InputClocks, JobClocks, job_clocks
-from senselab_core.runtime.keys import Call, Placement
+from senselab_core.runtime.keys import Call, Placement, request_components
 from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.units import Unresolved, decoder_of
 
@@ -199,6 +197,7 @@ def placement_of_record(record: NodePlacement, call: Call, registry: Registry) -
         resource_class=record.resource_class,
         batch_size=record.batch_size,
         partition=record.partition,
+        **request_components(backend),
     )
 
 
@@ -278,10 +277,7 @@ def job_units(job: Job, kind: UnitKind) -> float | None:
     """Return `job`'s input units of `kind`: recording seconds, held characters, or 0 for none; None when unknown."""
     if kind == "none":
         return 0.0
-    try:
-        length = job_length_ns(job) if kind == "audio_s" else job_text_chars(job)
-    except batching.LengthUnrecorded:
-        return None
+    length = job_length_ns(job) if kind == "audio_s" else job_text_chars(job)
     return None if length is None else length / NS_PER_S if kind == "audio_s" else float(length)
 
 
