@@ -26,7 +26,7 @@ from senselab_core.kernel.graph import Graph, task_nodes
 from senselab_core.kernel.identity import ModelRef, ReusePolicy
 from senselab_core.kernel.license import License
 from senselab_core.kernel.plan import plan_hash, slice_identity
-from senselab_core.runtime import planner
+from senselab_core.runtime import placement, planner
 from senselab_core.runtime.calibration import (
     Estimate,
     EstimateSource,
@@ -611,11 +611,9 @@ def test_a_calls_backend_params_reach_its_placement_and_decide_it() -> None:
 
 
 @pytest.mark.logic
-def test_calls_in_a_loop_say_a_cpu_fallback_once(
-    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_calls_in_a_loop_say_a_cpu_fallback_once(caplog: pytest.LogCaptureFixture) -> None:
     """A step on the CPU for want of card memory is said with both figures, once per process and card."""
-    monkeypatch.setattr("senselab_core.runtime.placement._SAID", set())
+    placement._SAID.clear()
     smaller = dataclasses.replace(GPU, gpus=tuple(dataclasses.replace(g, memory_bytes=2**34) for g in GPU.gpus))
     with caplog.at_level(logging.WARNING, logger="senselab"):
         for hardware in (GPU, GPU, GPU, smaller):
@@ -629,11 +627,9 @@ def test_calls_in_a_loop_say_a_cpu_fallback_once(
 
 
 @pytest.mark.logic
-def test_two_steps_on_the_cpu_for_want_of_device_memory_warn_once(
-    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_two_steps_on_the_cpu_for_want_of_device_memory_warn_once(caplog: pytest.LogCaptureFixture) -> None:
     """Two steps passed over for memory give one warning naming each once, not one per step."""
-    monkeypatch.setattr("senselab_core.runtime.placement._SAID", set())
+    placement._SAID.clear()
     graph = Graph.model_validate(
         {
             "inputs": {"text": "list[json]"},
