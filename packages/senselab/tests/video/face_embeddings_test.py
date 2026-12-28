@@ -42,10 +42,10 @@ SPACE = f"{worker.MODEL_ID}@{'a' * 40}"
 ONE = ("T0", (0, 3 * STEP), (0, 0, 16, 16))
 
 
-def _face(x: float, y: float, width: float, height: float) -> worker.Face:
+def _face(x: float, y: float, width: float, height: float, score: float = 0.9) -> worker.Face:
     """A face as the detector gives it: its box in pixels, and its points in the middle of it."""
     middle = [x + width / 2, y + height / 2]
-    return worker.Face(numpy.array([x, y, width, height, *middle * 5], dtype=numpy.float32), 0.9)
+    return worker.Face(numpy.array([x, y, width, height, *middle * 5], dtype=numpy.float32), score)
 
 
 class _Model:
@@ -280,6 +280,24 @@ def test_the_largest_alone_is_noted_where_there_were_more() -> None:
     assert _column(faces, "n_faces") == [2, 1, 0] and embeddings.missing == (None, None, "no-face")
     assert result["notes"] == [{"backend": "sface", "counts": {"frames_with_several_faces": 1}}]
     assert "notes" not in _run([_item("one", [ONE])], _Model(two, two, []))[0]
+
+
+@logic
+def test_frames_where_a_face_left_out_scored_higher_are_counted() -> None:
+    """Once per frame and per item, with `largest` alone; the largest is taken all the same."""
+    rows = [("T0", (0, 3 * STEP), (0, 0, 8, 8)), ("T1", (0, 3 * STEP), (8, 0, 8, 8))]
+    small, large = _face(0, 0, 3, 4, 0.93), _face(1, 1, 6, 7, 0.76)
+    alike = _face(0, 0, 3, 4, 0.76)
+    in_both, in_one, in_none = [[small, large], [large, small]], [[large], [large, small]], [[large, alike], []]
+    model = _Model(*in_both, *in_one, *in_none, *in_none, *in_none, *in_none)
+    first, second = _run([_item(n, rows) for n in ("one", "two")], model, face="largest")
+    counts = {"frames_with_several_faces": 3, "frames_where_another_face_scored_higher": 2}
+    assert first["notes"] == [{"backend": "sface", "counts": counts}]
+    assert second["notes"] == [{"backend": "sface", "counts": {"frames_with_several_faces": 3}}]
+    faces, _ = _outputs(first)
+    scores = [round(s, 2) for s in _column(faces, "face_score") if s == s]  # noqa: PLR0124 - not a missing one
+    assert scores == [0.76] * 5
+    assert "notes" not in _run([_item("one", rows)], _Model(*in_both, *in_one, *in_none))[0]
 
 
 @logic

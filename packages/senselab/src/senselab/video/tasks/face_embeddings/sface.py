@@ -42,6 +42,8 @@ COLUMNS = {
 OUTPUTS = ("faces", "embeddings")
 NO_FACE, TOO_SMALL, INVALID = "no-face", "too-small", "invalid-vector"
 """Why a row has no embedding."""
+OUTSCORED = "frames_where_another_face_scored_higher"
+"""The name of the note's count: the frames in which, in some tile, the largest face had a lower score than another."""
 _INIT_KEYS = frozenset({"stub", "model", "companions", "device", "dtype", "array_dir"})
 
 
@@ -247,10 +249,15 @@ class _Found:
         self._vectors = array("f")
         self._missing: list[str | None] = []
         self.rows = Rows()
+        self.outscored: set[int] = set()
+        """The times of the frames in which the one face taken of a tile had a lower score than one left out."""
 
-    def visit(self, _: Sample, pixels: numpy.ndarray) -> None:
+    def visit(self, sample: Sample, pixels: numpy.ndarray) -> None:
         """Find and embed the faces of one tile in one frame."""
-        rows, faces = rows_of(find(self._model, pixels, self._settings), pixels.shape, self._face)
+        every = find(self._model, pixels, self._settings)
+        rows, faces = rows_of(every, pixels.shape, self._face)
+        if every and max(f.score for f in every) > max(f.score for f in faces):
+            self.outscored.add(sample.start_ns)
         self.rows.add(*rows)
         if not faces:
             self._add(None, NO_FACE)
@@ -271,20 +278,26 @@ class _Found:
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Return the wire forms of `faces` and `embeddings` under `"outputs"` per item, or its typed fault.
 
-    With `params["face"]` `LARGEST`, an item with several faces in a tile has the note `several`.
+    With `params["face"]` `LARGEST`, an item with several faces in a tile has the note `several`, which also
+    counts `OUTSCORED` when there is such a frame.
     """
     settings = params["backend_params"]["settings"]
     sampling = Sampling(params["fps"], settings["max_fps"], settings["tile_width"])
+
+    outscored: dict[str, int] = {}
 
     def measure(item: dict[str, Any]) -> dict[str, Any]:
         video = item["inputs"]["video"]
         found = _Found(state.model, settings, params["face"])
         analyzed = each(state.frames, video, item["inputs"]["tiles"], sampling, found.visit)
+        outscored[item["id"]] = len(found.outscored)
         faces = analyzed.wire(COLUMNS, found.rows, video["anchor"]["clock_id"])
         return {"faces": faces, "embeddings": found.embeddings(state.space)}
 
     results = per_item(items, injected(params), measure, OUTPUTS)
-    for result in results:
+    for item, result in zip(items, results, strict=True):
         if params["face"] == LARGEST and "outputs" in result and (note := several(BACKEND, result["outputs"]["faces"])):
+            if frames := outscored.get(item["id"]):
+                note[0]["counts"][OUTSCORED] = frames
             result["notes"] = note
     return results
