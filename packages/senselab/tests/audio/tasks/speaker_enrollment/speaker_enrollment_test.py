@@ -30,7 +30,7 @@ MEMBERS = Path(__file__).resolve().parents[3] / "consolidation" / "members.yaml"
 SPACE = "speechbrain/spkrec-ecapa-voxceleb@" + "a" * 40
 OTHER_SPACE = "speechbrain/other@" + "b" * 40
 DIM = 64
-SLOW = settings(max_examples=60, deadline=None)
+SLOW = settings(max_examples=60)
 
 
 def _speakers(count: int, per_speaker: int, noise: float = 0.5, seed: int = 0) -> list[list[numpy.ndarray]]:

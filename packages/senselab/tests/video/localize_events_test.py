@@ -582,7 +582,7 @@ def test_a_60000_1001_clip_is_halved_at_an_instant() -> None:
 
 
 @logic
-@settings(max_examples=150, deadline=None)
+@settings(max_examples=150)
 @given(
     rate=st.sampled_from([Fraction(24000, 1001), Fraction(25), Fraction(30000, 1001), Fraction(60000, 1001)]),
     tick=st.sampled_from([Fraction(1), Fraction(NS, 90_000), Fraction(MS), Fraction(NS, 600)]),

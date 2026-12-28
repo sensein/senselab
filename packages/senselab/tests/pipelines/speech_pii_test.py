@@ -165,7 +165,7 @@ def test_words_are_placed_by_alignment_of_the_asr_segments_before_redaction() ->
     aligner = speech_pii.packaged_settings()["align_model"]
     assert str(nodes["align"].model) == f"{aligner}@{CATALOGUE.entry(aligner).revision}"
     redact = nodes["redact"]
-    assert redact.params == {"pad_s": 0.0, "fill": "silence", "bleep_hz": None}
+    assert redact.params == {"pad_s": 0.0, "fill": "silence", "bleep_hz": None, "expand_to_neighbors": False}
 
 
 @pytest.mark.logic
@@ -179,7 +179,12 @@ def test_a_run_config_names_the_models_the_language_the_family_and_the_mask() ->
     )
     assert nodes["asr"].params["language"] == "en" and nodes["align"].params["language"] == "en"
     assert nodes["pii"].params["family"] == "story-recall"
-    assert nodes["redact"].params == {"pad_s": 0.25, "fill": "bleep", "bleep_hz": 1000.0}
+    assert nodes["redact"].params == {
+        "pad_s": 0.25,
+        "fill": "bleep",
+        "bleep_hz": 1000.0,
+        "expand_to_neighbors": False,
+    }
     assert str(nodes["asr"].model) == f"{default.id}@{default.revision}"
 
 

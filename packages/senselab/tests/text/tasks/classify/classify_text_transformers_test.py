@@ -111,7 +111,7 @@ def test_truncate_scores_the_first_window_and_its_span_says_what_was_read() -> N
 
 
 @pytest.mark.logic
-@settings(max_examples=40, deadline=None)
+@settings(max_examples=40)
 @given(count=st.integers(1, 40), overlap=st.integers(0, BODY_TOKENS - 1))
 def test_windows_cover_every_word_and_fit_the_model(count: int, overlap: int) -> None:
     """For any length and overlap, windows start at 0, end at the text's end, leave no word out and fit the model."""

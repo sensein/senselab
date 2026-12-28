@@ -95,6 +95,7 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.labels.tasks.floor_transfers",
     "senselab.labels.tasks.overlaps",
     "senselab.labels.tasks.entrainment",
+    "senselab.labels.tasks.check_rules",
     "senselab.audio.tasks.speaker_enrollment.centroid",
     "senselab.audio.tasks.speaker_similarity.similarity",
     "senselab.audio.tasks.embedding_centring.mean",

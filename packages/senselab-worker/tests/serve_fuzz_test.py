@@ -285,7 +285,7 @@ def _serve_in_process(behaviour: Behaviour, array_dir: Path) -> tuple[int, list[
 
 
 @pytest.mark.contract
-@settings(max_examples=300, deadline=None, suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large])
+@settings(max_examples=300, suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large])
 @given(behaviour=handle_behaviours())
 def test_serve_is_total_fuzz(behaviour: Behaviour) -> None:
     """Every item gets exactly one valid result line, in order, then `done`; the worker keeps serving."""

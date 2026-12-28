@@ -1,7 +1,8 @@
 name: 2x-build
 
-# Builds the three wheels and sdists, checks them (scripts/release_gate.py), installs the wheels in a clean environment
-# outside the checkout and runs them there. The files are kept as an artifact named by their commit; nothing is published.
+# Builds the three wheels and sdists, checks them (scripts/release_gate.py) and keeps them as an artifact named by their
+# commit; then installs the kept wheels in a clean environment outside the checkout and runs them. Nothing is published
+# here. 2x-publish.yaml calls it with `pypi`, for a version PyPI accepts, and uploads the artifact.
 on:
   pull_request:
     branches: [2.x, 2x/**]
@@ -17,12 +18,20 @@ on:
   push:
     tags: [v2.*]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      pypi:
+        type: boolean
+        default: false
+    outputs:
+      artifact-id:
+        value: ${{ jobs.build.outputs.artifact-id }}
 
 permissions:
   contents: read
 
 concurrency:
-  group: 2x-build-${{ github.ref }}
+  group: 2x-build-${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -32,18 +41,53 @@ jobs:
   build:
     timeout-minutes: 20
     runs-on: ubuntu-latest
+    outputs:
+      artifact-id: ${{ steps.kept.outputs.artifact-id }}
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5.1.0
+      with:
+        fetch-depth: 0   # hatch_version.py derives the version from tags
+    - name: Install uv
+      uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86   # v5.4.2
+      with:
+        version: 0.13.9
+        enable-cache: false
+    - name: Build the wheels and sdists and check what they hold
+      env: &version
+        TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        PYPI: ${{ inputs.pypi && '--pypi' || '' }}
+      run: uv run --no-project --python 3.13 --with packaging==26.3 python scripts/release_gate.py dist --build --skip-installs --dev $PYPI ${TAG:+--tag "$TAG"}
+    - name: The commit that was built
+      id: built
+      run: echo "commit=$(git rev-parse --short=10 HEAD)" >> "$GITHUB_OUTPUT"
+    - name: Keep the wheels and sdists
+      id: kept
+      uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4   # v5.0.0
+      with:
+        name: senselab-dist-${{ steps.built.outputs.commit }}
+        path: dist/
+        if-no-files-found: error
+
+  # Runs the kept files with the newest dependencies of the day, in a job that cannot change them.
+  installed:
+    needs: build
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v5
       with:
-        fetch-depth: 0   # hatch_version.py derives the version from tags
+        fetch-depth: 0   # the gate derives the version from the history
     - name: Install uv
       uses: astral-sh/setup-uv@v5
       with:
         version: 0.13.9
-    - name: Build and check the wheels and sdists
-      env:
-        TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
-      run: uv run --no-project --python 3.13 --with packaging python scripts/release_gate.py dist --build --dev ${TAG:+--tag "$TAG"}
+    - uses: actions/download-artifact@v6
+      with:
+        artifact-ids: ${{ needs.build.outputs.artifact-id }}
+        path: dist
+    - name: Check the kept files, and that each distribution installs
+      env: *version
+      run: uv run --no-project --python 3.13 --with packaging python scripts/release_gate.py dist --dev $PYPI ${TAG:+--tag "$TAG"}
     - name: Install the wheels in a clean environment and run them
       run: |
         cd "$RUNNER_TEMP"   # in the checkout, uv applies the constraints of pyproject.toml
@@ -51,12 +95,3 @@ jobs:
         uv venv --python 3.13 installed
         uv pip install --python installed "$dist"/senselab-*.whl "$dist"/senselab_core-*.whl "$dist"/senselab_worker-*.whl
         installed/bin/python -I "$GITHUB_WORKSPACE/scripts/check_installed.py"
-    - name: The commit that was built
-      id: built
-      run: echo "commit=$(git rev-parse --short=10 HEAD)" >> "$GITHUB_OUTPUT"
-    - name: Keep the wheels and sdists
-      uses: actions/upload-artifact@v5
-      with:
-        name: senselab-dist-${{ steps.built.outputs.commit }}
-        path: dist/
-        if-no-files-found: error

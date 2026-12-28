@@ -123,7 +123,7 @@ def _collapsed(path: Sequence[int]) -> list[int]:
 
 
 @pytest.mark.logic
-@settings(max_examples=60, deadline=None)
+@settings(max_examples=60)
 @given(
     st.integers(0, 2**32 - 1),
     st.integers(1, 6),
@@ -180,7 +180,7 @@ def test_decode_of_all_blanks_or_a_lone_delimiter_is_no_word() -> None:
 
 
 @pytest.mark.logic
-@settings(max_examples=60, deadline=None)
+@settings(max_examples=60)
 @given(
     st.lists(st.lists(st.integers(2, 4), min_size=1, max_size=4), min_size=1, max_size=4),
     st.lists(st.integers(1, 3), min_size=30, max_size=30),
@@ -205,7 +205,7 @@ def test_decode_recovers_the_words_that_were_encoded(plan: list[list[int]], runs
 
 
 @pytest.mark.logic
-@settings(max_examples=60, deadline=None)
+@settings(max_examples=60)
 @given(st.lists(st.integers(2, 4), min_size=1, max_size=6), st.lists(st.integers(0, 3), min_size=14, max_size=14))
 def test_alignment_recovers_the_frames_a_peaked_emission_holds(tokens: list[int], gaps: list[int]) -> None:
     """Each token held for one frame after `gaps` blanks is placed at exactly that frame, in order."""

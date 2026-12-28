@@ -30,7 +30,7 @@ GOLDEN = json.loads((HERE / "data" / "envelope_1x.json").read_text())
 RATE = 1000.0
 HALF = 5
 """Half of the 11-sample window of `smooth_s=0.01` at 1 kHz: the edge samples 1.x padded with zeros."""
-SLOW = settings(max_examples=25, deadline=None)
+SLOW = settings(max_examples=25)
 
 
 def _golden(key: str, shape: tuple[int, ...]) -> numpy.ndarray:

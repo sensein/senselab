@@ -254,7 +254,7 @@ MENU = [
 
 
 @pytest.mark.contract
-@settings(max_examples=60, deadline=None)
+@settings(max_examples=60)
 @given(chosen=st.lists(st.sampled_from(MENU), unique=True, max_size=len(MENU)))
 def test_a_tree_of_any_names_partitions_into_records_and_ignored(chosen: list[str]) -> None:
     """Whatever mix of well-formed and hostile names a tree holds, records and ignored paths partition its files."""
