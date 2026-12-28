@@ -133,9 +133,15 @@ class DetectionReport:
         recordings: Recordings scored: those in `truth`, `predictions` or `durations`.
         groups: Groups the recordings are from, None when none were given.
         largest_group: Recordings of the group with the most, None when none were given.
+        only_in_truth: Recordings of `truth` that `predictions` lacks: their true events count as missed.
+        only_in_predictions: Recordings of `predictions` that `truth` lacks: their detections count as wrong.
         labels: The labels of the true events and the detections.
         true_events: How many true events there are.
         detections: How many detections there are.
+        true_instants: True events without duration, which no detection matches by overlap.
+        detected_instants: Detections without duration, which match no event by overlap.
+        tolerance_ns: How far apart the middles of a match may be, the least and the most over the recordings with true
+            events; None without any.
         metrics: Each score by name, where a match needs the same label.
         any_label: The same scores where a match may have another label.
         matches: The matches behind the interval and the event scores, by `interval`, `event`, `interval_any_label` and
@@ -152,9 +158,14 @@ class DetectionReport:
     recordings: int
     groups: int | None
     largest_group: int | None
+    only_in_truth: int
+    only_in_predictions: int
     labels: tuple[str, ...]
     true_events: int
     detections: int
+    true_instants: int
+    detected_instants: int
+    tolerance_ns: tuple[int, int] | None
     metrics: Mapping[str, DetectionScore]
     any_label: Mapping[str, DetectionScore]
     matches: Mapping[str, int]
@@ -247,19 +258,28 @@ def _notes(report: DetectionReport) -> Iterator[str]:
             f"their number, labels, and lengths alone give. The mean of {_count(given['shuffle_draws'], 'draw')} (seed "
             f"{given['seed']})."
         )
-        yield "whole recording: what marking everything gets: every label from start to end of every recording."
+        yield (
+            "whole recording: what marking everything gets: every label with a true event from start to end of every "
+            "recording."
+        )
     elif report.true_events:
         yield "Without durations= for every recording there is no score for shuffled detections or whole recordings."
-    tolerance = given["tolerance_ns"]
-    yield (
-        "The event scores match events whose middles are at most "
-        + (
-            f"{_count(DETECTION['event_tolerance_frames'], 'time step')} of the true events"
-            if tolerance is None
-            else f"{tolerance / 1e9:g} s"
+    if report.tolerance_ns is not None:
+        apart = " to ".join(f"{ns / 1e9:g}" for ns in sorted(set(report.tolerance_ns)))
+        yield (
+            f"The event scores match events whose middles are at most {apart} s apart, the interval scores events with "
+            f"an overlap of at least {given['iou']}."
         )
-        + f" apart, the interval scores events with an overlap of at least {given['iou']}."
-    )
+    if report.true_instants or report.detected_instants:
+        yield (
+            f"{report.true_instants} of {_count(report.true_events, 'true event')} and {report.detected_instants} of "
+            f"{_count(report.detections, 'detection')} have no duration: they match nothing by overlap, so they count "
+            "as missed or wrong in map and the interval scores. The event scores can match them."
+        )
+    if report.only_in_truth:
+        yield f"{_only(report.only_in_truth)} only in truth=: the true events there count as missed."
+    if report.only_in_predictions:
+        yield f"{_only(report.only_in_predictions)} only in predictions=: the detections there count as wrong."
     absent = sum(values[0] is None for values in report.ap.values()) if report.true_events else 0
     if absent and report.metrics["map"].value is not None:
         yield f"No true events of {absent} of {_count(len(report.labels), 'label')}: left out of map."
@@ -270,6 +290,10 @@ def _notes(report: DetectionReport) -> Iterator[str]:
             f"No confidence intervals: the largest group has {report.largest_group} recordings, which are not "
             "independent, so a value is less certain than the number of recordings suggests."
         )
+
+
+def _only(recordings: int) -> str:
+    return f"{_count(recordings, 'recording')} {'is' if recordings == 1 else 'are'}"
 
 
 class _Events(NamedTuple):
@@ -305,7 +329,8 @@ def detection_report(
     the highest, takes the true event of its recording and label it overlaps most, if none has taken it. The average
     precision of a label is the area under the interpolated precision-recall curve, and `map` the mean over the labels
     with a true event and over `settings.thresholds` (the ActivityNet and OpenTAD convention). Detections of equal
-    score count as one step of the curve, so neither their order nor the names of the recordings matter.
+    score count as one step of the curve, so neither their order nor the names of the recordings matter;
+    `metrics.interval_detection` ranks them in the order given, so its `ap` of one recording can differ.
 
     A recording's detections are an `Intervals` with a value column `score`, as `labels.membership` writes. The outputs
     of a run go in as they are: `detection_report(results.outputs("labels"), truth)`. The segments of
@@ -344,7 +369,8 @@ def detection_report(
     ```
 
     Args:
-        predictions: The detected events of each recording, by its id. One without detections may be left out.
+        predictions: The detected events of each recording, by its id. One left out counts as without detections, and
+            so its true events as missed; the report counts such recordings.
         truth: The true events of each recording. One left out counts as without events, and so its detections as wrong.
         durations: The length of each recording in ns, for the two predictions beside each score. A recording only
             here has neither true events nor detections, and counts in `presence`.
@@ -353,19 +379,17 @@ def detection_report(
 
     Raises:
         TypeError: a value is not an `Intervals`, such as the fault of a recording that failed.
-        ValueError: there is no recording; a recording has no group; a duration is not a whole number of ns above 0, or
-            a true event starts after it; a label is `__any__`; or some detections have a score and others have none.
+        ValueError: there is no recording; `predictions` and `truth` share none; a recording has no group; a duration
+            is not a whole number of ns above 0, or a true event starts after it; a label is `__any__`; or some
+            detections have a score and others have none.
     """
     settings = settings or DetectionSettings()
-    recordings = sorted({*predictions, *truth, *(durations or ())})
-    if not recordings:
-        raise ValueError("give at least one recording in truth=, predictions= or durations=")
-    found, true = _read("predictions", predictions, recordings), _read("truth", truth, recordings)
-    _check_scores(found)
-    _check_durations(durations or {}, true)
+    found, true = _sides(predictions, truth, durations or {})
+    recordings = list(true)
     labels = _labels(found, true)
     people = _group_sizes(groups, recordings)
     known = _Truth(true, _tolerances(truth, recordings, settings), (*settings.thresholds, settings.iou))
+    apart = [known.tolerance[name] for name, events in true.items() if len(events.start)]
     blind = _blind(found, true, durations or {}, settings)
     metrics, own = _beside(known, found, blind, labels)
     any_label, pooled = _beside(known, found, blind, (None,))
@@ -373,9 +397,14 @@ def detection_report(
         recordings=len(recordings),
         groups=len(people) or None,
         largest_group=max(people.values(), default=None),
+        only_in_truth=len(set(truth) - set(predictions)),
+        only_in_predictions=len(set(predictions) - set(truth)),
         labels=labels,
         true_events=own.true,
         detections=own.found,
+        true_instants=_instants(true),
+        detected_instants=_instants(found),
+        tolerance_ns=(min(apart), max(apart)) if apart else None,
         metrics=FrozenMapping(metrics),
         any_label=FrozenMapping(any_label),
         matches=FrozenMapping(own.matches() | pooled.matches("_any_label")),
@@ -388,6 +417,21 @@ def detection_report(
     )
 
 
+def _sides(
+    predictions: Mapping[str, Intervals], truth: Mapping[str, Intervals], durations: Mapping[str, int]
+) -> tuple[Recordings, Recordings]:
+    """Return the detections and the true events of every recording by name, refusing what cannot be scored."""
+    recordings = sorted({*predictions, *truth, *durations})
+    if not recordings:
+        raise ValueError("give at least one recording in truth=, predictions= or durations=")
+    found, true = _read("predictions", predictions, recordings), _read("truth", truth, recordings)
+    if predictions and truth and not set(predictions) & set(truth):
+        raise ValueError(f"no recording is in both: {min(predictions)!r} in predictions= and {min(truth)!r} in truth=")
+    _check_scores(found)
+    _check_durations(durations, true)
+    return found, true
+
+
 def _read(what: str, given: Mapping[str, Intervals], recordings: Sequence[str]) -> Recordings:
     """Return the events of each of `recordings`, by score, then time and label; none for one `given` leaves out."""
     if not isinstance(given, Mapping):
@@ -395,7 +439,10 @@ def _read(what: str, given: Mapping[str, Intervals], recordings: Sequence[str]) 
     other = {name: type(value).__name__ for name, value in given.items() if not isinstance(value, Intervals)}
     if other:
         name, kind = next(iter(other.items()))
-        raise TypeError(f"{len(other)} values of {what}= are not Intervals, such as {name!r}, a {kind}: leave them out")
+        raise TypeError(
+            f"{len(other)} values of {what}= are not Intervals, such as {name!r}, a {kind}; without a recording in "
+            "predictions= its true events count as missed, so leave it out of both"
+        )
     none = numpy.zeros(0, dtype=numpy.int64)
     found = dict.fromkeys(recordings, _Events(none, none, none.astype(str), none.astype(float)))
     for name, value in given.items():
@@ -421,6 +468,11 @@ def _check_durations(durations: Mapping[str, int], true: Recordings) -> None:
     late = sum(bool((true[name].start > value).any()) for name, value in durations.items())
     if late:
         raise ValueError(f"{late} recordings have a true event that starts after their duration; durations are in ns")
+
+
+def _instants(side: Recordings) -> int:
+    """Return how many events have no duration."""
+    return sum(int((events.start == events.end).sum()) for events in side.values())
 
 
 def _labels(found: Recordings, true: Recordings) -> tuple[str, ...]:
@@ -501,11 +553,15 @@ def _middles(events: _Events) -> numpy.ndarray:
 
 def _tally(truth: _Truth, found: Recordings, labels: Sequence[str | None]) -> _Tally:
     """Match `found` with the true events, each of `labels` by itself; None matches every label with every other."""
+    having: dict[str | None, list[str]] = {None: list(truth.events)}
+    for recording, events in truth.events.items():
+        for name in {*events.label.tolist(), *found[recording].label.tolist()}:
+            having.setdefault(name, []).append(recording)
     ap, total = [], Counter[str]()
     for label in labels:
-        hits, scores, true = [], [], 0
-        for recording, events in truth.events.items():
-            ref, hyp = events.of(label), found[recording].of(label)
+        hits, scores, true = [numpy.zeros((len(truth.overlaps), 0), dtype=bool)], [numpy.zeros(0)], 0
+        for recording in having.get(label, ()):
+            ref, hyp = truth.events[recording].of(label), found[recording].of(label)
             true += len(ref.start)
             hits.append(matches(ref.start, ref.end, hyp.start, hyp.end, truth.overlaps) >= 0)
             scores.append(hyp.score)

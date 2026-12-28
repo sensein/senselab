@@ -7,9 +7,9 @@ from typing import Any
 
 import numpy
 import pytest
-from hypothesis import given, settings
+from hypothesis import assume, given, settings
 from hypothesis import strategies as st
-from senselab.evaluation import DetectionSettings, detection_report
+from senselab.evaluation import DetectionSettings, detection, detection_report
 from senselab.labels.tasks.membership import top_labels
 from senselab.metrics.tasks.interval_detection import matches
 from senselab.signal.tasks.merge_windows import merge
@@ -173,6 +173,7 @@ def test_no_order_matters_and_what_is_undefined_says_why(
     truth: dict[str, Any], found: dict[str, Any], timed: bool, scored: bool
 ) -> None:
     """Reversed rows give an equal report, a None has a reason and a value none, and the report is plain JSON."""
+    assume(not found or set(found) & set(truth))
 
     def side(rows: dict[str, Any], step: int, scored: bool) -> dict[str, Intervals]:
         return {
@@ -250,6 +251,7 @@ def test_the_segments_of_localize_events_go_in_without_scores() -> None:
     ("found", "truth", "more", "said"),
     [
         ({}, {}, {}, "at least one recording"),
+        ({"a.wav": TRUTH["a"]}, TRUTH, {}, "'a.wav' in predictions= and 'a' in truth="),
         ([], TRUTH, {}, "predictions= is a list"),
         ({"a": None}, TRUTH, {}, "'a', a NoneType"),
         (
@@ -276,6 +278,56 @@ def test_settings_outside_their_range_are_refused(bad: dict[str, Any]) -> None:
     """Thresholds increase and lie in (0, 1]."""
     with pytest.raises(ValueError):
         DetectionSettings(**bad)
+
+
+def test_a_recording_that_only_one_side_has_is_counted_and_noted() -> None:
+    """A recording left out of the detections counts as missed, and one without truth as wrong: the report says both."""
+    truth = {name: intervals(("x", 0, 10)) for name in "abc"}
+    report = detection_report({"a": truth["a"], "b": truth["b"], "z": truth["a"]}, truth)
+    assert (report.only_in_truth, report.only_in_predictions) == (1, 1)
+    assert report.metrics["interval_recall@0.5"].value == pytest.approx(2 / 3)
+    assert any(note.startswith("1 recording is only in truth=") for note in report.notes)
+    assert any(note.startswith("1 recording is only in predictions=") for note in report.notes)
+    both = detection_report(truth, truth)
+    assert (both.only_in_truth, both.only_in_predictions) == (0, 0)
+    assert not any("only in" in note for note in both.notes)
+
+
+def test_events_without_duration_are_counted_and_noted() -> None:
+    """They match by their middles and never by overlap."""
+    truth = {"a": intervals(("x", 5, 5), ("x", 10, 20))}
+    report = detection_report(truth, truth)
+    assert (report.true_instants, report.detected_instants) == (1, 1)
+    assert (report.matches["interval"], report.matches["event"]) == (1, 2)
+    assert any("1 of 2 true events and 1 of 2 detections have no duration" in note for note in report.notes)
+    assert not any("no duration" in note for note in detection_report(TRUTH, TRUTH).notes)
+
+
+def test_the_tolerance_is_told_in_seconds() -> None:
+    """One value, or the range over the recordings with true events, whose time steps can differ."""
+    second = intervals(("x", 0, 10))
+    fine = second.model_copy(update={"time_step_ns": S // 1000})
+    for truth, tolerance, said in (
+        ({"a": fine}, None, "at most 0.001 s apart"),
+        ({"a": fine, "b": second}, None, "at most 0.001 to 1 s apart"),
+        ({"a": fine, "b": second}, S // 2, "at most 0.5 s apart"),
+    ):
+        report = detection_report(truth, truth, settings=DetectionSettings(tolerance_ns=tolerance))
+        assert any(said in note for note in report.notes), report.notes
+
+
+def test_a_label_is_looked_for_only_in_the_recordings_that_have_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Twenty recordings with a label each: one match each for that label, and one each for any label."""
+    calls: list[int] = []
+
+    def counted(*args: Any) -> numpy.ndarray:  # noqa: ANN401
+        calls.append(1)
+        return matches(*args)
+
+    monkeypatch.setattr(detection, "matches", counted)
+    truth = {f"r{i}": intervals((f"label{i}", 0, 10)) for i in range(20)}
+    detection_report(truth, truth)
+    assert len(calls) == 3 * len(truth)
 
 
 def test_groups_are_counted() -> None:
@@ -342,9 +394,9 @@ Undefined
 Notes
 - shuffled: what the same detections get at random places in their recordings, with random scores: what their number,
   labels, and lengths alone give. The mean of 10 draws (seed 0).
-- whole recording: what marking everything gets: every label from start to end of every recording.
-- The event scores match events whose middles are at most 1 time step of the true events apart, the interval scores
-  events with an overlap of at least 0.5.
+- whole recording: what marking everything gets: every label with a true event from start to end of every recording.
+- The event scores match events whose middles are at most 1 s apart, the interval scores events with an overlap of at
+  least 0.5.
 - No confidence intervals: recordings of one person are not independent. groups= counts the people.
 """
 
