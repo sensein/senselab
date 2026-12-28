@@ -39,7 +39,7 @@ from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.gpus import IDLE_GPU, hide_host_gpus
 from senselab_core.testing.processes import group_gone
 from senselab_core.testing.workers import RealWorkers
-from senselab_worker.faults import ContentFault, FaultClass
+from senselab_worker.faults import ContentFault, FaultClass, InfrastructureFault
 from senselab_worker.precision import PrecisionMismatch
 
 LOCK_RECORDS = packaged_lock_records("senselab")
@@ -257,7 +257,7 @@ def test_call_fails_the_item_when_the_answer_is_not_spans(
 class _Reply:
     """A server reply holding one choice, as `ServerModel.answer` reads it."""
 
-    def __init__(self, content: str, finish_reason: str) -> None:
+    def __init__(self, content: str, finish_reason: str | None) -> None:
         self.body = {"choices": [{"message": {"content": content}, "finish_reason": finish_reason}]}
 
 
@@ -304,6 +304,16 @@ def test_a_cut_off_answer_faults_its_item_and_not_its_batch_mate() -> None:
     assert "cut off" in str(results[0]["error"]) and str(engine.MAX_NEW_TOKENS) in str(results[0]["error"])
     out = from_wire_form(results[1]["outputs"]["spans"])
     assert isinstance(out, TextSpans) and out.label.tolist() == ["CONTACT"]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("reason", ["abort", None])
+def test_an_answer_the_server_gave_up_is_not_accepted(reason: str | None) -> None:
+    """A complete span object that did not end by itself is the server's fault, not an answer."""
+    [result] = worker.handle(
+        engine.State(worker.ServerModel(_Server([_Reply(ANSWER, reason)]))), [_pii_item("a", TEXT)], _PII_PARAMS
+    )
+    assert isinstance(result["error"], InfrastructureFault) and repr(reason) in str(result["error"])
 
 
 @pytest.mark.logic

@@ -144,7 +144,7 @@
         "senselab.text.tasks.pii_spans.profile": "c84fdf0482d7930b30cd311c0baad8b4c4c96c1723960214a5f7d2ab505b4d89",
         "senselab.text.tasks.pii_spans.transformers": "14c29d9d1caebfbea4f8ba8f29f1aff7bc23058245d1d7ae5cbe6aad2090b7e6",
         "senselab.text.tasks.pii_spans.transformers_backend": "392b6e36bc08cbd6c59c293f9a1906572db6d48e8e5c014d9713d4680e86b197",
-        "senselab.text.tasks.pii_spans.vllm": "43816e153a1f02368721dce2ee47caf161704ea933f4b7d876435a25c50c0645",
+        "senselab.text.tasks.pii_spans.vllm": "8d35fbb162b30a143019b19a18ea680d7c353c19119a4089dd1e38bbc6e9fb89",
         "senselab.text.tasks.pii_spans.vllm_backend": "f7247cc374a5f58aed9648db067cde140341694c1d9d28677fc95c9e03a6200e",
         "senselab.text.tasks.valence": "6622dd14f78fb7471c256e784c9362a0a4c51b3c736a82a88da510577b3e7a70",
         "senselab.transformers_classifier": "c3e16af2ae267f49717da44d1b7968a823bf8da1656b1cd8f2a88f878affd93c",

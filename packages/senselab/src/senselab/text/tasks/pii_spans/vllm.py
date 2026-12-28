@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from senselab_worker.faults import ContentFault
+from senselab_worker.faults import ContentFault, InfrastructureFault
 from senselab_worker.precision import check_quantized, quantized_config
 
 from senselab.item_faults import init_model
@@ -30,7 +30,7 @@ class ServerModel:
         self.server = server
 
     def generate(self, prompt: str) -> str:
-        """Return the server's answer to `prompt`.
+        """Return the server's answer to `prompt`; raises as `answer`.
 
         Raises:
             ContentFault: the answer was cut off at `MAX_NEW_TOKENS`.
@@ -45,13 +45,17 @@ class ServerModel:
 
         Raises:
             ValueError: if the reply has no completion text.
+            InfrastructureFault: if the server ended the answer for another reason, such as its own shutdown.
         """
         reply = self.server.chat([{"role": "user", "content": prompt}], sampling=SAMPLING)
         try:
             choice = reply.body["choices"][0]
-            return str(choice["message"]["content"]), choice.get("finish_reason") == "length"
+            text, reason = str(choice["message"]["content"]), choice.get("finish_reason")
         except (KeyError, IndexError, TypeError) as exc:
             raise ValueError(f"the server's reply holds no completion ({type(exc).__name__})") from exc
+        if reason not in ("stop", "length"):
+            raise InfrastructureFault(f"the server ended an answer with {reason!r}")
+        return text, reason == "length"
 
 
 def load(init: Mapping[str, Any]) -> State:
