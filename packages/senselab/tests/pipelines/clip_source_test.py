@@ -1,4 +1,4 @@
-"""A clip cut again names the file it is of, also when a clip of equal frames from another file was cut before."""
+"""A clip names its own file and has its sound, also when a clip of equal frames from another file was read before."""
 
 from collections.abc import Iterator
 from pathlib import Path
@@ -23,7 +23,8 @@ from senselab_core.testing.workers import mit_lock_records
 import senselab as sl
 
 pytestmark = pytest.mark.contract
-HOST = {"env": Env.host(), "worker": "stub_crop_fixture", "worker_sources": {}}
+STUBS = {("signal.crop", "pyav"): "stub_crop_fixture", ("multimodal.demux", "pyav"): "stub_demux_fixture"}
+"""The worker that stands in for each backend, in this process."""
 EQUAL_NS = 400_000_000
 """The end of the span the two videos have equal frames in."""
 
@@ -36,10 +37,13 @@ def stub_frames(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Non
     for task in REGISTRY.tasks():
         registry.add_task(task)
         for backend in REGISTRY.backends(task.name):
-            stood = (task.name, backend.name) == ("signal.crop", "pyav")
-            registry.add_backend(type(backend)(**{**dict(backend), **HOST}) if stood else backend)
+            worker = STUBS.get((task.name, backend.name))
+            hosted: dict[str, object] = {"env": Env.host(), "worker": worker, "worker_sources": {}}
+            registry.add_backend(type(backend)(**{**dict(backend), **hosted}) if worker else backend)
     previous = use_packaged(Packaged(CATALOGUE, _this_interpreter, registry, mit_lock_records))
-    profile = ExecutionProfile.load("laptop", {"devices": ["cpu"], "stack_preferences": {"signal.crop": ["pyav"]}})
+    profile = ExecutionProfile.load(
+        "laptop", {"devices": ["cpu"], "stack_preferences": {t: ["pyav"] for t, _ in STUBS}}
+    )
     try:
         with sl.use(execution=profile, store=tmp_path / "store"):
             yield
@@ -74,6 +78,25 @@ def test_a_clip_cut_again_is_of_its_own_file(given: list[Video]) -> None:
     assert [(c.source, c.stamp.content) for c, _ in again] == [(v.source, v.stamp.content) for v in given]
     assert [reused for _, reused in again] == [False, False]
     assert [_cut(clip) for clip in pair] == [(clip, True) for clip, _ in again]
+
+
+def _sound(video: Video) -> tuple[numpy.ndarray, bool]:
+    """Return the samples of `video`'s sound and whether they came from the store."""
+    result = sl.multimodal.demux(video)
+    audio = result.outputs["audio"]
+    assert isinstance(audio, Audio)
+    return audio.read(), bool(result.reused)
+
+
+def test_the_sound_of_a_clip_is_that_of_its_own_file(given: list[Video]) -> None:
+    """The two clips have equal pictures; the sound of the second is not the stored one of the first."""
+    whole = [_sound(video)[0] for video in given]
+    heard = [_sound(_cut(video)[0]) for video in given]
+    assert [reused for _, reused in heard] == [False, False]
+    for (part, _), sound in zip(heard, whole, strict=True):
+        assert numpy.array_equal(part, sound[:, : part.shape[1]]) and part.size
+    assert not numpy.array_equal(heard[0][0][:, :100], heard[1][0][:, :100])
+    assert [_sound(_cut(video)[0])[1] for video in given] == [True, True]
 
 
 def test_a_clip_cut_again_in_a_graph_is_computed_for_each_file(given: list[Video]) -> None:

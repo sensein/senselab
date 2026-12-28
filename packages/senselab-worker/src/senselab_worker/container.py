@@ -5,8 +5,11 @@ start, so a caller can hand over a file whose reads it checks.
 """
 
 import importlib
+import itertools
+import re
 import struct
-from collections.abc import Iterator, Mapping
+import sys
+from collections.abc import Callable, Iterator, Mapping
 from fractions import Fraction
 from typing import Any, BinaryIO, NamedTuple
 
@@ -19,7 +22,10 @@ __all__ = [
     "Decoded",
     "MissingDecoder",
     "NotAContainer",
+    "SEEKABLE",
+    "SEEKABLE_FORMATS",
     "UnreadableContainer",
+    "Window",
     "decodable",
     "decode_audio",
     "jitter_ns",
@@ -262,38 +268,100 @@ def _frames(opened: Any, index: int) -> Iterator[Any]:  # noqa: ANN401 - an av c
     yield from opened.decode(opened.streams[index])
 
 
-def decode_audio(source: BinaryIO, index: int) -> Decoded:
+Window = Callable[[int | None], tuple[int, int]]
+"""Return the first sample wanted of a stream and the one after the last, given the timestamp of its first frame."""
+SEEKABLE = re.compile(r"pcm_|(?:flac|alac)$")
+"""The codecs whose frames each decode alone, to the same samples after a seek as in a whole decode."""
+SEEKABLE_FORMATS = frozenset({"mov,mp4,m4a,3gp,3g2,mj2", "avi"})
+"""FFmpeg's names of the containers in which a seek lands where the timestamps say: MP4 with its family, and AVI."""
+
+
+def decode_audio(source: BinaryIO, index: int, window: Window | None = None) -> Decoded:
     """Return the samples of the audio stream `index` of the container open on `source`, in its rate and channels.
 
     Integer samples are divided by their full scale, as a sound file's are. A frame's timestamp may differ from the
     samples before it by `jitter_ns`: a sample period plus one tick of the frame's time base. `first_ns` is the first
     frame's timestamp.
 
+    With `window` only the samples it names are kept, equal to those of the whole; there are fewer, or none, past the
+    stream's end. A `SEEKABLE` codec in one of `SEEKABLE_FORMATS`, its timestamps whole samples, is read from a seek
+    to the first of them. Any other is decoded from the stream's start. Nothing after the last is decoded, so no
+    fault there is seen.
+
     Raises:
         NotAContainer: if PyAV cannot open it.
-        ContentFault: if a timestamp jumps or overlaps by more than `jitter_ns`, or the stream holds no samples.
+        ContentFault: if a timestamp jumps or overlaps by more than `jitter_ns`, the stream holds no samples, or after a
+            seek it cannot be read from its start again.
         ModuleNotFoundError: if `av` is not installed.
     """
     av = load_av()
     with open_container(av, source) as opened:
         stream = opened.streams[index]
         rate = float(stream.codec_context.sample_rate)
-        resampler = None
+        frames = _frames(opened, index)
+        head = next(frames, None)
+        if head is None:
+            raise ContentFault(f"audio stream {index} holds no samples")
+        first_ns = ticks_ns(head.pts, head.time_base)
+        low, high = (0, sys.maxsize) if window is None else window(first_ns)
+        held, frames = _reaching(opened, index, head, low) or (0, itertools.chain([head], frames))
+        resampler = av.AudioResampler(format="fltp", layout=head.layout, rate=head.rate)
         parts: list[numpy.ndarray] = []
-        first_ns: int | None = None
-        held = 0
-        for frame in _frames(opened, index):
+        for frame in frames:
             at = ticks_ns(frame.pts, frame.time_base)
             if at is not None:
-                jitter = jitter_ns(rate, frame.time_base)
                 first_ns = at if first_ns is None else first_ns
                 drift = abs(at - first_ns - Fraction(held) * NS_PER_S / Fraction(rate))
-                if drift > jitter:
+                if drift > jitter_ns(rate, frame.time_base):
                     raise ContentFault(f"audio stream {index} has a timestamp jump of {drift} ns after {held} samples")
-            resampler = resampler or av.AudioResampler(format="fltp", layout=frame.layout, rate=frame.rate)
-            for out in resampler.resample(frame):
-                parts.append(out.to_ndarray())
-                held += out.samples
+            if held + frame.samples > low:
+                for out in resampler.resample(frame):
+                    parts.append(out.to_ndarray()[:, max(low - held, 0) : max(high - held, 0)])
+                    held += out.samples
+            else:
+                held += frame.samples
+            if held >= high:
+                break
         if not parts:
-            raise ContentFault(f"audio stream {index} holds no samples")
+            parts = [out.to_ndarray()[:, :0] for out in resampler.resample(head)]
         return Decoded(numpy.concatenate(parts, axis=1).astype(numpy.float32), rate, first_ns)
+
+
+def _reaching(opened: Any, index: int, head: Any, low: int) -> tuple[int, Iterator[Any]] | None:  # noqa: ANN401
+    """Return the frames of stream `index` from the one that holds sample `low` on, and its first sample.
+
+    None when they are to be read on from the stream's first frame, `head`: it reaches `low`, its codec is not
+    `SEEKABLE` or its container none of `SEEKABLE_FORMATS`, or its timestamps do not say which sample a frame starts
+    at. Where a seek finds no such frame, as behind the cut of a file, they are the frames from `head` on.
+
+    Raises:
+        ContentFault: if the stream cannot be read from its start again.
+    """
+    context = opened.streams[index].codec_context
+    exact = opened.format.name in SEEKABLE_FORMATS and SEEKABLE.match(context.name)
+    if low < head.samples or head.pts is None or not exact:
+        return None
+    ticks = 1 / (Fraction(head.time_base) * Fraction(context.sample_rate))
+    if ticks.denominator != 1:
+        return None
+    found = _sought(opened, index, head, int(ticks), low) or _sought(opened, index, head, int(ticks), 0)
+    if found is None:
+        raise ContentFault(f"audio stream {index} cannot be read from its start again after a seek")
+    return found
+
+
+def _sought(opened: Any, index: int, head: Any, ticks: int, low: int) -> tuple[int, Iterator[Any]] | None:  # noqa: ANN401
+    """Return the frames after a seek to sample `low` and the sample they start at; None if it is not `low` or before.
+
+    A sample is `ticks` of the stream's time base, the first that of `head`. It is None too if a block of FLAC or ALAC
+    does not start a whole number of blocks after `head`: its timestamp is off.
+    """
+    opened.seek(head.pts + low * ticks, stream=opened.streams[index])
+    frames = _frames(opened, index)
+    landed = next(frames, None)
+    if landed is None or landed.pts is None:
+        return None
+    start, rest = divmod(landed.pts - head.pts, ticks)
+    blocks = not opened.streams[index].codec_context.name.startswith("pcm_")
+    off = blocks and (start - head.samples) % max(head.samples, landed.samples)
+    return None if rest or off or not 0 <= start <= low else (start, itertools.chain([landed], frames))

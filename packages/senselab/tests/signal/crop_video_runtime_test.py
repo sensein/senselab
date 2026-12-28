@@ -123,17 +123,13 @@ def _recorded_clip(video: Video) -> Video:
 
 @pytest.mark.contract
 @pytest.mark.usefixtures("fake_stack")
-@pytest.mark.parametrize(("name", "stack"), [("standardize", "ffmpeg"), ("demux", "pyav")])
-def test_a_clip_on_a_backend_that_does_not_read_clips_is_refused_before_any_worker(name: str, stack: str) -> None:
-    """`video.standardize` and `multimodal.demux` read whole files: the plan refuses a clip, naming the composition."""
+def test_a_clip_on_a_backend_that_does_not_read_clips_is_refused_before_any_worker() -> None:
+    """`video.standardize` reads whole files: the plan refuses a clip, naming the composition."""
     clip = _recorded_clip(_video())
-    preferences = {"video.standardize": [stack], "multimodal.demux": [stack]}
+    preferences = {"video.standardize": ["ffmpeg"]}
     profile = ExecutionProfile.load("laptop", {"devices": ["cpu"], "stack_preferences": preferences})
     with sl.use(execution=profile), pytest.raises(UnsupportedInput) as refused:
-        if name == "standardize":
-            sl.video.standardize(clip, profile="archival")
-        else:
-            sl.multimodal.demux(clip)
+        sl.video.standardize(clip, profile="archival")
     message = str(refused.value)
     assert "does not read clips" in message and "signal.crop" in message
 
@@ -155,6 +151,7 @@ def test_only_the_backends_that_honour_a_span_declare_that_they_read_clips() -> 
     assert {k for k, v in declared.items() if v} == {
         ("signal.windows", "pyav"),
         ("signal.crop", "pyav"),
+        ("multimodal.demux", "pyav"),
         ("video.embeddings", "transformers"),
         ("video.localize_events", "vllm"),
         ("video.localize_events", "glimmer"),
