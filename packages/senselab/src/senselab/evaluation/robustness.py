@@ -527,8 +527,11 @@ def _tools_text(check: RobustnessCheck) -> str:
             for t in sorted(check.tools, key=lambda t: (not counted[t.tool, "failed"], bool(counted[t.tool, "ran"])))
         ),
     )
+    gave = {i.tool for i in check.items if i.status == "ran" and not i.empty}
     without = [t.tool for t in check.tools if not counted[t.tool, "ran"]]
+    nothing = [t.tool for t in check.tools if t.tool not in gave and t.tool not in without]
     said = f"Not shown to run, as no recording gave an output: {', '.join(without)}\n" if without else ""
+    said += f"Ran, but gave nothing on any recording: {', '.join(nothing)}\n" if nothing else ""
     return f"{table}\n{said}{'; '.join(meanings)}."
 
 

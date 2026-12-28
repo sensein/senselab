@@ -67,11 +67,13 @@ def refuse_private(text: str) -> str:
 
 
 GAVE: frozenset[Ended] = frozenset({"ran", "empty"})
-"""How a tool ended on a recording that shows it to run. An empty output is an answer, such as no sound event."""
+"""How a tool ended on a recording that it gave an output for, be it an empty one."""
 BROKE: frozenset[Ended] = frozenset({"failed", "out_of_memory", "stopped"})
 """The ends that are an error of a tool, or its lack of memory or time."""
 NOT_SHOWN = "Not shown to run: it gave no output at all."
 """What the page says of a tool that was tried and ended on nothing in one of `GAVE`."""
+GAVE_NOTHING = "It ran, but gave nothing on any recording."
+"""What the page says of a tool whose every output was empty."""
 
 OUTDATED = "Run with another version of the tool, of one that makes its inputs, of the settings or of the recordings."
 
@@ -128,7 +130,8 @@ class Recorded(Frozen):
 
     `device` is the name of the GPU, or `cpu`. `inputs` says for each input that no recording gives which tool made it.
     `seconds` is the computing time of the first run over all recordings, `gpu_bytes` the most GPU memory held.
-    `last_failed` is the date of a later try that crashed, whose results are not here.
+    `last_failed` is the date of a later try that crashed, whose results are not here. Of a tool that crashed before it
+    had a record, `tried` is empty and `commit` and `versions` are of that try.
     """
 
     format: Literal["robustness-record@2.0"]
@@ -153,7 +156,7 @@ class Recorded(Frozen):
 
     @model_validator(mode="after")
     def _of_something(self) -> Self:
-        if not self.tried:
+        if not self.tried and self.last_failed is None:
             raise ValueError("a record says what a tool was tried on")
         return self
 
@@ -161,6 +164,12 @@ class Recorded(Frozen):
     def tool(self) -> ToolId:
         """Whose record it is."""
         return ToolId(self.task, self.backend, self.model)
+
+    @property
+    def said(self) -> str:
+        """What the page says of a tool that no recording shows to give something, empty for another."""
+        ended = {t.status for t in self.tried}
+        return "" if "ran" in ended else GAVE_NOTHING if "empty" in ended else NOT_SHOWN
 
 
 def versions(root: Path, tool: ToolId) -> Versions:
@@ -214,10 +223,17 @@ def runs_on(root: Path) -> str:
 def counts(root: Path) -> str:
     """Return the first line of the page: how many tools gave an output, on what, and how many did not."""
     counted = Counter(_tool(root, tool)[1] for tool in tool_ids())
+    damaged = counted["damaged"]
+    parts = [
+        f"{counted['gave nothing']} ran, but gave nothing on any recording",
+        _are(counted["not shown"], "tried and", "not shown to run"),
+        *([f"{counted['crashed']} crashed before it had a result"] if counted["crashed"] else []),
+        *([f"{damaged} {'has a record' if damaged == 1 else 'have records'} that cannot be read"] if damaged else []),
+        _are(counted["not run"], "", "not tried yet"),
+    ]
     return (
         f"**{counted['run']} of {counted.total()} tools gave an output on a recording so far**, "
-        f"{counted['made up']} on made-up values only. {_are(counted['not shown'], 'tried and', 'not shown to run')}, "
-        f"{_are(counted['not run'] + counted['damaged'], '', 'not tried yet')}, and "
+        f"{counted['made up']} on made-up values only. {', '.join(parts)}, and "
         f"{_are(counted['left out'], '', 'left out')}."
     )
 
@@ -227,16 +243,25 @@ def _are(count: int, was: str, what: str) -> str:
     return f"{count} {'was' if count == 1 else 'were'} {was} {verb} {what}" if was else f"{count} {verb} {what}"
 
 
-def summary(held: Sequence[Recorded]) -> str:
-    """Return a line per record with how many recordings ended in each way: those with failures first."""
+def summary(held: Sequence[Recorded], commit: str) -> str:
+    """Return a line per record with how many recordings ended in each way: crashes first, then other failures.
 
-    def line(record: Recorded) -> tuple[bool, bool, str]:
-        counted = Counter(t.status for t in record.tried)
-        failed, shown = any(counted[s] for s in BROKE), any(counted[s] for s in GAVE)
-        said = ", ".join(f"{counted[s]} {SAID[s]}" for s in get_args(Ended) if counted[s])
-        return not failed, shown, f"{record.tool.stem}: {said}{'' if shown else '; NOT SHOWN TO RUN'}"
+    A record of another commit than `commit`, or of before a crash, is said to be of before.
+    """
+    marks = {"": "", NOT_SHOWN: "; NOT SHOWN TO RUN", GAVE_NOTHING: "; GAVE NOTHING ON ANY RECORDING"}
 
-    return "\n".join(text for _, _, text in sorted(map(line, held)))
+    def line(record: Recorded) -> tuple[bool, bool, int, str]:
+        counted, crashed = Counter(t.status for t in record.tried), record.last_failed is not None
+        ends = ", ".join(f"{counted[s]} {SAID[s]}" for s in get_args(Ended) if counted[s])
+        said = f"{ends}{marks[record.said]}" if ends else "without a result"
+        if ends and (crashed or record.commit != commit):
+            said = f"of before, at {record.commit[:12]} on {record.date}: {said}"
+        if crashed:
+            said = f"CRASHED on {record.last_failed}{';' if ends else ','} {said}"
+        failed = any(counted[s] for s in BROKE)
+        return not crashed, not failed, [NOT_SHOWN, GAVE_NOTHING, ""].index(record.said), f"{record.tool.stem}: {said}"
+
+    return "\n".join(text for *_, text in sorted(map(line, held)))
 
 
 def _recordings(root: Path) -> str:
@@ -264,7 +289,7 @@ def _task(task: str, tools: Sequence[str]) -> str:
 
 
 def _tool(root: Path, tool: ToolId) -> tuple[str, str]:
-    """Return what became of one tool, and its part in `counts`: `run`, on `made up` values, `not shown` or other."""
+    """Return what became of one tool, and its part in `counts`."""
     name = f"**`{tool.backend}`**" + (f" with `{tool.model}`" if tool.model else "")
     if why := left_out(root, tool):
         return f"{name}: left out, as {why}.", "left out"
@@ -274,12 +299,14 @@ def _tool(root: Path, tool: ToolId) -> tuple[str, str]:
         return f"{name}: **its record cannot be read.**", "damaged"
     if record is None:
         return f"{name}: not run yet.", "not run"
+    if not record.tried:
+        at = f"with senselab {record.commit[:12]}"
+        return f"{name}: **it crashed on {record.last_failed}, {at}, before it had a result.**", "crashed"
     lines = _ran(name, record, versions(root, tool))
     if said := note(root, tool):
         lines += f"\n- {said}"
-    if not any(t.status in GAVE for t in record.tried):
-        return lines, "not shown"
-    return lines, "made up" if record.kind == "made" else "run"
+    part = "made up" if record.kind == "made" else "run"
+    return lines, {"": part, GAVE_NOTHING: "gave nothing", NOT_SHOWN: "not shown"}[record.said]
 
 
 def _ran(name: str, record: Recorded, now: Versions) -> str:
@@ -289,7 +316,7 @@ def _ran(name: str, record: Recorded, now: Versions) -> str:
     if record.last_failed:
         old += f" **The last try, on {record.last_failed}, crashed; this is from before.**"
     where = "on the CPU" if record.device == "cpu" else f"on a GPU ({record.device})"
-    shown = "" if any(t.status in GAVE for t in record.tried) else f" **{NOT_SHOWN}**"
+    shown = f" **{record.said}**" if record.said else ""
     lines = [f"{name}, {where}, {ran}.{shown}{old}\n"]
     if record.kind == "made":
         [tried] = record.tried

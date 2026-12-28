@@ -475,21 +475,28 @@ def plan_readable(
     try:
         return plan(RecordSet(kept)) if kept else None, unread
     except InputMismatch:
-        unread |= _clashing(plan, kept)
+        unread |= _clashing(plan, [], kept)
     return plan(RecordSet([record for record in kept if record.id not in unread])), unread
 
 
-def _clashing(plan: Callable[[Dataset], object], records: Sequence[Record]) -> dict[str, Answer]:
-    """Return the failure of each of `records` that does not fit in one plan with those before it."""
-    kept, clashing = list[Record](), dict[str, Answer]()
-    for record in records:
-        plan(RecordSet([record]))
-        try:
-            plan(RecordSet([*kept, record]))
-            kept.append(record)
-        except InputMismatch as error:
-            clashing[record.id] = _failed(error)
-    return clashing
+def _clashing(
+    plan: Callable[[Dataset], object], before: Sequence[Record], records: Sequence[Record]
+) -> dict[str, Answer]:
+    """Return the failure of each of `records` that does not fit in one plan with `before` and those kept before it.
+
+    They are found by planning halves of `records`.
+    """
+    try:
+        plan(RecordSet([*before, *records]))
+    except InputMismatch as error:
+        if len(records) == 1:
+            plan(RecordSet(records))
+            return {records[0].id: _failed(error)}
+    else:
+        return {}
+    first, second = records[: len(records) // 2], records[len(records) // 2 :]
+    clashing = _clashing(plan, before, first)
+    return clashing | _clashing(plan, [*before, *(r for r in first if r.id not in clashing)], second)
 
 
 def located(record: Record, dataset: Dataset) -> Record:

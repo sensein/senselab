@@ -111,7 +111,15 @@ def test_a_tool_without_an_output_on_any_recording_is_not_shown_to_run() -> None
     given = sl.Dataset.from_records({"id": t, "inputs": {"text": t}} for t in ("one", "two"))
     said = str(check_robustness({"once": once, "never": refuses}, given, ONCE))
     assert "Not shown to run, as no recording gave an output: never\n" in said
-    assert said.index("\nnever ") < said.index("\nonce ")
+    assert said.index("\nnever ") < said.index("\nonce ") and "gave nothing on any" not in said
+
+
+def test_a_tool_that_gave_nothing_on_any_recording_has_a_line_of_its_own() -> None:
+    """It ran, and nobody knows whether it can give something."""
+    given = sl.Dataset.from_records({"id": t, "inputs": {"text": t}} for t in ("one", "two"))
+    tools = {"silent": lambda text: "", "half": lambda text: "x" if text == "one" else ""}
+    said = str(check_robustness(tools, given, ONCE))
+    assert "Ran, but gave nothing on any recording: silent\n" in said and "Not shown to run" not in said
 
 
 def test_an_output_that_cannot_be_compared_says_so() -> None:

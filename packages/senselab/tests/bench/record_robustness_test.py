@@ -434,6 +434,35 @@ def test_a_run_ends_with_what_became_of_the_recordings_of_each_tool(
     assert capsys.readouterr().out.splitlines() == said[-1:]
 
 
+@pytest.mark.parametrize("code", [1, -9], ids=["error", "signal"])
+@pytest.mark.parametrize("before", ["none", "ran", "damaged"])
+def test_a_tool_whose_process_died_is_said_to_have_crashed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], before: str, code: int
+) -> None:
+    """At the end of the run and on the page, whatever record it had; what it had is not of this run."""
+    monkeypatch.setattr(script, "bounded", lambda *_: code)
+    for name in ("scripts", "benchmarks"):
+        (tmp_path / name).symlink_to(script.ROOT / name)
+    out = tmp_path / script.records.RECORDS
+    if before != "none":
+        script._write(_record(commit="0" * 40), out)
+    if before == "damaged":
+        (out / f"{QC.stem}.json").write_text("{", encoding="utf-8")
+    args = script.argparse.Namespace(work=tmp_path / "work", out=out, profile=None, produce=False)
+    assert script._run_all([QC], args) == 1
+    last = capsys.readouterr().out.splitlines()[-1]
+    assert last.startswith(f"{QC.stem}: CRASHED on ") and ("; of before, at 000000000000" in last) == (before == "ran")
+    page, counted = script.records.runs_on(tmp_path), script.records.counts(tmp_path)
+    assert ("The last try, on" in page) == (before == "ran") and ("crashed on 20" in page) == (before != "ran")
+    assert ("1 crashed before it had a result" in counted) == (before != "ran")
+
+
+def test_a_run_says_of_a_record_it_cannot_read(tmp_path: Path) -> None:
+    """In the place of what became of the recordings."""
+    (tmp_path / f"{QC.stem}.json").write_text("{", encoding="utf-8")
+    assert script._summary([QC], tmp_path) == f"{QC.stem}: ITS RECORD CANNOT BE READ"
+
+
 def test_a_run_that_used_up_its_hours_names_what_is_left(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -555,10 +584,9 @@ def test_a_tool_with_a_record_of_this_commit_is_done(tmp_path: Path) -> None:
 
 
 def test_a_damaged_record_stops_its_own_tool_alone(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """Half a file is made again, and a crash leaves it as it is."""
+    """Half a file is made again."""
     path = tmp_path / f"{QC.stem}.json"
     path.write_text('{"format": "robust', encoding="utf-8")
     assert not script.is_done(QC, tmp_path) and "is damaged" in capsys.readouterr().err
-    script.mark_failed(QC, tmp_path)
     script._write(_record(), tmp_path)
     assert script.is_done(QC, tmp_path) and [p.name for p in tmp_path.iterdir()] == [path.name]

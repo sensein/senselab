@@ -685,6 +685,25 @@ def test_unreadable_records_are_found_by_halves(bad: set[int]) -> None:
     assert len(bad) > 1 or len(planned) <= 14
 
 
+@pytest.mark.parametrize(("clashing", "most"), [(1, 42), (63, 5 * 64)], ids=["one", "all"])
+def test_records_a_run_cannot_keep_apart_are_found_by_halves(clashing: int, most: int) -> None:
+    """One of 64 takes some dozens of plans, not two for each record; 63 equal to the first take small plans."""
+    records = tuple(Record(id=f"r{n:02d}", inputs={}) for n in range(64))
+    same = {records[0].id, *(r.id for r in records[-clashing:])}
+    planned: list[int] = []
+
+    def plan(dataset: Dataset) -> int:
+        ids = {r.id for r in dataset.records()}
+        planned.append(len(ids))
+        if len(ids & same) > 1:
+            raise InputMismatch("the same content")
+        return len(ids)
+
+    kept, left = plan_readable(plan, RecordSet(records), records)
+    assert kept == 64 - clashing and set(left) == same - {records[0].id}
+    assert len(planned) <= most and sum(planned) <= 64 * 30
+
+
 def test_a_record_one_run_cannot_keep_apart_from_another_is_left_out() -> None:
     """The later of the two, with what the plan said of both; a mismatch of a record alone is the task's."""
     records = tuple(Record(id=i, inputs={}) for i in "abcfe")

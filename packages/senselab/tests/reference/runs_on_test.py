@@ -204,6 +204,7 @@ def test_a_damaged_record_is_said_of_its_tool_alone(tmp_path: Path) -> None:
     with pytest.raises(DamagedRecord):
         records.read_record(path.parent, QC)
     text = records.runs_on(tmp_path)
+    assert "1 has a record that cannot be read" in records.counts(tmp_path)
     assert "its record cannot be read" in _section(text, "signal.qc") and text.count("cannot be read") == 1
 
 
@@ -225,38 +226,62 @@ def test_a_tool_tried_on_made_up_values_says_so_and_is_counted_apart(tmp_path: P
 
 @pytest.mark.parametrize("status", ["refused", "absent", "failed", "out_of_memory", "stopped", "not_run"])
 def test_a_tool_that_gave_no_output_on_any_recording_is_not_shown_to_run(tmp_path: Path, status: str) -> None:
-    """It is not counted as run, and its lines say so; one empty output is an output."""
+    """It is not counted as run, and its lines say so."""
     text = _said(
         tmp_path, tried=[{"recording": "clean", "status": status}, {"recording": "noise", "status": "refused"}]
     )
     counted = records.counts(tmp_path)
     assert counted.startswith("**0 of ") and "1 was tried and is not shown to run" in counted
     assert records.NOT_SHOWN in _section(text, "signal.qc")
-    path = tmp_path / records.RECORDS / f"{QC.stem}.json"
-    given = Recorded.model_validate(_record(tried=[{"recording": "clean", "status": "empty"}]))
-    path.write_text(given.model_dump_json(), encoding="utf-8")
-    assert records.NOT_SHOWN not in records.runs_on(tmp_path) and records.counts(tmp_path).startswith("**1 of ")
+
+
+def test_a_tool_that_gave_nothing_on_any_recording_is_counted_apart(tmp_path: Path) -> None:
+    """It ran, so it is not one that is not shown to; one output that holds something is enough."""
+    text = _said(tmp_path, tried=[{"recording": "clean", "status": "empty"}, {"recording": "a", "status": "refused"}])
+    counted = records.counts(tmp_path)
+    assert counted.startswith("**0 of ") and "1 ran, but gave nothing on any recording" in counted
+    assert "0 were tried and are not shown to run" in counted
+    assert records.GAVE_NOTHING in _section(text, "signal.qc") and records.NOT_SHOWN not in text
+
+
+def test_a_tool_that_crashed_before_it_had_a_record_says_so(tmp_path: Path) -> None:
+    """It is neither run nor not tried, and says when and at what commit."""
+    text = _section(_said(tmp_path, tried=[], last_failed="2026-12-27"), "signal.qc")
+    assert "crashed on 2026-12-27" in text and "a" * 12 in text and "not run yet" not in text
+    counted = records.counts(tmp_path)
+    assert "1 crashed before it had a result" in counted and counted.startswith("**0 of ")
+    with pytest.raises(ValidationError, match="says what a tool was tried on"):
+        Recorded.model_validate(_record(tried=[]))
 
 
 def test_the_summary_of_a_run_begins_with_the_tools_that_failed() -> None:
     """A line each, with every way its recordings ended."""
 
-    def of(task: str, *ended: str) -> Recorded:
+    def of(task: str, *ended: str, **changes: object) -> Recorded:
         tried = [{"recording": f"r{i}", "status": s} for i, s in enumerate(ended)]
-        return Recorded.model_validate(_record(task=task, tried=tried))
+        return Recorded.model_validate(_record(task=task, tried=tried, commit="a" * 40, date="2026-12-27", **changes))
 
     held = [
         of("a.ran", "ran", "refused"),
         of("b.half", "ran", "failed"),
         of("c.no", "refused"),
         of("d.all", *["failed"] * 2),
+        of("e.nothing", "empty", "refused"),
+        of("f.crashed", last_failed="2026-12-28"),
+        of("g.crashed", "ran", last_failed="2026-12-28"),
     ]
-    assert records.summary(held).splitlines() == [
+    assert records.summary(held, "a" * 40).splitlines() == [
+        "f.crashed--numpy: CRASHED on 2026-12-28, without a result",
+        "g.crashed--numpy: CRASHED on 2026-12-28; of before, at aaaaaaaaaaaa on 2026-12-27: 1 ran",
         "d.all--numpy: 2 failed; NOT SHOWN TO RUN",
         "b.half--numpy: 1 ran, 1 failed",
         "c.no--numpy: 1 refused; NOT SHOWN TO RUN",
+        "e.nothing--numpy: 1 ran, but gave nothing, 1 refused; GAVE NOTHING ON ANY RECORDING",
         "a.ran--numpy: 1 ran, 1 refused",
     ]
+    assert records.summary(held[:1], "b" * 40) == (
+        "a.ran--numpy: of before, at aaaaaaaaaaaa on 2026-12-27: 1 ran, 1 refused"
+    )
 
 
 def test_a_tool_that_is_not_run_as_the_others_has_a_note() -> None:
