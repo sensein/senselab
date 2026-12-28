@@ -8,6 +8,7 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
+from packaged_stub_fixture import held, hosting
 from senselab._api.call import callable_names
 from senselab._api.packaged import register
 from senselab_core.kernel.dataset_profile import DatasetProfile
@@ -15,7 +16,6 @@ from senselab_core.kernel.declare import BackendSpec, Registry, TaskParams, Task
 from senselab_core.runtime.execution.results import Output
 from senselab_core.testing.contracts import SLICE_PROBES, contract_items, probe_params
 from senselab_core.testing.pools import served
-from stub_worker_fixture import held, hosting
 
 import senselab as sl
 

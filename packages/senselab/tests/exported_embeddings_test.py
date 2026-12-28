@@ -14,6 +14,7 @@ from typing import Any
 
 import numpy
 import pytest
+from packaged_stub_fixture import held, hosting
 from pydantic import BaseModel
 from senselab._api.call import callable_names
 from senselab_core.kernel.declare import REGISTRY, BackendSpec, TaskSpec, kernel_types, list_item
@@ -21,7 +22,6 @@ from senselab_core.runtime.bep028 import export
 from senselab_core.runtime.provenance import PROV_DIR
 from senselab_core.testing.contracts import contract_items, probe_params
 from senselab_core.testing.pools import served
-from stub_worker_fixture import held, hosting
 
 import senselab as sl
 
