@@ -2,11 +2,11 @@
 
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from functools import cache
 from typing import NamedTuple
 
-from senselab_core.kernel.results import Transcript
+from senselab_core.kernel.results import Transcript, TranscriptNode
 from senselab_core.kernel.time import Span
 
 UNSPACED = frozenset({"AHOM", "CJK", "HIRAGANA", "IDEOGRAPHIC", "KATAKANA", "KHMER", "LAO", "MYANMAR", "TAI", "THAI"})
@@ -85,17 +85,31 @@ def joined(texts: Sequence[str], glued: Sequence[bool]) -> str:
 
 
 class Written(NamedTuple):
-    """A word of a transcript, or a segment that is not divided into words, with what was said of that word."""
+    """A word of a transcript, or a segment that is not divided into words, with what was said of that word.
+
+    It is `glued` when its segment's text has the next word after it without a space.
+    """
 
     text: str
     span: Span | None
     confidence: float | None
+    glued: bool = False
+
+
+def _divided(segment: TranscriptNode) -> Iterator[Written]:
+    texts = [word.text.strip() for word in segment.children]
+    end = 0
+    for word, text, following in zip(segment.children, texts, (*texts[1:], ""), strict=True):
+        at = segment.text.find(text, end)
+        end = end if at < 0 else at + len(text)
+        glued = at >= 0 and following != "" and segment.text.startswith(following, end)
+        yield Written(word.text, word.span, word.confidence, glued)
 
 
 def written(transcript: Transcript) -> list[Written]:
     """Return the words of `transcript` in order; a segment without words is one entry without time or confidence."""
     return [
-        Written(node.text, node.span, node.confidence) if segment.children else Written(segment.text, None, None)
+        word
         for segment in transcript.segments
-        for node in segment.children or (segment,)
+        for word in (_divided(segment) if segment.children else [Written(segment.text, None, None)])
     ]

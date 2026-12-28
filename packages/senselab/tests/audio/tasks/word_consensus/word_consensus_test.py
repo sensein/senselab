@@ -241,6 +241,15 @@ def test_a_compound_agrees_with_its_parts() -> None:
     assert agreement.agreement == pytest.approx([1, 1, 2 / 3, 2 / 3, 2 / 3])
 
 
+def test_a_compound_timed_in_parts_is_written_as_its_recognizer_wrote_it() -> None:
+    """The parts of `yellow-billed` have a time each, and no space comes between them."""
+    parts = tuple(TranscriptNode(text=t, span=_span(i, i + 1)) for i, t in enumerate(("yellow", "-billed", "duck")))
+    given = Transcript(
+        segments=(TranscriptNode(text="yellow-billed duck", children=parts),), extent=_span(0, 9), time_step_ns=1
+    )
+    assert compared(given)[0].content == "yellow-billed duck"
+
+
 @pytest.mark.parametrize(
     ("languages", "language"),
     [(["en", None], "en"), (["en", "en"], "en"), (["en", "fr"], "und"), ([None, None], None), (["en", "und"], "und")],

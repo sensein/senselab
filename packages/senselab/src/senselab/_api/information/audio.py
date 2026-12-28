@@ -104,8 +104,9 @@ ABOUT: dict[str, About] = {
             "Recognizers that tidy speech lower the agreement on fillers and repetitions that were said.",
             "A number written `20` and `twenty`, or two spellings of a word, are different words.",
             "In scripts written without spaces each letter is a word, with the time of the recognizer's word it is "
-            "part of. So are the parts of a compound such as `ice-cream`.",
-            "An hour of speech from three recognizers, 10,000 words each, takes some 20 seconds; time grows with the "
+            "part of. So are the parts of a compound such as `ice-cream`. A compound in one word, such as `cowshed`, "
+            "does not agree with `cow shed`: one of these two words then stands alone, with a low `agreement`.",
+            "An hour of speech from three recognizers, 10,000 words each, takes about 25 seconds; time grows with the "
             "square of the length. Cut longer recordings into parts first.",
         ),
         backends={"numpy": "The only backend: an alignment of the words, no model."},

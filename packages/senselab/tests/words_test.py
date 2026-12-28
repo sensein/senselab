@@ -74,3 +74,16 @@ def test_words_of_a_transcript_are_its_leaves_and_a_segment_gives_its_words_no_t
     segments = (TranscriptNode(text="hi", span=span, children=(word,)), TranscriptNode(text="you there", span=span))
     held = Transcript(segments=segments, extent=span, time_step_ns=1)
     assert [(w.text, w.span, w.confidence) for w in written(held)] == [("hi", span, 0.5), ("you there", None, None)]
+
+
+def test_a_word_that_the_segment_writes_against_the_next_is_glued() -> None:
+    """`yellow` and `-billed`, timed apart, are one written word; a text that lacks a word tells nothing of it."""
+
+    def glued(text: str, *words: str) -> list[bool]:
+        children = tuple(TranscriptNode(text=w) for w in words)
+        return [w.glued for w in written(Transcript(segments=(TranscriptNode(text=text, children=children),)))]
+
+    assert glued("a yellow-billed duck", "a", "yellow", "-billed", "duck") == [False, True, False, False]
+    assert glued("你好 世界", "你", "好", "世界") == [True, False, False]
+    assert glued(" a duck", " a", " duck") == [False, False]
+    assert glued("a b", "a", "x", "b") == [False] * 3

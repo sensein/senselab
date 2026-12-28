@@ -94,11 +94,13 @@ class _Reading:
 
 
 def _readings(transcript: Transcript) -> list[_Reading]:
-    return [
-        _Reading(piece.key, piece.text, piece.glued, word.span, word.confidence)
-        for word in written(transcript)
-        for piece in pieces(word.text)
-    ]
+    readings = []
+    for word in written(transcript):
+        found = pieces(word.text)
+        for i, piece in enumerate(found, 1):
+            glued = piece.glued or (i == len(found) and word.glued)
+            readings.append(_Reading(piece.key, piece.text, glued, word.span, word.confidence))
+    return readings
 
 
 def _most(values: Sequence[str]) -> str:
