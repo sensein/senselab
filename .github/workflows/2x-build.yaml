@@ -1,0 +1,62 @@
+name: 2x-build
+
+# Builds the three wheels and sdists, checks them (scripts/release_gate.py), installs the wheels in a clean environment
+# outside the checkout and runs them there. The files are kept as an artifact named by their commit; nothing is published.
+on:
+  pull_request:
+    branches: [2.x, 2x/**]
+    paths:
+    - pyproject.toml
+    - packages/*/pyproject.toml
+    - hatch_*.py
+    - packages/senselab-core/hatch_pin_loader.py
+    - scripts/release_gate.py
+    - scripts/check_installed.py
+    - docs_site/quickstart.py
+    - .github/workflows/2x-build.yaml
+  push:
+    tags: [v2.*]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: 2x-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_PYTHON_PREFERENCE: only-managed
+
+jobs:
+  build:
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v5
+      with:
+        fetch-depth: 0   # hatch_version.py derives the version from tags
+    - name: Install uv
+      uses: astral-sh/setup-uv@v5
+      with:
+        version: 0.13.9
+    - name: Build and check the wheels and sdists
+      env:
+        TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+      run: uv run --no-project --python 3.13 --with packaging python scripts/release_gate.py dist --build --dev ${TAG:+--tag "$TAG"}
+    - name: Install the wheels in a clean environment and run them
+      run: |
+        cd "$RUNNER_TEMP"   # in the checkout, uv applies the constraints of pyproject.toml
+        dist="$GITHUB_WORKSPACE/dist"
+        uv venv --python 3.13 installed
+        uv pip install --python installed "$dist"/senselab-*.whl "$dist"/senselab_core-*.whl "$dist"/senselab_worker-*.whl
+        installed/bin/python -I "$GITHUB_WORKSPACE/scripts/check_installed.py"
+    - name: The commit that was built
+      id: built
+      run: echo "commit=$(git rev-parse --short=10 HEAD)" >> "$GITHUB_OUTPUT"
+    - name: Keep the wheels and sdists
+      uses: actions/upload-artifact@v5
+      with:
+        name: senselab-dist-${{ steps.built.outputs.commit }}
+        path: dist/
+        if-no-files-found: error

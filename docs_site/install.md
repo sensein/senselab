@@ -1,6 +1,44 @@
 # Install
 
-senselab 2.x runs on Python 3.11 to 3.15. It has no release on PyPI yet, so install it from the `2.x` branch.
+senselab 2.x runs on Python 3.11 to 3.15. It is not on PyPI yet: `pip install senselab` gives 1.x. Install a test build, or
+work from source.
+
+## A test build
+
+**A test build is for trying senselab, not for a study.** The API, above all that of pipelines, will still change before the
+first release, and stored results may be computed again.
+
+You need [uv](https://docs.astral.sh/uv/) on your `PATH`, also later: senselab builds the environments of its tools with
+it. A test build is three wheels, `senselab`, `senselab-core` and `senselab-worker`, that need each other at the same
+version. Get them into a folder `senselab-test/dist`, outside any checkout of senselab, in one of two ways:
+
+- **Download them** from the
+  [run of 2x-build for the tag](https://github.com/sensein/senselab/actions/workflows/2x-build.yaml?query=event%3Apush+branch%3Av2.0.0.dev1)
+  `v2.0.0.dev1`, once that tag exists. The file `senselab-dist-<commit>` is at the foot of its page. Take no file from
+  another run: those of pull requests hold code that nobody has reviewed. You must be signed in to GitHub, and GitHub
+  deletes the file after 90 days.
+- **Build them** in a checkout of the tag, or of the branch `2x/phase-4` for the newest state:
+  `uv build --all-packages --out-dir ../senselab-test/dist`.
+
+Then install all three. On Windows, name the wheels one by one in the last line:
+
+```bash
+cd senselab-test
+uv venv --python 3.13
+uv pip install dist/*.whl
+```
+
+Add `"senselab[torch]"` to the last line for the tools that run PyTorch in your own Python. Save the script of the
+[quick start](quickstart.html) (`docs_site/quickstart.py` in the repository) as `quickstart.py` and run it; it needs no
+model. The second line prints the version, which belongs in every report of a problem:
+
+```bash
+.venv/bin/python quickstart.py
+.venv/bin/python -c "from importlib.metadata import version; print(version('senselab'))"
+```
+
+On Windows, write `.venv\Scripts\python.exe` for `.venv/bin/python`. `2.0.0.dev1` is the build of a tag;
+`2.0.0.dev1+5.g0123abcde` is that of the commit `0123abcde`, five after it.
 
 ## From source
 
@@ -9,7 +47,7 @@ You need [uv](https://docs.astral.sh/uv/) on your `PATH`, and git.
 ```bash
 git clone https://github.com/sensein/senselab.git
 cd senselab
-git checkout 2.x
+git checkout v2.0.0.dev1   # the test build, once it is tagged; 2x/phase-4 is the newest state
 uv sync --locked --extra torch
 uv run python docs_site/quickstart.py
 ```

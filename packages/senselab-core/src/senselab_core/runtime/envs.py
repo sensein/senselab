@@ -75,6 +75,7 @@ DEFAULT_MAX_CUDA = CUDA_INDEXES["cu128"]
 """The CUDA ceiling of a lock that names no `torch-index:`."""
 PYTHON_PREFERENCE = "only-managed"
 WHEEL_SET_TAG = "wheel-set@1"
+_OWN = frozenset({"senselab", "senselab_core", "senselab_worker"})
 _ENV_NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _PYTHON_VERSION = re.compile(r"^\d+\.\d+t?$")
 _NO_WHEEL = re.compile(
@@ -666,9 +667,12 @@ def _site(directory: Path) -> Path:
 
 
 def _wheel_set(site: Path) -> str:
-    """Return `identity_digest("wheel-set@1", [[name, version], ...])` over the `*.dist-info` names in `site`."""
+    """Return `identity_digest("wheel-set@1", [[name, version], ...])` over the `*.dist-info` names in `site`.
+
+    senselab's own distributions are left out.
+    """
     installed = sorted(p.name.removesuffix(".dist-info").rpartition("-")[::2] for p in site.glob("*.dist-info"))
-    return identity_digest(WHEEL_SET_TAG, [list(pair) for pair in installed])
+    return identity_digest(WHEEL_SET_TAG, [[name, version] for name, version in installed if name not in _OWN])
 
 
 def overlay_digest(workers: Mapping[str, Path]) -> str:
