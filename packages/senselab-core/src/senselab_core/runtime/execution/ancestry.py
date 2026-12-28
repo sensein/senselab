@@ -233,7 +233,10 @@ class GivenToCall:
 
 
 class Outside:
-    """The job of an earlier run that an asker's graph input is an output of: what it read then is not known."""
+    """A job the asker did not run, whose entry a job of the asker read or was served: what it read is not known.
+
+    Its entry records what it was first made from, and every entry behind it is followed as one of such a job.
+    """
 
 
 OUTSIDE = Outside()
@@ -306,7 +309,7 @@ class _Walk:
             node = replace(node, left_out=tuple(step.left_out()))
         self.nodes.append(node)
         if isinstance(node, EntryNode):
-            first: list[Followed] = [(read, None, None) for read in recorded]
+            first: list[Followed] = [(read, None if step is None else OUTSIDE, None) for read in recorded]
             own = first if step is None else [] if isinstance(step, Outside) else list(step.reads())
             same = tuple(read for read, *_ in own) == recorded
             self.open.append(_Open(index, iter(own if same else [*own, *first]), None if same else len(own), []))

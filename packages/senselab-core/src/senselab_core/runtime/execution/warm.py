@@ -37,6 +37,7 @@ from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import backend_label
 from senselab_core.kernel.media import clip_span
 from senselab_core.kernel.refused import Refused
+from senselab_core.kernel.signals import Audio
 from senselab_core.runtime import blobs, clips, locks
 from senselab_core.runtime.call import host_hardware, packaged
 from senselab_core.runtime.catalogue import backend_params_digest
@@ -68,6 +69,7 @@ from senselab_core.runtime.execution.outputs import (
     wire_formats_in,
 )
 from senselab_core.runtime.execution.portable import (
+    AUDIO_FORMS,
     ELEMENT_CLOCKS,
     ELEMENT_LENGTHS,
     ELEMENT_SPANS,
@@ -310,6 +312,7 @@ def _settled(
             for p in lists
         },
     }
+    lengths[AUDIO_FORMS] = {p: [len(v.channels), v.sampling_rate] for p, v in read.items() if isinstance(v, Audio)}
     lengths[ELEMENT_SPANS], lengths[PORT_SPANS] = recorded_spans(read, lists)
     absent = {p: v.model_dump(mode="json") for p, v in read.items() if isinstance(v, Absent)}
     ran(

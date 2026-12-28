@@ -1,6 +1,7 @@
 """A record that names an output of a stored result: its worker reads the store, and its lineage goes on behind it."""
 
 import json
+import re
 import shutil
 from collections.abc import Iterator
 from pathlib import Path
@@ -11,6 +12,7 @@ from senselab.evaluation import compare
 from senselab.evaluation.plausibility import duration_s
 from senselab_core.kernel import prov
 from senselab_core.kernel.dataset import Dataset, Record, StoredInput
+from senselab_core.runtime.audio_form import OtherForm
 from senselab_core.runtime.call import InputUnreadable
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution.events import terminal_events
@@ -89,6 +91,12 @@ def _made(results: ResultSet, row: int = 0) -> Output:
     return output
 
 
+def _entry_of(results: ResultSet, tmp_path: Path) -> Path:
+    """Return the folder of the entry of the first record's sound."""
+    [folder] = (tmp_path / "store").glob(f"results@*/*/{_made(results).entries['audio'].checksum}")
+    return folder
+
+
 def _served(results: ResultSet) -> set[str]:
     assert results.run is not None
     return {e.kind for e in terminal_events(results.run.events(own=True)).values()}
@@ -131,13 +139,17 @@ def test_two_origins_of_one_content_stay_apart(tmp_path: Path) -> None:
         assert f"entry {given.checksum.removeprefix('python-')[:12]}" in _said(results, record)
 
 
-def test_a_chain_of_three_runs_marks_what_it_does_not_know(tmp_path: Path) -> None:
-    """Behind the first stored input every hop is of the entry, not of this chain, and says so."""
-    halved = _resampled(_stored(_sound(tmp_path), "audio"), 4000)
-    said = _said(_resampled(_stored(halved, _port(halved)), 2000))
-    assert said.count("signal.resample") == 2  # noqa: PLR2004 - the two runs
-    assert "multimodal.demux" in said
-    assert said.index(MARK) < said.index("multimodal.demux")
+def test_every_hop_behind_a_stored_input_is_marked(tmp_path: Path) -> None:
+    """An entry another run made first names that run's origin, so every path behind the input is marked."""
+    mine, other = _sound(tmp_path, names=("a",)), _sound(tmp_path, stream=0, names=("a",))
+    _resampled(_stored(other, "audio"), 8000)
+    given = mine
+    for rate in (8000, 4000, 2000):
+        given = _resampled(_stored(given, _port(given) if given is not mine else "audio"), rate)
+    first, *behind = re.split(r"^\d+\. ", _said(given), flags=re.MULTILINE)[1:]
+    assert MARK not in first
+    assert len(behind) == 3  # noqa: PLR2004 - two runs and the video's sound
+    assert all(MARK in entry for entry in behind)
 
 
 def test_a_run_of_stored_inputs_resumes_and_one_of_held_values_does_not(tmp_path: Path) -> None:
@@ -150,6 +162,34 @@ def test_a_run_of_stored_inputs_resumes_and_one_of_held_values_does_not(tmp_path
         sl.resume(_folder(held).name)
     _resampled(_held(sound, "audio"))
     assert not sl.resume(_folder(kept).name).failures
+
+
+def test_planning_does_not_read_the_sound_of_a_stored_input(tmp_path: Path) -> None:
+    """The plan of a sound whose samples are gone is made; the worker that reads them says so."""
+    sound = _sound(tmp_path, names=("a",))
+    for samples in _entry_of(sound, tmp_path).rglob("*.npy"):
+        samples.unlink()
+    run = sl.plan(sl.signal.Resample(target_rate=16000), _stored(sound, "audio")).run()
+    assert run.wait(timeout=120).done
+    assert [fault.type for _, fault in run.results().failures] == ["UpstreamMissing"]
+
+
+def test_a_stored_sound_of_another_form_is_refused_at_planning(tmp_path: Path) -> None:
+    """The rate and channels of a sound are known without reading it."""
+    with pytest.raises(OtherForm, match="8000 Hz"):
+        sl.plan(sl.audio.VoiceFeatures(), _stored(_sound(tmp_path), "audio"))
+
+
+@pytest.mark.parametrize("policy", ["bytes", "close"])
+def test_a_run_of_stored_inputs_resumes_under_another_identity_policy(tmp_path: Path, policy: str) -> None:
+    """The input is keyed again by the policy it is resumed under."""
+    sound = _sound(tmp_path)
+    with sl.use(identity_policy=policy):
+        kept = _resampled(_stored(sound, "audio"))
+    with sl.use(identity_policy="close" if policy == "bytes" else "bytes"):
+        again = sl.resume(_folder(kept).name)
+    assert not again.failures
+    assert _served(again) == {"finished"}
 
 
 def test_a_stored_input_that_is_gone_is_refused_at_planning(tmp_path: Path) -> None:
@@ -166,8 +206,7 @@ def test_a_stored_input_gone_since_planning_fails_its_record_alone(tmp_path: Pat
     """The other record is computed."""
     sound = _sound(tmp_path)
     placed = sl.plan(sl.signal.Resample(target_rate=16000), _stored(sound, "audio"))
-    [folder] = (tmp_path / "store").glob(f"results@*/*/{_made(sound).entries['audio'].checksum}")
-    shutil.rmtree(folder)
+    shutil.rmtree(_entry_of(sound, tmp_path))
     run = placed.run()
     assert run.wait(timeout=120).done
     results = run.results()

@@ -590,10 +590,11 @@ class GivenInput(NamedTuple):
 
     `where` is its name in a message, `anchors` and `places` the anchor and `clip_span` of each recording it is, and
     `placed` whether a task it is given to keys the latter. `form` is one audio's number of channels and rate in Hz.
+    `anchors` is None for a stored output, which each record reads by itself.
     """
 
     where: str
-    anchors: list[TimeAnchor | None]
+    anchors: list[TimeAnchor | None] | None
     places: list[tuple[int, int, str] | None]
     placed: bool
     form: tuple[int, float] | None
@@ -620,7 +621,9 @@ def refuse_two_clocks(
     anchors = [v.anchor if isinstance(v, Recording | Video) else None for v in held]
     places = [clip_span(v) for v in held]
     form = (len(value.channels), value.sampling_rate) if isinstance(value, Audio) else None
-    first = given.setdefault(identity, GivenInput(where, anchors, places, placed, form))
+    own = GivenInput(where, anchors, places, placed, form)
+    first = given.get(identity, own)
+    first = own if first.anchors is None else first
     if first.anchors != anchors:
         raise InputMismatch(
             f"{first.where} and {where} hold the same content with different start times or clock names, which one run"

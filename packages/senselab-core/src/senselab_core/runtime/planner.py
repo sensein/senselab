@@ -1015,7 +1015,7 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
         resolver=resolver,
         admit=lambda ref: profile.check_source(ref, catalogue),
         allow_ignored=allow_ignored,
-        open_stored=lambda ref: read_stored(ref, store, config.identity_policy),
+        open_stored=lambda ref, port_type: read_stored(ref, port_type, store, config.identity_policy),
     )
     overrides = load_overrides(placement)
     placed = place(found.logical, profile, hardware or host_hardware(profile.sizing.device_query_s), config, overrides)
@@ -1156,6 +1156,7 @@ def resume(  # noqa: PLR0913 - the plan hash, then keyword-only run inputs
         start,
         stored_policy,
     )
+    from senselab_core.runtime.execution.stored_inputs import reread  # noqa: PLC0415 - as above
 
     store, root = chosen_roots(store, None, session)
     run_dir = run_dir_of(plan_hash, root)
@@ -1179,6 +1180,10 @@ def resume(  # noqa: PLR0913 - the plan hash, then keyword-only run inputs
         placed_at = place(
             stored.logical, profile, hardware or host_hardware(profile.sizing.device_query_s), config, overrides
         )
+    if store is None:
+        named = Run(run_dir).manifest().get("store")
+        store, root = Path(named) if isinstance(named, str) else None, cache_root()
+    stored = replace(stored, sources=reread(stored, store, config.identity_policy))
     values = bind_sources(stored)
     placed = replace(
         stored,
@@ -1188,7 +1193,4 @@ def resume(  # noqa: PLR0913 - the plan hash, then keyword-only run inputs
         overrides=overrides,
         hook=placement_hook,
     )
-    if store is None:
-        named = Run(run_dir).manifest().get("store")
-        store, root = Path(named) if isinstance(named, str) else None, cache_root()
     return start(placed, session, store=store, values=values, run_root=root)

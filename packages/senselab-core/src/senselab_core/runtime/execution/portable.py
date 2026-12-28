@@ -143,6 +143,8 @@ PORT_CLOCKS = "port_clocks"
 """The key of `JOB`'s section holding the clocks each stored output port carries (`ResultRef.port_clocks`)."""
 ELEMENT_CLOCKS = "element_clocks"
 """The key of `JOB`'s section holding the clocks each item of each list port carries (`ResultRef.element_clocks`)."""
+AUDIO_FORMS = "audio_forms"
+"""The key of `JOB`'s section holding each audio output's number of channels and sampling rate in Hz, by port."""
 READS = "reads"
 """The key of `JOB`'s section listing what the job read (`lineage.READS_FORM`)."""
 LINEAGE = "lineage"
@@ -374,8 +376,8 @@ def ran(  # noqa: PLR0913 - the job and what its call gave
 ) -> None:
     """Note, where job `checksum` ran, its call's start and end, output identity, port identities, lengths, absences.
 
-    `ports` is each port's `{identity, hasher}`; `lengths` holds `LENGTHS`, `ELEMENT_LENGTHS`, `PORT_CLOCKS` and
-    `ELEMENT_CLOCKS`; `absent` the
+    `ports` is each port's `{identity, hasher}`; `lengths` holds `LENGTHS`, `ELEMENT_LENGTHS`, `PORT_CLOCKS`,
+    `ELEMENT_CLOCKS` and `AUDIO_FORMS`; `absent` the
     absence classes its outputs hold and `absent_ports` the `Absent` form of each port whose whole value is one;
     `notes` the segments its item left unplaced, as `Unplaced` records; `encodings` how its item encoded a video, as
     `EncodeMode` records; `validations` what its backend counted validating a model reply, as `Validation` records;

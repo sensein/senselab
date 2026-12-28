@@ -4,7 +4,7 @@ import io
 import math
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path, PurePath
-from typing import Any
+from typing import Any, NamedTuple
 
 from pydantic import ValidationError
 from senselab_worker.hashing import content_identity
@@ -25,12 +25,25 @@ from senselab_core.kernel.dataset import (
 from senselab_core.kernel.dataset_profile import DatasetProfile, EntitySpec
 from senselab_core.kernel.declare import kernel_types
 from senselab_core.kernel.identity import InputIdentity
-from senselab_core.runtime.call import ClocksGiven, bind_input, naming, refuse_absent, refuse_two_clocks
+from senselab_core.runtime.call import ClocksGiven, GivenInput, bind_input, naming, refuse_absent, refuse_two_clocks
 from senselab_core.runtime.layers import load_profile
 from senselab_core.runtime.storage import publish
 
-OpenStored = Callable[[StoredInput], tuple[object, object]]
-"""Opens an output of a stored result: its value and the source a plan reads it from."""
+
+class Opened(NamedTuple):
+    """An output of a stored result: the `source` a plan reads it from, and its `value` where it had to be read.
+
+    Without a value it is a recording of content `identity`, and `form` its number of channels and rate in Hz.
+    """
+
+    source: object
+    value: object = None
+    identity: InputIdentity | None = None
+    form: tuple[int, float] | None = None
+
+
+OpenStored = Callable[[StoredInput, str], Opened]
+"""Opens an output of a stored result for a port of the type named."""
 
 
 class NoRecordings(ValueError):
@@ -446,6 +459,19 @@ def record_bind(dataset: Dataset, ports: Iterable[str], bind: Mapping[str, str] 
     raise ValueError(f"{missing}; {held}; {cause}")
 
 
+def _value_of(dataset: Dataset, ref: FileInput | ValueInput | HeldInput, port: str, port_type: str) -> object:
+    """Return what `bind_input` reads an input from: the path of a file, or the value.
+
+    Raises:
+        ValueError: a file input is bound to a port type not read from a path.
+    """
+    if not isinstance(ref, FileInput):
+        return list(ref.value) if isinstance(ref.value, tuple) else ref.value
+    if port_type not in kernel_types() or port_type == "Text":
+        raise ValueError(f"port {port!r} is a {port_type}, which is not read from a file")
+    return dataset.locate(ref.path)
+
+
 def sourced_manifest(  # noqa: PLR0913 - the dataset and what binds its records
     dataset: Dataset,
     ports: Mapping[str, str],
@@ -480,8 +506,6 @@ def sourced_manifest(  # noqa: PLR0913 - the dataset and what binds its records
     for record in dataset.records():
         identities: dict[str, InputIdentity] = {}
         read: dict[str, object] = {}
-        value: object
-        source: object = None
         for port, port_type in ports.items():
             ref = record.inputs.get(chosen.get(port, port))
             if ref is None:
@@ -493,13 +517,15 @@ def sourced_manifest(  # noqa: PLR0913 - the dataset and what binds its records
                 if open_stored is None:
                     raise ValueError(f"record {record.id!r} names a stored output, and no store is given")
                 with naming(f"record {record.id!r}"):
-                    value, source = open_stored(ref)
-            elif isinstance(ref, FileInput):
-                if port_type not in kernel_types() or port_type == "Text":
-                    raise ValueError(f"port {port!r} is a {port_type}, which is not read from a file")
-                value = dataset.locate(ref.path)
+                    opened = open_stored(ref, port_type)
+                if opened.identity is not None:
+                    where = f"input {port!r} of record {record.id!r}"
+                    clocks.setdefault(opened.identity, GivenInput(where, None, [None], False, opened.form))
+                    identities[port], read[port] = opened.identity, opened.source
+                    continue
+                value = opened.value
             else:
-                value = list(ref.value) if isinstance(ref.value, tuple) else ref.value
+                value = _value_of(dataset, ref, port, port_type)
             with naming(f"record {record.id!r}"):
                 identity, bound, _ = bind_input(port, port_type, value)
                 refuse_absent({port: bound}, accepting)
@@ -509,7 +535,7 @@ def sourced_manifest(  # noqa: PLR0913 - the dataset and what binds its records
             if isinstance(ref, HeldInput):
                 live[identity], read[port] = bound, {"memory": identity}
             elif isinstance(ref, StoredInput):
-                read[port] = source
+                read[port] = opened.source
         rows.append(ManifestRow(id=record.id, entities=record.entities, inputs=identities))
         sources.append(read)
     return InputManifest(rows=tuple(rows)), sources, live
