@@ -46,9 +46,11 @@ jobs:
       run: uv run --no-project --python 3.13 --with packaging python scripts/release_gate.py dist --build --dev ${TAG:+--tag "$TAG"}
     - name: Install the wheels in a clean environment and run them
       run: |
-        uv venv --python 3.13 "$RUNNER_TEMP/installed"
-        uv pip install --python "$RUNNER_TEMP/installed" dist/senselab-*.whl dist/senselab_core-*.whl dist/senselab_worker-*.whl
-        "$RUNNER_TEMP/installed/bin/python" -I scripts/check_installed.py
+        cd "$RUNNER_TEMP"   # in the checkout, uv applies the constraints of pyproject.toml
+        dist="$GITHUB_WORKSPACE/dist"
+        uv venv --python 3.13 installed
+        uv pip install --python installed "$dist"/senselab-*.whl "$dist"/senselab_core-*.whl "$dist"/senselab_worker-*.whl
+        installed/bin/python -I "$GITHUB_WORKSPACE/scripts/check_installed.py"
     - name: Keep the wheels and sdists
       uses: actions/upload-artifact@v5
       with:

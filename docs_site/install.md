@@ -7,24 +7,26 @@ work from source.
 
 You need [uv](https://docs.astral.sh/uv/) on your `PATH`, also later: senselab builds the environments of its tools with
 it. A test build is three wheels, `senselab`, `senselab-core` and `senselab-worker`, that need each other at the same
-version. Get them in one of two ways:
+version. Get them into a folder `senselab-test/dist`, outside any checkout of senselab, in one of two ways:
 
 - **Download them.** Each successful run of
   [2x-build](https://github.com/sensein/senselab/actions/workflows/2x-build.yaml) keeps them as the file `senselab-dist`
-  at the foot of its page. You must be signed in to GitHub, and GitHub deletes the file after 90 days. Unpack it into a
-  folder `dist`.
-- **Build them** from a checkout of the tag or branch you want to try: `uv build --all-packages --out-dir dist`.
+  at the foot of its page. You must be signed in to GitHub, and GitHub deletes the file after 90 days. Unpack it there.
+- **Build them** in a checkout of the tag or branch you want to try:
+  `uv build --all-packages --out-dir ../senselab-test/dist`.
 
-Then install all three into an environment of their own:
+Then install all three:
 
 ```bash
-uv venv --python 3.13 senselab-test
-uv pip install --python senselab-test dist/*.whl
+cd senselab-test
+uv venv --python 3.13
+uv pip install dist/*.whl
 ```
 
-Add `"senselab[torch]"` to the second line for the tools that run PyTorch in your own Python. Save
-the script of the [quick start](quickstart.html) (`docs_site/quickstart.py` in the repository) and run it with
-`senselab-test/bin/python quickstart.py`; it needs no model. On Windows the Python is `senselab-test\Scripts\python.exe`.
+Add `"senselab[torch]"` to the last line for the tools that run PyTorch in your own Python. Save the script of the
+[quick start](quickstart.html) (`docs_site/quickstart.py` in the repository) and run it with
+`.venv/bin/python quickstart.py`; it needs no model. On Windows the Python is `.venv\Scripts\python.exe`, and the wheels
+must be named one by one.
 
 `python -c "from importlib.metadata import version; print(version('senselab'))"` names the build. `2.0.0.dev1` is a test
 build made from a tag; `2.0.0.dev0`, and any version with both `a` and `.dev`, was made from a commit between tags, so note
