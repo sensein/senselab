@@ -571,7 +571,7 @@ ABOUT: dict[str, About] = {
             "one, and a face in front that is found in the large picture only is left out, without a sign. A row whose "
             "`face_height_px` is well above 480 is normally a box that the smaller copy did not confirm: look at it.",
             "A face on a poster, a screen or a photograph in the room is a face.",
-            "With `face=\"largest\"` the box taken need not be the person you mean, nor a face at all. In 2 of the 30 "
+            'With `face="largest"` the box taken need not be the person you mean, nor a face at all. In 2 of the 30 '
             "photographs a box was found that is no face, and in 1 of them it was the largest. With several people in "
             "view, or to follow a person, use `all` and look at `face_score`.",
             "The largest face is that with the largest box by area. `video.facial_affect` and `video.face_landmarks` "
