@@ -304,7 +304,7 @@ def test_file_entity_label_is_file_n() -> None:
         file_entity("content:" + "1" * 64, "sub-01/a.wav")
 
 
-@settings(max_examples=12, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@settings(max_examples=12, suppress_health_check=[HealthCheck.too_slow])
 @given(root=COMPONENT, session=COMPONENT, dataset=COMPONENT, name=COMPONENT, out=COMPONENT)
 def test_document_holds_no_path(root: str, session: str, dataset: str, name: str, out: str) -> None:
     """Random path components never occur in a written document, an export, or an error of the provenance APIs."""

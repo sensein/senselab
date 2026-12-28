@@ -73,6 +73,7 @@ from senselab_core.runtime.execution.portable import (
     LENGTHS,
     PORT_CLOCKS,
     PORT_SPANS,
+    CarriedJob,
     JobCarry,
     open_store,
     ran,
@@ -325,6 +326,7 @@ def _settled(
         cut=cut_files_of(job),
         blobs=blobs.listed(outputs),
         formats=wire_formats_in(outputs),
+        outside=CarriedJob(None, carry).outside,
     )
     outputs_of = NodeOutputs.of(job.call.task).of_call(outputs, identities)
     return outputs_of[0] if len(outputs_of) == 1 else outputs_of

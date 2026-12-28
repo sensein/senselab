@@ -30,7 +30,7 @@ LOCK_RECORDS = packaged_lock_records("senselab")
 MEMBERS = Path(__file__).resolve().parents[1] / "consolidation" / "members.yaml"
 NAMES = ("speech", "music", "noise", "silence")
 CLOCK = "clock:a"
-SLOW = settings(max_examples=60, deadline=None)
+SLOW = settings(max_examples=60)
 
 
 def _scores(values: Any, names: tuple[str, ...] = NAMES, units: tuple[str, ...] | None = None) -> Intervals:  # noqa: ANN401

@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from hypothesis import settings
 
 ROOT_CONFTEST = Path(__file__).resolve().parents[3] / "conftest.py"
 ALLOWED = frozenset({*sys.stdlib_module_names, "pytest", "_pytest"})
@@ -35,3 +36,9 @@ def test_a_third_party_import_at_module_level_is_found_and_one_in_a_function_is_
     """The check reads the module body; an import inside a fixture is that fixture's dependency."""
     planted = "import json\nimport pytest\nimport yaml\nfrom numpy import array\n\ndef f():\n    import torch\n"
     assert top_level_imports(planted) - ALLOWED == {"yaml", "numpy"}
+
+
+@pytest.mark.logic
+def test_a_random_case_has_no_time_limit() -> None:
+    """The profile the root conftest loads is active; Hypothesis' own fails a case over 200 ms, except in CI."""
+    assert (settings.get_current_profile_name(), settings().deadline) == ("untimed", None)

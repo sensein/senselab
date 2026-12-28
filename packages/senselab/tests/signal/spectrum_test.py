@@ -39,7 +39,7 @@ times that. It bounds 1.x's error, not 2.x's: across hosts 2.x is held to the ty
 HOST = json.loads((HERE / "data" / "spectrum_host.json").read_text())
 VALUE_RTOL, VALUE_ATOL = 1e-6, 1e-9
 """The `value` threshold of `run/default@1.yaml`, which `intervals@3` compares its values by."""
-SLOW = settings(max_examples=25, deadline=None)
+SLOW = settings(max_examples=25)
 
 
 def _golden(key: str) -> numpy.ndarray:

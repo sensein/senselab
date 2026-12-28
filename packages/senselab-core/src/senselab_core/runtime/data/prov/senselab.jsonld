@@ -4,7 +4,7 @@
         {
             "@id": "senselab:",
             "@type": "owl:Ontology",
-            "owl:versionInfo": "senselab-vocab@3.1"
+            "owl:versionInfo": "senselab-vocab@3.2"
         },
         {
             "@id": "senselab:Run",
@@ -190,6 +190,17 @@
                 "@id": "xsd:string"
             },
             "rdfs:comment": "The lineage digest of the entry an execution made or a reuse served: over the entry's address and its reads."
+        },
+        {
+            "@id": "senselab:externalReads",
+            "@type": "rdf:Property",
+            "rdfs:domain": {
+                "@id": "prov:Activity"
+            },
+            "rdfs:range": {
+                "@id": "rdf:JSON"
+            },
+            "rdfs:comment": "The address of each entry the activity's job read that an earlier run stored: its checksum and its fingerprint."
         },
         {
             "@id": "senselab:storedRun",

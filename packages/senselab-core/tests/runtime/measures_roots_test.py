@@ -617,7 +617,7 @@ def test_resolve_roots_expands_home_and_the_cache_token(tmp_path: Path) -> None:
     )
 
 
-@settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@settings(max_examples=25, suppress_health_check=[HealthCheck.function_scoped_fixture])
 @given(
     probes=st.sets(st.sampled_from("abcdef"), min_size=1),
     outdated=st.sets(st.sampled_from("abcdef")),

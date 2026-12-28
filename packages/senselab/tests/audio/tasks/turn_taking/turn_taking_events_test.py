@@ -8,7 +8,7 @@ from typing import Any
 import numpy
 import pytest
 import turn_taking_fixture as fx
-from hypothesis import given, settings
+from hypothesis import given
 from hypothesis import strategies as st
 from senselab.audio.tasks.turn_taking import events
 from senselab_core.kernel.absent import Absent
@@ -230,7 +230,6 @@ def test_a_speaker_s_name_may_hold_a_dot() -> None:
 
 
 @pytest.mark.logic
-@settings(deadline=None)
 @given(
     p=st.lists(st.one_of(st.floats(0, 1, width=32), st.sampled_from([0.25, 0.75, 1.0])), min_size=1, max_size=60),
     separation=st.integers(1, 8),

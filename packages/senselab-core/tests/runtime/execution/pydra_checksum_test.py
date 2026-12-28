@@ -174,7 +174,7 @@ def test_node_checksum_is_pydra_record_checksum(tmp_path: Path) -> None:
 def test_no_checksum_is_supplied_anywhere() -> None:
     """No call under `senselab_core` passes `checksum=`: every job's checksum is pydra's of its record.
 
-    An entry's address (`EntryAddress`) names its checksum and supplies none.
+    An entry's address (`EntryAddress`, `StoredInput`) names its checksum and supplies none.
     """
     found = []
     for path in sorted(SRC.rglob("*.py")):
@@ -183,7 +183,7 @@ def test_no_checksum_is_supplied_anywhere() -> None:
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Call) and any(k.arg == "checksum" for k in node.keywords):
                 name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
-                if name != "EntryAddress":
+                if name not in ("EntryAddress", "StoredInput"):
                     found.append((path.relative_to(SRC).as_posix(), name, node.lineno))
     assert found == []
 

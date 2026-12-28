@@ -2,7 +2,15 @@
 
 from collections.abc import Callable
 
-from senselab_core.kernel.dataset import FileInput, HeldInput, InputManifest, ManifestRow, Record, ValueInput
+from senselab_core.kernel.dataset import (
+    FileInput,
+    HeldInput,
+    InputManifest,
+    ManifestRow,
+    Record,
+    StoredInput,
+    ValueInput,
+)
 from senselab_core.kernel.signals import PlainText
 
 Register = Callable[..., None]
@@ -26,6 +34,14 @@ def register_dataset_samples(register: Register) -> None:
         invalid_updates=[{"value": {1, 2}}],
     )
     register(HeldInput, lambda: [HeldInput(value=(PlainText(content="a"),))], invalid_updates=[{"value": 1}])
+    stored = StoredInput(
+        checksum="python-" + "ab" * 32, fingerprint="78" * 32, outputs="output:" + "ef" * 32, port="audio"
+    )
+    register(
+        StoredInput,
+        lambda: [stored, stored.model_copy(update={"item": 1})],
+        invalid_updates=[{"checksum": ""}, {"outputs": identity}, {"port": ""}, {"item": -1}],
+    )
     register(
         Record,
         lambda: [

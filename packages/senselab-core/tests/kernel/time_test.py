@@ -129,7 +129,7 @@ def test_drift_cannot_reverse_or_stop_time(drift: float) -> None:
 
 
 @pytest.mark.logic
-@settings(max_examples=300, deadline=None)
+@settings(max_examples=300)
 @given(
     offset=st.integers(-(2**62), 2**62),
     drift=st.floats(-1e6, 1e6, exclude_min=True, exclude_max=True),

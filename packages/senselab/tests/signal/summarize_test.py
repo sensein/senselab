@@ -18,7 +18,7 @@ from senselab_worker.faults import ContentFault
 
 LOCK_RECORDS = packaged_lock_records("senselab")
 NS = 1_000_000_000
-SLOW = settings(max_examples=40, deadline=None)
+SLOW = settings(max_examples=40)
 
 
 def _valued(  # noqa: PLR0913 - one argument per column of the intervals
