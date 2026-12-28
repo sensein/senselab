@@ -25,7 +25,7 @@ from senselab_core.kernel.license import License, LicenseConflict, LicenseSet
 from senselab_core.kernel.plan import LogicalPlan
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry
 from senselab_core.runtime.hardware import HardwareInfo
-from senselab_core.runtime.keys import Placement, fixed_formation, request_components
+from senselab_core.runtime.keys import Placement, request_components
 from senselab_core.runtime.precision import PrecisionUnknown, precision_of
 from senselab_core.runtime.profiles import ExecutionProfile, NoBackend, NoDevice, cpu_fallback, resolve_execution
 
@@ -167,8 +167,7 @@ def place_nodes(
             )
         _check_input_bounds(node, spec, catalogue.entry_of(plan.models[node.id]))
         _refuse_undeclared(node.node, registry)
-        formation = fixed_formation(placement.backend, spec)
-        placed[node.id] = replace(placement, **request_components(placement.backend, spec, formation))
+        placed[node.id] = replace(placement, **request_components(placement.backend))
         need = placement.backend_params.needed_device_memory(placement.backend.device_memory_bytes)
         if (
             need is not None

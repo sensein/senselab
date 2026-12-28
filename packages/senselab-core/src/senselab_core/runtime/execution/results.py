@@ -9,7 +9,7 @@ import logging
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 from senselab_core.kernel.absent import Absent, AbsentClass, AbsentMode
 from senselab_core.kernel.dataset import Record
@@ -33,7 +33,7 @@ from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.call import packaged
 from senselab_core.runtime.execution.absence import ABSENT_FORMAT, ENVIRONMENT, UNREADABLE, Absences, absences_in
 from senselab_core.runtime.execution.events import Event, LoopEnd, terminal_events
-from senselab_core.runtime.execution.executor import EntryAddress, FaultRecord
+from senselab_core.runtime.execution.executor import CutFile, EntryAddress, FaultRecord
 from senselab_core.runtime.execution.nodes import joined_ports
 from senselab_core.runtime.execution.outputs import as_stored, served_form
 from senselab_core.runtime.execution.table import Table, rows_of
@@ -45,7 +45,7 @@ logger = logging.getLogger("senselab")
 if TYPE_CHECKING:
     from senselab_core.runtime.execution.ancestry import Lineage
     from senselab_core.runtime.execution.portable import StoredContexts
-    from senselab_core.runtime.execution.run import CutInput, Run
+    from senselab_core.runtime.execution.run import Run
     from senselab_core.runtime.execution.run_lineage import RunLineage
 
 
@@ -141,6 +141,33 @@ class OnceJob:
     element: tuple[int, ...]
 
 
+class CutInput(NamedTuple):
+    """An input whose file ends before its header says it does: what is computed from it is of the part that is there.
+
+    `record` is None for an input given to every record; `stated` and `held` are in bytes.
+    """
+
+    record: str | None
+    port: str
+    stated: int
+    held: int
+
+
+def cut_inputs_of(placed: Plan, files: Iterable[CutFile]) -> list[CutInput]:
+    """Return each input of `placed` that `files` are of, in the order of the records."""
+    cut: dict[str, dict[CutFile, None]] = {}
+    for file in files:
+        cut.setdefault(file.input, {})[file] = None
+    shared = placed.sources.get("shared", {})
+    found = {
+        CutInput(None if port in shared else row.id, port, file.stated, file.held): None
+        for row in placed.manifest.rows
+        for port, identity in row.inputs.items()
+        for file in cut.get(identity, ())
+    }
+    return list(found)
+
+
 Given = Output | FaultRecord | NotRun
 """What one record or group gave."""
 Item = tuple[Record, Given]
@@ -169,11 +196,14 @@ class ResultSet:
         run: "Run | None" = None,
         traced: "Callable[[str, _Scope], Lineage] | None" = None,
         unread: Callable[[], Iterable[LeftOut]] = tuple,
+        cut_inputs: Sequence[CutInput] = (),
     ) -> None:
         """Hold `entries` in the order given.
 
-        `traced` gives the lineage of a graph output in a scope and `unread` the input files that could not be read.
+        `traced` gives the lineage of a graph output in a scope and `unread` the input files that could not be read;
+        `cut_inputs` are those that were cut.
         """
+        self._cut_inputs = list(cut_inputs)
         self._entries = list(entries)
         self._shared = dict(shared or {})
         self._groups = {key: list(held) for key, (_, held) in (groups or {}).items()}
@@ -184,12 +214,8 @@ class ResultSet:
         self._unread = unread
 
     def __repr__(self) -> str:
-        """Return the number of records and, when there are any, of those with a file that was not read or was cut.
-
-        It reads no file: the cut ones of a run opened over a directory are counted once `cut_inputs` was asked for.
-        """
-        held = [] if self.run is None else self.run.cut_held or []
-        unread, cut = len({gone.record for gone in self._unread()}), len({short.record for short in held})
+        """Return the number of records and, when there are any, of those with a file that was not read or was cut."""
+        unread, cut = len({gone.record for gone in self._unread()}), len({short.record for short in self._cut_inputs})
         said = [f"{unread} unreadable: see results.left_out"] * bool(unread)
         said += [f"{cut} cut short: see results.cut_inputs"] * bool(cut)
         size = f"{len(self)} record{'' if len(self) == 1 else 's'}"
@@ -252,14 +278,13 @@ class ResultSet:
         return [*failed, *without, *self._once_failed]
 
     @property
-    def cut_inputs(self) -> "list[CutInput]":
+    def cut_inputs(self) -> list[CutInput]:
         """The inputs whose file ends before its header says it does, by record: the run read the part that is there.
 
-        For a run opened over a directory the files are looked at as they are now. One that is gone, was moved or was
-        replaced since is not listed, nor are recordings that were opened in Python. The run's warning names only the
-        first three and counts the rest, so for the whole list ask for this in the same session.
+        It is noted when a job reads the file, and kept with the job's result. A file no job gave a result of is not
+        listed. The run's warning names only the first three and counts the rest.
         """
-        return [] if self.run is None else self.run.cut_inputs
+        return list(self._cut_inputs)
 
     @property
     def left_out(self) -> list[LeftOut]:
@@ -854,4 +879,7 @@ def read_results(placed: Plan, events: Sequence[Event], read: Reader, run: "Run 
     }
     once = [(OnceJob(node, element), fault) for node, element, fault in reader.failed if reader.kind(node) == _Scope()]
     traced = None if run is None else _tracer(placed, reader, run)
-    return ResultSet(entries, shared, groups, once_failed=once, run=run, traced=traced, unread=reader.unread)
+    cut = cut_inputs_of(placed, (file for event in events for file in event.cut))
+    return ResultSet(
+        entries, shared, groups, once_failed=once, run=run, traced=traced, unread=reader.unread, cut_inputs=cut
+    )

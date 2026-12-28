@@ -178,6 +178,14 @@ class LanguageNote(Frozen):
         return data
 
 
+class CutFile(Frozen):
+    """A file of the graph input `input` that ends before its header says it does: `stated` and `held` bytes."""
+
+    input: InputIdentity
+    stated: Annotated[int, Field(gt=0)]
+    held: Annotated[int, Field(ge=0)]
+
+
 NOTE: TypeAdapter[Unplaced | EncodeMode | Validation | LanguageNote] = TypeAdapter(
     Unplaced | EncodeMode | Validation | LanguageNote
 )
@@ -598,8 +606,9 @@ class ResultRef(Frozen):
     port (None for an item that is not a clip), and `port_spans_ns` that of each other port's value; `scalars` holds the
     value of each `bool` port; `lengths_ns` holds the span of each recording output, by port; `absent` holds the
     `Absent` of each port whose whole value is one, `notes` each segment its item left unplaced, and `language` how the
-    language of its item came about, None when the call named it or none matters. `port_clocks` and
-    `element_clocks` hold the clocks each stored port and item carries. All are taken when the result was given.
+    language of its item came about, None when the call named it or none matters; `cut` holds each cut file it read.
+    `port_clocks` and `element_clocks` hold the clocks each stored port and item carries. All are taken when the result
+    was given.
     `port_frames` and `element_frames` are the live anchors each port and each item is served on in this run, and
     `unbound_clocks` the clocks the job's inputs bound to two anchors, served canonical: unkeyed, never stored, and a
     twin's own. `other_rules` is whether the identity rules alone kept a stored result from the job, which ran.
@@ -641,6 +650,7 @@ class ResultRef(Frozen):
     )
     notes: tuple[Unplaced, ...] = ()
     language: LanguageNote | None = None
+    cut: tuple[CutFile, ...] = ()
     port_clocks: Annotated[Mapping[str, ValueClocks], AfterValidator(FrozenMapping), PlainSerializer(dict)] = (
         FrozenMapping({})
     )

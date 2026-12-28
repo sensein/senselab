@@ -340,24 +340,6 @@ def test_a_device_grant_without_a_class_cap_takes_the_seen_devices_memory() -> N
     assert Grant.seen(uncapped.model_copy(update={"memory_cap_bytes": 2**30}), PROFILE.pool, seen).memory_bytes == 2**30
 
 
-EDGES = (10.0, 60.0)
-
-
-@pytest.mark.logic
-def test_a_bucketed_formation_cuts_on_bucket_edges() -> None:
-    """With a bucket grid no item spans two buckets, measured or not; without one the same jobs are a single item."""
-    lengths = (5.0, 6.0, 12.0, 15.0, 70.0)
-    for estimate in (_estimate(), None):
-        flat = size(estimate, _grant(), SIZING, _work(*lengths), calibration=CALIBRATION)
-        cut = size(estimate, _grant(), SIZING, _work(*lengths), calibration=CALIBRATION, bucket_edges=EDGES)
-        assert flat.cuts == ((0, 5),)
-        assert cut.cuts == ((0, 2), (2, 4), (4, 5))
-    unknown = size(
-        _estimate(), _grant(), SIZING, _work(5.0, None, None, 5.0), calibration=CALIBRATION, bucket_edges=EDGES
-    )
-    assert {stop for _, stop in unknown.cuts} >= {1, 3, 4}
-
-
 @pytest.mark.logic
 def test_extrapolation_is_logged_once_per_unit(caplog: pytest.LogCaptureFixture) -> None:
     """A length outside the measured range logs one line naming the unit's digest label and the range, once per run."""

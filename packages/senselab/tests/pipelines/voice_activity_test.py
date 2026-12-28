@@ -11,6 +11,8 @@ from senselab._api.packaged import CATALOGUE
 from senselab.audio.tasks.speaker_diarization import pyannote as diarization_worker
 from senselab.audio.tasks.speaker_diarization.pyannote import EXPECTED_RATE, MODEL_ID
 from senselab.pipelines import voice_activity
+from senselab.signal.tasks import channels as channels_worker
+from senselab.signal.tasks import resample as resample_worker
 from senselab.signal.tasks import spans as spans_worker
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.graph import TaskNode, collected
@@ -40,18 +42,27 @@ def _nodes() -> dict[str, TaskNode]:
 
 
 @pytest.mark.logic
-def test_build_is_diarize_then_the_union_of_its_turns() -> None:
+def test_build_is_a_mono_copy_at_the_models_rate_then_diarize_then_the_union_of_its_turns() -> None:
     """The pipeline takes one `Audio` and gives the union of the diarization's turns, with every param declared."""
     graph = voice_activity.build().graph()
     assert graph.inputs == {"audio": "Audio"} and graph.outputs == {"voice": "spans.spans"}
     nodes = _nodes()
-    assert [(n.id, n.task) for n in nodes.values()] == [("diarize", "audio.diarize"), ("spans", "signal.spans")]
+    assert [(n.id, n.task) for n in nodes.values()] == [
+        ("mono", "signal.channels"),
+        ("rate", "signal.resample"),
+        ("diarize", "audio.diarize"),
+        ("spans", "signal.spans"),
+    ]
+    assert nodes["mono"].params == {"op": "mean", "channels": ()}
+    assert nodes["rate"].params == {"target_rate": EXPECTED_RATE}
     assert nodes["spans"].params == {"op": "union", "gap_s": None, "duration_s": None, "label": "voice"}
     assert nodes["diarize"].params == {"num_speakers": None, "min_speakers": None, "max_speakers": None}
     assert nodes["diarize"].backend_params == {} and nodes["spans"].backend_params == {}
     assert collected(graph, "spans.spans") == ("diarize.turns",)
     assert {(e.source, e.target) for e in graph.edges} == {
-        ("input.audio", "diarize.audio"),
+        ("input.audio", "mono.series"),
+        ("mono.channels", "rate.series"),
+        ("rate.series", "diarize.audio"),
         ("diarize.turns", "spans.spans"),
     }
 
@@ -124,23 +135,46 @@ def test_packaged_pipelines_lists_voice_activity() -> None:
     assert found["voice_activity"]["listing"] == voice_activity.build().listing()
 
 
+def _given(channels: int, rate: int) -> Audio:
+    samples = numpy.full((channels, 4 * rate), 0.1, dtype=numpy.float32)
+    return Audio.from_array(samples, rate)
+
+
+FORMS = [(channels, rate) for channels in (1, 2) for rate in (16_000, 48_000)]
+
+
 @pytest.mark.logic
-def test_diarization_vad_reuses_pipeline_diarize(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Beside `audio.diarize` on the same recordings, the nested pipeline's diarize node is the same job: one key."""
+def test_recordings_of_any_channels_and_rate_plan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Mono and stereo at 16 and 48 kHz go into one run, each through the same steps."""
     monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
-    soundfile.write(tmp_path / "a.wav", numpy.full(EXPECTED_RATE, 0.01, dtype="float32"), EXPECTED_RATE)
-    outer = sl.Pipeline("explore")
-    audio = outer.map(outer.input("audio", "list[Audio]"))
-    direct = outer.add(sl.audio.Diarize(), audio=audio)
-    nested = outer.add(voice_activity.build(), audio=audio)
-    outer.output(turns=direct.out.turns, voice=nested.out.voice)
-    placed = sl.plan(outer, sl.Dataset.from_records([{"id": "r0", "inputs": {"audio": str(tmp_path / "a.wav")}}]))
-    leaves = {leaf.id: leaf for leaf in placed.graph.nodes}
-    assert sorted(leaves) == ["diarize", "voice_activity/diarize", "voice_activity/spans"]
-    direct_node, nested_node = leaves["diarize"].node, leaves["voice_activity/diarize"].node
-    assert direct_node.model_dump(exclude={"id"}) == nested_node.model_dump(exclude={"id"})
-    reads = {e.target: e.source for e in placed.graph.edges if e.target.endswith(".audio")}
-    assert reads == {"diarize.audio": "input.audio", "voice_activity/diarize.audio": "input.audio"}
+    outer = sl.Pipeline("voice_of_each_record")
+    outer.output(
+        voice=outer.add(voice_activity.build(), audio=outer.map(outer.input("audio", "list[Audio]"))).out.voice
+    )
+    records = [{"id": f"{c}x{r}", "inputs": {"audio": _given(c, r)}} for c, r in FORMS]
+    placed = sl.plan(outer, sl.Dataset.from_records(records))
+    assert sorted(n.id for n in placed.graph.nodes) == [
+        f"voice_activity/{n}" for n in ("diarize", "mono", "rate", "spans")
+    ]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(("channels", "rate"), FORMS)
+def test_the_diarization_worker_takes_what_the_steps_before_it_give(channels: int, rate: int) -> None:
+    """The worker reads the sound of the two steps, for every form, and the union has the recording's length."""
+    nodes = _nodes()
+    value: Any = wire_form(_given(channels, rate), READER)
+    for name, worker, port in (("mono", channels_worker, "channels"), ("rate", resample_worker, "series")):
+        given = {**nodes[name].params, "backend_params": {}}
+        [done] = worker.handle(None, [{"id": "a", "inputs": {"series": value}}], given)
+        value = done["outputs"][port]
+    params: dict[str, Any] = {**nodes["diarize"].params, "backend_params": {}}
+    state = diarization_worker.load({"stub": True, "device": "cpu"})
+    [turned] = diarization_worker.handle(state, [{"id": "a", "inputs": {"audio": value}}], params)
+    heard, turns = from_wire_form(value), from_wire_form(turned["outputs"]["turns"])
+    assert isinstance(heard, Audio) and isinstance(turns, Intervals)
+    assert (len(heard.channels), heard.sampling_rate, heard.frames) == (1, EXPECTED_RATE, 4 * EXPECTED_RATE)
+    assert len(turns.start_ns)
 
 
 @pytest.mark.logic
@@ -165,7 +199,7 @@ def test_the_union_merges_the_touching_turns_the_diarization_worker_gives() -> N
 def test_the_pipeline_plans_on_a_gpu_node_under_a_profile_listing_only_cuda(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`audio.diarize` goes to the GPU and the cpu-only `signal.spans` to the cpu, as on an H100 node."""
+    """`audio.diarize` goes to the GPU and the cpu-only `signal` tasks to the cpu, as on an H100 node."""
     monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
     soundfile.write(tmp_path / "a.wav", numpy.full(EXPECTED_RATE, 0.01, dtype="float32"), EXPECTED_RATE)
     outer = sl.Pipeline("voice_of_each_record")
@@ -190,7 +224,7 @@ def test_the_pipeline_plans_on_a_gpu_node_under_a_profile_listing_only_cuda(
 def test_a_cluster_plan_puts_diarize_in_a_gpu_class_and_spans_in_a_cpu_class(
     devices: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Under a Slurm profile with cpu and gpu classes the two nodes are two classes, so two kinds of worker job."""
+    """Under a Slurm profile with cpu and gpu classes the nodes are of two classes, so two kinds of worker job."""
     monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
     soundfile.write(tmp_path / "a.wav", numpy.full(EXPECTED_RATE, 0.01, dtype="float32"), EXPECTED_RATE)
     outer = sl.Pipeline("voice_of_each_record")
@@ -203,7 +237,12 @@ def test_a_cluster_plan_puts_diarize_in_a_gpu_class_and_spans_in_a_cpu_class(
     dataset = sl.Dataset.from_records([{"id": "r0", "inputs": {"audio": str(tmp_path / "a.wav")}}])
     placed = sl.plan(outer, dataset, execution=execution)
     classes = {n: p.resource_class for n, p in placed.placement.nodes.items()}
-    assert classes == {"voice_activity/diarize": "gpu:h100", "voice_activity/spans": "cpu"}
+    assert classes == {
+        "voice_activity/diarize": "gpu:h100",
+        "voice_activity/mono": "cpu",
+        "voice_activity/rate": "cpu",
+        "voice_activity/spans": "cpu",
+    }
     explained = placed.explain()
     assert "resource class gpu:h100, partition" in explained and "resource class cpu, partition" in explained
     asked = {c.resource_class: c.device for c in placed.placement_request().classes}

@@ -70,7 +70,7 @@ from senselab_core.runtime.execution.absence import ABSENT_FORMAT, UnknownCause,
 from senselab_core.runtime.execution.executor import EntryAddress
 from senselab_core.runtime.hardware import HardwareInfo, probe_hardware, with_visible
 from senselab_core.runtime.identity_policies import config_policy
-from senselab_core.runtime.keys import Placement, fixed_formation, request_components
+from senselab_core.runtime.keys import Placement, request_components
 from senselab_core.runtime.licenses import LicensePolicy, LockRecords, backend_license
 from senselab_core.runtime.models import resolve
 from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
@@ -450,7 +450,7 @@ def placement_of(task: str, model: ModelRef | None, execution: ExecutionProfile)
         packaged().registry,
         packaged().catalogue,
     )
-    return replace(placement, **request_components(placement.backend, spec, fixed_formation(placement.backend, spec)))
+    return replace(placement, **request_components(placement.backend))
 
 
 def _resolve_model(
@@ -589,14 +589,13 @@ class GivenInput(NamedTuple):
     """The first input of a content in a run (`refuse_two_clocks`).
 
     `where` is its name in a message, `anchors` and `places` the anchor and `clip_span` of each recording it is, and
-    `placed` whether a task it is given to keys the latter. `form` is one audio's number of channels and rate in Hz.
+    `placed` whether a task it is given to keys the latter.
     """
 
     where: str
     anchors: list[TimeAnchor | None]
     places: list[tuple[int, int, str] | None]
     placed: bool
-    form: tuple[int, float] | None
 
 
 ClocksGiven = dict[InputIdentity, GivenInput]
@@ -619,8 +618,7 @@ def refuse_two_clocks(
     held = value if isinstance(value, list) else [value]
     anchors = [v.anchor if isinstance(v, Recording | Video) else None for v in held]
     places = [clip_span(v) for v in held]
-    form = (len(value.channels), value.sampling_rate) if isinstance(value, Audio) else None
-    first = given.setdefault(identity, GivenInput(where, anchors, places, placed, form))
+    first = given.setdefault(identity, GivenInput(where, anchors, places, placed))
     if first.anchors != anchors:
         raise InputMismatch(
             f"{first.where} and {where} hold the same content with different start times or clock names, which one run"

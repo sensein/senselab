@@ -620,16 +620,6 @@ The suite's table profile; it overrides `length_strata` and `batched_sizes` and 
 
 900 *provisional*: the seconds of warm probe work a point's probe may take, `Probe.plan`'s seconds budget in place of the profile's `probe_s` (`load_share × target_wall_s` = 90). The table probe runs up to 923 jobs at two batch sizes over three strata, which 90 s would end early; 900 is half of `sizing.target_wall_s` (1800), the most of a worker's target wall one unit's probe should take. Task 20R-10 replaces it with the maximum measured warm probe seconds over the ORCD ladder's points.
 
-## packages/senselab-core/src/senselab_core/runtime/data/batching.yaml
-
-### id
-
-The grid's name, which every bucketed formation `bucket:<id>:<index>` carries into its key. It names the edges below, so a change of edges takes a new id and never reuses keys made under the old buckets.
-
-### edges_ns
-
-1, 2, 4, 8, 16 and 30 s. Not measured. Doubling edges keep, in each interior bucket ([1, 2) s to [16, 30) s), a batch's shortest item at least half its longest, so padding stays under half of a padded batch's samples there; bucket 0 (under 1 s) and the last, unbounded bucket (30 s and over) have no such bound. The top edge is the 30 s input window of the Whisper encoder behind the transformers ASR backend, the one Phase 2 backend that keys its batch formation; longer inputs share the last, unbounded bucket. The basis to measure is the Phase 3 Task 18 ORCD comparison: batch of 1 against bucketed batches on the held-out split, by kernel type under the run-config thresholds. Batch sizes are not here: they are the placement's, sized from the resource tables (`size`, Task 20). The edges are recalibrated from the Task 20 Step 4 ladder: per-item cost by input length on the transformers backend, with padding cost per bucket; a changed grid takes a new id.
-
 ## packages/senselab/src/senselab/data/env_locks/inputs.yaml
 
 ### quarantine
@@ -4273,19 +4263,17 @@ off gives many of them.
 - **Errors** lose the query of an address in a fetch's message, the log of a retry and every fault record, as a signed one is a
   key to the file.
 
-## packages/senselab-core/src/senselab_core/runtime/audio_form.py, packages/senselab/src/senselab/_api/convert.py (#915)
+## packages/senselab/src/senselab/item_faults.py, `refuse_other_form` (#915, #1117)
 
-**Refused at planning.** A plan opens every file input to take its identity, so channels and rate are known before a
-model starts. The worker's own refusal stays for what planning cannot see: audio another step makes, a list of recordings
-given as one input, a branch of a route, and the rate of a model without a catalogue entry. A file that cannot be opened
-stops the plan with and without `convert=True`.
+**A tool refuses, a pipeline converts.** The worker of a tool refuses a recording whose channels or rate its model does not
+take, and names the steps to put before it. The runner does not look at the form of a recording: it is one more rule for
+every input, and the worker's refusal is needed in any case for audio another step makes. A pipeline that takes any
+recording has both steps, without a check before them.
 
 **Never unasked.** Two channels may be two speakers, whom an average would mix.
 
-**All recordings or none go through the steps.** The identity of a sound read from a file is that of its bytes, and after
-any step that of its samples, so a mono 16 kHz file that has gone through both steps is another input although every
-sample is the same. If none needs a change the plan is the one without `convert=True`. Steps for some recordings only
-would keep the results of the others, and needs a choice per recording at a graph input, which the planner lacks.
+**The steps make another input.** The identity of a sound read from a file is that of its bytes, and after any step that of
+its samples, so a mono 16 kHz file that has gone through both steps is another input although every sample is the same.
 
 **`audio_channels` and `audio_rate` of a backend** are what its own worker checks; `backend_audio_form_test.py` gives each
 worker mono and stereo at two rates. Where the model's publisher states the same:
@@ -4307,12 +4295,8 @@ worker mono and stereo at two rates. Where the model's publisher states the same
 `transformers` of `audio.speech_to_text` and `vllm` of `video.localize_events` take the rate of the model's processor,
 which the catalogue states. `opensmile` takes any rate.
 
-**In `evaluation.compare`** a recording in another form fails for that tool alone, as a file that cannot be read does: a
-form one tool takes may be another's. `convert=True` brings the recordings to the form of each tool, so tools may be
-given sound at different rates. The time of a tool is that of its own node, without the steps.
-
-**Of a mixed set, only what cannot be converted is refused.** A model for two speakers takes no mono recording, but a
-stereo one at another rate is resampled.
+**In `evaluation.compare`** a recording in another form is refused by that tool alone: a form one tool takes may be
+another's.
 
 ## packages/senselab/src/senselab/signal/data/channels.yaml
 

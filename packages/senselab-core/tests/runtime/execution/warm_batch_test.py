@@ -82,7 +82,7 @@ TWO_CLASSES = ExecutionProfile.load(
 
 
 def _keyed(found: Registry) -> Registry:
-    """Return `found` with its backend keyed by length bucket (formation `keyed`, I-3)."""
+    """Return `found` with its backend keyed by its formation, `single` (I-3)."""
     keyed = Registry()
     for task in found.tasks():
         keyed.add_task(task)
@@ -172,7 +172,7 @@ def test_invariant_backend_submits_batched_class(tmp_path: Path, planted: Path, 
 
 @pytest.mark.contract
 def test_keyed_backend_one_job_per_request(tmp_path: Path, planted: Path, submitted: list[Any]) -> None:
-    """A backend keyed by length bucket goes through the unbatched class, one job per request, despite its evidence."""
+    """A backend that is not batch-invariant takes one job per request, despite its evidence."""
     found = _keyed(registry(TASK, worker=BACKEND))
     with _run(tmp_path, [f"t{i}" for i in range(BATCH)], found=found) as run:
         assert _batched(submitted) == {False}

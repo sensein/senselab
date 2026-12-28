@@ -77,7 +77,6 @@ from senselab_core.kernel.time import Span, TimeAnchor
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.blobs import video_ports
 from senselab_core.runtime.compare import RunConfigFile, Thresholds, compare, holds_content
-from senselab_core.runtime.execution.batching import formation_class_of
 from senselab_core.runtime.keys import Call, Placement, call_identity_of, request_components
 from senselab_core.runtime.licenses import LockRecords, backend_license, check_license
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -700,7 +699,7 @@ def _backend_cases(
 
 
 def _output_affecting_produced(task: TaskSpec, backend: BackendSpec) -> None:
-    produced: dict[str, object] = dict(request_components(backend, task, formation_class_of(backend, task)))
+    produced: dict[str, object] = dict(request_components(backend))
     missing = [c for c in backend.output_affecting if produced[c] is None]
     assert not missing, f"{backend.name!r} declares {missing} output-affecting, and no request produces a value for it"
     assert backend.batch_invariant or "batch_formation" in backend.output_affecting, (

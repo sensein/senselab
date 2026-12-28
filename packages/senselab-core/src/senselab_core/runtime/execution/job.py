@@ -1,19 +1,20 @@
 """Job formation: one job's call, inputs and clocks; its code license, staleness, the worker's reads and context.
 
-A key holds the batch formation of the request a job is sent in (`request_components`), which the job alone picks
-(`batching.formation`). A failure is never stored.
+A failure is never stored.
 """
 
 import sysconfig
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
 from senselab_worker import WIRE_VERSION
+from senselab_worker.units import NS_PER_S
 
 from senselab_core.kernel.content import content_identity, input_identity
-from senselab_core.kernel.declare import InconsistentInputs, TaskSpec
+from senselab_core.kernel.declare import InconsistentInputs, TaskSpec, kernel_types, list_item
 from senselab_core.kernel.identity import (
     Attestation,
     ExecutionContext,
@@ -26,8 +27,10 @@ from senselab_core.kernel.license import License
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.signals import (
     FileStamp,
+    IrregularGroup,
     PlainText,
     Recording,
+    RegularGroup,
     StaleSource,
     Text,
     UndecodableSource,
@@ -36,6 +39,7 @@ from senselab_core.kernel.time import AmbiguousClock
 from senselab_core.kernel.wire import WireFormatRetired
 from senselab_core.runtime import audio_io, video_io
 from senselab_core.runtime.call import InputUnreadable, RunConfig, env_license, host_hardware, packaged
+from senselab_core.runtime.cut_files import cut
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.absence import AbsentNotAccepted, check_accepted
 from senselab_core.runtime.execution.executor import AbsentRead, EntryAddress, FaultRecord, JobRef, Read
@@ -95,6 +99,65 @@ class Job:
     values: Mapping[str, object]
     clocks: JobClocks | FaultRecord = field(default_factory=JobClocks)
     upstream: Mapping[str, Upstream] = field(default_factory=dict)
+
+
+def _span_ns(group: RegularGroup | IrregularGroup) -> int:
+    if isinstance(group, IrregularGroup):
+        times = group.timestamps_ns
+        return int(times[-1] - times[0]) if len(times) else 0
+    return int(Fraction(group.frames) * NS_PER_S / Fraction(group.sampling_rate))
+
+
+def recording_span_ns(value: object) -> int | None:
+    """Return the longest span of `value`'s groups in ns when it is a recording, else None."""
+    return max(_span_ns(g) for g in value.groups.values()) if isinstance(value, Recording) else None
+
+
+def _is_recording(declared: str) -> bool:
+    found = kernel_types().get(declared)
+    return isinstance(found, type) and issubclass(found, Recording)
+
+
+def job_length_ns(job: Job) -> int | None:
+    """Return the longest span of `job`'s recording inputs in ns, None when it has none or one's is not recorded.
+
+    A held input is measured; an upstream input, or an item of one, is its ref's recorded `length_ns`, so no stored
+    value is read. A gathered (list) input and an accepted `Absent` do not count.
+    """
+    lengths = [n for p, v in job.values.items() if p not in job.upstream and (n := recording_span_ns(v)) is not None]
+    for up in job.upstream.values():
+        for ref in () if up.gathered else up.refs:
+            if isinstance(ref, AbsentRead):
+                continue
+            if ref.length_ns is not None:
+                lengths.append(ref.length_ns)
+            elif _is_recording(up.declared if ref.item is None else (list_item(up.declared) or up.declared)):
+                return None
+    return max(lengths, default=None)
+
+
+def cut_files_of(job: Job) -> list[dict[str, object]]:
+    """Return a `CutFile` record of each file `job` reads as a graph input that is cut (`cut_files.cut`)."""
+    held = [
+        (job.call.inputs[port], member)
+        for port, value in job.values.items()
+        if port not in job.upstream
+        for member in (value if isinstance(value, list) else [value])
+    ]
+    files = [(of, v.source) for of, v in held if isinstance(v, Video)] + [
+        (of, g.source)
+        for of, v in held
+        if isinstance(v, Recording)
+        for g in v.groups.values()
+        if isinstance(g, RegularGroup) and g.source
+    ]
+    return [{"input": of, **found._asdict()} for of, path in files if (found := cut(path)) is not None]
+
+
+def job_text_chars(job: Job) -> int | None:
+    """Return the characters of `job`'s held text inputs, None when it holds none; an upstream text is not read."""
+    held = [len(v.content) for port, v in job.values.items() if port not in job.upstream and isinstance(v, Text)]
+    return sum(held) if held else None
 
 
 def licenses_of(run: RunConfig, placement: Placement, call: Call) -> tuple[License | None, Mapping[str, str]]:

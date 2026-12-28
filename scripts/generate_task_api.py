@@ -132,15 +132,6 @@ def _said(spec: TaskSpec, registry: Registry) -> str:
     return " ".join(docs[0].split("\n\n")[0].split()) if docs else ""
 
 
-_CONVERT = [
-    "",
-    "        `convert=True` averages the channels of the recordings and resamples them when one has another form than",
-    "        the model takes; without it such recordings are refused before anything runs. Two channels may be two",
-    "        speakers.",
-]
-"""What the docstring of `map` says of a task that takes audio."""
-
-
 def _render_task(spec: TaskSpec, imports: _Imports, said: str) -> tuple[list[str], str, str]:
     qualified, _ = callable_names(spec)
     *namespace, segment = spec.name.split(".")
@@ -176,7 +167,6 @@ def _render_task(spec: TaskSpec, imports: _Imports, said: str) -> tuple[list[str
     model = "model: ModelRef | str | None = None"
     summary = f"{spec.name} v{spec.version} ({spec.kind}): {', '.join(ports)} -> {', '.join(spec.outputs)}."
     names = list(fields)
-    hears = "Audio" in spec.inputs.values()
     ending = f'\n\n    {said}\n    """' if said else '"""'
     lines = [
         f"class {cls}(ConfiguredTask):",
@@ -214,7 +204,7 @@ def _render_task(spec: TaskSpec, imports: _Imports, said: str) -> tuple[list[str
         *_signature(
             "def map",
             ["self", "dataset: Dataset"],
-            ["bind: Mapping[str, str] | None = None", *(["convert: bool = False"] if hears else [])],
+            ["bind: Mapping[str, str] | None = None"],
             "ResultSet",
             "    ",
         ),
@@ -223,9 +213,8 @@ def _render_task(spec: TaskSpec, imports: _Imports, said: str) -> tuple[list[str
         "        A port reads `bind[port]`, else the record input of its name; the one port with neither reads the",
         "        records' single input when no other port reads it. Kernel values in the records stay in memory, so such a",
         "        run cannot be resumed by another process.",
-        *(_CONVERT if hears else []),
         '        """',
-        f"        return self._map(dataset, bind{', convert=convert' if hears else ''})",
+        "        return self._map(dataset, bind)",
         *([""] if namespace else ["", ""]),
         *(["@staticmethod"] if namespace else []),
         *([f'@with_example("{spec.name}")'] if exemplified else []),
