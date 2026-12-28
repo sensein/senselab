@@ -4061,6 +4061,19 @@ person's name.
 
 **An empty dataset is refused** by `files` and by `Dataset.layout`: a run over no records ended without a word.
 
+## packages/senselab-core/src/senselab_core/kernel/declare.py, `source_keyed` (#1066)
+
+A clip's identity is that of its frames, so tasks that read pictures share results between equal clips. An output that
+names the clip's source is not made of its frames alone: `signal.crop` of a clip copies the source, so its key holds the
+source file's content and the span. Of the tasks that take a clip it is the only one whose output names the file. A
+whole video and sound have no span, and their keys stay.
+
+An entry records the span of each clip it holds, and now the source's content with it. One recorded before lacks it, so
+`signal.crop` of a video runs once more. Its clips have the same content, so nothing that reads them does. A run
+holds one value per content, so clips of equal frames from two places cannot both be its inputs for a task that keys their
+place, and are refused there. For tasks that read pictures only they are one value, as a black screen or a camera that is
+off gives many of them.
+
 ## Fetching ahead of an offline run (#875)
 
 - **Refused at the start, warned at plan time**, as for licenses: a plan may be made before the fetch, and the fetch takes it.

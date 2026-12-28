@@ -3,6 +3,7 @@
 import pytest
 from senselab_core.kernel.dataset import InputManifest, ManifestRow
 from senselab_core.runtime.audio_form import Form, OtherForm, Taken, refuse_other_forms
+from senselab_core.runtime.call import GivenInput
 
 pytestmark = pytest.mark.logic
 
@@ -13,9 +14,8 @@ def _refuse(taken: Taken, **forms: Form | None) -> None:
     """Check records named and formed as `forms`; None is an input that is not audio."""
     identities = {name: f"content:{i:064x}" for i, name in enumerate(forms)}
     rows = tuple(ManifestRow(id=n, entities={}, inputs={"audio": identity}) for n, identity in identities.items())
-    refuse_other_forms(
-        [taken], InputManifest(rows=rows), {identities[n]: ("input 'audio'", [], form) for n, form in forms.items()}
-    )
+    given = {identities[n]: GivenInput("input 'audio'", [], [], False, form) for n, form in forms.items()}
+    refuse_other_forms([taken], InputManifest(rows=rows), given)
 
 
 def test_the_refusal_counts_the_forms_and_names_the_steps() -> None:

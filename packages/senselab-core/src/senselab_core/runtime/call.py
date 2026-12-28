@@ -15,7 +15,7 @@ from dataclasses import dataclass, field, replace
 from importlib.metadata import entry_points
 from os import PathLike
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any, Literal, get_type_hints
+from typing import TYPE_CHECKING, Annotated, Any, Literal, NamedTuple, get_type_hints
 
 from pydantic import (
     AfterValidator,
@@ -56,7 +56,7 @@ from senselab_core.kernel.identity import (
     text_identity_fields,
 )
 from senselab_core.kernel.license import License
-from senselab_core.kernel.media import Video
+from senselab_core.kernel.media import Video, clip_span
 from senselab_core.kernel.signals import Audio, PlainText, Recording, StaleSource, UndecodableSource, text_identity
 from senselab_core.kernel.time import TimeAnchor
 from senselab_core.kernel.wire import from_wire_form, holds_array_form
@@ -585,28 +585,54 @@ def naming(where: str) -> Iterator[None]:
         raise type(err)(f"{where}: {err}") from err
 
 
-ClocksGiven = dict[InputIdentity, tuple[str, list[TimeAnchor | None], tuple[int, float] | None]]
-"""The first input of each content, as a message names it, the anchor of each recording it is and, for one audio, its
-number of channels and rate in Hz."""
+class GivenInput(NamedTuple):
+    """The first input of a content in a run (`refuse_two_clocks`).
+
+    `where` is its name in a message, `anchors` and `places` the anchor and `clip_span` of each recording it is, and
+    `placed` whether a task it is given to keys the latter. `form` is one audio's number of channels and rate in Hz.
+    """
+
+    where: str
+    anchors: list[TimeAnchor | None]
+    places: list[tuple[int, int, str] | None]
+    placed: bool
+    form: tuple[int, float] | None
 
 
-def refuse_two_clocks(given: ClocksGiven, where: str, identity: InputIdentity, value: object) -> None:
+ClocksGiven = dict[InputIdentity, GivenInput]
+"""The inputs of a run, by their content."""
+
+
+def refuse_two_clocks(
+    given: ClocksGiven, where: str, identity: InputIdentity, value: object, *, placed: bool = False
+) -> None:
     """Add the input `where`, of content `identity`, to `given`, the inputs of one run.
 
-    A run holds one value per content, so inputs of equal content would all get one start and clock.
+    A run holds one value per content, so inputs of equal content would all get one start and clock. `placed` is whether
+    a task that keys a clip's place (`TaskSpec.span_keyed`, `source_keyed`) reads it: clips of equal frames would all
+    get one file and span. To any other task they are the same.
 
     Raises:
-        InputMismatch: an input of the same content is on another start or clock.
+        InputMismatch: an input of the same content is on another start or clock, or, where one is `placed`, is a clip
+            of another file or span.
     """
     held = value if isinstance(value, list) else [value]
     anchors = [v.anchor if isinstance(v, Recording | Video) else None for v in held]
+    places = [clip_span(v) for v in held]
     form = (len(value.channels), value.sampling_rate) if isinstance(value, Audio) else None
-    first, others, _ = given.setdefault(identity, (where, anchors, form))
-    if others != anchors:
+    first = given.setdefault(identity, GivenInput(where, anchors, places, placed, form))
+    if first.anchors != anchors:
         raise InputMismatch(
-            f"{first} and {where} hold the same content with different start times or clock names, which one run cannot"
-            " keep apart; run them separately, or leave the starts and clock names out"
+            f"{first.where} and {where} hold the same content with different start times or clock names, which one run"
+            " cannot keep apart; run them separately, or leave the starts and clock names out"
         )
+    if first.places != places and (placed or first.placed):
+        raise InputMismatch(
+            f"{first.where} and {where} are clips of equal frames from two files or two spans, which one run cannot"
+            " keep apart as its inputs for a task that reads their place; cut them in the run itself, with"
+            " signal.windows, signal.crop and the task in one graph over the whole videos"
+        )
+    given[identity] = first._replace(placed=placed or first.placed)
 
 
 def refuse_absent(values: Mapping[str, object], accepting: Collection[str]) -> None:

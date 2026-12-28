@@ -298,8 +298,22 @@ class FaultRecord(Frozen):
 
 SpanNs = Annotated[int, Field(strict=True, ge=0)]
 """A recording's span in ns."""
-ClipSpanNs = tuple[SpanNs, SpanNs]
-"""A clip's span on its source's clock: its start and end in ns."""
+ClipSpanNs = tuple[SpanNs, SpanNs] | tuple[SpanNs, SpanNs, Hex64]
+"""A clip's span on its source's clock, its start and end in ns, and the content root of its source file.
+
+A result of an earlier senselab may lack the last.
+"""
+
+
+def source_of(span: ClipSpanNs) -> str:
+    """Return the content root of the source file `span` holds.
+
+    Raises:
+        ValueError: it holds none.
+    """
+    if len(span) != 3:  # noqa: PLR2004 - the length mypy tells the two forms by
+        raise ValueError(f"the clip's span {span} was recorded without its source file")
+    return span[2]
 
 
 class EntryAddress(Frozen):
@@ -407,7 +421,8 @@ class ElementRef(Frozen):
     `element_identity` and `element_hasher` are the item's `ResultRef.element_identities` and `element_hashers`;
     `element_span_ns` is a clip's span on its source's clock (`ResultRef.element_spans_ns`), None for any other item,
     and `span_recorded` whether the result recorded it. `span_keyed` is set where a port keys the span
-    (`TaskSpec.span_keyed`): its digest then names the span as well. `clocks` is the item's frame in the run
+    (`TaskSpec.span_keyed`), and `source_keyed` where one keys the source file too (`TaskSpec.source_keyed`): its digest
+    then names them as well. `clocks` is the item's frame in the run
     (`ResultRef.element_frames`), unkeyed.
     """
 
@@ -419,6 +434,7 @@ class ElementRef(Frozen):
     element_span_ns: ClipSpanNs | None = None
     span_recorded: bool = False
     span_keyed: bool = False
+    source_keyed: bool = False
     clocks: ClockFrame = ClockFrame()
 
 
@@ -426,8 +442,8 @@ class PortRef(Frozen):
     """One output port of a result as a compiled node's output: the result's entry, the port, its identity, hasher.
 
     `port_identity` and `port_hasher` are the port's `ResultRef.port_identities` and `port_hashers`; `port_span_ns`,
-    `span_recorded` and `span_keyed` as `ElementRef`'s, from `ResultRef.port_spans_ns`; `clocks` is the port's frame
-    in the run (`ResultRef.port_frames`), unkeyed.
+    `span_recorded`, `span_keyed` and `source_keyed` as `ElementRef`'s, from `ResultRef.port_spans_ns`; `clocks` is the
+    port's frame in the run (`ResultRef.port_frames`), unkeyed.
     """
 
     entry: EntryAddress
@@ -437,6 +453,7 @@ class PortRef(Frozen):
     port_span_ns: ClipSpanNs | None = None
     span_recorded: bool = False
     span_keyed: bool = False
+    source_keyed: bool = False
     clocks: ClockFrame = ClockFrame()
 
 
@@ -483,8 +500,8 @@ class GraphScope(Frozen):
 class InputRef(Frozen):
     """A graph input as a compiled node's input: its content identity and the hasher digest it was taken under.
 
-    `input_span_ns` is a clip's span on its source's clock, None for any other value; `span_recorded` and
-    `span_keyed` as `ElementRef`'s.
+    `input_span_ns` is a clip's span on its source's clock, None for any other value; `span_recorded`, `span_keyed` and
+    `source_keyed` as `ElementRef`'s.
     """
 
     input_identity: ContentIdentity
@@ -492,6 +509,7 @@ class InputRef(Frozen):
     input_span_ns: ClipSpanNs | None = None
     span_recorded: bool = False
     span_keyed: bool = False
+    source_keyed: bool = False
 
 
 def _reads(v: Mapping[str, tuple[Read, ...]]) -> Mapping[str, tuple[Read, ...]]:

@@ -125,7 +125,7 @@ def refuse_other_forms(taken: Iterable[Taken], manifest: InputManifest, given: C
     for takes in taken:
         others: dict[Form, list[str]] = defaultdict(list)
         for row in manifest.rows:
-            _, _, form = given[row.inputs[takes.name]]
+            form = given[row.inputs[takes.name]].form
             if form is not None and not takes.takes(form):
                 others[form].append(row.id)
         if not others:

@@ -125,9 +125,13 @@ def input_identity(value: object, hasher: TypeHasher = EXACT) -> InputIdentity:
     )
 
 
-def placed_identity(identity: str, span_ns: tuple[int, int]) -> str:
-    """Return the identity of a clip of frames identity `identity` cut at `span_ns` of its source's clock."""
-    return "content:" + value_digest("clip-placement", {"frames": identity, "span_ns": list(span_ns)})
+def placed_identity(identity: str, span_ns: tuple[int, int], source: str | None = None) -> str:
+    """Return the identity of a clip of frames identity `identity` cut at `span_ns` of its source's clock.
+
+    With `source`, the content root of the source file, clips cut from two files differ.
+    """
+    named = {} if source is None else {"source": source}
+    return "content:" + value_digest("clip-placement", {"frames": identity, "span_ns": list(span_ns), **named})
 
 
 class Keyed(NamedTuple):
