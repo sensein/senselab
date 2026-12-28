@@ -4031,3 +4031,68 @@ back to the top it did not end in 25 s, and it says nothing of a folder it canno
 person's name.
 
 **An empty dataset is refused** by `files` and by `Dataset.layout`: a run over no records ended without a word.
+
+## packages/senselab-core/src/senselab_core/runtime/audio_form.py, packages/senselab/src/senselab/_api/convert.py (#915)
+
+**Refused at planning.** A plan opens every file input to take its identity, so channels and rate are known before a
+model starts. The worker's own refusal stays for what planning cannot see: audio another step makes, a list of recordings
+given as one input, a branch of a route, and the rate of a model without a catalogue entry. A file that cannot be opened
+stops the plan with and without `convert=True`.
+
+**Never unasked.** Two channels may be two speakers, whom an average would mix.
+
+**All recordings or none go through the steps.** The identity of a sound read from a file is that of its bytes, and after
+any step that of its samples, so a mono 16 kHz file that has gone through both steps is another input although every
+sample is the same. If none needs a change the plan is the one without `convert=True`. Steps for some recordings only
+would keep the results of the others, and needs a choice per recording at a graph input, which the planner lacks.
+
+**`audio_channels` and `audio_rate` of a backend** are what its own worker checks; `backend_audio_form_test.py` gives each
+worker mono and stereo at two rates. Where the model's publisher states the same:
+
+| Model | Rate | Where |
+| --- | --- | --- |
+| pyannote/speaker-diarization-community-1 | 16 kHz mono | README.md at the pinned revision |
+| nvidia/diar_sortformer_4spk-v1 | 16 kHz mono | README.md |
+| speechbrain/spkrec-ecapa-voxceleb | 16 kHz, one channel | README.md |
+| speechbrain/sepformer-wham16k-enhancement | 16 kHz | hyperparams.yaml, `sample_rate` |
+| pyannote/brouhaha | 16 kHz | config.yaml, `architecture.sincnet.sample_rate` |
+| nvidia/canary-qwen-2.5b | 16 kHz mono | README.md; config.json, `sample_rate` |
+| drivendata/pasketti-word | 16 kHz mono | README.md |
+| Qwen/Qwen3-ASR-1.7B, Qwen/Qwen3-ForcedAligner-0.6B | 16 kHz | `SAMPLE_RATE` of the qwen_asr package |
+| jh4574/yamnet | 16 kHz mono | README of YAMNet in tensorflow/models |
+| maai-kyoto/vap_en_kyoto | 16 kHz, one speaker in each of two channels | readme/vap.md of MaAI |
+| Qwen/Qwen3-Omni-30B-A3B-Instruct | 16 kHz | preprocessor_config.json, `sampling_rate` |
+
+`transformers` of `audio.speech_to_text` and `vllm` of `video.localize_events` take the rate of the model's processor,
+which the catalogue states. `opensmile` takes any rate.
+
+**In `evaluation.compare`** a recording in another form fails for that tool alone, as a file that cannot be read does: a
+form one tool takes may be another's. `convert=True` brings the recordings to the form of each tool, so tools may be
+given sound at different rates. The time of a tool is that of its own node, without the steps.
+
+**Of a mixed set, only what cannot be converted is refused.** A model for two speakers takes no mono recording, but a
+stereo one at another rate is resampled.
+
+## packages/senselab/src/senselab/signal/data/channels.yaml
+
+A channel and the same with its sign turned do not add up to exact zero in a file of whole numbers: rounding, and full
+scale having one more negative step, leave up to one step.
+Only sound has a full scale. Channels in another unit cancel at exact zero alone. A bound for channels that cancel in
+part needs measured recordings (#1069).
+
+### silence_peak_fs
+
+One step of 16 bits, 2^-15, the
+coarsest format in common use; it covers 24 bits and float.
+
+### sound_peak_fs
+
+Four such steps, 2^-13, for each channel averaged. Dither of 16 bits peaks at two steps, so two
+channels of dither, which must stay below eight, pass. A single channel with sound among n silent ones has a mean of 1/n
+of its peak; above the bound that is more than four steps, so it is never taken for silence.
+
+## packages/senselab-core/src/senselab_core/runtime/execution/table.py (#915)
+
+One rule from the fields a type declares: an array is a column, a segment of a transcript a row, a single value one row;
+a field in ns is in seconds. Fields that name the clock, the content or the format are left out. An embedding is an array
+too, but its elements are no rows, so the types with rows are listed.

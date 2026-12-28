@@ -82,6 +82,17 @@ def test_a_pause_keeps_its_length_whichever_symbol_the_model_holds_in_it(silence
 
 
 @pytest.mark.logic
+@pytest.mark.parametrize("silence", [0, 1], ids=["blank", "delimiter"])
+def test_a_segment_of_one_word_is_placed_between_the_silence_at_its_ends(silence: int) -> None:
+    """`abb`, its two `b` a blank apart, holds its own frames, with no other word to hold the silence."""
+    words, ranges, target = ctc.targets("abb", DICTIONARY)
+    frames = [silence] * 20 + [2, 3, 0, 3] + [silence] * 30
+    placed = ctc.align(_peaked(frames, len(DICTIONARY)), target, 0, DICTIONARY["|"])
+    assert placed is not None
+    assert [(w.start, w.end) for w in ctc.aligned_words(words, ranges, placed, 1)] == [(20, 24)]
+
+
+@pytest.mark.logic
 def test_text_that_is_not_in_the_sound_has_a_confidence_near_zero() -> None:
     """`b` is placed somewhere between the words around it, and its confidence says it was not heard."""
     words, ranges, target = ctc.targets("a b c", DICTIONARY)

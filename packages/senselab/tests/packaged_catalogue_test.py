@@ -4,7 +4,7 @@ from importlib import resources
 
 import pytest
 from senselab._api import generated  # noqa: F401 - importing it declares every backend
-from senselab_core.kernel.declare import REGISTRY
+from senselab_core.kernel.declare import MODEL_RATE, REGISTRY
 from senselab_core.runtime.catalogue import Catalogue
 
 PHASE_2_MODELS = (
@@ -139,3 +139,11 @@ def test_every_declared_backend_of_an_entry_serves_it() -> None:
             for name in entry.backends:
                 if name in declared and declared[name].models:
                     assert entry.id in declared[name].models, (entry.id, name)
+
+
+@pytest.mark.logic
+def test_every_model_whose_backend_takes_its_rate_states_one() -> None:
+    """A recording at another rate is then refused, or converted, before the model is loaded."""
+    asks = {(b.task, b.name) for t in REGISTRY.tasks() for b in REGISTRY.backends(t.name) if b.audio_rate == MODEL_RATE}
+    heard = [e for e in _packaged().entries if {(t, b) for t in e.tasks for b in e.backends} & asks]
+    assert heard and [e.id for e in heard if e.input is None or "audio_rate" not in e.input.targets()] == []

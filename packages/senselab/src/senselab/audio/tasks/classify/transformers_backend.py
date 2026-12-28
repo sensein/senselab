@@ -5,6 +5,7 @@ from senselab_core.kernel.declare import backend
 from senselab.audio.tasks.classify.transformers import (
     AST_MODEL,
     EMOTION_MODEL,
+    EXPECTED_RATE,
     MIN_INPUT_NS,
     WORKER_MODULE,
     TransformersParams,
@@ -19,6 +20,8 @@ from senselab.transformers_host import TRANSFORMERS_HOST
     params=TransformersParams,
     worker=WORKER_MODULE,
     min_input_ns=MIN_INPUT_NS,
+    audio_channels=1,
+    audio_rate=EXPECTED_RATE,
     data_sources=(SLICE_SOURCE, "data/catalogue.yaml"),
     **TRANSFORMERS_HOST,
 )

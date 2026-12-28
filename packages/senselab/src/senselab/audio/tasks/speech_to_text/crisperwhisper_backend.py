@@ -7,6 +7,7 @@ from senselab_core.kernel.declare import BackendParams, Env, backend
 
 from senselab.audio.tasks.speech_to_text.crisperwhisper import (
     DEFAULT_ENGINE,
+    EXPECTED_RATE,
     MAX_NEW_TOKENS,
     MODEL_ID,
     WORKER_MODULE,
@@ -45,6 +46,8 @@ class CrisperWhisperParams(BackendParams):
     task="audio.speech_to_text",
     name="crisperwhisper",
     version="4",
+    audio_channels=1,
+    audio_rate=EXPECTED_RATE,
     stack="crisperwhisper",
     models=(MODEL_ID,),
     worker=WORKER_MODULE,

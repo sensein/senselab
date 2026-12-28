@@ -2,13 +2,15 @@
 
 from senselab_core.kernel.declare import backend
 
-from senselab.audio.tasks.forced_alignment.mms import LANGUAGES, MODEL_ID, WORKER_MODULE
+from senselab.audio.tasks.forced_alignment.mms import EXPECTED_RATE, LANGUAGES, MODEL_ID, WORKER_MODULE
 from senselab.transformers_host import TRANSFORMERS_HOST
 
 
 @backend(
     task="audio.align",
     models=(MODEL_ID,),
+    audio_channels=1,
+    audio_rate=EXPECTED_RATE,
     worker=WORKER_MODULE,
     supports={"language": (None, *LANGUAGES)},
     **{**TRANSFORMERS_HOST, "name": "mms", "version": "6"},
