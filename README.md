@@ -6,6 +6,42 @@ a site and its hardware, and an executor runs it. Every task records provenance 
 results the same way, with models pinned to commits and backends run in locked, isolated
 environments.
 
+## How senselab is built
+
+### Layers
+
+| Layer | Its one job | It must not |
+|---|---|---|
+| Data types | Say what a recording, video, text or result is, with its time and identity | Run anything, or know a model |
+| Tools | Do one clearly named thing: measure (`audio.diarize`) or bring data into a form (`signal.resample`). Return everything found, with scores. Refuse what the model does not take | Choose, judge, leave results out, or change the input without saying so |
+| Pipelines | Connect tools and do the right thing for a user. A pipeline may have defaults and rules, and says what they are | Hide a rule, or hold anything specific to one study |
+| Engine | Run it all. pydra does the graph, caching and running; senselab adds model environments, licenses and provenance | Interpret the data, or repeat what pydra does |
+
+A project that uses senselab lives outside it. It knows its study, participants and dataset, and can bring its own
+pipelines and tools.
+
+### Components
+
+| Component | Its job | Where |
+|---|---|---|
+| Data types | `Audio`, `Video`, `Intervals`, transcripts, embeddings and others | `packages/senselab-core/src/senselab_core/kernel/` |
+| Tools | Sound, video, text, signals, labels and metrics | `packages/senselab/src/senselab/<area>/tasks/` |
+| Backends | The model or library behind a tool; a tool can have several | beside each tool |
+| Pipelines | Graphs of tools for a purpose | `packages/senselab/src/senselab/pipelines/` |
+| Evaluation | Compare tools on your own recordings, and check that they run | `packages/senselab/src/senselab/evaluation/` |
+| Model list | Which models, each at a fixed commit | `packages/senselab/src/senselab/data/catalogue.yaml` |
+| Environments | One locked environment per group of backends | `packages/senselab/src/senselab/data/env_locks/` |
+| Datasets, licenses, results, provenance | What is known of each recording, who may use a model, what came out and from what | `packages/senselab-core/src/senselab_core/runtime/` |
+| Runner | Connects senselab to pydra, on a computer or a cluster | `packages/senselab-core/src/senselab_core/runtime/execution/` |
+| pydra | Graph, caching, scheduling | `packages/senselab-core/src/senselab_core/vendor/pydra/` |
+| Worker | The small program inside an environment that runs the model | `packages/senselab-worker/` |
+
+### Not there yet
+
+- The face tools pick one face by default; they are to return every face (#1116).
+- `voice_activity` refuses recordings that are not mono at 16 kHz; it is to convert them itself (#1117).
+- The runner still checks and reads recordings before a run, which belongs to the tools or to pydra.
+
 ## Status
 
 2.x is in Phase 3 and has no release yet.
