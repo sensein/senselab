@@ -168,6 +168,29 @@ ABOUT: dict[str, About] = {
         limits=("Any loud noise counts as activity; it does not tell speech from other sound.",),
         backends=_NO_MODEL,
     ),
+    "signal.background_level": About(
+        questions=("recording-quality", "speech-rate-and-pauses"),
+        outputs={
+            "background": Output(
+                measures="The quietest stretch of each channel of a level track: where it is, its mean level, and how "
+                "long it is (0 when no stretch could be measured).",
+                units="The track's units for `level`, NaN where not measured; `s` for `measured_s`.",
+                resolution="One row per channel, labeled by its index.",
+            )
+        },
+        use="How noisy a recording is when nothing happens, and a level to find sound above: give `signal.activity` an "
+        "`on_level` some decibels higher.",
+        limits=(
+            "With no pause as long as `window_s`, it is the level of the quietest speech, not of the background.",
+            "`level` is a mean of decibels, which is at or below the level of the mean power.",
+            "Digital silence is left out only where the track reads the lowest level. Measure the level with `rms`: a "
+            "`hilbert` envelope reads other low levels there, and they would be taken for the background.",
+            "The `rms` level falls within `smooth_s` of digital silence, so keep `smooth_s` well below `window_s`.",
+            "Full-scale dB depends on recording gain; it is not sound pressure level.",
+        ),
+        backends=_NO_MODEL,
+        example=CODE_EXAMPLES["signal.background_level"],
+    ),
     "signal.spans": About(
         questions=("preparing-recordings", "who-is-speaking-and-when"),
         outputs={
