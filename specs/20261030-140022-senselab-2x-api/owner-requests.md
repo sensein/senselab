@@ -188,4 +188,6 @@ be a future enhancement. the voice dataset is bids-like."
   And: "a robust pipeline does the right thing for a user. right thing can be opinionated but made clear".
 - On refusing recordings a model does not take, before a run (2026-12-28): "this should then be a consistency check task
   rather than senselab doing it". So the runner does not look at channels and rate. A tool refuses what its model does
-  not take; checking a set of recordings first is a task of its own.
+  not take. Refined the same day: "a check task is too vague, it needs to be intentional. for example resample is an
+  intentional task that may conform everything to a common rate". So there is no general check task: a step has a
+  purpose of its own, such as bringing all recordings to one rate.
