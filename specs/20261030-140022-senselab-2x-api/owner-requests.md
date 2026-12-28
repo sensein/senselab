@@ -199,3 +199,8 @@ be a future enhancement. the voice dataset is bids-like."
   that someone created. effectively a tool or pipeline is simply y = f(x) where y and x can be multiples (and pydra's
   framework already has those abstractions)". So they are one kind of thing, not two layers. This replaces the four
   layers above: there are data types, functions (tools and pipelines) and the engine.
+- On triage (2026-12-28): "we can start using it in building the triage pipeline", from tools that exist, "without recreating
+  new tools"; "generating a consensus transcript should be a tool that exists"; functions that do not exist yet are
+  marked as not implemented. "there are also pipelines inside the triage pipeline that would be useful tools, so having a
+  pipeline be a tool is also something [to] address". So the useful parts of a pipeline are packaged by themselves, and a
+  packaged pipeline is used just as a tool.
