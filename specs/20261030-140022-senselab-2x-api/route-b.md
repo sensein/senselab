@@ -42,7 +42,7 @@ pretending to be a pydra `Worker`. (2) The executor side is pydra's: senselab's 
 |---|---|---|---|
 | Lease and storage probe: `locks.py` 651, `storage.py:989-1108` | C, landed: `DirectoryLease`, `LeaseSettings`, `pydra.utils.storage` (#924, #928 open) | `LeaseSettings` built from `profile.lease` (R-210); a `broke` report for the event log | M1, after Phase 4. Needs descriptor-relative operation in pydra first |
 | Graph bridge: `runner.py` 925 | §3.10 RFC: `GraphRunner.ready/complete/plan` | node `checksum=` (K2, in use); senselab's executor behind the `Executor` protocol | RFC written before Phase 4 extends `compile_plan`; switch after Phase 4 |
-| Batching and bisection: split engine in `job.py:291-380`, `batching.py` 181 | H: batching worker, "a failing batch is bisected" (proposal §3.6) | `trigger_of` (which exception splits), fault class of an exception, `FaultBudgets`, the bucket grid | M3, after Phase 5 |
+| Batching and bisection: split engine in `job.py:291-380`, `batching.py` 181 | H: batching worker, "a failing batch is bisected" (proposal §3.6) | `trigger_of` (which exception splits), fault class of an exception, `FaultBudgets` | M3, after Phase 5 |
 | Queue, pool worker loop, controller, epoch, substrates: about 4,760 | I: `pydra-workers-pool` | opaque item payload and `run_claim(claim)`; scaling caps; the site placement hook; item weight | M4, after Phase 5. Largest and last of the execution moves |
 | Process supervision: `supervisor.py` 626, `worker_pipes.py` 335, process half of `worker_client.py` | G2: the `Venv` runner | the wire codec (`senselab-worker`), shutdown graces | M5, with G2 |
 | Result store: `store.py` 1198, `StorageDir` in `storage.py` | D2: `PortableStore` (staged write, rename commit, first writer wins, versioned layout) | entry format; key and context records; `ReusePolicy.accept` carrying `acceptable()`, the license policy and verify sampling | M6. Before 2.0.0 final or at a schema bump, not between |
@@ -170,7 +170,7 @@ pydra user as a default or option, and (c) senselab's own policy with the hook p
   retried and charged to the item after N lone losses. A load failure is not an item's. Failures are not
   stored. These are ADR-009's rules and none of them mentions audio or models.
 - **(c)** Which exception is which: `trigger_of` (`job.py:128`), `WorkerFatal.from_load`, CUDA OOM. The
-  budgets (`FaultBudgets`). The length buckets (`BucketGrid`). Hooks: a classifier
+  budgets (`FaultBudgets`). Hooks: a classifier
   `(exception) -> content | resource | infrastructure`, a budget object, a `group_key(job)`.
 - The review's objection was that pydra has no batched request. That is what H adds; proposal §3.6 already
   states the bisection rule. Its other objection, that the policy changed three times in two weeks, is a

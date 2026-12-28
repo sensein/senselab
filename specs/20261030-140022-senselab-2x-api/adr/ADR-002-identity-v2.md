@@ -308,10 +308,8 @@ Design: [`calibration-probe.md`](../calibration-probe.md) §3, §4.2, §12. Adds
   separate namespace: no `MeasureUnit` field or digest enters a `LogicalKey`, and none enters
   `ExecutionContext.fingerprint()`. A measure changes how work is cut, never what a result is.
 - **A probe job is a job.** A job chosen to probe is keyed by `call_key` like any other, its result is put in the
-  result store and served like any other, and the run yields it. The batch it is sent in is placement, never key. On
-  a backend that declares `batch_formation` output-affecting, a batched probe item holds jobs of one bucket only, so
-  each job's formation, and so its key, is the one it would have had in production (2026-11-07 amendment of
-  ADR-004).
+  result store and served like any other, and the run yields it. The batch it is sent in is placement, never key. A
+  backend that is not batch-invariant is probed one job at a time, as it runs in production (ADR-004).
 - **The probe asks the reuse predicate.** `ResultStore.admits(key_digest, context, policy, run)` decides whether a
   job would be served: an entry under the current fingerprint, or one the reuse policy admits, that the license rule
   admits and verify sampling would not recompute. `get` and `_serve` call the same predicate. A job it admits is put at
@@ -398,8 +396,8 @@ Owner decision 9; the anchor rule P4-14; closes R-208.
   its record under the same rule as `ports`, else recomputed.
 - **List ports are values item by item.** A `list[T]` port of a kernel type is decoded and re-bound item by item, so
   its items are stored on the identity clock as a single value is, and its port identity is that of its decoded
-  items. Each item's recording span is recorded (`ResultRef.element_lengths_ns`, an item ref's `length_ns`), so a
-  backend whose formation its job's length picks reads elements like any recording input.
+  items. Each item's recording span is recorded (`ResultRef.element_lengths_ns`, an item ref's `length_ns`), the
+  size hint of the job that reads it.
 - **A read is an address.** `UpstreamRef.item` is the item index; the ref's `port_identity` and `port_hasher` are the
   item's. The executor decodes that item alone (`outputs.read_element`) and refuses it, as the job's content fault,
   when its identity under the run's policy is not the one the ref names (`ElementIdentityMismatch`). `PlanFragment`

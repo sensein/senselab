@@ -27,20 +27,15 @@ Architect review §9 (R-45): the Plan mixed what is computed (identity) with whe
 - Batch formation and chunk grid enter identity only when a backend declares them output-affecting
   (ADR-002); otherwise they are placement.
 
-- **Amended 2026-11-07 (batch formation, Phase 3 Task 18).** Batches form across the records of one node and one
-  placement (`form_batches`). Each job's formation is its own: `mixed` for a batch-invariant backend, never keyed;
-  `bucket:<grid id>:<index>` from its own input length on the packaged grid (`batching@1.0`) for a backend that
-  declares `batch_formation` output-affecting, keyed; `single`, one job per request, otherwise. Which calls are
-  bucketed is the 2026-12-26 amendment's rule. The key never depends on batch-mates (I-3); results may vary with padding within a bucket, which
-  the Task 18 probe measures. A job's length is measured from its held inputs and, for an upstream input, from the
-  span its upstream result recorded (`ResultRef.lengths_ns`, carried as `UpstreamRef.length_ns`), so keying reads no
-  stored value. Before a run `plan_keys` keys a bucketed node fed by graph inputs; one fed by an upstream recording,
-  and every node below it, stays unkeyed until that upstream runs, so status loses stale-result detection there.
-  pydra's checksum is the key with the bucket index left out; events carry the job's true key.
+- **Batch formation.** A backend has one formation: `mixed` when it is batch-invariant, whose jobs may share a request,
+  and `single`, one job per request, otherwise. The key holds it only when the backend declares `batch_formation`
+  output-affecting. It depends on neither a job's length nor its batch-mates (I-3), so every job is keyed without a
+  length. The length is a hint of a job's size: it is measured from held inputs and, for an upstream input, is the span
+  its result recorded (`UpstreamRef.length_ns`). A missing length fails no job.
 
 - **Amended 2026-11-08 (sizing at run time and placement input, Phase 3 Task 20R; design
   [`calibration-probe.md`](../calibration-probe.md) §6, §10).** The placement carries no plan-time batch:
-  `profiles._batch_size` is removed and a placement records batch 1. The batch per length bucket, the cuts of a
+  `profiles._batch_size` is removed and a placement records batch 1. The batch per length range, the cuts of a
   fragment into items (at the upper prediction over the run's own input lengths) and the worker count are chosen by one
   pure function, `size(estimate, grant, config, lengths)`, which the Pool and the in-process executor call at run time
   and `explain()` calls at plan time with the stored estimate, never probing, so the plan's wall time, GPU hours and
@@ -49,18 +44,10 @@ Architect review §9 (R-45): the Plan mixed what is computed (identity) with whe
   `max_workers`, `exclude`) are layered profile, then a per-run override, then the answer of a site hook named by the
   profile or the run (`placement-answer@1.0`), validated against the request. senselab holds no site scheduling
   policy. `exclude` is a floor: a layer's excluded nodes are added to the earlier layers' and no layer lifts one.
-  None of it reaches a key; a bucketed backend's batch never spans two buckets.
+  None of it reaches a key.
 
-- **Amended 2026-12-26 (one formation rule for plan and run, PR #848).** Whether a call is bucketed is decided per
-  call, from its backend and its task's ports, by one rule the plan and the run both read (`fixed_formation`). A call
-  is `mixed` when its backend is batch-invariant. It is bucketed only when its backend keys a bucket (declares
-  `batch_formation` output-affecting) and one of its input ports, as the backend reads it (`input_types` over the
-  declared type), is a Recording type; otherwise it is `single`, one job per request. A bucketed call's job is keyed
-  `bucket:<grid id>:<index>` by the longest span of its recording inputs (a gathered list or an absent value does not
-  count; a job with no counted length is in the first bucket), or `bucket:<grid id>` when an upstream recording's
-  length was not recorded, which faults the job. The call identity and the measure unit hold the formation class
-  (`bucket:<grid id>`, `single` or `mixed`), never a bucket's index; `request_components` refuses a formation off
-  this rule.
+- **One formation rule for plan and run.** `request_components(backend)` gives the formation, and the plan, the run, the
+  call identity and the measure unit all read it there.
 
 ## Alternatives rejected
 - **A single hashed plan.** A hardware change becomes a new run, and resuming across sites is
