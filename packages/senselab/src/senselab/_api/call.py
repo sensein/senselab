@@ -4,7 +4,7 @@ import functools
 import inspect
 from collections.abc import Callable, Iterable, Mapping
 from os import PathLike
-from typing import Any, ClassVar, NoReturn, ParamSpec, Self
+from typing import Any, ClassVar, NoReturn, ParamSpec, Self, cast
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 from senselab_core.kernel._base import FrozenMapping, NonEmptyStr, closest
@@ -31,6 +31,7 @@ from senselab_core.runtime.downloads import NotOnThisComputer
 from senselab_core.runtime.execution.calls import CallFailed
 from senselab_core.runtime.execution.calls import call as run_call
 from senselab_core.runtime.execution.outputs import OutputTypeMismatch
+from senselab_core.runtime.execution.pipelines import BUILD, Unknown, add
 from senselab_core.runtime.execution.results import ResultSet
 from senselab_core.runtime.execution.workers import WorkerLoadFailed
 from senselab_core.runtime.keys import MissingProfileSlice
@@ -225,6 +226,11 @@ def task_spec(name: str, registry: Registry = REGISTRY) -> TaskSpec:
     )
 
 
+def _of_steps(value: object) -> bool:
+    """Whether `value` is, or lists, what the steps of a pipeline being written give."""
+    return any(isinstance(v, Unknown) for v in (value if isinstance(value, list) else [value]))
+
+
 def _is_data(value: object, declared: type | None) -> bool:
     return isinstance(value, str | PathLike) or declared is None or isinstance(value, declared)
 
@@ -310,26 +316,21 @@ class ConfiguredTask:
 
     def _replace(self, changes: Mapping[str, Any]) -> Self:
         merged = {**self._given, **{k: v for k, v in changes.items() if v is not UNSET}}
-        return type(self)(self._model, **merged, backend_params=self._backend_params)
+        changed = type(self)(self._model, **merged, backend_params=self._backend_params)
+        object.__setattr__(changed, "_step_name", self._step_name)
+        return changed
 
-    def __call__(self, **inputs: Any) -> Any:  # noqa: ANN401 - the generated classes give real signatures
-        """Run this task on `inputs` by keyword, or add it as a step when a pipeline is being written."""
-        return self._run(inputs)
+    def named(self, name: str) -> Self:
+        """DRAFT: return this task under the step name `name`, for a call inside a pipeline (`sl.pipeline`)."""
+        named = self._replace({})
+        object.__setattr__(named, "_step_name", name)
+        return named
 
-    def named(self, name: str) -> "ConfiguredTask":
-        """Return this task with its step named `name` when called inside a pipeline."""
-        copy = object.__new__(type(self))
-        for slot in ("_backend_params", "_given", "_model", "_params"):
-            object.__setattr__(copy, slot, getattr(self, slot))
-        object.__setattr__(copy, "_step_name", name)
-        return copy
-
-    def _run(self, inputs: Mapping[str, Any]) -> Any:  # noqa: ANN401 - steps inside a pipeline, a `Result` outside
-        """Run this task on `inputs`, or add it as a step when a pipeline is being written."""
-        from senselab_core.runtime.execution.pipelines import BUILD, add  # noqa: PLC0415
-
+    def _run(self, inputs: Mapping[str, Any]) -> Result:
+        """Run this task on `inputs`; in a pipeline being written, add it as a step, whose outputs read as a result."""
         if BUILD.get() is not None:
-            return add(self, id=self._step_name, **inputs)
+            self._check_types({p: v for p, v in inputs.items() if not _of_steps(v)})
+            return cast("Result", add(self, inputs, self._step_name))
         task = self._call(inputs)
         try:
             from senselab._api.facade import session  # noqa: PLC0415 - the facade imports this module
@@ -346,6 +347,8 @@ class ConfiguredTask:
     def _map(self, dataset: Dataset, bind: Mapping[str, str] | None) -> ResultSet:
         from senselab._api.facade import map_over  # noqa: PLC0415 - the facade imports this module
 
+        if BUILD.get() is not None:
+            raise ApiError("invalid_pipeline", f"{self.name}: .map runs over a dataset", "in a pipeline, call the tool")
         return map_over(self, dataset, bind)
 
     def _task_call(self) -> TaskCall:
@@ -369,7 +372,19 @@ class ConfiguredTask:
                 f"give exactly the inputs {sorted(spec.inputs)}",
                 field=", ".join(sorted(set(inputs) ^ set(spec.inputs))),
             )
-        types = kernel_types()
+        self._check_types(inputs)
+        return TaskCall(
+            task=spec.name,
+            task_version=spec.version,
+            inputs=inputs,
+            params=self._params,
+            model=self._model,
+            backend_params=self._backend_params,
+        )
+
+    def _check_types(self, inputs: Mapping[str, Any]) -> None:
+        """Refuse a value of `inputs` that its port cannot take."""
+        spec, types = self.spec, kernel_types()
         for port, value in inputs.items():
             accepted = isinstance(value, Absent) and port in spec.accepting
             if not accepted and not _is_data(value, types.get(spec.inputs[port])):
@@ -379,14 +394,6 @@ class ConfiguredTask:
                     f"pass a {spec.inputs[port]}, a path or a URI",
                     field=port,
                 )
-        return TaskCall(
-            task=spec.name,
-            task_version=spec.version,
-            inputs=inputs,
-            params=self._params,
-            model=self._model,
-            backend_params=self._backend_params,
-        )
 
 
 def _model_ref(model: ModelRef | str | None) -> ModelRef | None:

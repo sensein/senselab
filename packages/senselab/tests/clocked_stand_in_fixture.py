@@ -1,4 +1,4 @@
-"""TRIAL: `stand_in_backend_fixture` for a backend that names a model, its results on its input's clock."""
+"""`stand_in_backend_fixture` for a backend that names a model, its results on the clock of its input."""
 
 from typing import Any
 

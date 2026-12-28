@@ -1,56 +1,71 @@
-"""A function pipeline: its definition, construction into a pydra workflow, and the graph read off it."""
+"""A pipeline: a function that pydra constructs a workflow from, and the graph that is planned and run."""
 
-import functools  # noqa: I001
+import functools
 import inspect
+import re
 import typing
-import warnings
+from collections import defaultdict
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Any, NamedTuple, Self
 
-from senselab_core.kernel.declare import list_item
+from senselab_core.kernel.declare import PORT_NAME
 from senselab_core.kernel.graph import (
+    INPUT,
     OTHERWISE,
     PATH_SEPARATOR,
     Edge,
+    EdgeKind,
     Graph,
-    Leaf,
-    LeafEdge,
-    LeafGraph,
     RouteCase,
     RouteNode,
+    TaskNode,
     split,
     task_node,
 )
-from senselab_core.kernel.pipeline import CASE_THEN, PipelineError
+from senselab_core.kernel.pipeline import CASE_THEN, Composable, PipelineError
 from senselab_core.runtime.execution import nodes
-from senselab_core.runtime.execution.compiler import GATHERED, MERGED, graph_node
+from senselab_core.runtime.execution.compiler import node_name
 from senselab_core.runtime.execution.executor import GraphScope
-from senselab_core.runtime.execution.nodes import (
-    ELEMENTS,
-    GRAPH_INPUT,
-    PORT,
-    PORT_INPUT,
-    RECORDS,
-    RECORD_FIELD,
-)
-from senselab_core.runtime.execution.pipelines.build import BUILD, _Build, author_outputs
-from senselab_core.runtime.execution.pipelines.types import Outputs, Recordings, port_name, port_type
-from senselab_core.runtime.planner import Plan
+from senselab_core.runtime.execution.nodes import ELEMENTS, GRAPH_INPUT, PORT_INPUT, RECORD_FIELD, RECORDS
+from senselab_core.runtime.execution.pipelines.build import BUILD, INSIDE, Build, item_type
+from senselab_core.runtime.execution.pipelines.result import PipelineResult
+from senselab_core.runtime.execution.pipelines.values import Outputs, StepValue, port_name, port_type
 from senselab_core.vendor.pydra.compose import python, workflow
-from senselab_core.vendor.pydra.utils.typing import TypeParser
+from senselab_core.vendor.pydra.engine.workflow import Workflow
+
+
+class Written(NamedTuple):
+    """A pipeline as it is planned: its graph, and the plain values given to its steps, by graph input."""
+
+    graph: Graph
+    inputs: Mapping[str, object]
 
 
 @dataclass(frozen=True)
 class Pipeline:
-    """A pipeline: `function`, whose parameters are its inputs and whose keyword-only ones are its `settings`.
+    """A function whose positional parameters are a pipeline's inputs and whose keyword-only ones are its settings.
 
-    Called while another pipeline is written, its steps are added to that one, under its name.
+    `settings` are the settings that were changed.
     """
 
     function: Callable[..., Any]
     settings: Mapping[str, Any] = field(default_factory=dict)
-    pins: Mapping[str, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        """Refuse a function whose parameters are not inputs with a type, and settings with a default.
+
+        Raises:
+            PipelineError: naming the parameter.
+        """
+        for p in inspect.signature(self.function).parameters.values():
+            if p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD):
+                raise PipelineError(f"{self.name}: name each input and setting; {p} does not")
+            if p.kind is p.KEYWORD_ONLY and p.default is p.empty:
+                raise PipelineError(f"{self.name}: setting {p.name!r} needs a default")
+            if p.kind is not p.KEYWORD_ONLY and p.default is not p.empty:
+                raise PipelineError(f"{self.name}: input {p.name!r} has a default; write settings after a `*`")
+        self.inputs  # noqa: B018 - a wrong type is refused when the pipeline is defined
 
     @property
     def name(self) -> str:
@@ -59,39 +74,69 @@ class Pipeline:
 
     @functools.cached_property
     def inputs(self) -> dict[str, str]:
-        """The port type of each input, from the function's annotations."""
-        hints = typing.get_type_hints(self.function)
-        held = inspect.signature(self.function).parameters.values()
-        return {p.name: port_name(hints[p.name]) for p in held if p.kind is not p.KEYWORD_ONLY}
+        """The type of each input, by name, as tools name their types."""
+        hints, found = typing.get_type_hints(self.function), {}
+        for p in inspect.signature(self.function).parameters.values():
+            if p.kind is p.KEYWORD_ONLY:
+                continue
+            try:
+                found[p.name] = port_name(hints[p.name])
+            except KeyError:
+                raise PipelineError(f"{self.name}: input {p.name!r} needs a type, such as `{p.name}: Audio`") from None
+            except LookupError as error:
+                raise PipelineError(f"{self.name}: input {p.name!r}: {error}") from None
+        return found
 
     @property
     def defaults(self) -> dict[str, Any]:
-        """Each setting with its value: the one given, else the function's default."""
+        """Each setting with its value: the one that was set, else the function's default."""
         held = inspect.signature(self.function).parameters.values()
         return {p.name: self.settings.get(p.name, p.default) for p in held if p.kind is p.KEYWORD_ONLY}
 
-    def set(self, **settings: Any) -> "Pipeline":  # noqa: ANN401
-        """Return the pipeline with `settings` changed."""
+    def set(self, **settings: Any) -> Self:  # noqa: ANN401
+        """Return the same pipeline with other settings.
+
+        Raises:
+            PipelineError: it has no such setting.
+        """
         if unknown := sorted(set(settings) - set(self.defaults)):
-            raise PipelineError(f"{self.name} has no setting {unknown}; it has {sorted(self.defaults)}")
+            raise PipelineError(f"{self.name} has no setting {unknown[0]!r}; it has {sorted(self.defaults)}")
         return replace(self, settings={**self.settings, **settings})
 
-    def __call__(self, **inputs: Any) -> Outputs:  # noqa: ANN401
-        """Add the steps of the pipeline to the one under construction."""
-        build = BUILD.get()
-        if build is None:
-            raise PipelineError(f"{self.name} is called on data by `senselab`, not here")
-        outer, path = build.prefix, build.distinct(self.name)
-        build.prefix = f"{path}__"
+    def add_to(self, build: Build, inputs: Mapping[str, object]) -> Outputs:
+        """Add the steps of this pipeline on `inputs` to the one being written, under its name; return its outputs."""
+        path, outer = build.named(self.name), build.prefix
+        build.prefix = f"{path}{INSIDE}"
         try:
-            return Outputs(path, author_outputs(self.function(**inputs, **self.settings), self.name))
+            return Outputs(path, self._written(inputs))
         finally:
             build.prefix = outer
 
-    def construct(self, placed: Plan | None = None) -> "Constructed":
-        """Have pydra construct the workflow: over the records of `placed`, its calls settled, or with neither."""
-        build = _Build(placed, pins=self.pins)
-        found: dict[str, Any] = {}
+    def _written(self, inputs: Mapping[str, object]) -> dict[str, StepValue]:
+        """Run the function on `inputs` and return the outputs it named."""
+        given = self.function(**inputs, **self.settings)
+        if not isinstance(given, dict) or not given:
+            raise PipelineError(
+                f"{self.name} returns {type(given).__name__}; return its outputs by name, such as "
+                "{'voice': voice.spans}"
+            )
+        for name, value in given.items():
+            if not isinstance(name, str) or not re.fullmatch(PORT_NAME, name) or name.startswith("_"):
+                raise PipelineError(f"{self.name}: an output cannot be named {name!r}; use letters and digits")
+            if name in PipelineResult.reserved():
+                raise PipelineError(f"{self.name}: a result already has {name!r}; name the output otherwise")
+            if not isinstance(value, StepValue):
+                raise PipelineError(f"{self.name}: output {name!r} is not what a step gave, but {value!r}")
+        return given
+
+    def write(self) -> Written:
+        """Run the function once, have pydra construct its workflow, and return it as it is planned.
+
+        Raises:
+            PipelineError: a step, a connection or an output is not one that can be run.
+            StepValueError: the function needs a value that there is only when the pipeline runs.
+        """
+        build, found = Build(), {}
         records = python.define(
             nodes.record_row,
             version=nodes.NODE_VERSION,
@@ -100,188 +145,159 @@ class Pipeline:
             outputs={f"{GRAPH_INPUT}{p}": Any for p in self.inputs},
             name=RECORDS,
         )
-        records.senselab_node = None
 
-        def construct(scope: GraphScope, rows: list[int]) -> Any:  # noqa: ANN401 - lazy outputs
-            for held in (build.made, build.tools, build.merged, build.over, found):
-                held.clear()  # pydra may construct a workflow again
+        def construct(scope: GraphScope, rows: list[int]) -> Any:  # noqa: ANN401 - a lazy output
             read = workflow.add(records(scope=scope).split(row=rows), name=RECORDS)
-            given: dict[str, Any] = {}
+            given = {}
             for port, declared in self.inputs.items():
                 lazy = getattr(read, f"{GRAPH_INPUT}{port}")
-                item = list_item(declared)
-                lazy._type = read._node.state.nest_output_type(port_type(item or declared))
-                given[port] = lazy if item is None else Recordings(port, lazy)
+                lazy._type = read._node.state.nest_output_type(port_type(declared))
+                given[port] = StepValue(lazy, port)
             token = BUILD.set(build)
             try:
-                found.update(author_outputs(self.function(**given, **self.settings), self.name))
+                found.update(self._written(given))
             finally:
                 BUILD.reset(token)
-            return tuple(found.values())
+            return next(iter(found.values())).lazy
 
-        with warnings.catch_warnings():
-            warnings.filterwarnings("ignore", category=UserWarning, message="version=")
-            outputs = ["out"]  # named after the construction, which is what knows them
+        held = _Unhashed(construct)
 
-            held = _Constructor(construct)
+        def whole(scope: GraphScope, rows: list[int]) -> Any:  # noqa: ANN401 - pydra takes a function
+            return held.construct(scope, rows)
 
-            def whole(scope: GraphScope, rows: list[int]) -> Any:  # noqa: ANN401
-                return held(scope, rows)[0]
-
-            cls = workflow.define(
-                whole,
-                inputs={"scope": GraphScope, "rows": list[int]},
-                outputs=dict.fromkeys(outputs, Any),
-                name="plan",
-                version=nodes.NODE_VERSION,
-                code_hash=nodes.CODE_HASH,
-            )
-        rows = [0] if placed is None else list(range(len(placed.manifest.rows)))
-        task = cls(scope=GraphScope(plan_hash="0" * 64 if placed is None else placed.hash), rows=rows)
-        return Constructed(self, build, task, task.construct(), found)
-
-
-class _Constructor:
-    """A construction pydra calls and never hashes: hashed, it walks every library the author's function reaches."""
-
-    def __init__(self, construct: Callable[..., Any]) -> None:
-        """Hold the constructor."""
-        self.construct = construct
-
-    def __call__(self, scope: GraphScope, rows: list[int]) -> Any:  # noqa: ANN401 - lazy outputs
-        """Construct."""
-        return self.construct(scope, rows)
-
-    def __bytes_repr__(self, cache: object) -> Iterator[bytes]:  # noqa: ARG002 - pydra's protocol
-        """Give this object's own name: each construction has a workflow class of its own, which pydra caches by."""
-        yield f"construction {id(self)}".encode()
+        task = nodes.plan_class(whole, ["out"])(scope=GraphScope(plan_hash="0" * 64), rows=[0])
+        return _Reading(self, build, Workflow.construct(task), found).written()
 
 
 @dataclass(frozen=True)
-class Constructed:
-    """A pipeline pydra constructed: the task the driver runs, its workflow, and each output's lazy value."""
+class _Unhashed:
+    """A constructor that pydra never hashes: hashed, it walks every library that the author's function reaches."""
+
+    construct: Callable[[GraphScope, list[int]], Any]
+
+    def __bytes_repr__(self, cache: object) -> Iterator[bytes]:  # noqa: ARG002 - pydra's protocol
+        """Give this object's own name; each construction has a workflow class of its own."""
+        yield f"construction {id(self)}".encode()
+
+
+def _node(name: str, tool: Composable, over: str | None) -> TaskNode:
+    """Return the graph node of a call of `tool`, every param given."""
+    return task_node(
+        name,
+        over=over,
+        task=tool.spec.name,
+        task_version=tool.spec.version,
+        params=tool.spec.params.model_validate(dict(tool.params)),
+        backend_params=tool.backend_params,
+        model=tool.model,
+    )
+
+
+class _Read(NamedTuple):
+    """One lazy value a step reads: `<node>.<port>`, how it is read, and its place in a list, if in one."""
+
+    source: str
+    kind: EdgeKind
+    position: int | None = None
+
+
+@dataclass(frozen=True)
+class _Reading:
+    """The graph of a pipeline, read off the workflow pydra constructed."""
 
     pipeline: Pipeline
-    build: _Build
-    task: Any
+    build: Build
     workflow: Any
-    outputs: Mapping[str, Any]
+    outputs: Mapping[str, StepValue]
 
-    def _source(self, lazy: Any) -> list[tuple[str, str, str | None]]:  # noqa: ANN401
-        """Return what `lazy` reads: `<path>.<port>`, the edge kind and the route it is read through; one per branch."""
-        name, held = lazy._node.name, lazy._field
-        if name == RECORDS:
-            return [(f"input.{held.removeprefix(GRAPH_INPUT)}", "map", None)]
-        if name.startswith(MERGED):
-            ref, branches = self.build.merged[name]
-            return [(self._source(v)[0][0], "plain", ref) for v in branches.values()]
-        path = graph_node([name], copies=True)
-        kind = "map" if held.startswith(ELEMENTS) else "gather" if name.startswith(GATHERED) else "plain"
-        return [(f"{path}.{nodes.output_port(held)}", kind, None)]
-
-    def leaf(self) -> LeafGraph:
-        """Return the graph the runner reads (`Plan.graph`), read off the pydra workflow."""
-        leaves, edges = [], []
-        for node in self.workflow.nodes:
-            path = graph_node([node.name])
-            if path is None:
-                continue
-            tool = self.build.tools[path]
-            held = task_node(
-                path.rsplit(PATH_SEPARATOR, 1)[-1],
-                over=self.build.over.get(path),
-                task=tool.spec.name,
-                task_version=tool.spec.version,
-                params=tool.params,
-                backend_params=tool.backend_params,
-                model=tool.model,
-            )
-            held = held.model_copy(
-                update={"params": tool.spec.params.model_validate(dict(held.params)).model_dump(mode="json")}
-            )
-            gates = node.gates
-            order = [v for k, v in gates.items() if k != "_when"] + ([gates["_when"]] if "_when" in gates else [])
-            leaves.append(Leaf(path, held, tuple(self._source(g)[0][0] for g in order)))
-            for field_, lazy in node.lazy_inputs:
-                port, _, position = field_.removeprefix(PORT_INPUT).partition("[")
-                nested = [v for v in node.entries if v == field_]
-                target = f"{path}.{node.entries[field_][0].removeprefix(PORT_INPUT) if nested else port}"
-                at = (
-                    [k for k in node.entries if node.entries[k][0] == node.entries[field_][0]].index(field_)
-                    if nested
-                    else None
-                )
-                for source, kind, through in self._source(lazy):
-                    edges.append(LeafEdge(source, target, "collect" if nested else kind, at, through))  # type: ignore[arg-type]
-        outputs = {n: self._source(v)[0][0] for n, v in self.outputs.items()}
-        inputs = {p: k if list_item(k) else f"list[{k}]" for p, k in self.pipeline.inputs.items()}
-        return LeafGraph(inputs, tuple(leaves), tuple(edges), outputs, {})
-
-    def graph(self) -> Graph:
-        """Return the `Graph` document today's planner takes, written from `leaf`: a pipeline inside is flat."""
-        leaf = self.leaf()
-        routes = {p for p in self.build.merged if not p.startswith(MERGED)}
-        inside = {n.id: next((r for r in routes if n.id.startswith(r + PATH_SEPARATOR)), None) for n in leaf.nodes}
-        if len(routes) == 0:
-            return Graph(
-                inputs=dict(leaf.inputs),
-                nodes=tuple(n.node for n in leaf.nodes),
-                edges=tuple(
-                    Edge(source=e.source, target=e.target, kind=e.kind, position=e.position) for e in leaf.edges
-                ),
-                outputs=dict(leaf.outputs),
-            )
-        [route_id] = routes
-        merged = {r: v for n, (r, v) in self.build.merged.items() if n.startswith(MERGED)}
-        cases: dict[str, Graph] = {}
-        into: dict[str, LeafEdge] = {}
-        for case in dict.fromkeys(n.id.split(PATH_SEPARATOR)[1] for n in leaf.nodes if inside[n.id]):
-            prefix = f"{route_id}{PATH_SEPARATOR}{case}{PATH_SEPARATOR}"
-            edges, inputs = [], {}
-            for e in leaf.edges:
-                if not e.target.startswith(prefix):
-                    continue
-                source = e.source.removeprefix(prefix)
-                if not e.source.startswith(prefix):
-                    port = e.source.replace(".", "_")
-                    into[port] = e
-                    kind = e.source.startswith("input.") and list_item(leaf.inputs[split(e.source)[1]])
-                    inputs[port] = kind or self._kind(leaf, e.source)
-                    source = f"input.{port}"
-                edges.append(Edge(source=source, target=e.target.removeprefix(prefix)))
-            outputs = {
-                split(r)[1]: self._source(v[k])[0][0].removeprefix(prefix)
-                for r, v in merged.items()
-                for k in (str(len(cases)),)
-            }
-            held = tuple(n.node for n in leaf.nodes if n.id.startswith(prefix))
-            cases[case] = Graph(inputs=inputs, nodes=held, edges=tuple(edges), outputs=outputs)
-        gate = next(n.gates[0] for n in leaf.nodes if inside[n.id])
-        every = {p: k for g in cases.values() for p, k in g.inputs.items()}
-        cases = {c: g.model_copy(update={"inputs": every}) for c, g in cases.items()}
-        node = RouteNode(
-            id=route_id,
-            kind="route",
-            cases=(RouteCase(id=CASE_THEN, when=gate, graph=cases[CASE_THEN]),),
-            otherwise=cases.get(OTHERWISE),
+    def written(self) -> Written:
+        """Return the graph, with a graph input for each plain value a step was given."""
+        nodes_in: dict[str, list[TaskNode | RouteNode]] = defaultdict(list)
+        edges_in: dict[str, list[Edge]] = defaultdict(list)
+        entering: dict[str, dict[tuple[str, EdgeKind], tuple[str, str]]] = {r: {} for r in self.build.routes}
+        for path, step in self.build.steps.items():
+            case, _, name = path.rpartition(PATH_SEPARATOR)
+            nodes_in[case].append(_node(name, step.tool, step.over))
+            for port, read, kind in self._reads(path):
+                source, how, position = read
+                if case and not source.startswith(f"{case}{PATH_SEPARATOR}"):
+                    into = entering[case.partition(PATH_SEPARATOR)[0]]
+                    entry, _ = into.setdefault(
+                        (source, how if position is None else "plain"), (f"in_{len(into)}", kind)
+                    )
+                    source, how = f"{INPUT}.{entry}", how if position is not None else "plain"
+                source = source.removeprefix(f"{case}{PATH_SEPARATOR}")
+                edges_in[case].append(Edge(source=source, target=f"{name}.{port}", kind=how, position=position))
+        for path, into in entering.items():
+            nodes_in[""].append(self._route(path, nodes_in, edges_in, {entry: kind for entry, kind in into.values()}))
+            edges_in[""] += [Edge(source=s, target=f"{path}.{e}", kind=k) for (s, k), (e, _) in into.items()]
+        constants = self.build.constants
+        return Written(
+            Graph(
+                inputs={p: f"list[{k}]" for p, k in self.pipeline.inputs.items()}
+                | {name: self._declared(c.step, c.port) for name, c in constants.items()},
+                nodes=tuple(nodes_in[""]),
+                edges=tuple(edges_in[""]),
+                outputs={name: self._output(name, value) for name, value in self.outputs.items()},
+            ),
+            {name: c.value for name, c in constants.items()},
         )
-        at_root = [n.node for n in leaf.nodes if not inside[n.id]]
-        edges = [Edge(source=e.source, target=f"{route_id}.{p}", kind=e.kind) for p, e in into.items()]
-        done = set()
-        for e in leaf.edges:
-            if inside[split(e.target)[0]] or (e.route, e.target) in done:
-                continue
-            done.add((e.route or e.source, e.target))
-            edges.append(Edge(source=e.route or e.source, target=e.target, kind=e.kind, position=e.position))
-        return Graph(inputs=dict(leaf.inputs), nodes=(*at_root, node), edges=tuple(edges), outputs=dict(leaf.outputs))
 
-    def _kind(self, leaf: LeafGraph, ref: str) -> str:
-        node, port = split(ref)
-        name = next(n.name for n in self.workflow.nodes if graph_node([n.name]) == node)
-        return port_name(TypeParser.strip_splits(getattr(self.workflow[name].lzout, f"{PORT}{port}")._type)[0])
+    def _route(
+        self,
+        path: str,
+        nodes_in: Mapping[str, list[TaskNode | RouteNode]],
+        edges_in: Mapping[str, list[Edge]],
+        inputs: Mapping[str, str],
+    ) -> RouteNode:
+        """Return route `path`, whose cases all take `inputs`."""
+        gate, cases = self.build.routes[path]
+        graphs = {}
+        for case, outputs in cases.items():
+            held = f"{path}{PATH_SEPARATOR}{case}"
+            refs = {n: self._source(v).source.removeprefix(f"{held}{PATH_SEPARATOR}") for n, v in outputs.items()}
+            graphs[case] = Graph(inputs=inputs, nodes=tuple(nodes_in[held]), edges=tuple(edges_in[held]), outputs=refs)
+        first = RouteCase(id=CASE_THEN, when=self._source(gate).source, graph=graphs[CASE_THEN])
+        return RouteNode(id=path, kind="route", cases=(first,), otherwise=graphs.get(OTHERWISE))
 
+    def _reads(self, path: str) -> Iterator[tuple[str, _Read, str]]:
+        """Yield each input port of step `path` with what it reads and the type of that."""
+        for name, constant in self.build.constants.items():
+            if constant.step == path:
+                yield constant.port, _Read(f"{INPUT}.{name}", "plain"), self._declared(path, constant.port)
+        node = self.workflow[node_name(path)]
+        placed: dict[str, int] = defaultdict(int)
+        for name, lazy in node.lazy_inputs:
+            read, kind, port = self._source(lazy), item_type(lazy), node.entries.get(name, (name,))[0]
+            if name in node.entries:
+                read = _Read(read.source, "collect", placed[port])
+                placed[port] += 1
+            yield port.removeprefix(PORT_INPUT), read, port_name(kind)
 
-def pins_of(placed: Plan) -> dict[str, str]:
-    """Return the model each step of a run was pinned to, by step: the record a later process needs to go on with it."""
-    held = placed.logical.models
-    return {step: f"{m.ref.id}@{m.identity}" for step, m in held.items() if m is not None}
+    def _source(self, lazy: Any) -> _Read:  # noqa: ANN401 - a pydra lazy value
+        """Return what `lazy` reads."""
+        node, held = lazy._node.name, lazy._field
+        if node == RECORDS:
+            return _Read(f"{INPUT}.{held.removeprefix(GRAPH_INPUT)}", "map")
+        source = self.build.sources[node]
+        kind: EdgeKind = "map" if held.startswith(ELEMENTS) else source.kind
+        return _Read(f"{source.node}.{source.port or nodes.output_port(held)}", kind)
+
+    def _declared(self, step: str, port: str) -> str:
+        return self.build.steps[step].tool.spec.inputs[port]
+
+    def _output(self, name: str, value: StepValue) -> str:
+        """Return the `<step>.<port>` that gives output `name`.
+
+        Raises:
+            PipelineError: it is what an input or a route gave, or runs for each item of a list.
+        """
+        source = self._source(value.lazy).source
+        if split(source)[0] not in self.build.steps:
+            raise PipelineError(
+                f"{self.pipeline.name}: output {name!r} is {value}, and a pipeline can only give what a step gave: "
+                "give it to a step, and return what that gives"
+            )
+        if self.build.splits[value.lazy._node.name] is not None:
+            raise PipelineError(f"{self.pipeline.name}: output {name!r} is one for each item; return a gather of it")
+        return source

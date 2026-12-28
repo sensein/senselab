@@ -1,41 +1,32 @@
-"""Function pipelines: a tool as a pydra task class, and a pipeline as a function pydra constructs."""
+"""DRAFT: a pipeline as a function. Its calls of tools are steps of a workflow that pydra constructs (`Pipeline`)."""
 
-from senselab_core.runtime.execution.pipelines.build import BUILD, add, author_outputs, route
-from senselab_core.runtime.execution.pipelines.definition import Constructed, Pipeline, pins_of
-from senselab_core.runtime.execution.pipelines.tools import Settled, settled, tool_class, tool_task
-from senselab_core.runtime.execution.pipelines.types import (
+from senselab_core.runtime.execution.pipelines.build import BUILD, add, route
+from senselab_core.runtime.execution.pipelines.definition import Pipeline, Written
+from senselab_core.runtime.execution.pipelines.result import Origin, PipelineResult, pipeline_result
+from senselab_core.runtime.execution.pipelines.values import (
     Marked,
     Outputs,
-    PortParser,
     StepValue,
     StepValueError,
+    Unknown,
     each,
     gather,
-    port_name,
-    port_type,
-    unwrap,
 )
 
 __all__ = [
     "BUILD",
-    "Constructed",
     "Marked",
+    "Origin",
     "Outputs",
     "Pipeline",
-    "PortParser",
-    "Settled",
+    "PipelineResult",
     "StepValue",
     "StepValueError",
+    "Unknown",
+    "Written",
     "add",
-    "author_outputs",
     "each",
     "gather",
-    "pins_of",
-    "port_name",
-    "port_type",
+    "pipeline_result",
     "route",
-    "settled",
-    "tool_class",
-    "tool_task",
-    "unwrap",
 ]

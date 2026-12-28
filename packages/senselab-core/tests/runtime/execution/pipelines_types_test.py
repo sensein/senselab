@@ -5,7 +5,7 @@ import itertools
 import pytest
 from senselab_core.kernel.graph import _accepts
 from senselab_core.runtime.call import packaged
-from senselab_core.runtime.execution.pipelines.types import PortParser, port_type
+from senselab_core.runtime.execution.pipelines.values import PortParser, port_type
 from senselab_core.vendor.pydra.engine.lazy import LazyInField
 
 pytestmark = pytest.mark.logic

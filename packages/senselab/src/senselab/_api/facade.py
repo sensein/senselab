@@ -1,7 +1,5 @@
 """The facade over the runtime: `plan`, `fetch`, `run`, `resume`, `use`, `Dataset` and a configured task's `.map`."""
 
-from __future__ import annotations
-
 import contextvars
 import logging
 import warnings
@@ -9,21 +7,22 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import TracebackType
-from typing import TYPE_CHECKING, Any, TypedDict, Unpack
+from typing import Any, TypedDict, Unpack
 
 from senselab_core.kernel._base import thawed
 from senselab_core.kernel.dataset import Dataset as DatasetProtocol
 from senselab_core.kernel.dataset_profile import DatasetProfile
 from senselab_core.kernel.graph import Graph
 from senselab_core.kernel.pipeline import Pipeline
-from senselab_core.runtime.call import RunConfig, TaskCall, naming
+from senselab_core.runtime.call import ITEM_ID, RunConfig, TaskCall, naming
 from senselab_core.runtime.compare import RunConfigFile
 from senselab_core.runtime.datasets import from_frame, from_hf, from_mapping, from_records
 from senselab_core.runtime.downloads import Fetched, uses_of
 from senselab_core.runtime.downloads import fetch as fetch_uses
 from senselab_core.runtime.execution.events import CHOSEN_STORE
+from senselab_core.runtime.execution.pipelines import PipelineResult, pipeline_result
 from senselab_core.runtime.execution.results import ResultSet
-from senselab_core.runtime.execution.run import Run
+from senselab_core.runtime.execution.run import Run, bind_sources, start
 from senselab_core.runtime.explain import MISSING
 from senselab_core.runtime.folder import file_dataset
 from senselab_core.runtime.hardware import HardwareInfo
@@ -36,10 +35,8 @@ from senselab_core.runtime.site_placement import PlacementHook
 
 from senselab._api.call import ApiError, ConfiguredTask, reraise
 from senselab._api.languages import warn_of_run
+from senselab._api.pipeline import Pipeline as FunctionPipeline
 from senselab.unread import unread_windows
-
-if TYPE_CHECKING:
-    from senselab._api.pipeline import Pipeline as FunctionPipeline
 
 logger = logging.getLogger("senselab")
 
@@ -230,7 +227,7 @@ class PlanKwargs(TypedDict, total=False):
 
 
 def plan(
-    target: Graph | TaskCall | ConfiguredTask | Pipeline | "FunctionPipeline",
+    target: Graph | TaskCall | ConfiguredTask | Pipeline | FunctionPipeline,
     dataset: DatasetProtocol | None = None,
     **plan_kwargs: Unpack[PlanKwargs],
 ) -> Plan:
@@ -271,7 +268,7 @@ def fetch(planned: Plan) -> Fetched:
 
 def plan_on(
     current: Session,
-    target: Graph | TaskCall | ConfiguredTask | Pipeline | "FunctionPipeline",
+    target: Graph | TaskCall | ConfiguredTask | Pipeline | FunctionPipeline,
     dataset: DatasetProtocol | None = None,
     **plan_kwargs: Unpack[PlanKwargs],
 ) -> Plan:
@@ -287,20 +284,26 @@ def plan_on(
         return planned(one_node_graph(target._task_call(), target.registry))  # noqa: SLF001
     if isinstance(target, Pipeline) and dataset is not None:
         return planned(_over_records(target))
-    from senselab._api.pipeline import Pipeline as FunctionPipeline  # noqa: PLC0415 - imports the facade
-
     if isinstance(target, FunctionPipeline):
         if dataset is None:
-            raise ApiError(
-                "wrong_inputs", f"{target.name} takes a dataset with `sl.plan`", "plan it with sl.plan(pipeline, data)"
-            )
-        return target._plan(current, dataset, **plan_kwargs)  # noqa: SLF001
+            raise ApiError("wrong_inputs", f"pipeline {target.name!r} is planned over a dataset", "give `sl.Dataset`")
+        written = target.write()
+        plan_kwargs["inputs"] = {**(plan_kwargs.get("inputs") or {}), **written.inputs}
+        return planned(written.graph)
     return planned(_target(target))
 
 
 def results_on(current: Session, planned: Plan) -> ResultSet:
     """Run `planned` on the pool of `current` and the store it was planned on, wait and return its results."""
     return _ended(planned.run(current.pool, store=planned.store))
+
+
+def run_once(target: FunctionPipeline, inputs: Mapping[str, object]) -> PipelineResult:
+    """Run `target` on one record that has `inputs`, on the session's pool, and return what it gave."""
+    current = session()
+    planned = plan_on(current, target, from_mapping({ITEM_ID: inputs}))
+    values = bind_sources(planned)
+    return pipeline_result(planned, _ended(start(planned, current.pool, store=planned.store, values=values)), values)
 
 
 def _ended(started: Run) -> ResultSet:
@@ -324,7 +327,7 @@ def _ended(started: Run) -> ResultSet:
 
 
 def run(
-    target: Graph | TaskCall | ConfiguredTask | Pipeline | "FunctionPipeline",
+    target: Graph | TaskCall | ConfiguredTask | Pipeline | FunctionPipeline,
     dataset: DatasetProtocol | None = None,
     **plan_kwargs: Unpack[PlanKwargs],
 ) -> ResultSet:

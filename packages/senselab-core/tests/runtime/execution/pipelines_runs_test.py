@@ -1,12 +1,24 @@
 """`each`, `gather`, `gather(by=...)` and `route` written as functions, run by the plan runner beside today's graphs."""
 
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import pytest
-from elements_fixture import GATE, HEAR, JOIN, KEPT, MAYBE, SPLIT, TITLE, packaged_here
+from elements_fixture import (
+    ADMITTED,
+    ECHO,
+    FRAGILE,
+    GATE,
+    HEAR,
+    JOIN,
+    KEPT,
+    MAYBE,
+    SPLIT,
+    TITLE,
+    packaged_here,
+)
 from routes_fixture import branch, edge, task
 from runs_fixture import run_served
 from senselab_core.kernel.dataset import Record, ValueInput
@@ -42,15 +54,15 @@ def packaged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 @Pipeline
 def titled(answer: Any, title: Any) -> Any:  # noqa: ANN401
     """The title by one tool where the answer is yes, by another where it is not, then titled again."""
-    gate = add(Tool(GATE), id="g", answer=answer)
+    gate = add(Tool(GATE), {"answer": answer}, "g")
     chosen = route(
         gate.ok,
-        then=lambda title: {"value": add(Tool(TITLE), id="a", title=title).value},
-        otherwise=lambda title: {"value": add(Tool(MAYBE), id="o", maybe=title).value},
+        then=lambda title: {"value": add(Tool(TITLE), {"title": title}, "a").value},
+        otherwise=lambda title: {"value": add(Tool(MAYBE), {"maybe": title}, "o").value},
         title=title,
     )
-    add(Tool(KEPT), id="q", kept=chosen.value)
-    return {"value": add(Tool(TITLE), id="k", title=chosen.value).value}
+    add(Tool(KEPT), {"kept": chosen.value}, "q")
+    return {"value": add(Tool(TITLE), {"title": chosen.value}, "k").value}
 
 
 ROUTED = {
@@ -79,10 +91,10 @@ ROUTED = {
 @Pipeline
 def joined(spans: Any) -> Any:  # noqa: ANN401
     """Hear each segment of a recording and join them, then join a participant's recordings."""
-    parts = add(Tool(SPLIT), id="split", spans=spans)
-    heard = add(Tool(HEAR), id="hear", audio=each(parts.segments))
-    one = add(Tool(JOIN), id="one", values=gather(heard.value))
-    return {"value": add(Tool(JOIN), id="all", values=gather(one.value, by="participant")).value}
+    parts = add(Tool(SPLIT), {"spans": spans}, "split")
+    heard = add(Tool(HEAR), {"audio": each(parts.segments)}, "hear")
+    one = add(Tool(JOIN), {"values": gather(heard.value)}, "one")
+    return {"value": add(Tool(JOIN), {"values": gather(one.value, by="participant")}, "all").value}
 
 
 JOINED = {
@@ -93,6 +105,56 @@ JOINED = {
         edge("split.segments", "hear.audio", "map"),
         edge("hear.value", "one.values", "gather"),
         edge("one.value", "all.values"),
+    ],
+    "outputs": {"value": "all.value"},
+}
+
+
+@Pipeline
+def chained(spans: Any) -> Any:  # noqa: ANN401
+    """Two steps on each segment, one of which fails on the letter `a`, then joined per recording and participant."""
+    parts = add(Tool(SPLIT), {"spans": spans}, "split")
+    same = add(Tool(ECHO), {"echo": each(parts.segments)}, "echo")
+    heard = add(Tool(FRAGILE), {"fragile": same.audio}, "hear")
+    one = add(Tool(JOIN), {"values": gather(heard.value)}, "one")
+    return {"value": add(Tool(JOIN), {"values": gather(one.value, by="participant")}, "all").value}
+
+
+CHAINED = {
+    "inputs": {"spans": "list[json]"},
+    "nodes": [
+        task("split", SPLIT),
+        task("echo", ECHO),
+        task("hear", FRAGILE),
+        task("one", JOIN),
+        task("all", JOIN, over="participant"),
+    ],
+    "edges": [
+        edge("input.spans", "split.spans", "map"),
+        edge("split.segments", "echo.echo", "map"),
+        edge("echo.audio", "hear.fragile"),
+        edge("hear.value", "one.values", "gather"),
+        edge("one.value", "all.values"),
+    ],
+    "outputs": {"value": "all.value"},
+}
+
+
+@Pipeline
+def grouped(spans: Any) -> Any:  # noqa: ANN401
+    """Hear each segment, and join those of all recordings of a participant in one step, which takes an absent one."""
+    parts = add(Tool(SPLIT), {"spans": spans}, "split")
+    heard = add(Tool(HEAR), {"audio": each(parts.segments)}, "hear")
+    return {"value": add(Tool(ADMITTED), {"admitted": gather(heard.value, by="participant")}, "all").value}
+
+
+GROUPED = {
+    "inputs": {"spans": "list[json]"},
+    "nodes": [task("split", SPLIT), task("hear", HEAR), task("all", ADMITTED, over="participant")],
+    "edges": [
+        edge("input.spans", "split.spans", "map"),
+        edge("split.segments", "hear.audio", "map"),
+        edge("hear.value", "all.admitted", "gather"),
     ],
     "outputs": {"value": "all.value"},
 }
@@ -122,26 +184,20 @@ def _said(placed: Plan) -> tuple[Any, ...]:
     [
         (titled, ROUTED, [{"answer": a, "title": f"x{i}"} for i, a in enumerate(["yes", "no", "unknown", "yes"])]),
         (joined, JOINED, [{"spans": s} for s in ("b,c", "d", "a,e", "f,g")]),
+        (chained, CHAINED, [{"spans": s} for s in ("b,c", "d,a,e", "f", "g,h")]),
+        (grouped, GROUPED, [{"spans": s} for s in ("b,c", "d", "a,e", "f,g")]),
     ],
-    ids=["route", "each-gather-group"],
+    ids=["route", "each-gather-group", "two-steps-each", "each-group"],
 )
 def test_a_function_runs_as_todays_graph(
     pipeline: Pipeline, document: dict[str, Any], rows: list[dict[str, str]], tmp_path: Path
 ) -> None:
     """The same graph, values, absences, failures, blocked readers, events and checksums."""
     data = _records(rows, ["p2", "p1", "p2", "p1"])
-    placed = _plan(pipeline.construct().graph(), data)
+    placed = _plan(pipeline.write().graph, data)
     today = _plan(Graph.model_validate(document), data)
     assert _said(placed) == _said(today)
-    built: list[Pipeline] = []
-
-    def build(placed: Plan, refs: Any) -> Any:  # noqa: ANN401
-        built.append(pipeline)
-        return pipeline.construct(placed).task
-
-    driven = replace(placed, builder=build)
-    outcome, values, events = run_served(driven, tmp_path / "pipelines")
-    assert len(built) == 1, "the run drove the workflow of the function"
+    outcome, values, events = run_served(placed, tmp_path / "pipeline")
     before, held, logged = run_served(today, tmp_path / "today")
     assert values == held and outcome.done == before.done
     assert (outcome.absent, outcome.blocked) == (before.absent, before.blocked)

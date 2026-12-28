@@ -236,7 +236,7 @@ class Result:
     given: "tuple[ReadRecord, ...]" = field(repr=False, compare=False)
     language: "LanguageNote | None" = field(default=None, compare=False)
 
-    def __getattr__(self, name: str) -> object:
+    def __getattr__(self, name: str) -> Any:  # noqa: ANN401 - an output has the type of its port
         """Return output `name` by its name, as `outputs[name]`; an unknown name raises `AttributeError`."""
         outputs = self.__dict__.get("outputs", {})
         if name in outputs:

@@ -1,264 +1,367 @@
-"""Building a function pipeline: the state pydra constructs in, `add` and `route`."""
+"""Writing a pipeline: each tool's call and each route becomes a node of the pydra workflow under construction."""
 
 import contextvars
-import dataclasses
+import re
 import typing
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, cast
+from typing import Any, NamedTuple
 
-from senselab_core.kernel.declare import TaskSpec, list_item
-from senselab_core.kernel.graph import OTHERWISE, PATH_SEPARATOR
+from senselab_core.kernel.declare import PORT_NAME, TaskSpec, list_item
+from senselab_core.kernel.graph import OTHERWISE, PATH_SEPARATOR, EdgeKind
 from senselab_core.kernel.pipeline import CASE_THEN, Composable, PipelineError
-from senselab_core.runtime.execution import compiler, nodes
-from senselab_core.runtime.execution.compiler import GATHERED, GROUPED, NODE, graph_node
-from senselab_core.runtime.execution.nodes import (
-    ELEMENTS,
-    PORT,
-    RECORD_FIELD,
-    RECORDS,
-    SCALAR,
-    NodeInputs,
-    port_input,
-)
-from senselab_core.runtime.execution.pipelines.tools import tool_class
-from senselab_core.runtime.execution.pipelines.types import (
+from senselab_core.runtime.execution import nodes
+from senselab_core.runtime.execution.compiler import GATHERED, GROUPED, HOISTED, merged_name, node_name
+from senselab_core.runtime.execution.nodes import ELEMENTS, PORT, RECORD_FIELD, RECORDS, SCALAR, port_input
+from senselab_core.runtime.execution.pipelines.values import (
     Marked,
     Outputs,
-    Recordings,
+    PortParser,
     StepValue,
     port_name,
     port_type,
-    unwrap,
 )
-from senselab_core.runtime.planner import Plan
+from senselab_core.vendor.pydra.compose import python
 from senselab_core.vendor.pydra.compose.select import select
-from senselab_core.vendor.pydra.engine.lazy import LazyField, LazyOutField
+from senselab_core.vendor.pydra.engine.lazy import LazyInField
 from senselab_core.vendor.pydra.engine.workflow import Workflow
-from senselab_core.vendor.pydra.utils.resources import ComputeResources
-from senselab_core.vendor.pydra.utils.typing import TypeParser, is_lazy
+from senselab_core.vendor.pydra.utils.typing import TypeParser
 
-BUILD: contextvars.ContextVar["_Build | None"] = contextvars.ContextVar("senselab_pipeline_build", default=None)
-"""The pipeline under construction, or None when no pipeline is being written."""
+INSIDE = "__"
+"""Joins the name of a pipeline to the names of its steps."""
 
 
 @dataclass(frozen=True)
-class Pinned:
-    """A step's tool on the model a run recorded for it, whatever the catalogue names now."""
+class Step:
+    """A tool's call: the tool, the entity it joins the recordings of, if any, and what makes its pydra task."""
 
-    spec: TaskSpec
-    params: Any
-    backend_params: Mapping[str, Any]
-    model: object
+    tool: Composable
+    over: str | None
+    make: Callable[[], Any]
+
+
+class Route(NamedTuple):
+    """A route: the lazy `bool` that decides it, and the lazy outputs of each case."""
+
+    gate: Any
+    cases: dict[str, dict[str, Any]]
+
+
+class Constant(NamedTuple):
+    """A plain value given to port `port` of step `step`."""
+
+    step: str
+    port: str
+    value: object
+
+
+class Source(NamedTuple):
+    """What a pydra node stands for in the graph: a node, how its outputs are read, and the one output it holds."""
+
+    node: str
+    kind: EdgeKind = "plain"
+    port: str | None = None
 
 
 @dataclass
-class _Build:
-    """The pipeline under construction: its pydra steps, how each is made, and what a plan settled of them."""
+class Build:
+    """The pipeline being written: what its pydra workflow does not hold of its steps, routes and plain values.
 
-    placed: Plan | None = None
-    refs: Any = None
+    `sources` and `splits` are by pydra node: what it stands for, and the field of the `each` whose items it runs for.
+    """
+
     prefix: str = ""
-    gates: tuple[tuple[Any, ...], Any] = ((), None)
-    made: dict[str, tuple[Callable[[], Any], str]] = field(default_factory=dict)
-    tools: dict[str, Composable] = field(default_factory=dict)
-    merged: dict[str, tuple[str, dict[str, Any]]] = field(default_factory=dict)
-    over: dict[str, str] = field(default_factory=dict)
-    pins: Mapping[str, str] = field(default_factory=dict)
+    gate: Mapping[str, Any] = field(default_factory=dict)
+    names: set[str] = field(default_factory=set)
+    steps: dict[str, Step] = field(default_factory=dict)
+    routes: dict[str, Route] = field(default_factory=dict)
+    constants: dict[str, Constant] = field(default_factory=dict)
+    sources: dict[str, Source] = field(default_factory=dict)
+    splits: dict[str, str | None] = field(default_factory=dict)
 
-    def workflow(self) -> Any:  # noqa: ANN401
-        return Workflow.under_construction()
+    def named(self, name: str) -> str:
+        """Return `name` where the pipeline is being written, numbered when it is taken.
 
-    def distinct(self, name: str) -> str:
-        taken = [graph_node([n]) or "" for n in self.workflow().node_names]
+        Raises:
+            PipelineError: `name` is not one a step can have.
+        """
+        if not re.fullmatch(PORT_NAME, name):
+            raise PipelineError(f"a step cannot be named {name!r}; use letters, digits and underscores")
         path, k = self.prefix + name, 2
-        while any(t == path or t.startswith(path + PATH_SEPARATOR) for t in taken) or path in self.merged:
+        while path in self.names:
             path, k = f"{self.prefix}{name}_{k}", k + 1
+        self.names.add(path)
         return path
 
-    def given(self, path: str) -> NodeInputs | None:
-        if self.placed is None:
-            return None
-        return nodes.node_inputs(self.placed, path, nodes.plan_config(self.placed).identity_policy)
+    def step(self, value: object, use: str) -> tuple[Any, Step]:
+        """Return the lazy value and the step of `value`, an output of a step that `use` reads.
+
+        Raises:
+            PipelineError: it is something else.
+        """
+        source = self.sources.get(value.lazy._node.name) if isinstance(value, StepValue) else None
+        if source is None or source.node not in self.steps:
+            said = value if isinstance(value, StepValue | Marked) else f"a plain {type(value).__name__}"
+            raise PipelineError(f"{use} takes what a step gave, not {said}")
+        return typing.cast(StepValue, value).lazy, self.steps[source.node]
+
+    def split_of(self, read: list[str]) -> str | None:
+        """Return the field of the `each` that one of the pydra nodes `read` runs for the items of, if any does."""
+        return next((s for n in read if (s := self.splits.get(n)) is not None), None)
 
 
-def _state(lazy: Any) -> str | None:  # noqa: ANN401
-    """Return the pydra step `lazy` is read from when it runs for more than one element, else None."""
-    node = lazy._node if isinstance(lazy, LazyOutField) else None
-    return node.name if node is not None and node.state and node.state.depth() else None
+BUILD: contextvars.ContextVar[Build | None] = contextvars.ContextVar("senselab_pipeline_build", default=None)
+"""The pipeline being written, or None when none is."""
 
 
-def _copy(build: _Build, lazy: Any, key: str | None) -> Any:  # noqa: ANN401
-    """Return `lazy` read from a copy of its step combined over its items, or over the records of each group `key`."""
-    source, wf = lazy._node, build.workflow()
-    make, own = build.made[source.name]
-    row = f"{RECORDS}.{RECORD_FIELD}"
-    path = source.name.removeprefix(NODE)
-    name = f"{GATHERED}{path}" if key is None else f"{GROUPED}0{compiler.HOISTED}{path}"
-    if name not in wf.node_names:
-        if key is None:
-            task = make().combine(own)
+def item_type(lazy: Any) -> Any:  # noqa: ANN401 - a pydra lazy value, and a type
+    """Return the type of what `lazy` gives to one job."""
+    return TypeParser.strip_splits(lazy._type)[0]
+
+
+def _typed(lazy: Any, state: Any, kind: Any) -> Any:  # noqa: ANN401 - a pydra lazy value, state and type
+    """Return `lazy`, whose type for one job of `state` is `kind`."""
+    lazy._type = state.nest_output_type(kind) if state else kind
+    return lazy
+
+
+def _split_nodes(lazies: list[Any]) -> list[str]:
+    """Return the pydra nodes `lazies` are read from that run for more than one job, in order."""
+    return sorted({v._node.name for v in lazies if v._node.state and v._node.state.depth()})
+
+
+def _items(build: Build, value: object) -> Any:  # noqa: ANN401 - a pydra lazy value
+    """Return the lazy list whose items `each` of `value` runs a step for."""
+    lazy, _ = build.step(value, "each(...)")
+    kind = item_type(lazy)
+    if typing.get_origin(kind) is not list:
+        raise PipelineError(f"each(...) takes a list, and {value} is a {port_name(kind)}")
+    listed = getattr(lazy._node.lzout, f"{ELEMENTS}{nodes.output_port(lazy._field)}")
+    listed._type = lazy._type
+    return listed
+
+
+def _gathered(build: Build, value: object, key: str | None) -> Any:  # noqa: ANN401 - a pydra lazy value
+    """Return the lazy list of what a step gave, from a copy of it combined over its items or an entity's records."""
+    lazy, step = build.step(value, "gather(...)")
+    own, workflow = lazy._node.name, Workflow.under_construction()
+    path, split = build.sources[own].node, build.splits[own]
+    if split is None and key is None:
+        raise PipelineError(
+            f"gather(...) joins what a step gave for each item, and {value} is one value of a recording; "
+            'to join recordings, name the entity they share: gather(..., by="participant")'
+        )
+    name = f"{GATHERED}{path}" if key is None else f"{GROUPED}{key}{HOISTED}{path}"
+    if name not in workflow.node_names:
+        row = f"{RECORDS}.{RECORD_FIELD}"
+        fields = [] if split is None else [split.removeprefix(f"{own}.")]
+        grouped = {} if key is None else {"by": {row: [0]}}
+        workflow.add(step.make().combine([*fields, *grouped.get("by", ())], **grouped), name=name)
+        build.sources[name] = Source(path, "plain" if split is None else "gather")
+    copy = workflow[name]
+    return _typed(getattr(copy.lzout, lazy._field), copy.state, item_type(lazy))
+
+
+def _check(spec: TaskSpec, port: str, wanted: str, found: Any) -> None:  # noqa: ANN401 - a type
+    """Refuse to connect a value of type `found` to `port`, which takes the port type `wanted`, by pydra's check."""
+    if port_type(wanted) is Any or found is Any:
+        return
+    try:
+        PortParser(port_type(wanted))(LazyInField(workflow=None, field=port, type=found))
+    except TypeError:
+        given = port_name(found)
+        hint = f"; use each(...) to run it once for each item of the {given}" if list_item(given) else ""
+        raise PipelineError(f"input {port!r} of {spec.name} takes {wanted}, not {given}{hint}") from None
+
+
+@dataclass
+class _Wiring:
+    """What a step reads: lazy values by pydra input, the list it is run for each item of, and its entity, if any."""
+
+    values: dict[str, Any] = field(default_factory=dict)
+    items: dict[str, Any] = field(default_factory=dict)
+    over: str | None = None
+
+    def read(self) -> list[Any]:
+        """Return each lazy value the step reads whole, those of a list one by one."""
+        return [v for held in self.values.values() for v in (held if isinstance(held, list) else [held])]
+
+
+def _wired(build: Build, spec: TaskSpec, path: str, inputs: Mapping[str, object]) -> _Wiring:
+    """Return how step `path` reads `inputs`, each checked by type; a plain value is noted as a constant."""
+    keys = {v.key for v in inputs.values() if isinstance(v, Marked) and v.how == "gather"}
+    if len(keys) > 1:
+        raise PipelineError(f"{spec.name} is given lists joined in different ways, by {sorted(map(str, keys))}")
+    found = _Wiring()
+    for port, value in inputs.items():
+        wanted, name = spec.inputs[port], port_input(port)
+        if isinstance(value, Marked) and value.how == "each":
+            lazy = found.items[name] = _items(build, value.value)
+            _check(spec, port, wanted, typing.get_args(item_type(lazy))[0])
+        elif isinstance(value, Marked):
+            lazy = found.values[name] = _gathered(build, value.value, value.key)
+            found.over = value.key or found.over
+            _check(spec, port, wanted, item_type(lazy))
+        elif isinstance(value, StepValue):
+            found.values[name] = value.lazy
+            _check(spec, port, wanted, item_type(value.lazy))
+        elif isinstance(value, list) and any(isinstance(v, StepValue | Marked) for v in value):
+            if not all(isinstance(v, StepValue) for v in value):
+                raise PipelineError(f"the list given to input {port!r} of {spec.name} mixes steps' outputs and others")
+            found.values[name] = [v.lazy for v in value]
+            for member in value:
+                if (source := build.sources.get(member.lazy._node.name)) is not None and source.port is not None:
+                    raise PipelineError(
+                        f"{member}: a route's output in a list is not run yet; make the list in each case of the route"
+                    )
+                _check(spec, port, list_item(wanted) or wanted, item_type(member.lazy))
         else:
-            groups = [(0,)] if build.placed is None else build.placed.groups[key]
-            by = {row: compiler._positions(groups)}
-            task = make().combine(list(dict.fromkeys((own, row))), by=by)
-        wf.add(task, name=name, resources=source._resources)
-    found = getattr(wf[name].lzout, lazy._field)
-    found._type = wf[name].state.nest_output_type(TypeParser.strip_splits(lazy._type)[0])
+            build.constants[f"{path.replace(PATH_SEPARATOR, INSIDE)}{INSIDE}{port}"] = Constant(path, port, value)
     return found
 
 
-def add(tool: Composable, *, id: str | None = None, **inputs: Any) -> Outputs:  # noqa: A002, ANN401, C901, PLR0915
-    """Add `tool` to the pipeline under construction and return its outputs; pydra checks each connection's type."""
-    build = BUILD.get()
-    assert build is not None
-    inputs = {port: unwrap(value) for port, value in inputs.items()}
-    spec, wf = tool.spec, build.workflow()
-    if wrong := sorted(set(inputs) ^ set(spec.inputs)):
-        raise PipelineError(f"{spec.name} takes inputs {sorted(spec.inputs)}, got {sorted(inputs)}", (), wrong)
-    path = build.distinct(id or spec.name.rsplit(".", 1)[-1])
-    if path in build.pins:
-        tool = Pinned(spec, tool.params, tool.backend_params, build.pins[path])
-    name = compiler.node_name(path)
-    values: dict[str, Any] = {}
-    items: dict[str, Any] = {}
-    paired: list[str | None] = [_state(g) for g in (*build.gates[0], build.gates[1]) if g is not None]
-    wired: dict[str, Any] = {}
-    for port, value in inputs.items():
-        how = value.how if isinstance(value, Marked) else "plain"
-        lazy = value.value if isinstance(value, Marked) else value
-        if how == "each" and not isinstance(lazy, Recordings):
-            listed = getattr(lazy._node.lzout, f"{ELEMENTS}{lazy._field.removeprefix(PORT)}")
-            listed._type = lazy._type
-            items[port_input(port)], wired[port] = listed, lazy
-            continue
-        if isinstance(lazy, Recordings):
-            if how != "each":
-                raise PipelineError(f"{lazy.port!r} is a list of recordings; read each({lazy.port})")
-            lazy = lazy.lazy
-        if how in ("gather", "group"):
-            if value.key is not None:
-                build.over[path] = value.key
-            lazy = _copy(build, lazy, value.key)
-        values[port_input(port)] = lazy
-        paired += [_state(v) for v in (lazy if isinstance(lazy, list) else [lazy])]
-    given = build.given(path)
-    cls = tool_class(spec, given)
-    cls.senselab_node = cls.senselab_unbatched.senselab_node = path
-    constant = {"worker": None} if given is None else given.given()
-    upstream = tuple(f"_{n}" for n in sorted({p for p in paired if p is not None}))
+def _maker(build: Build, spec: TaskSpec, wiring: _Wiring) -> Callable[[], Any]:
+    """Return what makes the pydra task of a step: its reads connected, and split as its sources are.
+
+    The task stands for the step while the pipeline is written and is never run.
+    """
+    cls = python.define(
+        nodes.run_node,
+        version=nodes.NODE_VERSION,
+        code_hash=nodes.CODE_HASH,
+        inputs={name: Any for name in (*wiring.values, *wiring.items)},
+        outputs=nodes.NodeOutputs.of(spec).declared(),
+        name=nodes.NODE_NAME,
+    )
+    gates = _gates(build)
+    upstream = _split_nodes([*wiring.read(), *gates])
+    names = tuple(f"_{n}" for n in upstream)
+    # pydra pairs steps of one split itself, and an explicit pair of them stops a later gather
+    paired = bool(_split_nodes(gates)) or any(
+        n != RECORDS and (build.sources[n].kind != "plain" or build.sources[n].node not in build.steps)
+        for n in upstream
+    )
 
     def make() -> Any:  # noqa: ANN401 - a pydra task
-        task = cls(**constant, **values)
-        if items:
-            return task.split((*upstream, *items) if upstream else next(iter(items)), **items)
-        return task.split(upstream) if len(upstream) > 1 else task
+        task = cls(**wiring.values)
+        if wiring.items:
+            return task.split((*names, *wiring.items) if names else next(iter(wiring.items)), **wiring.items)
+        return task.split(names) if len(names) > 1 and paired else task
 
-    try:
-        task = make()
-    except TypeError as error:
-        raise PipelineError(_said(spec, inputs, error)) from None
-    unless, when = build.gates
-    gated = ({"unless": list(unless)} if unless else {}) | ({} if when is None else {"when": when})
-    record = None if build.placed is None else build.placed.placement.nodes[path]
-    resources = None if record is None else ComputeResources(tags=(record.resource_class,))
-    wf.add(task, name=name, resources=resources, **gated)
-    build.made[name] = (make, next(iter(items), f"{RECORDS}.{RECORD_FIELD}"))
-    build.tools[path] = tool
-    lzout, state = wf[name].lzout, wf[name].state
-    ports = {}
+    return make
+
+
+def _gates(build: Build) -> list[Any]:
+    return [v for held in build.gate.values() for v in (held if isinstance(held, list) else [held])]
+
+
+def _outputs(spec: TaskSpec, wiring: _Wiring, node: Any) -> dict[str, Any]:  # noqa: ANN401
+    """Return the lazy outputs of pydra node `node`, each typed as declared or `like` the input it follows."""
+    found = {}
     for port, declared in spec.outputs.items():
-        kind = port_type(declared)
-        if port in spec.like:
-            source = spec.like[port]
-            held_value = wired.get(source, values.get(port_input(source)))
-            if is_lazy(held_value):
-                held = TypeParser.strip_splits(cast(Any, held_value)._type)[0]
-                held = typing.get_args(held)[0] if typing.get_origin(held) is list else held
-                kind = list[held] if list_item(declared) else held  # type: ignore[valid-type]
-        ports[port] = getattr(lzout, f"{PORT}{port}")
-        ports[port]._type = state.nest_output_type(kind) if state else kind
-    return Outputs(path, ports)
+        kind, source = port_type(declared), port_input(spec.like.get(port, ""))
+        followed = wiring.items.get(source, wiring.values.get(source))
+        if followed is not None and not isinstance(followed, list):
+            held = item_type(followed)
+            held = typing.get_args(held)[0] if typing.get_origin(held) is list else held
+            kind = list[held] if list_item(declared) else held  # type: ignore[valid-type]
+        found[port] = _typed(getattr(node.lzout, f"{PORT}{port}"), node.state, kind)
+    return found
 
 
-def _said(spec: TaskSpec, inputs: Mapping[str, Any], error: TypeError) -> str:
-    """Return what is wrong with a connection pydra refused, and `each` when a list is given for one item."""
-    for port, value in inputs.items():
-        lazy = value.value if isinstance(value, Marked) else value
-        if not is_lazy(lazy):
-            continue
-        held = TypeParser.strip_splits(lazy._type)[0]
-        try:
-            from senselab_core.runtime.execution.pipelines.tools import _checked  # noqa: PLC0415
+def writing(what: str) -> Build:
+    """Return the pipeline being written.
 
-            _checked(spec.inputs[port], port)(lazy)
-        except TypeError:
-            found = port_name(held)
-            hint = f"; use each(...) to run it once for each item of the {found}" if found.startswith("list[") else ""
-            return f"input {port!r} of {spec.name} takes {spec.inputs[port]}, not {found}{hint}"
-    return str(error)
-
-
-def route(gate: Any, then: Callable[..., Any], otherwise: Callable[..., Any] | None = None, **inputs: Any) -> Outputs:  # noqa: ANN401
-    """Run `then` on `inputs` where the `bool` output `gate` is true, else `otherwise`; return what ran gave."""
-    build = BUILD.get()
-    assert build is not None
-    path = build.distinct("route")
-    gate = unwrap(gate)
-    scalar = getattr(gate._node.lzout, f"{SCALAR}{gate._field.removeprefix(PORT)}")
-    cases = [
-        (CASE_THEN, then, ((), scalar)),
-        *([] if otherwise is None else [(OTHERWISE, otherwise, ((scalar,), None))]),
-    ]
-    given: list[tuple[str, dict[str, Any]]] = []
-    outer = build.prefix, build.gates
-    for case, body, gates in cases:
-        build.prefix, build.gates = f"{path}{PATH_SEPARATOR}{case}{PATH_SEPARATOR}", gates
-        try:
-            given.append((case, _named(body(**{k: unwrap(v) for k, v in inputs.items()}))))
-        finally:
-            build.prefix, build.gates = outer
-    build.merged[path] = ("", {})
-    ports = {}
-    for port in sorted(given[0][1]):
-        read = [held[port] for _, held in given]
-        slots = {"when_0": scalar, "value_0": read[0]} | ({"when_1": True, "value_1": read[1]} if len(read) > 1 else {})
-        states = tuple(f"_{n}" for n in sorted({s for s in map(_state, slots.values()) if s is not None}))
-        task = select(len(read))(**slots)
-        name = compiler.merged_name(path, port)
-        out = build.workflow().add(task.split(states) if len(states) > 1 else task, name=name).out
-        out._type = read[0]._type
-        ports[port] = out
-        build.merged[name] = (f"{path}.{port}", {str(k): v for k, v in enumerate(read)})
-    return Outputs(path, ports)
-
-
-def _named(given: Any) -> dict[str, Any]:  # noqa: ANN401
-    """Return the outputs a pipeline's function returned by name: one lazy value has the name of its port."""
-    if isinstance(given, LazyField):
-        return {given._field.removeprefix(PORT): given}
-    if isinstance(given, Outputs):
-        return dict(given._ports)
-    if isinstance(given, StepValue):
-        return {given._port: given.lazy}
-    if isinstance(given, dict):
-        return {name: unwrap(value) for name, value in given.items()}
-    raise PipelineError(f"a pipeline returns a mapping of outputs, got {type(given).__name__}")
-
-
-def author_outputs(given: Any, name: str) -> dict[str, Any]:  # noqa: ANN401
-    """Return `given`, the value a pipeline function returned, as its outputs by name.
-
-    A pipeline always returns a mapping; an output name that `Result` already uses is refused.
+    Raises:
+        PipelineError: none is; the message names `what` was used.
     """
-    from senselab_core.runtime.call import Result  # noqa: PLC0415 - the names Result already uses
+    build = BUILD.get()
+    if build is None:
+        raise PipelineError(f"{what} is used inside a pipeline; write a function with @sl.pipeline")
+    return build
 
-    if not isinstance(given, dict):
-        raise PipelineError(
-            f"{name} must return a mapping of outputs, such as {{'voice': voice.spans}}, got {type(given).__name__}"
-        )
-    taken = {f.name for f in dataclasses.fields(Result)} | {"checksum", "lineage"}
-    for output in sorted(given):
-        if output in taken:
-            raise PipelineError(f"{name} has an output {output!r}, which `Result` already uses; name it otherwise")
-    return _named(given)
+
+def add(tool: Composable, inputs: Mapping[str, object], name: str | None = None) -> Outputs:
+    """Add a call of `tool` on `inputs` to the pipeline being written, and return its outputs.
+
+    The step is named `name`, or by the tool's last name, numbered when that is taken.
+
+    Raises:
+        PipelineError: `tool` has other inputs, or does not take one of the values.
+    """
+    build, spec = writing("a step"), tool.spec
+    if wrong := sorted(set(inputs) ^ set(spec.inputs)):
+        raise PipelineError(f"{spec.name} takes inputs {sorted(spec.inputs)}, got {sorted(inputs)}", (), wrong)
+    path = build.named(name or spec.name.rsplit(".", 1)[-1])
+    wiring = _wired(build, spec, path, inputs)
+    make, own, workflow = _maker(build, spec, wiring), node_name(path), Workflow.under_construction()
+    workflow.add(make(), name=own, **build.gate)
+    build.steps[path], build.sources[own] = Step(tool, wiring.over, make), Source(path)
+    item = next((f"{own}.{f}" for f in wiring.items), None)
+    build.splits[own] = item or build.split_of(_split_nodes([*wiring.read(), *_gates(build)]))
+    lazies = _outputs(spec, wiring, workflow[own])
+    return Outputs(path, {port: StepValue(lazy, f"{path}.{port}") for port, lazy in lazies.items()})
+
+
+def route(
+    gate: object,
+    then: Callable[..., Any],
+    otherwise: Callable[..., Any] | None = None,
+    **inputs: object,
+) -> Outputs:
+    """Run `then` on `inputs` where the output `gate` of a step is true, else `otherwise`; return what ran gave.
+
+    `then` and `otherwise` are tools, pipelines, or functions that return `{name: output}`, with the same output
+    names. With no `otherwise`, the outputs are absent where `gate` is false. Where `gate` is absent, they are too.
+
+    Raises:
+        PipelineError: `gate` is not a `bool` of a step, the cases give other outputs, or a route is inside this one.
+    """
+    build = writing("route(...)")
+    lazy, _ = build.step(gate, "route(...)")
+    if item_type(lazy) is not bool:
+        raise PipelineError(f"route(...) is decided by a bool, and {gate} is a {port_name(item_type(lazy))}")
+    if build.gate:
+        raise PipelineError("a route inside a route is not run yet; give each its own step after the other")
+    path, outer = build.named("route"), build.prefix
+    scalar = getattr(lazy._node.lzout, f"{SCALAR}{nodes.output_port(lazy._field)}")
+    bodies = {CASE_THEN: then} | ({} if otherwise is None else {OTHERWISE: otherwise})
+    cases = {}
+    for case, body in bodies.items():
+        build.prefix = f"{path}{PATH_SEPARATOR}{case}{PATH_SEPARATOR}"
+        build.gate = {"when": scalar} if case == CASE_THEN else {"unless": [scalar]}
+        try:
+            cases[case] = _case_outputs(build, case, body(**inputs))
+        finally:
+            build.prefix, build.gate = outer, {}
+    names = [sorted(given) for given in cases.values()]
+    if names[0] != names[-1]:
+        raise PipelineError(f"the cases of a route give the same outputs; one gives {names[0]}, the other {names[-1]}")
+    build.routes[path] = Route(scalar, cases)
+    values = {n: _merged(build, path, n, scalar, [given[n] for given in cases.values()]) for n in names[0]}
+    return Outputs(path, values)
+
+
+def _case_outputs(build: Build, case: str, given: object) -> dict[str, Any]:
+    """Return the lazy outputs that a case of a route gave: a mapping, the outputs of a step, or one output."""
+    if isinstance(given, StepValue):
+        given = {given.name.rpartition(".")[2]: given}
+    held = given._values if isinstance(given, Outputs) else given
+    if not isinstance(held, dict) or not held:
+        raise PipelineError(f"{case!r} of a route returns {{name: output}}, got {type(given).__name__}")
+    lazies = {name: build.step(value, f"output {name!r} of a route")[0] for name, value in held.items()}
+    outside = [n for n, v in lazies.items() if not build.sources[v._node.name].node.startswith(build.prefix)]
+    if outside:
+        raise PipelineError(f"outputs {outside} of {case!r} of a route are not made in it; run a step there")
+    return lazies
+
+
+def _merged(build: Build, path: str, port: str, gate: Any, cases: list[Any]) -> StepValue:  # noqa: ANN401
+    """Add pydra's choice between output `port` of the `cases` of route `path`, and return it."""
+    slots = {"when_0": gate, "value_0": cases[0]} | ({"when_1": True, "value_1": cases[1]} if len(cases) > 1 else {})
+    split = _split_nodes([gate, *cases])
+    names, name, workflow = tuple(f"_{n}" for n in split), merged_name(path, port), Workflow.under_construction()
+    task = select(len(cases))(**slots)
+    out = workflow.add(task.split(names) if len(names) > 1 else task, name=name).out
+    build.sources[name], build.splits[name] = Source(path, "plain", port), build.split_of(split)
+    return StepValue(_typed(out, workflow[name].state, item_type(cases[0])), f"{path}.{port}")

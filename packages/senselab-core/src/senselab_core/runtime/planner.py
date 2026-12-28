@@ -141,10 +141,9 @@ def check_runnable(graph: Graph) -> None:
     That is a route or loop not at the root or one `leaf_graph` refuses, a pipeline in a pipeline or one reading
     its input by other than a plain edge or passing it through, an `input_absent` mode, a task's `fill` absent mode,
     an element split of any but the one shape run (one `map` edge, from a list port of a node not split per element),
-    a gather over a per-element node not itself split over a list, a pipeline whose nodes read a per-record input
-    beside a node split less than it (`_check_hoisted`), the reads `_check_groups` refuses, a route whose splits
-    do not pair (`_check_routes`), and a loop `_check_loops` refuses. A pipeline's, route's and loop's nodes are checked
-    inlined (`leaf_graph`).
+    a pipeline whose nodes read a per-record input beside a node split less than it (`_check_hoisted`), the reads
+    `_check_groups` refuses, a route whose splits do not pair (`_check_routes`), and a loop `_check_loops` refuses. A
+    pipeline's, route's and loop's nodes are checked inlined (`leaf_graph`).
 
     Raises:
         NotRunYet: naming the first such construct.
@@ -319,8 +318,8 @@ def _check_hoisted(graph: Graph, axes: Mapping[str, tuple[str, ...]]) -> None:
             )
 
 
-def _check_element_splits(graph: LeafGraph, axes: Mapping[str, tuple[str, ...]]) -> set[str]:
-    """Return the element splits of `graph`; refuse any but one `map`, from a node not split per element.
+def _check_element_splits(graph: LeafGraph, axes: Mapping[str, tuple[str, ...]]) -> None:
+    """Refuse an element split of `graph` over any but one `map`, from a node not split per element.
 
     Raises:
         NotRunYet: naming the first such element split.
@@ -333,7 +332,6 @@ def _check_element_splits(graph: LeafGraph, axes: Mapping[str, tuple[str, ...]])
             raise NotRunYet(
                 node, f"an element split over {over}; one runs over one list of a node not split per element"
             )
-    return element_splits
 
 
 class InvalidGraph(ValueError):
@@ -628,7 +626,6 @@ class Plan:
     store: Path | None = field(default=None, compare=False, repr=False)
     run_root: Path | None = field(default=None, compare=False, repr=False)
     ignored: Mapping[IgnoredReason, tuple[str, ...]] = field(default_factory=dict, compare=False)
-    builder: "Callable[[Plan, Any], Any] | None" = field(default=None, compare=False, repr=False)
 
     @functools.cached_property
     def absent(self) -> Mapping[str, Absent]:

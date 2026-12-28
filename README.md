@@ -50,7 +50,8 @@ The engine is not to interpret the data or repeat what pydra does.
 
 - `video.face_landmarks` and `video.facial_affect` measure one face by default; they are to return every face. Other
   tools are still to be checked for choices senselab added (#1116).
-- A tool can be called directly on a value; a pipeline is run over a dataset or used in another pipeline (#1117).
+- A tool can be called directly on a value; a packaged pipeline is run over a dataset or used in another pipeline. A
+  pipeline written as a function (`sl.pipeline`) can be called on one too; it is a draft, and may change (#1117).
 - `voice_activity` refuses recordings that are not mono at 16 kHz; it is to convert them itself (#1117).
 - `speech_pii` needs a margin and a fill from the user; it is to have safe defaults (#1117).
 - Pipelines do not list their rules and defaults in one place yet (#1117).
