@@ -19,6 +19,9 @@ LISTENERS = [
     if "Audio" in backend.inputs_for(task).values()
 ]
 
+MIXED: dict[int | None, str] = {1: "signal.channels", 2: "signal.mask_by_label"}
+"""The step that gives so many channels."""
+
 
 def _sound(channels: int, rate: int) -> dict[str, Any]:
     """Return four seconds of tones at `rate`."""
@@ -33,7 +36,7 @@ def _sound(channels: int, rate: int) -> dict[str, Any]:
 @pytest.mark.contract
 @pytest.mark.parametrize("backend", LISTENERS, ids=lambda b: f"{b.task}-{b.name}")
 def test_a_worker_refuses_the_audio_its_backend_does_not_declare(backend: BackendSpec, tmp_path: Path) -> None:
-    """Of mono and stereo at two rates, exactly the declared form gives outputs; the rest are content faults."""
+    """Of mono and stereo at two rates, exactly the declared form gives outputs; the rest name the step they need."""
     task = REGISTRY.spec(backend.task)
     rate = AUDIO_RATE if backend.audio_rate == MODEL_RATE else backend.audio_rate
     ports = backend.inputs_for(task)
@@ -46,6 +49,10 @@ def test_a_worker_refuses_the_audio_its_backend_does_not_declare(backend: Backen
         results = dict(zip(given, worker.run(items, probe_request(task, backend)), strict=True))
     for name, (channels, hertz) in given.items():
         taken = backend.audio_channels in (None, channels) and rate in (None, hertz)
-        fault = results[name].get("error", {}).get("fault")
-        assert (fault is None) == taken, f"{name}: {results[name]}"
-        assert taken or fault == "content"
+        error = results[name].get("error", {})
+        assert (not error) == taken, f"{name}: {results[name]}"
+        if taken:
+            continue
+        assert error["fault"] == "content"
+        needed = "signal.resample" if backend.audio_channels in (None, channels) else MIXED[backend.audio_channels]
+        assert needed in error["message"], error["message"]

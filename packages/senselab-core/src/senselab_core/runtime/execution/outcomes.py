@@ -11,6 +11,7 @@ from senselab_core.kernel.identity import ReusePolicy
 from senselab_core.runtime.execution.absence import check_cause, from_pydra
 from senselab_core.runtime.execution.events import UNPLACEABLE
 from senselab_core.runtime.execution.executor import (
+    CutFile,
     EntryAddress,
     FaultRecord,
     JobRef,
@@ -33,6 +34,7 @@ from senselab_core.runtime.execution.portable import (
     PORT_CLOCKS,
     PORT_SPANS,
     JobCarry,
+    recorded_cuts,
     recorded_languages,
     recorded_notes,
     recorded_output,
@@ -132,6 +134,7 @@ def stored_ref(ref: JobRef, key: str, result: Result, fingerprint: str, served: 
         absent = {p: check_cause(Absent.model_validate(form)) for p, form in recorded[ABSENT_PORTS].items()}
         notes = tuple(Unplaced.model_validate(n) for n in recorded_notes(result.context))
         languages = [LanguageNote.model_validate(n) for n in recorded_languages(result.context)]
+        cuts = tuple(CutFile.model_validate(c) for c in recorded_cuts(result.context))
     except ValueError as err:
         return ResultRef(job=ref, key_digest=key, failure=FaultRecord.gap_of("EntryUnrecorded", str(err)))
     summary = dict(result.outputs)
@@ -156,6 +159,7 @@ def stored_ref(ref: JobRef, key: str, result: Result, fingerprint: str, served: 
         absent=absent,
         notes=notes,
         language=languages[0] if languages else None,
+        cut=cuts,
         lengths_ns=recorded[LENGTHS],
         element_lengths_ns=recorded[ELEMENT_LENGTHS],
         element_spans_ns={

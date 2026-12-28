@@ -5,7 +5,6 @@ import math
 import random
 import statistics
 import sys
-from bisect import bisect_right
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -96,12 +95,9 @@ def _plan(  # noqa: PLR0913 - a plan's inputs, each defaulted
     prior: Prior = Prior(),
     config: CalibrationSettings = CONFIG,
     formation: str = "mixed",
-    edges: Sequence[float] = (),
     quantum_items: int = PROFILE.pool.quantum_items,
 ) -> ProbePlan:  # noqa: B008
-    return Probe.plan(
-        UNIT, candidates, prior, config, formation, PROBE_S, quantum_items=quantum_items, bucket_edges=edges
-    )
+    return Probe.plan(UNIT, candidates, prior, config, formation, PROBE_S, quantum_items=quantum_items)
 
 
 def _with_device(m0: float, m1: float, resident: int = 10**9) -> list[Observation]:
@@ -389,40 +385,6 @@ def test_lengthless_jobs_are_one_extra_stratum_beside_the_sized_ones() -> None:
     """One job with no length leaves the sized jobs in their two strata and gets a stratum of its own."""
     plan = _plan(_candidates([*(float(i + 1) for i in range(40)), None]))
     assert [(s.lo, s.hi) for s in plan.strata] == [(1.0, 20.0), (21.0, 40.0), (None, None)]
-
-
-@pytest.mark.logic
-def test_bucket_edges_never_move_a_stratum_cut() -> None:
-    """Edge 39.5 over lengths 1..40 leaves the equal-count strata, and both strata get their singles."""
-    plan = _plan(_candidates([float(i + 1) for i in range(40)]), formation="bucket:g", edges=(39.5,))
-    assert [(s.lo, s.hi) for s in plan.strata] == [(1.0, 20.0), (21.0, 40.0)]
-    assert {i.stratum for i in plan.items if i.phase == "SINGLE"} == {0, 1}
-    with pytest.raises(ValueError, match="bucket edges"):
-        _plan(_candidates([1.0, 2.0]), formation="bucket:g")
-
-
-@pytest.mark.logic
-def test_narrow_buckets_still_plan_a_batched_phase_one_bucket_per_item() -> None:
-    """Width-2 buckets over 400 lengths: each item is two jobs of one bucket, drawn from many buckets."""
-    edges = tuple(float(e) for e in range(1, 402, 2))
-    plan = _plan(_candidates([float(i + 1) for i in range(400)]), formation="bucket:g", edges=edges)
-    batched = Probe.plan_batched(plan, _measured_single(1e3), GRANT, CONFIG, 1e6, memory_headroom=HEADROOM)
-    assert {i.stratum for i in batched.items} == {0, 1}
-    for item in batched.items:
-        assert len(item.jobs) == 2 and len({bisect_right(edges, j.units or 0.0) for j in item.jobs}) == 1
-
-
-@pytest.mark.logic
-def test_a_batched_item_never_spans_two_buckets() -> None:
-    """With edges (15, 30) every batched item and every replacement draws its jobs from one bucket."""
-    edges = (15.0, 30.0)
-    plan = _plan(_candidates([float(i + 1) for i in range(400)]), formation="bucket:g", edges=edges)
-    batched = Probe.plan_batched(plan, _measured_single(1e3), GRANT, CONFIG, 1e6, memory_headroom=HEADROOM)
-    assert batched.items
-    for item in batched.items:
-        assert len({bisect_right(edges, j.units or 0.0) for j in item.jobs}) == 1
-    swapped = Probe.replace_served(batched, batched.items[0]).items[0]
-    assert len({bisect_right(edges, j.units or 0.0) for j in swapped.jobs}) == 1
 
 
 @pytest.mark.logic

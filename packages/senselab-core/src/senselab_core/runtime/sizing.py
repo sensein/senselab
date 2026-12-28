@@ -3,7 +3,6 @@
 `size` is pure; `Sample` is what a pool worker reports of an item it ran.
 """
 
-import bisect
 import logging
 import math
 import threading
@@ -210,28 +209,8 @@ def _by_count(grant: Grant, jobs: int) -> tuple[tuple[int, int], ...]:
     return tuple((a, min(a + grant.quantum_items, jobs)) for a in range(0, jobs, grant.quantum_items))
 
 
-def _bucket(length: float | None, edges: Sequence[float]) -> int:
-    """Return the index of the bucket holding `length` (`bucket i` is `[edges[i-1], edges[i])`), -1 when unknown."""
-    return -1 if length is None else bisect.bisect_right(edges, length)
-
-
-def _on_edges(cuts: tuple[tuple[int, int], ...], buckets: Sequence[int]) -> tuple[tuple[int, int], ...]:
-    """Return `cuts` split wherever the bucket of consecutive jobs changes; unchanged without buckets."""
-    if not buckets:
-        return cuts
-    split: list[tuple[int, int]] = []
-    for start, stop in cuts:
-        at = start
-        for i in range(start + 1, stop):
-            if buckets[i] != buckets[i - 1]:
-                split.append((at, i))
-                at = i
-        split.append((at, stop))
-    return tuple(split)
-
-
-def _unmeasured(grant: Grant, calibration: CalibrationSettings, jobs: int, buckets: Sequence[int]) -> Sizing:
-    cuts = _on_edges(_by_count(grant, jobs), buckets)
+def _unmeasured(grant: Grant, calibration: CalibrationSettings, jobs: int) -> Sizing:
+    cuts = _by_count(grant, jobs)
     workers = 0 if jobs == 0 else min(calibration.unmeasured_workers, len(cuts), grant.max_workers)
     return Sizing(
         cuts=cuts,
@@ -249,7 +228,6 @@ def size(  # noqa: PLR0913 - the estimate, grant, config and work, then the cali
     work: LengthProfile,
     *,
     calibration: CalibrationSettings,
-    bucket_edges: Sequence[float] = (),
 ) -> Sizing:
     """Return the sizing of `work` under `grant` from `estimate` (None: unmeasured, so the safe values), purely.
 
@@ -257,8 +235,7 @@ def size(  # noqa: PLR0913 - the estimate, grant, config and work, then the cali
     the co-tenancy the card's workers make. Items are cut in put order at the upper prediction
     `t·(1 + confidence·spread)`: an item closes before its upper seconds plus the per-item cost pass the grant's
     `quantum_s`, when its seconds reach `(load_s + a)/load_share`, or at `quantum_items` jobs; with `u` or `spread`
-    unmeasured they are cut by `quantum_items` alone; with `bucket_edges` (a bucketed formation's grid, in input units)
-    every item is also cut where the bucket changes, so no item spans two. Workers are the median
+    unmeasured they are cut by `quantum_items` alone. Workers are the median
     seconds over `target_wall_s`, at most the item count, `max_workers` and, on shared devices, `devices × w_d`.
 
     On shared devices `w_d = ⌊memory_headroom × cap / P⌋` for the batch peak `P` at the longest job, lowered where a
@@ -270,9 +247,8 @@ def size(  # noqa: PLR0913 - the estimate, grant, config and work, then the cali
     """
     jobs = len(work.units)
     single = None if estimate is None else estimate.single
-    buckets = [_bucket(length, bucket_edges) for length in work.units] if bucket_edges else []
     if estimate is None or single is None:
-        return _unmeasured(grant, calibration, jobs, buckets)
+        return _unmeasured(grant, calibration, jobs)
     fit = estimate.device if grant.on_device else estimate.host
     span = (single.lo, single.hi)
     lengths = [single.hi if length is None else length for length in work.units]
@@ -311,7 +287,6 @@ def size(  # noqa: PLR0913 - the estimate, grant, config and work, then the cali
         if by_count
         else _cut(medians, [m * spread for m in medians], per_item, (load + per_item) / config.load_share, grant)
     )
-    cuts = _on_edges(cuts, buckets)
     bound = grant.max_workers if grant.devices is None else grant.devices * per_device
     untimed = single.u is None and not timed
     wanted = calibration.unmeasured_workers if untimed else max(1, math.ceil(sum(medians) / config.target_wall_s))

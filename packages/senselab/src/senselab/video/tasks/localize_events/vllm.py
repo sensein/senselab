@@ -21,7 +21,7 @@ from senselab_worker.faults import ContentFault, UnsupportedInput
 from senselab_worker.notes import validation
 from senselab_worker.units import NS_PER_S, frame_at
 
-from senselab.item_faults import absent, init_model, per_item, wire_audio
+from senselab.item_faults import absent, init_model, per_item, refuse_other_form, wire_audio
 from senselab.multimodal.frames import PyAvFrames, StubFrames, Timeline, at_rate, native_rate
 from senselab.multimodal.vllm_engine import EngineState, OfflineEngine, Refused, settings_of
 from senselab.signal.tasks.windowing import intervals_wire
@@ -368,11 +368,7 @@ def clip_audio(
     if isinstance(value, Mapping) and str(value.get("format", "")).startswith("absent@"):
         return None, 0
     samples, sampling_rate, _ = wire_audio(value)
-    if samples.shape[0] != 1 or sampling_rate != rate:
-        raise ContentFault(
-            f"{BACKEND} takes mono {rate} Hz audio, got {samples.shape[0]} channels at {sampling_rate:g} Hz: mix it "
-            f"to one channel with `signal.channels` and resample it with `signal.resample` first"
-        )
+    refuse_other_form(BACKEND, samples.shape[0], sampling_rate, rate)
     start, end = line.on_source()[1]
     first, stop = frame_at(start, rate), frame_at(end, rate)
     short = stop - max(samples.shape[1], first)

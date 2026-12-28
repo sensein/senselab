@@ -496,7 +496,6 @@ class ProbePlan(Frozen):
     seconds: Seconds
     probe_items: Positive
     used_jobs: Count
-    edges: tuple[Units, ...] = ()
 
     @model_validator(mode="after")
     def _check_plan(self) -> Self:
