@@ -36,6 +36,7 @@ from senselab_core.kernel.graph import split
 from senselab_core.kernel.results import Embedded, Embedding, EmbeddingRows, Intervals
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
+from senselab_core.kernel.word_comparison import WordComparison
 from senselab_core.runtime.call import bind_input
 from senselab_core.runtime.downloads import Fetched
 from senselab_core.runtime.execution.executor import FaultRecord
@@ -44,6 +45,7 @@ from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
 from senselab_core.runtime.planner import Plan
 from senselab_core.testing.contracts import WIRE_INPUTS, _on_clock, contract_items
 from senselab_core.testing.synth_video import write_avi
+from senselab_core.testing.values import samples_of
 
 import senselab
 
@@ -188,6 +190,7 @@ def _groups(count: int) -> object:
 
 
 SAMPLES = {
+    ("metrics.expected_words", "words"): samples_of(WordComparison)[0],
     ("video.gaze", "gaze"): Intervals(
         start_ns=numpy.arange(80, dtype=numpy.int64) * 125_000_000,
         end_ns=numpy.arange(1, 81, dtype=numpy.int64) * 125_000_000,
