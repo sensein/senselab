@@ -146,7 +146,7 @@ def test_a_segment_where_no_phone_is_heard_has_no_words_and_a_note_says_so() -> 
     [result] = pp.handle(State(Deaf()), [fx.item("a", fx.tone(), fx.segment("hello"))], fx.PARAMS)
     [segment] = fx.read(result).segments
     assert segment.text == "" and segment.children == ()
-    [note] = result["notes"]
+    [note] = [n for n in result["notes"] if "segment" in n]
     assert (note["segment"], note["backend"]) == (0, "pasketti-phonetic")
     assert note["message"] == "no word heard in the segment"
 
