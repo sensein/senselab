@@ -108,14 +108,21 @@ class Resampler:
         return [frame]
 
 
+MP4 = "mov,mp4,m4a,3gp,3g2,mj2"
+"""FFmpeg's name of MP4 and the formats read as it."""
+
+
 class Container:
-    """An opened container of `streams` whose every decode yields `frames`, after a seek from the frame it landed on.
+    """An opened container of `streams`, of FFmpeg's format `name`, whose every decode yields `frames`.
+
+    After a seek it yields them from the frame it landed on.
 
     `decoded` counts the frames yielded and `sought` holds the ticks of each seek.
     """
 
-    def __init__(self, streams: list[Stream], frames: Sequence[Frame | Picture]) -> None:
-        """Hold `streams` and `frames`."""
+    def __init__(self, streams: list[Stream], frames: Sequence[Frame | Picture], name: str = MP4) -> None:
+        """Hold `streams`, `frames` and the format's `name`."""
+        self.format = types.SimpleNamespace(name=name)
         self.streams, self._frames, self._at = streams, frames, 0
         self.decoded = 0
         self.sought: list[int] = []

@@ -46,7 +46,7 @@ for i in range(frames):
 for packet in video.encode():
     out.mux(packet)
 tone = (numpy.sin(2 * numpy.pi * 440 * numpy.arange(samples) / rate) * 0.5).astype(numpy.float32)
-size = audio.cctx.frame_size or 1024
+size = audio.cctx.frame_size or (1920 if video else 1024)
 for k in range(0, samples - size + 1, size):
     frame = av.AudioFrame.from_ndarray(tone[None, k : k + size], format="fltp", layout="mono")
     frame.sample_rate, frame.pts, frame.time_base = rate, offset + k, fractions.Fraction(1, rate)
@@ -75,7 +75,11 @@ from senselab_worker import container
 
 path, codec, rate, start, keep = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), float(sys.argv[5])
 out = av.open(path, "w", options={} if path.endswith(".webm") else {"movflags": "faststart"})
+video = out.add_stream("mpeg2video", rate=25) if path.endswith(".mxf") else None
+if video:
+    video.width, video.height, video.pix_fmt = 64, 48, "yuv420p"
 audio = out.add_stream(codec, rate=rate)
+streams = list(out.streams)
 audio.cctx.layout = "mono"
 audio.cctx.open()
 size = audio.cctx.frame_size or 1024
@@ -84,6 +88,8 @@ tone = 0.4 * numpy.sin(2 * numpy.pi * (200 + 900 * k / k.size) * k / rate)
 sound = (tone + 0.05 * numpy.random.default_rng(0).standard_normal(k.size)).astype(numpy.float32)
 to_format = av.AudioResampler(format=audio.cctx.format.name, layout="mono", rate=rate)
 for at in range(0, k.size - size + 1, size):
+    if video:
+        out.mux(video.encode(av.VideoFrame(64, 48, "yuv420p")))
     frame = av.AudioFrame.from_ndarray(sound[None, at : at + size], format="fltp", layout="mono")
     frame.sample_rate, frame.pts, frame.time_base = rate, start + at, Fraction(1, rate)
     for made in to_format.resample(frame):
@@ -96,7 +102,7 @@ data = data[: int(len(data) * keep)]
 
 def read(low, high):
     try:
-        return container.decode_audio(io.BytesIO(data), 0, lambda first_ns: (low, high)).samples
+        return container.decode_audio(io.BytesIO(data), len(streams) - 1, lambda first_ns: (low, high)).samples
     except Exception as error:
         return type(error).__name__
 
@@ -113,10 +119,12 @@ def same(low, high):
 
 
 equal = [same(low, high) for low, high in ends]
-container.SEEKABLE = re.compile("")
+ends += [(low, low + 64) for low in range(rate // 3, 4 * rate, 4999)]
+swept = all(same(low, high) for low, high in ends)
+container.SEEKABLE, container.SEEKABLE_FORMATS = re.compile(""), {out.format.name, "mov,mp4,m4a,3gp,3g2,mj2"}
 sought = all(same(low, high) for low, high in ends)
 fault = whole if isinstance(whole, str) else None
-print(json.dumps({"fault": fault, "equal": equal, "equal_if_sought": sought}))
+print(json.dumps({"fault": fault, "equal": equal, "swept": swept, "equal_if_sought": sought}))
 """
 """Make a sound file, keep a part of its bytes, and compare ranges of it with the whole decode, then with a seek."""
 
@@ -186,42 +194,60 @@ def test_a_millisecond_time_base_is_decoded_whole(
     assert audio.sampling_rate == rate and audio.frames >= decoded["shape"][1]
 
 
+REAL = [
+    ("pcm.mov", "pcm_s16le", 48_000, True),
+    ("pcm.avi", "pcm_s16le", 48_000, True),
+    ("flac.mp4", "flac", 48_000, True),
+    ("alac.m4a", "alac", 48_000, True),
+    ("aac.mp4", "aac", 48_000, False),
+    ("mp3.mp4", "libmp3lame", 48_000, False),
+    ("opus.webm", "libopus", 48_000, True),
+]
+"""Files, the codec and rate of their sound, and whether a seek gives the samples of the whole decode."""
+
+
 @pytest.mark.parametrize(
-    ("name", "codec", "sought"),
-    [
-        ("pcm.mov", "pcm_s16le", True),
-        ("flac.mp4", "flac", True),
-        ("alac.m4a", "alac", True),
-        ("aac.mp4", "aac", False),
-        ("opus.webm", "libopus", True),
-        ("mp3.mp4", "libmp3lame", False),
-    ],
+    ("name", "codec", "rate", "sought", "start"),
+    [("flac.ogg", "flac", 44_100, False, 0), *((*case, start) for case in REAL for start in (0, 12_347))],
 )
-@pytest.mark.parametrize("start", [0, 12_347])
 def test_a_range_of_a_real_file_is_that_of_the_whole_decode(  # noqa: PLR0913 - a case and the fixtures
     real_worker: RealWorkers,
     tmp_path: Path,
     name: str,
     codec: str,
+    rate: int,
     sought: bool,
     start: int,  # noqa: FBT001
 ) -> None:
     """Bit for bit, at the start, across packets, at and past the end, also in a stream that starts late.
 
-    After a seek, AAC with noise substitution, FFmpeg's default, and MP3 give other samples, so they are not sought. The
-    timestamps of WebM say too little for a seek.
+    A seek does not give them for AAC with noise substitution, FFmpeg's default, for MP3
+    and for any codec in Ogg, so these are not sought. The timestamps of WebM say too little for a seek.
     """
-    found = json.loads(_in_env(_python(real_worker), RANGES, str(tmp_path / name), codec, "48000", str(start), "1"))
-    assert (found["equal"], found["equal_if_sought"]) == ([True] * 5, sought)
+    found = json.loads(_in_env(_python(real_worker), RANGES, str(tmp_path / name), codec, str(rate), str(start), "1"))
+    assert (found["fault"], found["swept"], found["equal_if_sought"]) == (None, True, sought)
 
 
-@pytest.mark.parametrize(("name", "codec"), [("pcm.mov", "pcm_s16le"), ("flac.mp4", "flac"), ("aac.mp4", "aac")])
+@pytest.mark.parametrize(
+    ("name", "codec", "faults"),
+    [
+        ("pcm.mov", "pcm_s16le", False),
+        ("cut.mxf", "pcm_s16le", False),
+        ("flac.mp4", "flac", True),
+        ("aac.mp4", "aac", True),
+    ],
+)
 def test_a_range_of_a_cut_file_is_that_of_the_whole_decode(
-    real_worker: RealWorkers, tmp_path: Path, name: str, codec: str
+    real_worker: RealWorkers,
+    tmp_path: Path,
+    name: str,
+    codec: str,
+    faults: bool,  # noqa: FBT001
 ) -> None:
     """Before the cut it is read; across it and behind it, it is what the whole gives there: its fault, or its end."""
     found = json.loads(_in_env(_python(real_worker), RANGES, str(tmp_path / name), codec, "48000", "0", "0.6"))
-    assert found["equal"] == ([True] * 5 if found["fault"] is None else [False, False, False, True, True])
+    assert (found["fault"] is not None, found["swept"]) == (faults, not faults)
+    assert found["equal"] == ([False, False, False, True, True] if faults else [True] * 5)
 
 
 def test_a_rewritten_video_is_a_content_fault_in_the_env(real_worker: RealWorkers, tmp_path: Path) -> None:

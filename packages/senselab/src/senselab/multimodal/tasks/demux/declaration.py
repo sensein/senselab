@@ -30,9 +30,9 @@ class Demux:
 
     The audio of a clip is the part of its source's in the span, on the clip's clock, sample for sample what
     `signal.crop` cuts of the whole; it is `Absent` (`no-audio`) where the source's sound has ended. Only that part is
-    held in memory. PCM, FLAC and ALAC are read from there, where the file's timestamps are whole samples; any other
-    codec, such as AAC, Opus and MP3, is decoded from the start of the file up to the clip's end. For many clips of one
-    long file, take the audio of the whole once and cut it with `signal.crop`.
+    held in memory. PCM, FLAC and ALAC in MP4, MOV and M4A are read from there, and PCM in AVI. Any other sound, such as
+    AAC, Opus and MP3 or all of MKV and WebM, is decoded from the start of the file up to the clip's end. For many clips
+    of one long file, take the audio of the whole once and cut it with `signal.crop`.
     """
 
     inputs = {"video": Video}

@@ -230,9 +230,9 @@ ABOUT: dict[str, About] = {
         use="Analyzing the speech in video recordings with the audio tasks.",
         limits=(
             "A video with no audio stream gives an `Absent` audio, marked with its cause.",
-            "Of a clip only its own part of the sound is held in memory. PCM, FLAC and ALAC are read from there, in "
-            "files that time their sound to the sample (MP4, MOV, M4A and AVI, not MKV or WebM). AAC, Opus, MP3 and "
-            "other sound is decoded from the start of the file, so a clip late in a long file costs the decoding up "
+            "Of a clip only its own part of the sound is held in memory. PCM, FLAC and ALAC in MP4, MOV and M4A "
+            "are read from there, and PCM in AVI. AAC, Opus, MP3 and other sound, and all sound in MKV, WebM and "
+            "other files, is decoded from the start of the file, so a clip late in a long file costs the decoding up "
             "to its end.",
             "For many clips of one long file, take the sound of the whole video once and cut it with `signal.crop`.",
         ),

@@ -4343,6 +4343,18 @@ the start whatever the codec.
 A cut file has frames in its index that are not in its bytes. A seek there finds none, as past the end, while the whole
 decode fails. So a seek that finds no frame is followed by a decode from the start, which gives the fault or the end.
 
+A frame of FLAC or ALAC may have a timestamp that is one sample off, which the whole decode lets pass, as it counts
+samples. A sought range would lie one sample off, so the frame found must start a whole number of blocks after the
+first; if not, the range is read from the start. A block is the longer of the first frame, which an edit list may cut
+short, and the frame found, which may be the short last one. The frames of PCM have no fixed length to check.
+
+### SEEKABLE_FORMATS
+
+MP4 with its family, and AVI, have an index that says which packet holds a time. In other containers a seek may land
+elsewhere without a fault. Made files showed it: a cut MXF with PCM gave sound from up to 4.6 s earlier, and sound behind its cut; an intact Ogg with FLAC was wrong in 46 of 300 ranges
+at 44.1 kHz and in 31 of 300 at 48 kHz; cut DV and CAF files differed or failed. FLAC in AVI is not sought either: AVI
+does not time it to the sample.
+
 A jump of the timestamps before a range that is sought is not seen, and the range lies where the file's timestamps say. A
 whole decode refuses such a file. A fault after a range is not seen with any codec.
 

@@ -23,6 +23,7 @@ __all__ = [
     "MissingDecoder",
     "NotAContainer",
     "SEEKABLE",
+    "SEEKABLE_FORMATS",
     "UnreadableContainer",
     "Window",
     "decodable",
@@ -271,6 +272,8 @@ Window = Callable[[int | None], tuple[int, int]]
 """Return the first sample wanted of a stream and the one after the last, given the timestamp of its first frame."""
 SEEKABLE = re.compile(r"pcm_|(?:flac|alac)$")
 """The codecs whose frames each decode alone, to the same samples after a seek as in a whole decode."""
+SEEKABLE_FORMATS = frozenset({"mov,mp4,m4a,3gp,3g2,mj2", "avi"})
+"""FFmpeg's names of the containers in which a seek lands where the timestamps say: MP4 with its family, and AVI."""
 
 
 def decode_audio(source: BinaryIO, index: int, window: Window | None = None) -> Decoded:
@@ -281,8 +284,9 @@ def decode_audio(source: BinaryIO, index: int, window: Window | None = None) -> 
     frame's timestamp.
 
     With `window` only the samples it names are kept, equal to those of the whole; there are fewer, or none, past the
-    stream's end. A `SEEKABLE` codec whose timestamps are whole samples is read from a seek to the first of them. Any
-    other is decoded from the stream's start. Nothing after the last is decoded, so no fault there is seen.
+    stream's end. A `SEEKABLE` codec in one of `SEEKABLE_FORMATS`, its timestamps whole samples, is read from a seek
+    to the first of them. Any other is decoded from the stream's start. Nothing after the last is decoded, so no
+    fault there is seen.
 
     Raises:
         NotAContainer: if PyAV cannot open it.
@@ -327,33 +331,37 @@ def _reaching(opened: Any, index: int, head: Any, low: int) -> tuple[int, Iterat
     """Return the frames of stream `index` from the one that holds sample `low` on, and its first sample.
 
     None when they are to be read on from the stream's first frame, `head`: it reaches `low`, its codec is not
-    `SEEKABLE`, or its timestamps do not say which sample a frame starts at. Where a seek finds no such frame, as
-    behind the cut of a file, they are the frames from `head` on.
+    `SEEKABLE` or its container none of `SEEKABLE_FORMATS`, or its timestamps do not say which sample a frame starts
+    at. Where a seek finds no such frame, as behind the cut of a file, they are the frames from `head` on.
 
     Raises:
         ContentFault: if the stream cannot be read from its start again.
     """
     context = opened.streams[index].codec_context
-    if low < head.samples or head.pts is None or not SEEKABLE.match(context.name):
+    exact = opened.format.name in SEEKABLE_FORMATS and SEEKABLE.match(context.name)
+    if low < head.samples or head.pts is None or not exact:
         return None
     ticks = 1 / (Fraction(head.time_base) * Fraction(context.sample_rate))
     if ticks.denominator != 1:
         return None
-    found = _sought(opened, index, head.pts, int(ticks), low) or _sought(opened, index, head.pts, int(ticks), 0)
+    found = _sought(opened, index, head, int(ticks), low) or _sought(opened, index, head, int(ticks), 0)
     if found is None:
         raise ContentFault(f"audio stream {index} cannot be read from its start again after a seek")
     return found
 
 
-def _sought(opened: Any, index: int, origin: int, ticks: int, low: int) -> tuple[int, Iterator[Any]] | None:  # noqa: ANN401
+def _sought(opened: Any, index: int, head: Any, ticks: int, low: int) -> tuple[int, Iterator[Any]] | None:  # noqa: ANN401
     """Return the frames after a seek to sample `low` and the sample they start at; None if it is not `low` or before.
 
-    A sample is `ticks` of the stream's time base, the first at `origin`.
+    A sample is `ticks` of the stream's time base, the first that of `head`. It is None too if a block of FLAC or ALAC
+    does not start a whole number of blocks after `head`: its timestamp is off.
     """
-    opened.seek(origin + low * ticks, stream=opened.streams[index])
+    opened.seek(head.pts + low * ticks, stream=opened.streams[index])
     frames = _frames(opened, index)
     landed = next(frames, None)
     if landed is None or landed.pts is None:
         return None
-    start, rest = divmod(landed.pts - origin, ticks)
-    return None if rest or not 0 <= start <= low else (start, itertools.chain([landed], frames))
+    start, rest = divmod(landed.pts - head.pts, ticks)
+    blocks = not opened.streams[index].codec_context.name.startswith("pcm_")
+    off = blocks and (start - head.samples) % max(head.samples, landed.samples)
+    return None if rest or off or not 0 <= start <= low else (start, itertools.chain([landed], frames))

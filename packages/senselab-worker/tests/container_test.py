@@ -8,7 +8,7 @@ from typing import Any
 import numpy
 import pytest
 from senselab_worker import container, fake_av
-from senselab_worker.fake_av import BLOCK, RATE, Container, Frame, Picture, Resampler, Stream, install
+from senselab_worker.fake_av import BLOCK, MP4, RATE, Container, Frame, Picture, Resampler, Stream, install
 from senselab_worker.faults import ContentFault
 
 pytestmark = pytest.mark.logic
@@ -276,8 +276,8 @@ def _numbered(count: int, first: int = 0) -> list[Frame]:
     return [Frame(first + n * BLOCK, value=n) for n in range(count)]
 
 
-def _reading(monkeypatch: pytest.MonkeyPatch, codec: str, frames: list[Frame]) -> Container:
-    opened = Container([Stream(0, "audio", sample_rate=RATE, codec=codec)], frames)
+def _reading(monkeypatch: pytest.MonkeyPatch, codec: str, frames: list[Frame], name: str = MP4) -> Container:
+    opened = Container([Stream(0, "audio", sample_rate=RATE, codec=codec)], frames, name)
     install(monkeypatch, opened)
     return opened
 
@@ -292,21 +292,61 @@ RANGES = [
 """Ranges of samples of 20 frames: the start, across two frames, one frame, the end, and past it."""
 
 
-@pytest.mark.parametrize("codec", ["pcm_s16le", "flac", "alac", "aac", "opus"])
+@pytest.mark.parametrize(
+    ("codec", "name", "exact"),
+    [
+        ("pcm_s16le", MP4, True),
+        ("pcm_s16le", "avi", True),
+        ("flac", MP4, True),
+        ("alac", MP4, True),
+        ("aac", MP4, False),
+        ("opus", MP4, False),
+        ("mp3", MP4, False),
+        ("adpcm_ima_qt", MP4, False),
+        ("pcm_s16le", "mxf", False),
+        ("pcm_s16le", "wav", False),
+        ("flac", "ogg", False),
+    ],
+)
 @pytest.mark.parametrize(("low", "high"), RANGES)
-def test_a_range_is_that_of_the_whole_decode(monkeypatch: pytest.MonkeyPatch, codec: str, low: int, high: int) -> None:
+def test_a_range_is_that_of_the_whole_decode(  # noqa: PLR0913 - the file and the range
+    monkeypatch: pytest.MonkeyPatch,
+    codec: str,
+    name: str,
+    exact: bool,
+    low: int,
+    high: int,  # noqa: FBT001
+) -> None:
     """The samples are the slice of the whole, on a stream that starts late; no frame after the range is decoded."""
     frames = _numbered(20, first=333)
-    _reading(monkeypatch, codec, frames)
+    _reading(monkeypatch, codec, frames, name)
     whole = container.decode_audio(io.BytesIO(), 0)
-    opened = _reading(monkeypatch, codec, frames)
+    opened = _reading(monkeypatch, codec, frames, name)
     part = container.decode_audio(io.BytesIO(), 0, lambda _first_ns: (low, high))
     assert numpy.array_equal(part.samples, whole.samples[:, low:high])
     assert (part.first_ns, part.sampling_rate) == (whole.first_ns, whole.sampling_rate)
     touched = len(range(low // BLOCK, min(20, -(-high // BLOCK))))
-    exact = container.SEEKABLE.match(codec) and low >= BLOCK
-    assert opened.decoded == (1 + touched if exact else low // BLOCK + touched)
-    assert opened.sought == ([333 + low] if exact else [])
+    sought = exact and low >= BLOCK
+    assert opened.decoded == (1 + touched if sought else low // BLOCK + touched)
+    assert opened.sought == ([333 + low] if sought else [])
+
+
+@pytest.mark.parametrize("codec", ["flac", "alac"])
+@pytest.mark.parametrize("off", [1, -1])
+def test_timestamps_one_sample_off_do_not_shift_a_range(monkeypatch: pytest.MonkeyPatch, codec: str, off: int) -> None:
+    """The whole decode counts samples and lets such a timestamp pass, so the range is counted from the start."""
+    frames = [Frame(n * BLOCK + (off if n >= 6 else 0), value=n) for n in range(20)]
+    opened = _reading(monkeypatch, codec, frames)
+    part = container.decode_audio(io.BytesIO(), 0, lambda _: (9 * BLOCK, 10 * BLOCK))
+    assert part.samples[0].tolist() == [9.0] * BLOCK and len(opened.sought) == 2
+
+
+def test_the_frames_of_a_trimmed_file_are_sought(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A first frame cut short by an edit list, and a short last one, do not make the timestamps wrong."""
+    first, short = Frame(0, samples=300, value=0), Frame(300 + 9 * BLOCK, samples=7, value=10)
+    opened = _reading(monkeypatch, "flac", [first, *_numbered(9, first=300), short])
+    part = container.decode_audio(io.BytesIO(), 0, lambda _: (300 + 5 * BLOCK, 300 + 6 * BLOCK))
+    assert part.samples[0].tolist() == [5.0] * BLOCK and opened.decoded == 2
 
 
 def test_the_range_is_asked_for_with_the_time_of_the_first_frame(monkeypatch: pytest.MonkeyPatch) -> None:
