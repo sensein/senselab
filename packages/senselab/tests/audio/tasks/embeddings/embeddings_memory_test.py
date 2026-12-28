@@ -71,7 +71,7 @@ def test_an_item_over_the_limit_of_its_mode_is_a_content_fault_for_the_default_m
     state = State(encoder, "tiny")
     params = {"layers": "output", "pool": "mean", "backend_params": {}}
     over, under = tf.handle(state, [_item(1.5), _item(0.5)], params)
-    assert isinstance(over["error"], ContentFault) and "1000000000 ns" in str(over["error"])
+    assert isinstance(over["error"], ContentFault) and "at most 1 s of audio" in str(over["error"])
     assert "outputs" in under
 
 

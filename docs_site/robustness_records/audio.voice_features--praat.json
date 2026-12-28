@@ -1,0 +1,287 @@
+{
+    "format": "robustness-record@2.0",
+    "task": "audio.voice_features",
+    "backend": "praat",
+    "model": null,
+    "versions": {
+        "task_version": "1",
+        "backend_version": "5",
+        "env_lock": "5676c51090d635f535dddc845b9f431edd1d03ff380549f83cb418bcee88693d",
+        "model_revision": null,
+        "recordings": "c03c780e8581d9e87876dfe65be4e1da836db0188e88dd620c3be2e273222e5e",
+        "setting": "3c2e4b4c216d4e69bac80f36376878938038c301d1f809e6b40cdc7c0dbd5f9d"
+    },
+    "commit": "8f7b382af908099ed0fbfecd93769a6cfc0bcbd9",
+    "date": "2026-12-28",
+    "kind": "audio",
+    "device": "cpu",
+    "inputs": {},
+    "seconds": 164.1,
+    "tried": [
+        {
+            "recording": "child_1",
+            "status": "ran",
+            "status_only": true
+        },
+        {
+            "recording": "child_2",
+            "status": "ran",
+            "status_only": true
+        },
+        {
+            "recording": "child_3",
+            "status": "ran",
+            "status_only": true
+        },
+        {
+            "recording": "clean",
+            "status": "ran",
+            "generated": true,
+            "reason": "tracks is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "tracks"
+            ]
+        },
+        {
+            "recording": "clipping",
+            "status": "ran",
+            "generated": true,
+            "reason": "tracks is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "tracks"
+            ]
+        },
+        {
+            "recording": "distant",
+            "status": "ran",
+            "generated": true,
+            "reason": "tracks is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "tracks"
+            ]
+        },
+        {
+            "recording": "echo",
+            "status": "ran",
+            "generated": true,
+            "reason": "tracks is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "tracks"
+            ]
+        },
+        {
+            "recording": "flac",
+            "status": "ran",
+            "generated": true,
+            "reason": "tracks is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "tracks"
+            ]
+        },
+        {
+            "recording": "long",
+            "status": "ran",
+            "generated": true,
+            "reason": "tracks is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "tracks"
+            ]
+        },
+        {
+            "recording": "low_level",
+            "status": "ran",
+            "generated": true,
+            "reason": "tracks is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "tracks"
+            ]
+        },
+        {
+            "recording": "meeting",
+            "status": "ran",
+            "repeat": "same",
+            "missing": [
+                "tracks"
+            ]
+        },
+        {
+            "recording": "mp3",
+            "status": "ran",
+            "generated": true,
+            "reason": "tracks is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "tracks"
+            ]
+        },
+        {
+            "recording": "noise",
+            "status": "ran",
+            "generated": true,
+            "reason": "tracks is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "tracks"
+            ]
+        },
+        {
+            "recording": "ogg",
+            "status": "ran",
+            "generated": true,
+            "reason": "tracks is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "tracks"
+            ]
+        },
+        {
+            "recording": "radio_noise",
+            "status": "ran",
+            "repeat": "same",
+            "missing": [
+                "tracks"
+            ]
+        },
+        {
+            "recording": "rate_44100",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "OtherForm",
+            "reason": "audio.voice_features (praat) takes mono audio at 16000 Hz; this has 1 channel at 44100 Hz. Before it, use signal.resample with target_rate=16000",
+            "repeat": "same"
+        },
+        {
+            "recording": "rate_48000",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "OtherForm",
+            "reason": "audio.voice_features (praat) takes mono audio at 16000 Hz; this has 1 channel at 48000 Hz. Before it, use signal.resample with target_rate=16000",
+            "repeat": "same"
+        },
+        {
+            "recording": "rate_8000",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "OtherForm",
+            "reason": "audio.voice_features (praat) takes mono audio at 16000 Hz; this has 1 channel at 8000 Hz. Before it, use signal.resample with target_rate=16000",
+            "repeat": "same"
+        },
+        {
+            "recording": "read_sentence_1",
+            "status": "ran",
+            "repeat": "same",
+            "missing": [
+                "tracks"
+            ]
+        },
+        {
+            "recording": "silence",
+            "status": "ran",
+            "generated": true,
+            "reason": "tracks is absent: not-requested; no row has a value of pitch_floor, pitch_ceiling, pitch_frames, pitch_frames_outside_range, pitch_range_fell_back and 33 more",
+            "repeat": "same",
+            "missing": [
+                "tracks",
+                "pitch_floor",
+                "pitch_ceiling",
+                "pitch_frames",
+                "pitch_frames_outside_range",
+                "pitch_range_fell_back",
+                "pitch_range_from_fcpe",
+                "mean_f0_hertz",
+                "std_f0_hertz",
+                "mean_intensity_db",
+                "std_intensity_db",
+                "range_ratio_intensity_db",
+                "mean_hnr_db",
+                "std_hnr_db",
+                "spectral_slope",
+                "spectral_tilt",
+                "mean_f1_loc",
+                "std_f1_loc",
+                "mean_b1_loc",
+                "std_b1_loc",
+                "mean_f2_loc",
+                "std_f2_loc",
+                "mean_b2_loc",
+                "std_b2_loc",
+                "spectral_gravity",
+                "spectral_std_dev",
+                "spectral_skewness",
+                "spectral_kurtosis",
+                "local_jitter",
+                "localabsolute_jitter",
+                "rap_jitter",
+                "ppq5_jitter",
+                "ddp_jitter",
+                "local_shimmer",
+                "localDB_shimmer",
+                "apq3_shimmer",
+                "apq5_shimmer",
+                "apq11_shimmer",
+                "dda_shimmer"
+            ]
+        },
+        {
+            "recording": "six_channels",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "OtherForm",
+            "reason": "audio.voice_features (praat) takes mono audio at 16000 Hz; this has 6 channels at 16000 Hz. Before it, use signal.channels with op=\"mean\", or op=\"select\" if each channel holds one speaker",
+            "repeat": "same"
+        },
+        {
+            "recording": "stereo",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "OtherForm",
+            "reason": "audio.voice_features (praat) takes mono audio at 16000 Hz; this has 2 channels at 16000 Hz. Before it, use signal.channels with op=\"mean\", or op=\"select\" if each channel holds one speaker",
+            "repeat": "same"
+        },
+        {
+            "recording": "two_speakers",
+            "status": "ran",
+            "generated": true,
+            "reason": "tracks is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "tracks"
+            ]
+        },
+        {
+            "recording": "very_short",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "praat needs at least 0.06 s of audio, got 0.02 s",
+            "repeat": "same"
+        },
+        {
+            "recording": "wav_24_bit",
+            "status": "ran",
+            "generated": true,
+            "reason": "tracks is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "tracks"
+            ]
+        },
+        {
+            "recording": "wav_float",
+            "status": "ran",
+            "generated": true,
+            "reason": "tracks is absent: not-requested",
+            "repeat": "same",
+            "missing": [
+                "tracks"
+            ]
+        }
+    ]
+}

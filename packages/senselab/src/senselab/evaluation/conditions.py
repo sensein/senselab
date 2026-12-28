@@ -231,10 +231,13 @@ class PictureRecipe(Frozen):
     Attributes:
         about: What is particular about it.
         frames: How many frames it lasts.
-        fps: Frames per second, a divisor of 8000.
+        fps: Frames per second, a divisor of `sound_rate`.
         width: Pixels across, a multiple of 4.
         height: Pixels down.
         sound: Whether it has a tone; without it there is no audio stream.
+        sound_rate: Sampling rate of the tone in Hz.
+        sound_channels: How many channels hold the same tone.
+        tone_hz: Frequency of the tone.
         dropped: The frames left out, by number from 0. Those after them keep their times.
     """
 
@@ -244,6 +247,9 @@ class PictureRecipe(Frozen):
     width: Annotated[int, Field(ge=4, multiple_of=4)]
     height: Count
     sound: bool
+    sound_rate: Count
+    sound_channels: Count
+    tone_hz: Annotated[float, Field(gt=0)]
     dropped: tuple[int, ...]
 
     @property
@@ -260,6 +266,9 @@ class PictureRecipe(Frozen):
             height=self.height,
             fps=self.fps,
             sound=self.sound,
+            audio_rate=self.sound_rate,
+            audio_channels=self.sound_channels,
+            tone_hz=self.tone_hz,
             dropped=self.dropped,
         )
 

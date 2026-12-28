@@ -169,6 +169,7 @@ def test_each_way_a_task_can_end_is_told_apart_on_two_computed_runs(tmp_path: Pa
     assert rows["fine"].seconds is not None and rows["fine"].batch and rows["broken"].seconds is None
     [tool] = result.tools
     assert (tool.reused, tool.device_peak_bytes) == (0, None)
+    assert "how much memory a tool used is not in the records of its run" in result.notes
     text = str(result)
     assert "no accuracy" in text and "two channels" not in text and "numbers up to" in text
 

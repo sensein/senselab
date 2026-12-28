@@ -20,7 +20,7 @@ from senselab_core.kernel.graph import split
 from senselab_core.kernel.license import LicenseConflict
 from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.audio_form import OtherForm
-from senselab_core.runtime.call import InputUnreadable
+from senselab_core.runtime.call import InputMismatch, InputUnreadable
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution.calls import CallFailed
 from senselab_core.runtime.execution.events import Event, terminal_events
@@ -173,7 +173,7 @@ class ToolRow:
         compute_s: Seconds of computing, those of a batch counted once. Loading a task's model is not included; a
             function's time includes whatever it loads.
         unused: How many given outputs are of no record.
-        device_peak_bytes: The largest GPU memory the run's records hold; None for a tool that used none.
+        device_peak_bytes: The largest GPU memory the run's records hold; None where they hold none.
     """
 
     tool: str
@@ -458,17 +458,45 @@ def plan_readable(
 ) -> tuple[P | None, dict[str, Answer]]:
     """Return the plan over the records the task can be given, None for none, and the failure of each other one.
 
-    A record fails when a file of it cannot be read, or holds sound in a form the task does not take; `way` is added to
-    what is said of the latter. They are found by planning halves of `records`, only when the plan over all finds one.
+    A record fails when a file of it cannot be read, when it holds sound in a form the task does not take, or when one
+    run cannot keep it apart from a record before it (`refuse_two_clocks`); `way` is added to what is said of the
+    second. They are found by planning halves of `records`, only when the plan over all finds one.
+
+    Raises:
+        InputMismatch: a record alone does not fit the task.
     """
     try:
         return plan(dataset), {}
-    except (InputUnreadable, OtherForm):
+    except (InputMismatch, InputUnreadable, OtherForm):
         pass
     here = [located(record, dataset) for record in records]
     unread = _unreadable(plan, here[: len(here) // 2], way) | _unreadable(plan, here[len(here) // 2 :], way)
     kept = [record for record in here if record.id not in unread]
-    return plan(RecordSet(kept)) if kept else None, unread
+    try:
+        return plan(RecordSet(kept)) if kept else None, unread
+    except InputMismatch:
+        unread |= _clashing(plan, [], kept)
+    return plan(RecordSet([record for record in kept if record.id not in unread])), unread
+
+
+def _clashing(
+    plan: Callable[[Dataset], object], before: Sequence[Record], records: Sequence[Record]
+) -> dict[str, Answer]:
+    """Return the failure of each of `records` that does not fit in one plan with `before` and those kept before it.
+
+    They are found by planning halves of `records`.
+    """
+    try:
+        plan(RecordSet([*before, *records]))
+    except InputMismatch as error:
+        if len(records) == 1:
+            plan(RecordSet(records))
+            return {records[0].id: _failed(error)}
+    else:
+        return {}
+    first, second = records[: len(records) // 2], records[len(records) // 2 :]
+    clashing = _clashing(plan, before, first)
+    return clashing | _clashing(plan, [*before, *(r for r in first if r.id not in clashing)], second)
 
 
 def located(record: Record, dataset: Dataset) -> Record:
@@ -492,8 +520,10 @@ def _unreadable(plan: Callable[[Dataset], object], records: Sequence[Record], wa
         return {}
     try:
         plan(RecordSet(records))
-    except InputUnreadable as error:
+    except (InputMismatch, InputUnreadable) as error:
         if len(records) == 1:
+            if isinstance(error, InputMismatch):
+                raise
             return {records[0].id: _failed(error)}
         half = len(records) // 2
         return _unreadable(plan, records[:half], way) | _unreadable(plan, records[half:], way)

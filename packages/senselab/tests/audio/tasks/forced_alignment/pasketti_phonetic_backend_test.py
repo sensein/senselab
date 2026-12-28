@@ -262,7 +262,7 @@ def test_the_model_loads_in_float32_from_the_snapshot_of_its_commit_with_its_ste
 def test_a_segment_over_the_maximum_or_under_the_minimum_is_a_content_fault() -> None:
     """30 s is recognised, one sample more is refused naming the limit; under 400 samples has no frame."""
     over = _run([fx.item("o", fx.tone(pp.MAX_INPUT_SAMPLES / pp.EXPECTED_RATE + 1.0))])[0]
-    assert isinstance(over["error"], ContentFault) and "at most 30000000000 ns" in str(over["error"])
+    assert isinstance(over["error"], ContentFault) and "at most 30 s" in str(over["error"])
     assert "outputs" in _run([fx.item("m", fx.tone(pp.MAX_INPUT_SAMPLES / pp.EXPECTED_RATE))])[0]
     short = _run([fx.item("s", fx.tone(1.0), fx.segment("a", (0, 24_937_500)))])[0]
     assert isinstance(short["error"], ContentFault) and "needs" in str(short["error"])

@@ -70,7 +70,7 @@ def test_a_segment_with_no_word_or_a_span_over_the_maximum_or_under_the_minimum_
     """Whitespace gives no word; a span over 180 s or under the 201-sample minimum is refused naming the limit."""
     long = fx.tone(qa.MAX_INPUT_SAMPLES / qa.EXPECTED_RATE + 1.0)
     over = _run([fx.item("o", long)])[0]
-    assert isinstance(over["error"], ContentFault) and "at most 180000000000 ns" in str(over["error"])
+    assert isinstance(over["error"], ContentFault) and "at most 180 s" in str(over["error"])
     at = _run([fx.item("m", fx.tone(qa.MAX_INPUT_SAMPLES / qa.EXPECTED_RATE))])[0]
     assert "outputs" in at
     blank = _run([fx.item("b", fx.tone(), fx.segment("  "))])[0]

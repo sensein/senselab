@@ -1,0 +1,159 @@
+{
+    "format": "robustness-record@2.0",
+    "task": "audio.embedding_mean",
+    "backend": "numpy",
+    "model": null,
+    "versions": {
+        "task_version": "1",
+        "backend_version": "1",
+        "env_lock": "556c9788e34d8a9e9920d691d2fb2bd063631e83839ed51d353e6ae9009d575c",
+        "model_revision": null,
+        "recordings": "deb4c6eb68433710803a02f0b0743477a2a79c8b74b3121fb562ba30143a7c1d",
+        "setting": "ec4959235f39f9fcb5b29ff518ac7985ffff1b29f0a02f25edef7c202d0e5fa0"
+    },
+    "commit": "8f7b382af908099ed0fbfecd93769a6cfc0bcbd9",
+    "date": "2026-12-28",
+    "kind": "audio",
+    "device": "cpu",
+    "inputs": {
+        "embeddings": "audio.embeddings with speechbrain/spkrec-ecapa-voxceleb"
+    },
+    "seconds": 0.0,
+    "tried": [
+        {
+            "recording": "clean",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "clipping",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "distant",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "echo",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "flac",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "long",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "low_level",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "meeting",
+            "status": "ran",
+            "repeat": "same"
+        },
+        {
+            "recording": "mp3",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "noise",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "ogg",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "radio_noise",
+            "status": "ran",
+            "repeat": "same"
+        },
+        {
+            "recording": "rate_44100",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.embeddings"
+        },
+        {
+            "recording": "rate_48000",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.embeddings"
+        },
+        {
+            "recording": "rate_8000",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.embeddings"
+        },
+        {
+            "recording": "read_sentence_1",
+            "status": "ran",
+            "repeat": "same"
+        },
+        {
+            "recording": "silence",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "six_channels",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.embeddings"
+        },
+        {
+            "recording": "stereo",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.embeddings"
+        },
+        {
+            "recording": "two_speakers",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "very_short",
+            "status": "not_run",
+            "generated": true,
+            "without": "audio.embeddings"
+        },
+        {
+            "recording": "wav_24_bit",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "wav_float",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        }
+    ]
+}

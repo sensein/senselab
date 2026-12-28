@@ -11,7 +11,7 @@ from senselab_worker.faults import ContentFault
 from senselab_worker.notes import validation
 from senselab_worker.units import NS_PER_S
 
-from senselab.item_faults import NOT_REQUESTED
+from senselab.item_faults import NOT_REQUESTED, in_seconds
 
 STUB_DIMENSION = 192
 STUB_OUTPUT_LAYER = 2
@@ -86,11 +86,11 @@ def check_length(  # noqa: PLR0913 - the model, the item, the choice and the rat
     limit = model.max_samples(layers)
     if limit is None or samples.size <= limit:
         return
-    got = f"got {samples.size * NS_PER_S // rate} ns"
+    got = f"got {in_seconds(samples.size * NS_PER_S / rate)}"
     if limit == model.measured_samples(layers):
         raise ContentFault(f"the cost is measured to {limit // rate} s; split the audio ({got})")
     raise ContentFault(
-        f"layers={layers!r} takes at most {limit * NS_PER_S // rate} ns of audio, {got}; split the audio"
+        f"layers={layers!r} takes at most {in_seconds(limit * NS_PER_S / rate)} of audio, {got}; split the audio"
     )
 
 

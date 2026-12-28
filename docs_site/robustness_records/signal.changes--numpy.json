@@ -1,0 +1,30 @@
+{
+    "format": "robustness-record@2.0",
+    "task": "signal.changes",
+    "backend": "numpy",
+    "model": null,
+    "versions": {
+        "task_version": "1",
+        "backend_version": "1",
+        "env_lock": "556c9788e34d8a9e9920d691d2fb2bd063631e83839ed51d353e6ae9009d575c",
+        "model_revision": null,
+        "recordings": "64ebe68d6971afd7465c6fc8557af5cec81511f84e5824d2f2b4bf85396dd4f0",
+        "setting": "be23fda69815c28be48aa87176126c779f32ef223f880cf90cff78490384bc41"
+    },
+    "commit": "8f7b382af908099ed0fbfecd93769a6cfc0bcbd9",
+    "date": "2026-12-28",
+    "kind": "made",
+    "device": "cpu",
+    "inputs": {
+        "measures": "made-up values"
+    },
+    "seconds": 0.0,
+    "tried": [
+        {
+            "recording": "made_up",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        }
+    ]
+}

@@ -18,12 +18,13 @@ from huggingface_hub import constants
 from senselab._api.call import ApiError
 from senselab._api.facade import plan_map, session
 from senselab._api.packaged import CATALOGUE
-from senselab.evaluation import compare
+from senselab.evaluation import CheckSettings, check_robustness, compare
 from senselab.evaluation.tools import AnyTool, plan_readable
 from senselab.video.tasks.localize_events.api import Label
 from senselab_core.kernel.declare import REGISTRY, Env, Registry
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio, RegularSeries
+from senselab_core.kernel.time import TimeAnchor
 from senselab_core.runtime.audio_form import OtherForm
 from senselab_core.runtime.call import Packaged, packaged, use_packaged
 from senselab_core.runtime.downloads import NotOnThisComputer
@@ -303,6 +304,28 @@ def test_a_pipeline_with_two_inputs_is_not_guessed(folder: Path) -> None:
         pipeline.output(**{name: pipeline.add(sl.signal.Channels(op="mean"), series=given).out.channels})
     with pytest.raises(ValueError, match=r"pipeline\.map\(pipeline\.input\(.*\"list\[Audio\]\"\)\)"):
         sl.plan(pipeline, sl.Dataset.files(folder))
+
+
+@pytest.mark.usefixtures("stand_in")
+def test_a_check_says_that_a_tool_refuses_another_form(folder: Path) -> None:
+    """It is no error of the tool, and the reason names the steps to add."""
+    check = check_robustness({"model": sl.audio.Diarize()}, sl.Dataset.files(folder), CheckSettings(repeat=False))
+    found = {i.recording: i for i in check.items}
+    assert {n: i.status for n, i in found.items()} == {"a.wav": "ran", "b.wav": "refused", "c.wav": "refused"}
+    assert "Before it, use signal.channels" in found["b.wav"].reason
+
+
+@pytest.mark.usefixtures("stand_in")
+def test_a_check_goes_on_without_a_recording_equal_to_another_on_another_clock() -> None:
+    """As the sound of two muted videos is: the second is refused, the reason names both, and the others run."""
+    level = {"a": 0.0, "b": 0.0, "c": 0.5}
+    sound = {n: Audio.from_array(numpy.full((1, 16_000), x, numpy.float32), 16_000) for n, x in level.items()}
+    clock = {n: {"anchor": TimeAnchor(clock_id=n, absolute_start_ns=None)} for n in level}
+    data = sl.Dataset.from_mapping({n: {"audio": s.model_copy(update=clock[n])} for n, s in sound.items()})
+    check = check_robustness({"model": sl.audio.Diarize()}, data, CheckSettings(repeat=False))
+    found = {i.recording: i for i in check.items}
+    assert {n: i.status for n, i in found.items()} == {"a": "ran", "b": "refused", "c": "ran"}
+    assert "record 'a'" in found["b"].reason and "record 'b'" in found["b"].reason
 
 
 @pytest.mark.usefixtures("stand_in")

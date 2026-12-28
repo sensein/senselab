@@ -16,9 +16,12 @@ from pydantic import AfterValidator, Field, PlainSerializer
 from senselab_core.kernel._base import Frozen, FrozenMapping, thawed
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Dataset
+from senselab_core.runtime.audio_form import OtherForm
+from senselab_core.runtime.call import InputMismatch
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.profiles import ExecutionProfile
+from senselab_worker.faults import FaultClass
 
 from senselab._api.facade import Session, session
 from senselab.evaluation._output import bullets, data_frame, plain, text_table
@@ -145,8 +148,8 @@ class RobustnessCheck:
     Attributes:
         items: One row per tool and recording.
         flags: Hints to look at an output.
-        tools: How each tool was run the first time, its time, and its GPU memory where it used one. The records of a
-            run hold no other memory.
+        tools: How each tool was run the first time, its time, and its GPU memory where the run's records
+            hold it.
         conditions: What is particular about each recording that was made for the check, by name.
         generated: The names of those senselab made. The print shows the messages of errors on these alone.
         settings: The settings used, and the `directory` its files were kept in.
@@ -342,6 +345,10 @@ def _read(value: object) -> object:
     return parts[0] if parts and all(isinstance(p, Absent) for p in parts) else held
 
 
+_NOT_TAKEN = frozenset({OtherForm.__name__, InputMismatch.__name__})
+"""The types of the faults of a recording that was left out before the tool ran."""
+
+
 def _status(answer: Answer, settings: CheckSettings) -> tuple[Status, str]:
     """Return what became of a tool on a recording, and why it gave no output."""
     fault, none = answer.fault, answer.none
@@ -355,7 +362,7 @@ def _status(answer: Answer, settings: CheckSettings) -> tuple[Status, str]:
         return "stopped", f"stopped after the time limit of {settings.time_limit_s:g} s"
     if answer.unasked or of_machine(fault):
         return "blocked", fault.message
-    return "refused" if fault.refusal else "failed", fault.message
+    return "refused" if fault.refusal or fault.type in _NOT_TAKEN else "failed", fault.message
 
 
 def _checked(
@@ -445,14 +452,18 @@ def _not_repeated(item: CheckRow, first: Answer, second: Answer | None) -> str:
 
 
 def _repeated(item: CheckRow, first: Answer, second: Answer | None, settings: CheckSettings) -> CheckRow:
-    """Return `item` with what a second run gave beside it, None for no second run."""
+    """Return `item` with what a second run gave beside it, None for no second run.
+
+    Of an error for want of memory the message is not compared, which can say how much was free.
+    """
     if second is None or second.none == "not_run":
         repeats = settings.repeat and item.status != "blocked" and first.none != "not_run"
         return replace(item, repeat_reason=_not_repeated(item, first, second)) if repeats else item
     status, reason = _status(second, settings)
     kind = None if second.fault is None else second.fault.type
     if status != "ran" or item.status != "ran":
-        if (status, kind, reason) == (item.status, item.fault_type, item.reason):
+        full = second.fault is not None and second.fault.fault_class is FaultClass.RESOURCE
+        if (status, kind) == (item.status, item.fault_type) and (full or reason == item.reason):
             return replace(item, repeat="same")
         why = f": {reason}" if reason else ""
         said = f"the first time it {_VERBS[item.status]}, then {_VERBS[status]}{why}"
@@ -487,7 +498,8 @@ def _notes(rows: Sequence[ToolRow], lengths: Mapping[str, float | None], untimed
         functions
         and not can_limit()
         and f"{listed(functions)} had no time limit: it needs the main thread, and a system other than Windows",
-        any(r.kind == "task" for r in rows) and "host memory is not in the records of a run; GPU memory is, per tool",
+        any(r.kind == "task" and r.device_peak_bytes is None for r in rows)
+        and "how much memory a tool used is not in the records of its run",
     ]
     return tuple(note for note in notes if note and isinstance(note, str))
 
@@ -512,10 +524,15 @@ def _tools_text(check: RobustnessCheck) -> str:
             + [f"{repeated[t.tool].count('same')} of {len(repeated[t.tool])}" if repeated[t.tool] else "-"]
             + ["-" if t.compute_s is None else f"{t.compute_s:.3g}"]
             + ([_gigabytes(t.device_peak_bytes)] if memory else [])
-            for t in check.tools
+            for t in sorted(check.tools, key=lambda t: (not counted[t.tool, "failed"], bool(counted[t.tool, "ran"])))
         ),
     )
-    return f"{table}\n{'; '.join(meanings)}."
+    gave = {i.tool for i in check.items if i.status == "ran" and not i.empty}
+    without = [t.tool for t in check.tools if not counted[t.tool, "ran"]]
+    nothing = [t.tool for t in check.tools if t.tool not in gave and t.tool not in without]
+    said = f"Not shown to run, as no recording gave an output: {', '.join(without)}\n" if without else ""
+    said += f"Ran, but gave nothing on any recording: {', '.join(nothing)}\n" if nothing else ""
+    return f"{table}\n{said}{'; '.join(meanings)}."
 
 
 def _gigabytes(held: int | None) -> str:

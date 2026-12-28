@@ -508,10 +508,12 @@ def is_done(tool: ToolId, out: Path) -> bool:
 
 
 def mark_failed(tool: ToolId, out: Path) -> None:
-    """Say in the record `out` has of `tool`, if any, that a later try crashed today."""
+    """Say in the record `out` has of `tool` that a later try crashed today, or in a new one without a result."""
+    held, now = None, blank(tool)
     with contextlib.suppress(records.DamagedRecord):
-        if held := records.read_record(out, tool):
-            _write(held.model_copy(update={"last_failed": blank(tool)["date"]}), out)
+        held = records.read_record(out, tool)
+    crashed = {"last_failed": now["date"]}
+    _write(held.model_copy(update=crashed) if held and held.tried else replaced(now, **crashed), out)
 
 
 def chosen(args: argparse.Namespace) -> list[ToolId]:
@@ -588,6 +590,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=ROOT / records.RECORDS)
     parser.add_argument("--profile", help="the name or the file of an execution profile")
     parser.add_argument("--list", action="store_true")
+    parser.add_argument("--summary", action="store_true", help="print what became of the tools that have a record")
     parser.add_argument("--fetch", action="store_true")
     parser.add_argument("--produce", action="store_true")
     parser.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
@@ -597,6 +600,9 @@ def main(argv: list[str] | None = None) -> int:
     asked = chosen(args)
     if args.list:
         print("\n".join(t.stem for t in asked))
+        return 0
+    if args.summary:
+        print(_summary(asked, args.out))
         return 0
     if args.work is None:
         parser.error("--work is required")
@@ -650,6 +656,18 @@ def _jobs(asked: Sequence[ToolId], args: argparse.Namespace, base: Sequence[str]
     return jobs
 
 
+def _summary(asked: Sequence[ToolId], out: Path) -> str:
+    """Return a line for each of `asked` with a record in `out`: those that cannot be read, then those that failed."""
+    held, damaged = [], []
+    for tool in asked:
+        try:
+            held.append(records.read_record(out, tool))
+        except records.DamagedRecord:
+            damaged.append(f"{tool.stem}: ITS RECORD CANNOT BE READ")
+    said = records.summary([r for r in held if r], git(ROOT, "rev-parse", "HEAD"))
+    return "\n".join([*damaged, *([said] if said else [])])
+
+
 def _run_all(asked: Sequence[ToolId], args: argparse.Namespace) -> int:
     """Run each tool in a process of its own, within the GPU hours on a GPU host and within the job's time."""
     held, on_gpu = tools.settings(ROOT), gpu_name() is not None
@@ -674,8 +692,10 @@ def _run_all(asked: Sequence[ToolId], args: argparse.Namespace) -> int:
         print(f"{name}: {ENDS.get(code, f'exit {code}')}", flush=True)
         if code:
             ended.setdefault(ENDS.get(code, "broke"), []).append(name)
-        if job and code > 0 and code != NOT_TRIED:
+        if job and code not in (0, NOT_TRIED):
             mark_failed(job, args.out)
+    if said := _summary(asked, args.out):
+        print(f"What became of the recordings:\n{said}")
     for word, names in ended.items():
         print(f"{word}: {', '.join(names)}", file=sys.stderr)
     return 3 if stopped else 1 if ended else 0

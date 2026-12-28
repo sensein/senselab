@@ -1,0 +1,106 @@
+{
+    "format": "robustness-record@2.0",
+    "task": "video.localize_events",
+    "backend": "vllm",
+    "model": "Qwen/Qwen3-Omni-30B-A3B-Instruct",
+    "versions": {
+        "task_version": "1",
+        "backend_version": "7",
+        "env_lock": "b92ac36671be963d3c7b29a323c58ce7d2d0b88fca29b4e0797db1b9af031f49",
+        "model_revision": "26291f793822fb6be9555850f06dfe95f2d7e695",
+        "recordings": "3221afa5813bb0cbf3377ab03a281471f1cf7ba126032d0400ebe3555c8431b1",
+        "setting": "b768d80434259da8b86b7d43fa60bb4e0a576ec368859ff2b78a6d729eecfaad"
+    },
+    "commit": "8f7b382af908099ed0fbfecd93769a6cfc0bcbd9",
+    "date": "2026-12-28",
+    "kind": "video",
+    "device": "NVIDIA H100 80GB HBM3",
+    "inputs": {
+        "audio": "multimodal.demux"
+    },
+    "seconds": 73.3,
+    "tried": [
+        {
+            "recording": "clip",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "large_frames",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "low_rate_sound",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "OtherForm",
+            "reason": "video.localize_events (vllm) takes mono audio at 16000 Hz; this has 1 channel at 8000 Hz. Before it, use signal.resample with target_rate=16000",
+            "repeat": "same"
+        },
+        {
+            "recording": "meeting_room",
+            "status": "not_run",
+            "without": "multimodal.demux"
+        },
+        {
+            "recording": "no_person",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "no_sound",
+            "status": "not_run",
+            "generated": true,
+            "without": "multimodal.demux"
+        },
+        {
+            "recording": "nobody",
+            "status": "refused",
+            "fault_type": "OtherForm",
+            "repeat": "same"
+        },
+        {
+            "recording": "one_frame",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "one_person",
+            "status": "refused",
+            "fault_type": "OtherForm",
+            "repeat": "same"
+        },
+        {
+            "recording": "phone",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "OtherForm",
+            "reason": "video.localize_events (vllm) takes mono audio at 16000 Hz; this has 2 channels at 48000 Hz. Before it, use signal.channels with op=\"mean\", or op=\"select\" if each channel holds one speaker, and signal.resample with target_rate=16000",
+            "repeat": "same"
+        },
+        {
+            "recording": "small_frames",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "UnsupportedInput",
+            "reason": "frames of 64x48 px are below the 56 px side the model reads without upsampling; give a larger video",
+            "repeat": "same"
+        },
+        {
+            "recording": "uneven_rate",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        }
+    ]
+}

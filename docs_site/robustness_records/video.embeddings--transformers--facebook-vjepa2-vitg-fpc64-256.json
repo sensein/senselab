@@ -1,0 +1,102 @@
+{
+    "format": "robustness-record@2.0",
+    "task": "video.embeddings",
+    "backend": "transformers",
+    "model": "facebook/vjepa2-vitg-fpc64-256",
+    "versions": {
+        "task_version": "1",
+        "backend_version": "2",
+        "env_lock": "55919308b861637d4a03b6f2e0e376887e515a853a5c02f60e1898582f8be504",
+        "model_revision": "875c192b7b704b87d1e1d99345769632dd5f739a",
+        "recordings": "3221afa5813bb0cbf3377ab03a281471f1cf7ba126032d0400ebe3555c8431b1",
+        "setting": "b7a8be0cc2bd2c1bca7e5afe66ac680c2122ab80a8d3a781599e3353b3943d95"
+    },
+    "commit": "8f7b382af908099ed0fbfecd93769a6cfc0bcbd9",
+    "date": "2026-12-28",
+    "kind": "video",
+    "device": "NVIDIA H100 80GB HBM3",
+    "inputs": {},
+    "seconds": 1.3,
+    "tried": [
+        {
+            "recording": "clip",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "large_frames",
+            "status": "absent",
+            "generated": true,
+            "reason": "too-short",
+            "repeat": "same"
+        },
+        {
+            "recording": "low_rate_sound",
+            "status": "absent",
+            "generated": true,
+            "reason": "too-short",
+            "repeat": "same"
+        },
+        {
+            "recording": "meeting_room",
+            "status": "refused",
+            "fault_type": "UnsupportedInput",
+            "repeat": "same"
+        },
+        {
+            "recording": "no_person",
+            "status": "absent",
+            "generated": true,
+            "reason": "too-short",
+            "repeat": "same"
+        },
+        {
+            "recording": "no_sound",
+            "status": "absent",
+            "generated": true,
+            "reason": "too-short",
+            "repeat": "same"
+        },
+        {
+            "recording": "nobody",
+            "status": "refused",
+            "fault_type": "UnsupportedInput",
+            "repeat": "same"
+        },
+        {
+            "recording": "one_frame",
+            "status": "absent",
+            "generated": true,
+            "reason": "too-short",
+            "repeat": "same"
+        },
+        {
+            "recording": "one_person",
+            "status": "refused",
+            "fault_type": "UnsupportedInput",
+            "repeat": "same"
+        },
+        {
+            "recording": "phone",
+            "status": "absent",
+            "generated": true,
+            "reason": "too-short",
+            "repeat": "same"
+        },
+        {
+            "recording": "small_frames",
+            "status": "absent",
+            "generated": true,
+            "reason": "too-short",
+            "repeat": "same"
+        },
+        {
+            "recording": "uneven_rate",
+            "status": "absent",
+            "generated": true,
+            "reason": "too-short",
+            "repeat": "same"
+        }
+    ]
+}

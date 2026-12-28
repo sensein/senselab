@@ -26,7 +26,7 @@ from senselab.audio.tasks.forced_alignment.common import (
     shifted,
     window,
 )
-from senselab.item_faults import check_packaged, init_companion, mono_samples
+from senselab.item_faults import check_packaged, in_seconds, init_companion, mono_samples
 
 WORKER_MODULE = "senselab.audio.tasks.forced_alignment.qwen_aligner"
 MODEL_ID = "Qwen/Qwen3-ForcedAligner-0.6B"
@@ -148,11 +148,11 @@ def _place(model: Any, samples: numpy.ndarray, region: Region, language: str) ->
     length = region.end - region.start
     if length > MAX_INPUT_SAMPLES:
         raise TooLong(
-            f"qwen-aligner places at most {MAX_INPUT_SAMPLES * NS_PER_S // EXPECTED_RATE} ns of audio in a segment, "
-            f"got {length * NS_PER_S // EXPECTED_RATE}"
+            f"qwen-aligner places at most {in_seconds(MAX_INPUT_SAMPLES * NS_PER_S / EXPECTED_RATE)} of audio in a "
+            f"segment, got {in_seconds(length * NS_PER_S / EXPECTED_RATE)}"
         )
     if length * NS_PER_S < MIN_INPUT_NS * EXPECTED_RATE:
-        raise ContentFault(f"a segment span is under the {MIN_INPUT_NS} ns qwen-aligner needs")
+        raise ContentFault(f"a segment span is under the {in_seconds(MIN_INPUT_NS)} qwen-aligner needs")
     around = window(samples, region, padded=False)
     found = model.align(around.samples, region.text, language)
     if not found:
