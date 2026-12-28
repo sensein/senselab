@@ -66,11 +66,10 @@ Architect review §9 (R-45): the Plan mixed what is computed (identity) with whe
   names a stored output: for an audio the one its entry records, under the run's identity policy. So the plan's hash can
   differ from that of the same value given in memory; the keys of the jobs do not. Its place in the store is an
   input source, in `inputs.json` beside the paths, and no part of the plan. A run of such inputs resumes in any process
-  that opens the store. Planning describes an audio by its entry's context (identity, length, clocks, channels and rate) and
-  does not read it; the job checks the content. It reads any other value once, and also an audio whose entry was
-  recorded under another identity policy or before the channels and rate were recorded. A resume under another identity
-  policy opens the stored outputs again under that policy. An output the store lacks is
-  refused at planning, by record; one that is gone when its job starts is a gap of that job.
+  that opens the store. Planning does not read the samples of an audio: its entry's context holds its identity, type
+  and clocks, and the job checks the content. Planning reads any other value once, and also an audio whose entry was recorded under
+  another identity policy. A resume under another identity policy opens the stored outputs again under that policy. An
+  output the store lacks is refused at planning, by record; one that is gone when its job starts is a gap of that job.
 
 ## Alternatives rejected
 - **A single hashed plan.** A hardware change becomes a new run, and resuming across sites is
