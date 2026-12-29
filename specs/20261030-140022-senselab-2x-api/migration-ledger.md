@@ -232,7 +232,7 @@ Modules under `src/senselab/audio/workflows/triage/`:
 | `viewer/__init__.py` | pipeline | browser views over the recording vectors |
 | `viewer/build.py` | pipeline | inlines the viewer into one HTML file |
 | `vocabulary.py` | decision layer | the shared vocabulary and the file-level fold |
-| `voice_phonation.py` | task | phonation attempt off the plain, residual and enhanced streams |
+| `voice_phonation.py` | split on port (task) | holds and breaks by `signal.filter`, `signal.envelope`, `signal.activity`, and `signal.spans`; glides by `signal.track_movement` over the pitch of `audio.voice_features`; [compared](held-note.md). The rules on the declared task, the inhale, speech words, hum, and shutoff are decisions or open |
 | `word_arbitration.py` | task | word timing arbitration across recognizers |
 | `data/` | split on port | the b2ai task registry, task lexicon and classifier ontology go with their tasks; config thresholds, detector, disagreement and recording-vector profiles, cohort conditions and decision reasons are decision layer |
 

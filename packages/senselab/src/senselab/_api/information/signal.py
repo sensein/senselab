@@ -194,6 +194,43 @@ ABOUT: dict[str, About] = {
         backends=_NO_MODEL,
         example=CODE_EXAMPLES["signal.background_level"],
     ),
+    "signal.track_movement": About(
+        questions=("how-the-voice-sounds",),
+        outputs={
+            "movement": Output(
+                measures="How a track, such as a pitch or a level, moves within each span: the largest `rise` from a "
+                "value to a later one, the largest `fall`, the `largest_step` from one reading to the next, and the "
+                "`median`, `lowest`, and `highest` value.",
+                units="The track's units; with `scale='semitones'`, semitones for `rise`, `fall`, and `largest_step`. "
+                "NaN in a span without a reading.",
+                resolution="One row per span, in the order and with the labels of `spans`.",
+            ),
+            "readings": Output(
+                measures="What the movement rests on: `measured`, the share of the track's times in the span that have "
+                "a reading, and with `max_step` also `jumps`, the number of steps over it.",
+                units="`1` for both: a share from 0 to 1, NaN when the track has no time in the span, and a count.",
+                resolution="One row per span, as `movement`.",
+            ),
+        },
+        use="How a sung or held note goes: how far a glide moves and in which direction, how steady a hold is, and how "
+        "much of it is voiced. The example finds the holds and the breaks from the level, so a rough or breathy voice "
+        "is part of them. It also fits a level or a movement sensor.",
+        limits=(
+            "It says how a track moves, not whether that is good or what was meant: a held note and a failed glide can "
+            "read the same.",
+            "`rise` and `fall` follow the order in time, so they are not the highest less the lowest value. Vibrato "
+            "rises and falls by its width, however many waves there are.",
+            "A movement across a gap counts, as when a voice breaks off low and goes on high: the readings on both "
+            "sides follow one another. To leave gaps out, give each stretch between them as a span of its own.",
+            "A pitch tracker can jump by an octave, and that counts as movement: look for a `largest_step` near 12 "
+            "semitones. `max_step` leaves such steps out and counts them, but also a real leap of the voice. A tracker "
+            "that is an octave off throughout does not show.",
+            "Without `smooth_s` one wrong reading is a rise and a fall. With it, turns shorter than about half of it "
+            "are lost, so keep it well under a wave of vibrato, about 0.2 s.",
+        ),
+        backends=_NO_MODEL,
+        example=CODE_EXAMPLES["signal.track_movement"],
+    ),
     "signal.spans": About(
         questions=("preparing-recordings", "who-is-speaking-and-when"),
         outputs={
