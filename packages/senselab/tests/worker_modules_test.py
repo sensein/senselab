@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from senselab._api import generated  # noqa: F401 - importing it declares every backend
-from senselab._api.declarations import DECLARATION_MODULES
+from senselab._api.modules import DECLARATION_MODULES
 from senselab._api.packaged import register
 from senselab_core.kernel.declare import REGISTRY, Registry
 
