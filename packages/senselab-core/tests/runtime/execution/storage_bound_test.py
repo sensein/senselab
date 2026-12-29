@@ -14,12 +14,11 @@ from senselab_core.runtime import locks
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution.events import runs_root
-from senselab_core.runtime.execution.run import RESULTS_DIR
+from senselab_core.runtime.execution.run import results_root
 from senselab_core.runtime.execution.warm import PoolSession, check_storage, recorded_delay
 from senselab_core.runtime.execution_settings import LeaseBoundError
 from senselab_core.runtime.planner import InvalidGraph, plan
 from senselab_core.runtime.profiles import ExecutionProfile
-from senselab_core.runtime.revision import cache_root
 from senselab_core.runtime.storage import StorageUnsupported
 
 pytestmark = pytest.mark.logic
@@ -150,7 +149,7 @@ def test_plan_refuses_a_root_pydra_refuses(probed: Probed) -> None:
     calls = probed(lambda _: _probed(0.0, fsync_dir=False))
     with pytest.raises(StorageUnsupported, match="fsync_dir"):
         plan(GRAPH, ROWS, config=RunConfig(), execution=PROFILE)
-    assert calls == [cache_root() / RESULTS_DIR, runs_root()]
+    assert calls == [results_root(), runs_root()]
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root writes through any mode")

@@ -17,6 +17,7 @@ import functools
 import json
 import logging
 import os
+import re
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -80,7 +81,7 @@ PYDRA_DIR = f"{PRIVATE_DIR}/pydra"
 LICENSES_FILE = "licenses.json"
 """The run's license policy, written once at its first start (`run-licenses@1`)."""
 RESULTS_DIR = "2x/results"
-"""The default result store, `<cache root>/2x/results`."""
+"""What the folder of each default result store under the cache root begins with (`results_root`)."""
 ATTEMPTS_DIR = "attempts"
 POOL_DIRS = ("prov",)
 
@@ -664,8 +665,47 @@ def _end_mark(document: Any) -> dict[str, Any]:  # noqa: ANN401 - any JSON value
 
 
 def results_root(named: object = None) -> Path:
-    """Return the root of the result store at `named` (a manifest's `store`), else the cache's (`RESULTS_DIR`)."""
-    return Path(named) if isinstance(named, str) else cache_root() / RESULTS_DIR
+    """Return the root of the result store at `named` (a manifest's `store`), else the cache's.
+
+    The cache has a folder for each store identity, `<cache root>/2x/results-<its number>`. While that of this senselab
+    is not made yet, a warning names those of others, once in a process.
+    """
+    if isinstance(named, str):
+        return Path(named)
+    from senselab_core.runtime.execution.portable import IDENTITY  # noqa: PLC0415 - needs pydra
+
+    root = cache_root() / f"{RESULTS_DIR}-{IDENTITY.rpartition('@')[2]}"
+    if not root.exists() and (others := _other_roots(root)):
+        _warn_other_results(root, others)
+    return root
+
+
+def _of_other_identity(path: Path, root: Path) -> bool:
+    """Return whether `path` is named as the cache's result store of another identity than the one at `root`."""
+    named = re.fullmatch(rf"{Path(RESULTS_DIR).name}(-[0-9]+)?", path.name)
+    return named is not None and path.parent == root.parent and path != root
+
+
+def _other_roots(root: Path) -> tuple[Path, ...]:
+    """Return the cache's result stores of other identities than the one at `root`."""
+    beside = root.parent.glob(f"{Path(RESULTS_DIR).name}*")
+    return tuple(sorted(p for p in beside if _of_other_identity(p, root)))
+
+
+@functools.cache
+def _warn_other_results(root: Path, others: tuple[Path, ...]) -> None:
+    named = " and ".join(str(p) for p in others)
+    logger.warning(
+        "results are kept in %s; those of other versions of senselab, in %s, can be removed if none uses them",
+        root,
+        named,
+    )
+
+
+def next_store(run: Run) -> Path:
+    """Return the store for a new attempt of `run`: the one it names, or the cache's in place of another identity's."""
+    named, root = run.manifest().get("store"), results_root()
+    return Path(named) if isinstance(named, str) and not _of_other_identity(Path(named), root) else root
 
 
 Resolved = tuple[int, str, Any, Any, Any]

@@ -150,7 +150,12 @@ class audio:
     """The `audio.*` tasks."""
 
     class SpeechToText(ConfiguredTask):
-        """The configured, immutable task audio.speech_to_text v1 (transform): audio -> transcript."""
+        """Transcribe mono speech to a `Transcript`: segments, each dividing into words when `timestamps` is
+        `word`.
+
+        The configured, immutable task audio.speech_to_text v1 (transform): audio -> transcript.
+        `help(senselab.audio.speech_to_text)` says what it takes and gives and where it fails.
+        """
 
         name = "audio.speech_to_text"
 
@@ -232,9 +237,45 @@ class audio:
         timestamps: Literal["word", "segment", "none"] = "word",
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `audio.SpeechToText` on the inputs: exactly `audio.SpeechToText(model, **params)(...)`.
+        """Transcribe mono speech to a `Transcript`: segments, each dividing into words when `timestamps` is
+        `word`.
 
-        Transcribe mono speech to a `Transcript`: segments, each dividing into words when `timestamps` is `word`.
+        Limits:
+            - Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and
+              `signal.resample`.
+            - Accuracy falls with noise, overlapping talkers, distant microphones and accents or ages unlike
+              the model's training data; check a sample by hand before relying on it.
+            - Most models tidy speech: they drop fillers, repetitions and false starts. Use `crisperwhisper`
+              when disfluencies matter.
+            - Disordered, child or very slow speech is transcribed less accurately.
+            - Whisper models can produce fluent text during silence or noise; check transcripts of quiet
+              stretches.
+            - With `transformers` and `crisperwhisper` a recording fails when 30 seconds of it need more
+              text than the model may write (`max_new_tokens`), as the rest would be missing. It happens in
+              languages with many tokens a word, such as Hindi and Telugu, and when the model repeats a
+              phrase. The backend param `accept_cut_off` returns the transcript as it is; the run says how
+              many windows were cut off, and where.
+            - With no `language` the model detects it and the transcript holds it; `und` means it could not
+              be told, or more than one was heard. Give `language` for recordings of a few words, for
+              children and for disordered speech, and when a recording is cut into short pieces: one piece
+              heard in another language makes the joined transcript `und`. `canary-qwen` cannot detect: the
+              run says it took English.
+            - Measured with Whisper on English sentences of 2 to 10 seconds read by children, native
+              speakers of Mandarin: the language was left open in 219 of 832 and wrong in 21; with a child's
+              sentences joined to 1 to 2 minutes it was left open in 1 of 104 and never wrong. Disordered
+              speech and children who are native speakers of English were not tried, so give `language` when
+              you know it.
+
+        Args:
+            audio: The speech to transcribe, one channel.
+
+        Outputs:
+            transcript: What was said: the text, divided into segments and, by default, words, each with its
+                start and end time. Some backends add a per-word confidence.
+
+        `senselab.describe("audio.speech_to_text")` has every setting, with its default and range.
+
+        Run `audio.SpeechToText` on the inputs: exactly `audio.SpeechToText(model, **params)(...)`.
         """
         return _audio_SpeechToText(
             model,
@@ -244,7 +285,12 @@ class audio:
         )(audio)
 
     class Align(ConfiguredTask):
-        """The configured, immutable task audio.align v1 (transform): audio, transcript -> transcript."""
+        """Place the words of a `Transcript` on its audio: each segment divides into words with spans on the
+        model's grid.
+
+        The configured, immutable task audio.align v1 (transform): audio, transcript -> transcript.
+        `help(senselab.audio.align)` says what it takes and gives and where it fails.
+        """
 
         name = "audio.align"
 
@@ -326,9 +372,63 @@ class audio:
         language: str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `audio.Align` on the inputs: exactly `audio.Align(model, **params)(...)`.
+        """Place the words of a `Transcript` on its audio: each segment divides into words with spans on the
+        model's grid.
 
-        Place the words of a `Transcript` on its audio: each segment divides into words with spans on the model's grid.
+        Limits:
+            - Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and
+              `signal.resample`.
+            - The transcript must match what was said; words that were not spoken are placed anyway.
+            - Each segment is placed within its own span, so a wrong segment span gives wrong word times.
+            - With no `language` the transcript's is used, and English, which the run says, when it names
+              none. A transcript with words whose language is `und` is refused until `language` is given,
+              and one with words in a language the backend does not take always is.
+            - A transcript without words (no segment or, for `qwen-aligner` and `mms`, only segments without
+              a word) gives an empty transcript, whatever its language, and a note that says so.
+            - `qwen-aligner` can give words times that are out of order. Those are changed to fit the words
+              around them and can be wrong: in meetings at a table microphone 4 % of the words had such a
+              time, and 15 % of these were wholly outside it by more than 0.3 seconds. A note of the run,
+              `changed_times`, counts them and says where they are. Another 14 % of the words were left with
+              no length and so have no time (0.2 % in read English).
+            - `qwen-aligner` gave no time to 34 % of the words of those meetings, and to 2 % of read
+              English: those of no length, some words beside them, and those across the edge of their
+              segment.
+            - `pasketti-phonetic` listens inside segments: with no segment at all it hears nothing, even
+              when there is speech.
+            - Words of `mms` start late and end early. In read English the start is 60 ms late at the median
+              and more than 180 ms in 1 % of words; the end is 40 ms early, and more than 210 ms in 1 %.
+              Before a pause of half a second or more the end is 90 ms early at the median, more than 180 ms
+              in 5 % and 220 ms in 1 %. Leave padding when you cut words out; for redaction, see the limits
+              of `audio.redact`.
+            - In meetings, 18 % of the words of `mms` end more than 0.2 seconds from the reference with a
+              headset and 19 % with a table microphone; in version 5 it was 5 and 11 %. The reference partly
+              explains this: it has no gap between words shorter than 0.4 seconds.
+            - Pauses from `mms` are 0.18 seconds too long at the median in read English, 1.0 to 1.3 times
+              their length for pauses of half a second or more. Shorter gaps can thus count as pauses: at
+              0.2 seconds, the default of `pause_s` in `text.turns` and `silent_pause_s` in
+              `text.disfluencies`, twice as many as there are. Raise these limits, or measure pauses from
+              the sound.
+            - A word that is not in the sound gets a time all the same. A `confidence` near 0 marks words
+              that may not have been said or are in the wrong place; no limit is set, as none was found that
+              holds for all recordings.
+            - With several people speaking at once into a distant microphone, about one word in six of `mms`
+              starts more than 0.2 seconds off. Speech that the transcript leaves out also moves the words
+              around it.
+            - In very quiet recordings the word times of `mms` still depend a little on the level.
+            - `pasketti-phonetic` returns the phones it hears, not the given text: a search for names does
+              not find them there, so `speech_pii` refuses it.
+
+        Args:
+            audio: The recording in which the words are spoken, one channel.
+            transcript: The words to place, on the clock of the audio. Times of its segments, when it has
+                them, say where to look.
+
+        Outputs:
+            transcript: The same words, each placed where it is spoken in the audio.
+
+        `senselab.describe("audio.align")` has every setting, with its default and range.
+
+        Run `audio.Align` on the inputs: exactly `audio.Align(model, **params)(...)`.
         """
         return _audio_Align(
             model,
@@ -337,7 +437,12 @@ class audio:
         )(audio, transcript)
 
     class Diarize(ConfiguredTask):
-        """The configured, immutable task audio.diarize v2 (transform): audio -> turns."""
+        """Find who speaks when in mono speech: speaker turns as `Intervals`, labeled by speaker, ordered by
+        start.
+
+        The configured, immutable task audio.diarize v2 (transform): audio -> turns.
+        `help(senselab.audio.diarize)` says what it takes and gives and where it fails.
+        """
 
         name = "audio.diarize"
 
@@ -424,9 +529,29 @@ class audio:
         max_speakers: int | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `audio.Diarize` on the inputs: exactly `audio.Diarize(model, **params)(...)`.
+        """Find who speaks when in mono speech: speaker turns as `Intervals`, labeled by speaker, ordered by
+        start.
 
-        Find who speaks when in mono speech: speaker turns as `Intervals`, labeled by speaker, ordered by start.
+        Limits:
+            - Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and
+              `signal.resample`.
+            - Short turns, back-channels (mm-hm) and overlapping speech are often missed or merged.
+            - Similar voices can be merged into one speaker; one voice can be split in noisy or long
+              recordings.
+            - Giving the number of speakers, when you know it, usually helps.
+            - By default one speaker per instant; `backend_params={"pyannote": {"exclusive": False}}` keeps
+              overlaps.
+
+        Args:
+            audio: The speech of one or more people, one channel.
+
+        Outputs:
+            turns: Who speaks when: one interval per speaker turn, labeled by an anonymous speaker label.
+                Labels are consistent within a recording, not across recordings.
+
+        `senselab.describe("audio.diarize")` has every setting, with its default and range.
+
+        Run `audio.Diarize` on the inputs: exactly `audio.Diarize(model, **params)(...)`.
         """
         return _audio_Diarize(
             model,
@@ -437,7 +562,11 @@ class audio:
         )(audio)
 
     class Embeddings(ConfiguredTask):
-        """The configured, immutable task audio.embeddings v2 (transform): audio -> embedding, layer_embeddings."""
+        """Embed mono speech in the space of the model that produced it.
+
+        The configured, immutable task audio.embeddings v2 (transform): audio -> embedding, layer_embeddings.
+        `help(senselab.audio.embeddings)` says what it takes and gives and where it fails.
+        """
 
         name = "audio.embeddings"
 
@@ -519,9 +648,29 @@ class audio:
         pool: Literal["mean", "none"] = "mean",
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `audio.Embeddings` on the inputs: exactly `audio.Embeddings(model, **params)(...)`.
+        """Embed mono speech in the space of the model that produced it.
 
-        Embed mono speech in the space of the model that produced it.
+        Limits:
+            - Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and
+              `signal.resample`.
+            - A vector describes the model's view of the recording, not a named acoustic property.
+            - Vectors from different models, or different layers, cannot be compared.
+            - Short recordings (under a few seconds) give unstable speaker vectors.
+            - The default model's vectors are made to tell people apart, so they are identifying data.
+              Whether another model's vectors identify a person is not known: treat them the same way.
+
+        Args:
+            audio: The speech to embed, one channel, best of one speaker.
+
+        Outputs:
+            embedding: A vector that places the recording in the model's space: recordings that sound alike
+                are close.
+            layer_embeddings: The model's hidden layers, frame by frame, for analyses that need more than
+                one vector.
+
+        `senselab.describe("audio.embeddings")` has every setting, with its default and range.
+
+        Run `audio.Embeddings` on the inputs: exactly `audio.Embeddings(model, **params)(...)`.
         """
         return _audio_Embeddings(
             model,
@@ -531,7 +680,11 @@ class audio:
         )(audio)
 
     class Classify(ConfiguredTask):
-        """The configured, immutable task audio.classify v1 (transform): audio -> scores."""
+        """Score mono speech against a model's labels: one `Intervals` row per window, a column per label.
+
+        The configured, immutable task audio.classify v1 (transform): audio -> scores.
+        `help(senselab.audio.classify)` says what it takes and gives and where it fails.
+        """
 
         name = "audio.classify"
 
@@ -613,9 +766,29 @@ class audio:
         hop_length_s: float | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `audio.Classify` on the inputs: exactly `audio.Classify(model, **params)(...)`.
+        """Score mono speech against a model's labels: one `Intervals` row per window, a column per label.
 
-        Score mono speech against a model's labels: one `Intervals` row per window, a column per label.
+        Limits:
+            - Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and
+              `signal.resample`.
+            - Emotion models are trained on acted speech in a few categories; their scores are not validated
+              as measures of a person's mood or of any clinical state.
+            - Scores are model outputs, not calibrated probabilities across models.
+            - The AudioSet model takes at most about 10 s per window.
+
+        Args:
+            audio: The recording to score, one channel.
+
+        Outputs:
+            scores: A score per label of the model, window by window: sound events for AudioSet models,
+                emotion categories for the emotion model. With the default `transformers` activation
+                (softmax) the scores of a window are shares that sum to 1 across labels, so a small score
+                can still rank high; `function_to_apply` selects `sigmoid` (each label from 0 to 1 on its
+                own) or `none` (raw logits).
+
+        `senselab.describe("audio.classify")` has every setting, with its default and range.
+
+        Run `audio.Classify` on the inputs: exactly `audio.Classify(model, **params)(...)`.
         """
         return _audio_Classify(
             model,
@@ -625,7 +798,11 @@ class audio:
         )(audio)
 
     class SpeakerEnrollment(ConfiguredTask):
-        """The configured, immutable task audio.speaker_enrollment v1 (transform): embeddings -> embedding."""
+        """Pool the embeddings of one speaker's recordings into one enrollment `Embedding` in their space.
+
+        The configured, immutable task audio.speaker_enrollment v1 (transform): embeddings -> embedding.
+        `help(senselab.audio.speaker_enrollment)` says what it takes and gives and where it fails.
+        """
 
         name = "audio.speaker_enrollment"
 
@@ -712,9 +889,24 @@ class audio:
         reject_contamination: bool = False,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `audio.SpeakerEnrollment` on the inputs: exactly `audio.SpeakerEnrollment(model, **params)(...)`.
+        """Pool the embeddings of one speaker's recordings into one enrollment `Embedding` in their space.
 
-        Pool the embeddings of one speaker's recordings into one enrollment `Embedding` in their space.
+        Limits:
+            - Needs at least two recordings of the speaker.
+            - Recordings of another speaker pull the reference towards them; `reject_contamination` keeps
+              the largest group.
+            - A vector made from a speaker model's embeddings can identify the person, so treat it as
+              identifying data.
+
+        Args:
+            embeddings: Embeddings of recordings of one speaker, all of one model.
+
+        Outputs:
+            embedding: One reference vector for a speaker, pooled from their recordings.
+
+        `senselab.describe("audio.speaker_enrollment")` has every setting, with its default and range.
+
+        Run `audio.SpeakerEnrollment` on the inputs: exactly `audio.SpeakerEnrollment(model, **params)(...)`.
         """
         return _audio_SpeakerEnrollment(
             model,
@@ -725,7 +917,12 @@ class audio:
         )(embeddings)
 
     class SpeakerSimilarity(ConfiguredTask):
-        """The configured, immutable task audio.speaker_similarity v1 (transform): left, right -> similarity."""
+        """Score how alike two embeddings of one space are: an `Annotation` labeled `cosine`, scored by their
+        cosine.
+
+        The configured, immutable task audio.speaker_similarity v1 (transform): left, right -> similarity.
+        `help(senselab.audio.speaker_similarity)` says what it takes and gives and where it fails.
+        """
 
         name = "audio.speaker_similarity"
 
@@ -799,9 +996,25 @@ class audio:
         model: ModelRef | str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `audio.SpeakerSimilarity` on the inputs: exactly `audio.SpeakerSimilarity(model, **params)(...)`.
+        """Score how alike two embeddings of one space are: an `Annotation` labeled `cosine`, scored by their
+        cosine.
 
-        Score how alike two embeddings of one space are: an `Annotation` labeled `cosine`, scored by their cosine.
+        Limits:
+            - The score is not a decision; what counts as the same speaker depends on the model and the
+              data.
+            - A score identifies nobody by itself, but a table of scores can still link the recordings of
+              one person.
+
+        Args:
+            left: The embedding of one voice.
+            right: The embedding of the voice to compare it with, of the same model.
+
+        Outputs:
+            similarity: How alike two voice embeddings are.
+
+        `senselab.describe("audio.speaker_similarity")` has every setting, with its default and range.
+
+        Run `audio.SpeakerSimilarity` on the inputs: exactly `audio.SpeakerSimilarity(model, **params)(...)`.
         """
         return _audio_SpeakerSimilarity(
             model,
@@ -809,7 +1022,11 @@ class audio:
         )(left, right)
 
     class EmbeddingMean(ConfiguredTask):
-        """The configured, immutable task audio.embedding_mean v1 (transform): embeddings -> mean."""
+        """Average embeddings of one space, as given and not normalized: the `mean`, at least two of them.
+
+        The configured, immutable task audio.embedding_mean v1 (transform): embeddings -> mean.
+        `help(senselab.audio.embedding_mean)` says what it takes and gives and where it fails.
+        """
 
         name = "audio.embedding_mean"
 
@@ -878,9 +1095,22 @@ class audio:
         model: ModelRef | str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `audio.EmbeddingMean` on the inputs: exactly `audio.EmbeddingMean(model, **params)(...)`.
+        """Average embeddings of one space, as given and not normalized: the `mean`, at least two of them.
 
-        Average embeddings of one space, as given and not normalized: the `mean`, at least two of them.
+        Limits:
+            - Needs at least two embeddings from one model.
+            - A vector made from a speaker model's embeddings can identify the person, so treat it as
+              identifying data.
+
+        Args:
+            embeddings: The embeddings to average, at least two, all of one model.
+
+        Outputs:
+            mean: The mean of a set of embeddings.
+
+        `senselab.describe("audio.embedding_mean")` has every setting, with its default and range.
+
+        Run `audio.EmbeddingMean` on the inputs: exactly `audio.EmbeddingMean(model, **params)(...)`.
         """
         return _audio_EmbeddingMean(
             model,
@@ -888,7 +1118,11 @@ class audio:
         )(embeddings)
 
     class EmbeddingCentre(ConfiguredTask):
-        """The configured, immutable task audio.embedding_centre v1 (transform): embedding, centre -> centred."""
+        """Subtract a `centre` of an embedding's space from it: the `centred` embedding, in a space of its own.
+
+        The configured, immutable task audio.embedding_centre v1 (transform): embedding, centre -> centred.
+        `help(senselab.audio.embedding_centre)` says what it takes and gives and where it fails.
+        """
 
         name = "audio.embedding_centre"
 
@@ -962,9 +1196,25 @@ class audio:
         model: ModelRef | str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `audio.EmbeddingCentre` on the inputs: exactly `audio.EmbeddingCentre(model, **params)(...)`.
+        """Subtract a `centre` of an embedding's space from it: the `centred` embedding, in a space of its own.
 
-        Subtract a `centre` of an embedding's space from it: the `centred` embedding, in a space of its own.
+        Limits:
+            - The center must come from the same model as the embedding.
+            - A centered vector can be compared only with vectors centered on the same center, not with
+              vectors that were not centered.
+            - A vector made from a speaker model's embeddings can identify the person, so treat it as
+              identifying data.
+
+        Args:
+            embedding: The embedding to center.
+            centre: The embedding to subtract, of the same model, such as the mean of many speakers.
+
+        Outputs:
+            centred: The embedding with the center subtracted.
+
+        `senselab.describe("audio.embedding_centre")` has every setting, with its default and range.
+
+        Run `audio.EmbeddingCentre` on the inputs: exactly `audio.EmbeddingCentre(model, **params)(...)`.
         """
         return _audio_EmbeddingCentre(
             model,
@@ -972,7 +1222,11 @@ class audio:
         )(embedding, centre)
 
     class Enhance(ConfiguredTask):
-        """The configured, immutable task audio.enhance v1 (transform): audio -> enhanced."""
+        """Suppress the noise in mono speech: the `enhanced` `Audio` has the input's rate, length and clock.
+
+        The configured, immutable task audio.enhance v1 (transform): audio -> enhanced.
+        `help(senselab.audio.enhance)` says what it takes and gives and where it fails.
+        """
 
         name = "audio.enhance"
 
@@ -1041,9 +1295,24 @@ class audio:
         model: ModelRef | str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `audio.Enhance` on the inputs: exactly `audio.Enhance(model, **params)(...)`.
+        """Suppress the noise in mono speech: the `enhanced` `Audio` has the input's rate, length and clock.
 
-        Suppress the noise in mono speech: the `enhanced` `Audio` has the input's rate, length and clock.
+        Limits:
+            - Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and
+              `signal.resample`.
+            - Enhancement changes the voice signal itself; do not measure voice quality (jitter, shimmer,
+              HNR) on enhanced audio.
+            - It can remove quiet speech or a second talker along with the noise.
+
+        Args:
+            audio: The noisy speech, one channel.
+
+        Outputs:
+            enhanced: The recording with background noise suppressed.
+
+        `senselab.describe("audio.enhance")` has every setting, with its default and range.
+
+        Run `audio.Enhance` on the inputs: exactly `audio.Enhance(model, **params)(...)`.
         """
         return _audio_Enhance(
             model,
@@ -1051,7 +1320,11 @@ class audio:
         )(audio)
 
     class SceneQuality(ConfiguredTask):
-        """The configured, immutable task audio.scene_quality v1 (transform): audio -> frames."""
+        """Estimate the speech activity, signal-to-noise ratio and room clarity of mono audio, frame by frame.
+
+        The configured, immutable task audio.scene_quality v1 (transform): audio -> frames.
+        `help(senselab.audio.scene_quality)` says what it takes and gives and where it fails.
+        """
 
         name = "audio.scene_quality"
 
@@ -1120,9 +1393,25 @@ class audio:
         model: ModelRef | str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `audio.SceneQuality` on the inputs: exactly `audio.SceneQuality(model, **params)(...)`.
+        """Estimate the speech activity, signal-to-noise ratio and room clarity of mono audio, frame by frame.
 
-        Estimate the speech activity, signal-to-noise ratio and room clarity of mono audio, frame by frame.
+        Limits:
+            - Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and
+              `signal.resample`.
+            - Estimates from a model trained on simulated rooms and noise, not measurements with a
+              calibrated microphone.
+            - SNR and C50 are least reliable where no speech is present.
+
+        Args:
+            audio: The recording to judge, one channel.
+
+        Outputs:
+            frames: Frame by frame: the probability that speech is present, the signal-to-noise ratio and
+                the room's clarity (C50, how much reverberation blurs speech).
+
+        `senselab.describe("audio.scene_quality")` has every setting, with its default and range.
+
+        Run `audio.SceneQuality` on the inputs: exactly `audio.SceneQuality(model, **params)(...)`.
         """
         return _audio_SceneQuality(
             model,
@@ -1130,7 +1419,12 @@ class audio:
         )(audio)
 
     class VoiceFeatures(ConfiguredTask):
-        """The configured, immutable task audio.voice_features v1 (transform): audio -> features, tracks."""
+        """Voice features of mono speech: `features` is one `Intervals` row, the recording, with a named column
+        of each.
+
+        The configured, immutable task audio.voice_features v1 (transform): audio -> features, tracks.
+        `help(senselab.audio.voice_features)` says what it takes and gives and where it fails.
+        """
 
         name = "audio.voice_features"
 
@@ -1227,9 +1521,29 @@ class audio:
         hop_length_s: float | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `audio.VoiceFeatures` on the inputs: exactly `audio.VoiceFeatures(model, **params)(...)`.
+        """Voice features of mono speech: `features` is one `Intervals` row, the recording, with a named column
+        of each.
 
-        Voice features of mono speech: `features` is one `Intervals` row, the recording, with a named column of each.
+        Limits:
+            - Jitter, shimmer and HNR assume a sustained, periodic voice; in connected speech, and in rough
+              or breathy disordered voice, they are less reliable and should be read with the recording.
+            - Measure on the raw recording, not on enhanced audio, and at a consistent microphone distance.
+            - `praat` takes mono 16 kHz audio and `opensmile` mono audio; convert other recordings first
+              with `signal.channels` and `signal.resample`.
+
+        Args:
+            audio: The speech to measure, one channel, best of one speaker.
+
+        Outputs:
+            features: Acoustic voice measures over the whole recording: pitch (f0), intensity, jitter,
+                shimmer, harmonics-to-noise ratio, formants, spectral shape; with openSMILE, the 88 eGeMAPS
+                measures, including voiced and unvoiced segment rates and lengths.
+            tracks: Frame by frame, only pitch (f0), its strength, HNR and formant frequencies and
+                bandwidths; the other measures have no track.
+
+        `senselab.describe("audio.voice_features")` has every setting, with its default and range.
+
+        Run `audio.VoiceFeatures` on the inputs: exactly `audio.VoiceFeatures(model, **params)(...)`.
         """
         return _audio_VoiceFeatures(
             model,
@@ -1242,7 +1556,12 @@ class audio:
         )(audio)
 
     class WordConsensus(ConfiguredTask):
-        """The configured, immutable task audio.word_consensus v1 (transform): transcripts -> transcript, agreement."""
+        """Make one transcript of several recognizers' `transcripts` of one recording, and say how far they
+        agree.
+
+        The configured, immutable task audio.word_consensus v1 (transform): transcripts -> transcript, agreement.
+        `help(senselab.audio.word_consensus)` says what it takes and gives and where it fails.
+        """
 
         name = "audio.word_consensus"
 
@@ -1319,9 +1638,46 @@ class audio:
         point_width_s: float = 0.0,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `audio.WordConsensus` on the inputs: exactly `audio.WordConsensus(model, **params)(...)`.
+        """Make one transcript of several recognizers' `transcripts` of one recording, and say how far they
+        agree.
 
-        Make one transcript of several recognizers' `transcripts` of one recording, and say how far they agree.
+        Limits:
+            - Agreement is not accuracy: recognizers trained on similar data make the same mistakes.
+            - A word that one recognizer made up is in `transcript` too, with a low `agreement`; no word is
+              left out for you, but one that is only a symbol, such as `&` or `♪`, leaves no reading.
+            - All transcripts must be of one recording, as made by `audio.speech_to_text` from the same
+              file. Recognizers that tidy speech lower the agreement on fillers and repetitions that were
+              said.
+            - Where people speak at once and the recognizers write one after the other, the times run
+              against the order of the words. They are then put in order, which can move a word by many
+              seconds though all agree on it: `moved_s` says how far. The recognizers' own times are in
+              `span`.
+            - What a recognizer writes in brackets, such as `[laughter]` or `<unk>`, is a word like any
+              other, since a name can stand there too.
+            - A number written `20` and `twenty`, or two spellings of a word, are different words.
+            - In scripts written without spaces each letter is a word, with the time of the recognizer's
+              word it is part of. So are the parts of a compound such as `ice-cream`. A compound in one
+              word, such as `cowshed`, does not agree with `cow shed`: one of these two words then stands
+              alone, with a low `agreement`.
+            - An hour of speech from three recognizers, 10,000 words each, takes about 25 seconds; time
+              grows with the square of the length. Cut longer recordings into parts first.
+
+        Args:
+            transcripts: The transcripts of one recording by several recognizers.
+
+        Outputs:
+            transcript: One transcript of the recording, with every word that any recognizer read. Where
+                they read different words at one place it has the one that most read, and of equally many
+                that of the transcript you list first.
+            agreement: Per word of `transcript`: the share of the recognizers that read it (`agreement`),
+                how many read any word at that place (`read_by`) and how many of them timed it (`timed_by`),
+                and how far their starts and ends lie apart, and how far the word was moved from their
+                median to keep the words in order (`moved_s`). Then per word and recognizer what it read
+                there: `text`, `span`, `confidence`, and whether it is the word of `transcript` (`agrees`).
+
+        `senselab.describe("audio.word_consensus")` has every setting, with its default and range.
+
+        Run `audio.WordConsensus` on the inputs: exactly `audio.WordConsensus(model, **params)(...)`.
         """
         return _audio_WordConsensus(
             model,
@@ -1330,7 +1686,11 @@ class audio:
         )(transcripts)
 
     class Redact(ConfiguredTask):
-        """The configured, immutable task audio.redact v3 (transform): audio, spans, transcript -> audio, masked."""
+        """Mask the audio where the words that `spans` touch are spoken, and return where.
+
+        The configured, immutable task audio.redact v3 (transform): audio, spans, transcript -> audio, masked.
+        `help(senselab.audio.redact)` says what it takes and gives and where it fails.
+        """
 
         name = "audio.redact"
 
@@ -1432,9 +1792,49 @@ class audio:
         expand_to_neighbors: bool = False,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `audio.Redact` on the inputs: exactly `audio.Redact(model, **params)(...)`.
+        """Mask the audio where the words that `spans` touch are spoken, and return where.
 
-        Mask the audio where the words that `spans` touch are spoken, and return where.
+        Limits:
+            - It removes only what the spans name, at the precision of the transcript's word times; align
+              the transcript first for word-precise masks.
+            - The times of an aligned word can miss its first and last sounds, which then stay audible
+              unless `pad_s` covers them. With `mms`, 0.3 covers 99.7 % of words of read English to within 5
+              ms, but only 85 to 86 % in meetings, and 79 to 85 % when people talk at once. With
+              `qwen-aligner`, the words of all speakers of meetings in one transcript, and a table
+              microphone, 0.3 left 10.5 % of words audible in part and 1.6 % wholly outside the mask; with
+              `expand_to_neighbors` it was 2.4 and 0.7 %.
+            - With `expand_to_neighbors`, a mask runs from the end of the word before to the start of the
+              word after, in time and whoever speaks, widened by `pad_s`. The first and the last word are
+              masked to the start and the end of the recording. It leaves less of a name audible than
+              `pad_s` alone, but it is no guarantee. With word times of `mms` and `pad_s` at 0.3, more than
+              5 ms of a word stayed outside the mask for none of 9,467 words of read English. In meetings it
+              was 0.6 % of words at a headset and 2.1 % at a table microphone, and when people talked at
+              once 0.7 and 9.2 %.
+            - Where the time of the word or of one near it is wrong, a whole word can stay audible: at the
+              table microphone, when people talked at once, 82 of 2,252 words were wholly outside the mask,
+              the longest of 3.5 s. Listen to the result before you share it. With `mms` and the words of
+              all speakers in one transcript, 8.8 % of words were audible in part there, and 3.0 % were
+              wholly outside the mask.
+            - For more safety, let the span take in the words before and after too, with
+              `expand_to_neighbors` on. In the same meetings this left 0 and 0.4 %, and when people talked
+              at once 0.1 and 3.6 %; it hides those words too.
+            - It also masks the silence beside a word, however long, and speech there that has no word
+              times. A transcript without word times is masked whole, so align it first.
+            - The voice itself still identifies the speaker.
+
+        Args:
+            audio: The recording to mask.
+            spans: The parts of the text to mask, as `text.pii_spans` gives them: positions in the
+                transcript's text, its segments joined by one space.
+            transcript: The transcript of the recording, with the times of its words or segments.
+
+        Outputs:
+            audio: The recording with the identifying words silenced or replaced by a tone.
+            masked: Where the audio was masked, labeled by the category of what was removed.
+
+        `senselab.describe("audio.redact")` has every setting, with its default and range.
+
+        Run `audio.Redact` on the inputs: exactly `audio.Redact(model, **params)(...)`.
         """
         return _audio_Redact(
             model,
@@ -1446,7 +1846,12 @@ class audio:
         )(audio, spans, transcript)
 
     class Backchannels(ConfiguredTask):
-        """The configured, immutable task audio.backchannels v1 (transform): ipus, turns -> backchannels."""
+        """Pick the interpausal units of at most `max_s` whose midpoint is in a turn of another speaker,
+        ordered by start.
+
+        The configured, immutable task audio.backchannels v1 (transform): ipus, turns -> backchannels.
+        `help(senselab.audio.backchannels)` says what it takes and gives and where it fails.
+        """
 
         name = "audio.backchannels"
 
@@ -1528,9 +1933,24 @@ class audio:
         max_s: float = 1.0,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `audio.Backchannels` on the inputs: exactly `audio.Backchannels(model, **params)(...)`.
+        """Pick the interpausal units of at most `max_s` whose midpoint is in a turn of another speaker,
+        ordered by start.
 
-        Pick the interpausal units of at most `max_s` whose midpoint is in a turn of another speaker, ordered by start.
+        Limits:
+            - A rule on timing alone: it reads no words, and the longest length taken (`max_s`) was not
+              fitted to labeled dialogue.
+
+        Args:
+            ipus: Stretches of one speaker's speech between pauses, labeled by speaker.
+            turns: The speaker turns, labeled by speaker.
+
+        Outputs:
+            backchannels: Short stretches of one speaker's speech whose midpoint lies inside another
+                speaker's turn.
+
+        `senselab.describe("audio.backchannels")` has every setting, with its default and range.
+
+        Run `audio.Backchannels` on the inputs: exactly `audio.Backchannels(model, **params)(...)`.
         """
         return _audio_Backchannels(
             model,
@@ -1539,7 +1959,12 @@ class audio:
         )(ipus, turns)
 
     class TurnTaking(ConfiguredTask):
-        """The configured, immutable task audio.turn_taking v1 (transform): audio -> frames."""
+        """Project who holds the floor next from two speakers' audio, one speaker per channel, named by its
+        channel.
+
+        The configured, immutable task audio.turn_taking v1 (transform): audio -> frames.
+        `help(senselab.audio.turn_taking)` says what it takes and gives and where it fails.
+        """
 
         name = "audio.turn_taking"
 
@@ -1616,9 +2041,28 @@ class audio:
         backchannel: bool = True,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `audio.TurnTaking` on the inputs: exactly `audio.TurnTaking(model, **params)(...)`.
+        """Project who holds the floor next from two speakers' audio, one speaker per channel, named by its
+        channel.
 
-        Project who holds the floor next from two speakers' audio, one speaker per channel, named by its channel.
+        Limits:
+            - The models were trained on English conversations; audio in another language is projected all
+              the same. The result records that English was assumed.
+            - Needs two channels at 16 kHz, one speaker on each; `signal.resample` changes the rate.
+            - The whole recording is read into memory, so memory grows with its length.
+            - For now no faster on a GPU than on 8 CPU cores
+              ([#874](https://github.com/sensein/senselab/issues/874)).
+
+        Args:
+            audio: A conversation of two people, each on a channel of their own.
+
+        Outputs:
+            frames: For each of two speakers, who is projected to hold the floor 0 to 0.6 s and 0.6 to 2 s
+                ahead (`p_now`, `p_future`), whether they are speaking (`vad`) and whether they give a
+                backchannel now (`p_bc`).
+
+        `senselab.describe("audio.turn_taking")` has every setting, with its default and range.
+
+        Run `audio.TurnTaking` on the inputs: exactly `audio.TurnTaking(model, **params)(...)`.
         """
         return _audio_TurnTaking(
             model,
@@ -1627,7 +2071,12 @@ class audio:
         )(audio)
 
     class TurnTakingEvents(ConfiguredTask):
-        """The configured, immutable task audio.turn_taking_events v1 (transform): frames, turns, ipus, backchannels -> shifts, pauses, opportunities, backchannels, speakers, dyad."""
+        """Read the frames of `audio.turn_taking` where a dyad's turns, interpausal units and backchannels say
+        to.
+
+        The configured, immutable task audio.turn_taking_events v1 (transform): frames, turns, ipus, backchannels -> shifts, pauses, opportunities, backchannels, speakers, dyad.
+        `help(senselab.audio.turn_taking_events)` says what it takes and gives and where it fails.
+        """
 
         name = "audio.turn_taking_events"
 
@@ -1759,9 +2208,32 @@ class audio:
         response_late_s: float = 1.0,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `audio.TurnTakingEvents` on the inputs: exactly `audio.TurnTakingEvents(model, **params)(...)`.
+        """Read the frames of `audio.turn_taking` where a dyad's turns, interpausal units and backchannels say
+        to.
 
-        Read the frames of `audio.turn_taking` where a dyad's turns, interpausal units and backchannels say to.
+        Limits:
+            - Reads the frames of `audio.turn_taking`, with the limits of its models: trained on English
+              conversations, and two speakers.
+            - The thresholds and windows in the params are not fitted to labeled dialogue.
+
+        Args:
+            frames: The frames of `audio.turn_taking`.
+            turns: The speaker turns, labeled as the frames' columns name the speakers.
+            ipus: Stretches of one speaker's speech between pauses, labeled the same way.
+            backchannels: The backchannels, labeled the same way, as `audio.backchannels` gives them.
+
+        Outputs:
+            shifts: Each change of speaker: the gap, and whether the projection foresaw who takes the floor.
+            pauses: Each mutual silence: whether the floor changed and whether the projection called it.
+            opportunities: The moments a listener is projected to give a backchannel, and whether one
+                answered; absent when the frames were made with `backchannel=False`.
+            backchannels: Each given backchannel with the projected probability at its onset.
+            speakers: Each speaker's counts, means and rates of the above.
+            dyad: The counts and accuracies of the shifts and pauses for the two speakers together.
+
+        `senselab.describe("audio.turn_taking_events")` has every setting, with its default and range.
+
+        Run `audio.TurnTakingEvents` on the inputs: exactly `audio.TurnTakingEvents(model, **params)(...)`.
         """
         return _audio_TurnTakingEvents(
             model,
@@ -1782,7 +2254,12 @@ class labels:
     """The `labels.*` tasks."""
 
     class Membership(ConfiguredTask):
-        """The configured, immutable task labels.membership v1 (transform): scores -> labels."""
+        """Pick the labels with the largest scores in each window of `Intervals` scores: one row per kept
+        label.
+
+        The configured, immutable task labels.membership v1 (transform): scores -> labels.
+        `help(senselab.labels.membership)` says what it takes and gives and where it fails.
+        """
 
         name = "labels.membership"
 
@@ -1859,9 +2336,21 @@ class labels:
         top_k: int = 1,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `labels.Membership` on the inputs: exactly `labels.Membership(model, **params)(...)`.
+        """Pick the labels with the largest scores in each window of `Intervals` scores: one row per kept
+        label.
 
-        Pick the labels with the largest scores in each window of `Intervals` scores: one row per kept label.
+        Limits:
+            - Keeps the top `top_k` labels whatever their scores; filter low scores yourself.
+
+        Args:
+            scores: One row per window and one score column per label, as `audio.classify` gives them.
+
+        Outputs:
+            labels: The top labels of each window, from a classifier's scores.
+
+        `senselab.describe("labels.membership")` has every setting, with its default and range.
+
+        Run `labels.Membership` on the inputs: exactly `labels.Membership(model, **params)(...)`.
         """
         return _labels_Membership(
             model,
@@ -1870,7 +2359,11 @@ class labels:
         )(scores)
 
     class FloorTransfers(ConfiguredTask):
-        """The configured, immutable task labels.floor_transfers v1 (transform): turns -> transfers, by_speaker."""
+        """Measure the gap or overlap at every change of speaker between consecutive turns.
+
+        The configured, immutable task labels.floor_transfers v1 (transform): turns -> transfers, by_speaker.
+        `help(senselab.labels.floor_transfers)` says what it takes and gives and where it fails.
+        """
 
         name = "labels.floor_transfers"
 
@@ -1947,9 +2440,23 @@ class labels:
         no_gap_no_overlap_s: float = 0.05,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `labels.FloorTransfers` on the inputs: exactly `labels.FloorTransfers(model, **params)(...)`.
+        """Measure the gap or overlap at every change of speaker between consecutive turns.
 
-        Measure the gap or overlap at every change of speaker between consecutive turns.
+        Limits:
+            - Only as precise as the turn times it is given.
+            - Figures after questions need `ends_in_question`, which `text.dialogue_acts` writes.
+
+        Args:
+            turns: The speaker turns, labeled by speaker.
+
+        Outputs:
+            transfers: The gap or overlap at every change of speaker between consecutive turns.
+            by_speaker: How quickly each speaker takes the floor: mean and median offset and the share of
+                gaps and overlaps, overall and after questions.
+
+        `senselab.describe("labels.floor_transfers")` has every setting, with its default and range.
+
+        Run `labels.FloorTransfers` on the inputs: exactly `labels.FloorTransfers(model, **params)(...)`.
         """
         return _labels_FloorTransfers(
             model,
@@ -1958,7 +2465,11 @@ class labels:
         )(turns)
 
     class Overlaps(ConfiguredTask):
-        """The configured, immutable task labels.overlaps v1 (transform): spans -> overlaps, by_speaker."""
+        """Find and classify the overlaps between spans of different speakers, such as inter-pausal units.
+
+        The configured, immutable task labels.overlaps v1 (transform): spans -> overlaps, by_speaker.
+        `help(senselab.labels.overlaps)` says what it takes and gives and where it fails.
+        """
 
         name = "labels.overlaps"
 
@@ -2040,9 +2551,24 @@ class labels:
         yield_window_s: float = 2.0,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `labels.Overlaps` on the inputs: exactly `labels.Overlaps(model, **params)(...)`.
+        """Find and classify the overlaps between spans of different speakers, such as inter-pausal units.
 
-        Find and classify the overlaps between spans of different speakers, such as inter-pausal units.
+        Limits:
+            - Competitive or not is judged from timing alone, by the windows in the params.
+            - It sees only the overlaps the spans hold; a diarization that keeps one speaker at a time has
+              none.
+
+        Args:
+            spans: Stretches of speech, labeled by speaker, such as those between pauses.
+
+        Outputs:
+            overlaps: Where two speakers' spans overlap, whether the overlap is competitive and who keeps
+                speaking.
+            by_speaker: Each speaker's overlaps, those they made and received, and how many took the floor.
+
+        `senselab.describe("labels.overlaps")` has every setting, with its default and range.
+
+        Run `labels.Overlaps` on the inputs: exactly `labels.Overlaps(model, **params)(...)`.
         """
         return _labels_Overlaps(
             model,
@@ -2052,7 +2578,11 @@ class labels:
         )(spans)
 
     class Entrainment(ConfiguredTask):
-        """The configured, immutable task labels.entrainment v1 (transform): turns -> entrainment."""
+        """Compare each turn's measurements with those of the turn by another speaker just before it.
+
+        The configured, immutable task labels.entrainment v1 (transform): turns -> entrainment.
+        `help(senselab.labels.entrainment)` says what it takes and gives and where it fails.
+        """
 
         name = "labels.entrainment"
 
@@ -2139,9 +2669,25 @@ class labels:
         seed: int = 0,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `labels.Entrainment` on the inputs: exactly `labels.Entrainment(model, **params)(...)`.
+        """Compare each turn's measurements with those of the turn by another speaker just before it.
 
-        Compare each turn's measurements with those of the turn by another speaker just before it.
+        Limits:
+            - A turn without a value is passed over, and its neighbors are paired as if they followed each
+              other.
+            - With few turns a statistic is missing.
+
+        Args:
+            turns: The speaker turns, labeled by speaker, with a value column per measurement, such as the
+                mean pitch.
+
+        Outputs:
+            entrainment: Whether a speaker's measurements, such as mean pitch per turn, move toward and with
+                those of the turn they answer: proximity, convergence and synchrony, each with a surrogate
+                mean and a p-value.
+
+        `senselab.describe("labels.entrainment")` has every setting, with its default and range.
+
+        Run `labels.Entrainment` on the inputs: exactly `labels.Entrainment(model, **params)(...)`.
         """
         return _labels_Entrainment(
             model,
@@ -2152,7 +2698,11 @@ class labels:
         )(turns)
 
     class CheckRules(ConfiguredTask):
-        """The configured, immutable task labels.check_rules v2 (transform): measures -> answer, evidence."""
+        """Apply written rules to measures and answer yes or no, with the evidence for each rule.
+
+        The configured, immutable task labels.check_rules v2 (transform): measures -> answer, evidence.
+        `help(senselab.labels.check_rules)` says what it takes and gives and where it fails.
+        """
 
         name = "labels.check_rules"
 
@@ -2234,9 +2784,37 @@ class labels:
         rules: tuple[Rule, ...],
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `labels.CheckRules` on the inputs: exactly `labels.CheckRules(model, **params)(...)`.
+        """Apply written rules to measures and answer yes or no, with the evidence for each rule.
 
-        Apply written rules to measures and answer yes or no, with the evidence for each rule.
+        Limits:
+            - A `Metric`, such as `metrics.wer` gives, is not taken: write its value as one row of an
+              `Intervals`.
+            - A missing measure, an empty one, or a column in which nothing was measured has no value, and
+              `if_missing` says whether the rule fires. The exception is `count` over a measure that is
+              there, which reads 0.
+            - In a dB column a reading without power, as in digital silence, is left out of every statistic,
+              `min` too. `missing_count` says how many were, so a recording that is mostly silent is judged
+              on the rest.
+            - A rule in another unit than its column is refused. Two measures that share a column name and a
+              unit, given in another order than `names`, are not noticed.
+            - Readings are finite or missing: an `Intervals` holds no infinite value.
+            - A column that a measure does not carry is an error, also in a measure with no rows; so is a
+              rule on the spans of a measure without times, such as a single value.
+            - Comparisons are exact, with no tolerance.
+
+        Args:
+            measures: The measurements to judge, one set per entry of `names`, in that order.
+
+        Outputs:
+            answer: True when any rule fires, False when none does.
+            evidence: Which rules fired, and what each read. A row's label is the whole rule, such as `loud:
+                mean of frames.level > 0.5 [dB]`; `value` is what it read, `threshold` what that was
+                compared with, `fired` and `missing` are 1 or 0, and `missing_count` is how many readings
+                were left out.
+
+        `senselab.describe("labels.check_rules")` has every setting, with its default and range.
+
+        Run `labels.CheckRules` on the inputs: exactly `labels.CheckRules(model, **params)(...)`.
         """
         return _labels_CheckRules(
             model,
@@ -2250,7 +2828,11 @@ class metrics:
     """The `metrics.*` tasks."""
 
     class Wer(ConfiguredTask):
-        """The configured, immutable task metrics.wer v1 (transform): reference, hypothesis -> metric."""
+        """Score a hypothesis transcript against a reference: the word error rate, over the reference's words.
+
+        The configured, immutable task metrics.wer v1 (transform): reference, hypothesis -> metric.
+        `help(senselab.metrics.wer)` says what it takes and gives and where it fails.
+        """
 
         name = "metrics.wer"
 
@@ -2332,9 +2914,23 @@ class metrics:
         normalise: Literal["open_asr", "none"] = "open_asr",
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `metrics.Wer` on the inputs: exactly `metrics.Wer(model, **params)(...)`.
+        """Score a hypothesis transcript against a reference: the word error rate, over the reference's words.
 
-        Score a hypothesis transcript against a reference: the word error rate, over the reference's words.
+        Limits:
+            - The default normalizer is English: a reference in another language is refused, and one that
+              names no language is read as English, which the run says. Use `normalise="none"` for other
+              languages.
+
+        Args:
+            reference: The transcript taken as true.
+            hypothesis: The transcript to score.
+
+        Outputs:
+            metric: Word error rate: substituted, deleted and inserted words over the reference's words.
+
+        `senselab.describe("metrics.wer")` has every setting, with its default and range.
+
+        Run `metrics.Wer` on the inputs: exactly `metrics.Wer(model, **params)(...)`.
         """
         return _metrics_Wer(
             model,
@@ -2343,7 +2939,11 @@ class metrics:
         )(reference, hypothesis)
 
     class Der(ConfiguredTask):
-        """The configured, immutable task metrics.der v1 (transform): reference, hypothesis -> metric."""
+        """Score hypothesis speaker turns against reference turns: the diarization error rate.
+
+        The configured, immutable task metrics.der v1 (transform): reference, hypothesis -> metric.
+        `help(senselab.metrics.der)` says what it takes and gives and where it fails.
+        """
 
         name = "metrics.der"
 
@@ -2430,9 +3030,22 @@ class metrics:
         skip_overlap: bool = False,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `metrics.Der` on the inputs: exactly `metrics.Der(model, **params)(...)`.
+        """Score hypothesis speaker turns against reference turns: the diarization error rate.
 
-        Score hypothesis speaker turns against reference turns: the diarization error rate.
+        Limits:
+            - A forgiveness collar around boundaries changes the result; report the one used.
+
+        Args:
+            reference: The speaker turns taken as true, labeled by speaker.
+            hypothesis: The speaker turns to score, on the same clock. Its speaker names may differ.
+
+        Outputs:
+            metric: Diarization error rate: missed speech, false alarm and speaker confusion over the
+                reference's speech time.
+
+        `senselab.describe("metrics.der")` has every setting, with its default and range.
+
+        Run `metrics.Der` on the inputs: exactly `metrics.Der(model, **params)(...)`.
         """
         return _metrics_Der(
             model,
@@ -2442,7 +3055,11 @@ class metrics:
         )(reference, hypothesis)
 
     class Eer(ConfiguredTask):
-        """The configured, immutable task metrics.eer v1 (transform): trials -> metric."""
+        """Score speaker-verification trials: the equal error rate of the cosine similarity of each pair.
+
+        The configured, immutable task metrics.eer v1 (transform): trials -> metric.
+        `help(senselab.metrics.eer)` says what it takes and gives and where it fails.
+        """
 
         name = "metrics.eer"
 
@@ -2511,9 +3128,20 @@ class metrics:
         model: ModelRef | str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `metrics.Eer` on the inputs: exactly `metrics.Eer(model, **params)(...)`.
+        """Score speaker-verification trials: the equal error rate of the cosine similarity of each pair.
 
-        Score speaker-verification trials: the equal error rate of the cosine similarity of each pair.
+        Limits:
+            - Needs both same-speaker and different-speaker trials.
+
+        Args:
+            trials: Pairs of embeddings, each marked as the same speaker or not.
+
+        Outputs:
+            metric: Equal error rate of same-speaker and different-speaker trials scored by cosine.
+
+        `senselab.describe("metrics.eer")` has every setting, with its default and range.
+
+        Run `metrics.Eer` on the inputs: exactly `metrics.Eer(model, **params)(...)`.
         """
         return _metrics_Eer(
             model,
@@ -2521,7 +3149,11 @@ class metrics:
         )(trials)
 
     class SpanF1(ConfiguredTask):
-        """The configured, immutable task metrics.span_f1 v1 (transform): reference, hypothesis -> metric."""
+        """Score hypothesis text spans against reference spans: exact-match micro F1.
+
+        The configured, immutable task metrics.span_f1 v1 (transform): reference, hypothesis -> metric.
+        `help(senselab.metrics.span_f1)` says what it takes and gives and where it fails.
+        """
 
         name = "metrics.span_f1"
 
@@ -2595,9 +3227,21 @@ class metrics:
         model: ModelRef | str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `metrics.SpanF1` on the inputs: exactly `metrics.SpanF1(model, **params)(...)`.
+        """Score hypothesis text spans against reference spans: exact-match micro F1.
 
-        Score hypothesis text spans against reference spans: exact-match micro F1.
+        Limits:
+            - Only exact matches count; a span off by one character is a miss.
+
+        Args:
+            reference: The labeled text spans taken as true.
+            hypothesis: The labeled text spans to score, of the same text.
+
+        Outputs:
+            metric: Exact-match F1 of found text spans against reference spans.
+
+        `senselab.describe("metrics.span_f1")` has every setting, with its default and range.
+
+        Run `metrics.SpanF1` on the inputs: exactly `metrics.SpanF1(model, **params)(...)`.
         """
         return _metrics_SpanF1(
             model,
@@ -2605,7 +3249,11 @@ class metrics:
         )(reference, hypothesis)
 
     class IntervalDetection(ConfiguredTask):
-        """The configured, immutable task metrics.interval_detection v1 (transform): reference, hypothesis -> metric."""
+        """Score hypothesis intervals against reference intervals by temporal IoU.
+
+        The configured, immutable task metrics.interval_detection v1 (transform): reference, hypothesis -> metric.
+        `help(senselab.metrics.interval_detection)` says what it takes and gives and where it fails.
+        """
 
         name = "metrics.interval_detection"
 
@@ -2697,9 +3345,21 @@ class metrics:
         label: str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `metrics.IntervalDetection` on the inputs: exactly `metrics.IntervalDetection(model, **params)(...)`.
+        """Score hypothesis intervals against reference intervals by temporal IoU.
 
-        Score hypothesis intervals against reference intervals by temporal IoU.
+        Limits:
+            - Results depend on the overlap threshold; report it.
+
+        Args:
+            reference: The labeled intervals taken as true.
+            hypothesis: The labeled intervals to score.
+
+        Outputs:
+            metric: Detection of intervals against reference intervals by temporal overlap.
+
+        `senselab.describe("metrics.interval_detection")` has every setting, with its default and range.
+
+        Run `metrics.IntervalDetection` on the inputs: exactly `metrics.IntervalDetection(model, **params)(...)`.
         """
         return _metrics_IntervalDetection(
             model,
@@ -2710,7 +3370,11 @@ class metrics:
         )(reference, hypothesis)
 
     class EventDetection(ConfiguredTask):
-        """The configured, immutable task metrics.event_detection v1 (transform): reference, hypothesis -> metric."""
+        """Score hypothesis events against reference events by time, within a tolerance of frames.
+
+        The configured, immutable task metrics.event_detection v1 (transform): reference, hypothesis -> metric.
+        `help(senselab.metrics.event_detection)` says what it takes and gives and where it fails.
+        """
 
         name = "metrics.event_detection"
 
@@ -2802,9 +3466,21 @@ class metrics:
         label: str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `metrics.EventDetection` on the inputs: exactly `metrics.EventDetection(model, **params)(...)`.
+        """Score hypothesis events against reference events by time, within a tolerance of frames.
 
-        Score hypothesis events against reference events by time, within a tolerance of frames.
+        Limits:
+            - Results depend on the tolerance; report it.
+
+        Args:
+            reference: The labeled events taken as true.
+            hypothesis: The labeled events to score.
+
+        Outputs:
+            metric: Detection of point events against reference events within a time tolerance.
+
+        `senselab.describe("metrics.event_detection")` has every setting, with its default and range.
+
+        Run `metrics.EventDetection` on the inputs: exactly `metrics.EventDetection(model, **params)(...)`.
         """
         return _metrics_EventDetection(
             model,
@@ -2815,7 +3491,11 @@ class metrics:
         )(reference, hypothesis)
 
     class ResampleError(ConfiguredTask):
-        """The configured, immutable task metrics.resample_error v1 (transform): reference, hypothesis -> metric."""
+        """Score a resampled series against its reference: the relative RMS error.
+
+        The configured, immutable task metrics.resample_error v1 (transform): reference, hypothesis -> metric.
+        `help(senselab.metrics.resample_error)` says what it takes and gives and where it fails.
+        """
 
         name = "metrics.resample_error"
 
@@ -2889,9 +3569,21 @@ class metrics:
         model: ModelRef | str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `metrics.ResampleError` on the inputs: exactly `metrics.ResampleError(model, **params)(...)`.
+        """Score a resampled series against its reference: the relative RMS error.
 
-        Score a resampled series against its reference: the relative RMS error.
+        Limits:
+            - Both series must have the same rate and length.
+
+        Args:
+            reference: The series taken as exact.
+            hypothesis: The resampled series to score.
+
+        Outputs:
+            metric: Relative RMS error of a resampled series against its reference.
+
+        `senselab.describe("metrics.resample_error")` has every setting, with its default and range.
+
+        Run `metrics.ResampleError` on the inputs: exactly `metrics.ResampleError(model, **params)(...)`.
         """
         return _metrics_ResampleError(
             model,
@@ -2899,7 +3591,12 @@ class metrics:
         )(reference, hypothesis)
 
     class AsrAgreement(ConfiguredTask):
-        """The configured, immutable task metrics.asr_agreement v2 (transform): primary, secondary, spans -> recording, by_span."""
+        """Measure how far a `secondary` recognizer's transcript agrees with the `primary` one, without a
+        reference.
+
+        The configured, immutable task metrics.asr_agreement v2 (transform): primary, secondary, spans -> recording, by_span.
+        `help(senselab.metrics.asr_agreement)` says what it takes and gives and where it fails.
+        """
 
         name = "metrics.asr_agreement"
 
@@ -2996,9 +3693,34 @@ class metrics:
         low_confidence_threshold: float = UNSET,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `metrics.AsrAgreement` on the inputs: exactly `metrics.AsrAgreement(model, **params)(...)`.
+        """Measure how far a `secondary` recognizer's transcript agrees with the `primary` one, without a
+        reference.
 
-        Measure how far a `secondary` recognizer's transcript agrees with the `primary` one, without a reference.
+        Limits:
+            - Agreement is not accuracy: no column is an error rate of either transcript, and the predicted
+              error rate (`estimate`) is always absent.
+            - Measuring by span needs word times in both transcripts, and words are not split by speaker.
+            - The default hesitation words and low-confidence threshold come from senselab 1.x and are not
+              fitted or checked on any 2.x recognizer.
+
+        Args:
+            primary: The transcript whose words are counted.
+            secondary: The transcript of another recognizer of the same recording.
+            spans: The spans to measure one by one, such as speaker turns; read only when `resolution` is
+                `spans`.
+
+        Outputs:
+            recording: The word count of each transcript, the primary scored against the secondary
+                (`inter_system_wer`), the word edits over the longer count (`inter_system_disagreement`) and
+                the primary's word confidences, over the whole recording.
+            by_span: The word count of each transcript, the primary scored against the secondary
+                (`inter_system_wer`), the word edits over the longer count (`inter_system_disagreement`) and
+                the primary's word confidences, over the words of each span you give, such as a speaker
+                turn.
+
+        `senselab.describe("metrics.asr_agreement")` has every setting, with its default and range.
+
+        Run `metrics.AsrAgreement` on the inputs: exactly `metrics.AsrAgreement(model, **params)(...)`.
         """
         return _metrics_AsrAgreement(
             model,
@@ -3009,7 +3731,11 @@ class metrics:
         )(primary, secondary, spans)
 
     class ExpectedWords(ConfiguredTask):
-        """The configured, immutable task metrics.expected_words v1 (transform): said, expected -> words."""
+        """Compare a `said` transcript with an `expected` text, word by word.
+
+        The configured, immutable task metrics.expected_words v1 (transform): said, expected -> words.
+        `help(senselab.metrics.expected_words)` says what it takes and gives and where it fails.
+        """
 
         name = "metrics.expected_words"
 
@@ -3083,9 +3809,58 @@ class metrics:
         model: ModelRef | str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `metrics.ExpectedWords` on the inputs: exactly `metrics.ExpectedWords(model, **params)(...)`.
+        """Compare a `said` transcript with an `expected` text, word by word.
 
-        Compare a `said` transcript with an `expected` text, word by word.
+        Limits:
+            - The table compares the transcript, not the speech: a mistake of the recognizer looks like one
+              of the reader, and a recognizer that tidies speech hides repetitions.
+            - The words of all speakers count, an examiner's too, so give the transcript of one speaker.
+            - Only the words are compared. Their times decide nothing, so a pause does not change which word
+              counts.
+            - The words are matched with the fewest edits (words replaced, left out, or added), and of these
+              matches with the most words as expected. If the whole text was said in order, every word is
+              `as_expected`, each the first time it can be, and all else is `added`: of `I went, I went
+              home` for `I went home` the first `I went` counts. Of one word said several times in a row the
+              first counts. Of two words that changed places the one said first is `as_expected`, and the
+              other is both `left_out` and `added`.
+            - A text read twice therefore shows the first reading, and the second as `added`. If the second
+              reading has no mistake, a word that was wrong in the first is taken from the next place it is
+              said, and the words after it from there on; the wrong word is then `added`, not `replaced`.
+              With mistakes in both, the words shown can come from either. To judge each reading, cut the
+              recording between them.
+            - Of a text read in part the rest is `left_out`. Whether enough was read is your rule, from the
+              counts.
+            - Fillers such as `um`, words broken off, and what a recognizer writes in brackets are words
+              like any other: most are `added`, but one said where an expected word is missing stands as its
+              replacement. Of several words said at one place the first is shown as the replacement: of `the
+              um dog sat` for `the cat sat`, `cat` is `replaced` by `um`, with its time, and `dog` is
+              `added`.
+            - A number written `20` and `twenty`, or two spellings of a word, are different words, and so
+              are `cowshed` and `cow shed`, `dont` and `don't`, and `cafe` and `café`. Case and punctuation
+              do not count.
+            - Signs are ignored: `-5` and `5%` are the word `5`, so of `5 percent off`, said as `5% off`,
+              `percent` is `left_out`.
+            - In scripts written without spaces each letter is a word, with the time of the transcript's
+              word it is part of. So are the parts of a compound such as `ice-cream`.
+            - The rate from the counts can differ from that of `metrics.wer`, which always takes `cowshed`
+              and `cow shed` as equal. By default it also rewrites English numbers and spellings and leaves
+              out fillers; with `normalise="none"` it counts a difference in case or punctuation as an
+              error.
+            - An hour of speech, 9,000 words, takes about 5 seconds and 0.1 GB of memory; both grow with the
+              square of the length.
+
+        Args:
+            said: The transcript of what was said.
+            expected: The text that should have been said, such as a reading passage.
+
+        Outputs:
+            words: What was said of each expected word (`status`): it was said `as_expected`, `replaced` by
+                another word, or `left_out`. A said word that stands for no expected one is `added`.
+                `expected` and `said` are the two words, and `span` is when the word was said.
+
+        `senselab.describe("metrics.expected_words")` has every setting, with its default and range.
+
+        Run `metrics.ExpectedWords` on the inputs: exactly `metrics.ExpectedWords(model, **params)(...)`.
         """
         return _metrics_ExpectedWords(
             model,
@@ -3097,7 +3872,11 @@ class multimodal:
     """The `multimodal.*` tasks."""
 
     class Demux(ConfiguredTask):
-        """The configured, immutable task multimodal.demux v2 (transform): video -> audio."""
+        """The audio of a video, on the video's clock.
+
+        The configured, immutable task multimodal.demux v2 (transform): video -> audio.
+        `help(senselab.multimodal.demux)` says what it takes and gives and where it fails.
+        """
 
         name = "multimodal.demux"
 
@@ -3174,9 +3953,26 @@ class multimodal:
         stream: int | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `multimodal.Demux` on the inputs: exactly `multimodal.Demux(model, **params)(...)`.
+        """The audio of a video, on the video's clock.
 
-        The audio of a video, on the video's clock.
+        Limits:
+            - A video with no audio stream gives an `Absent` audio, marked with its cause.
+            - Of a clip only its own part of the sound is held in memory. PCM, FLAC and ALAC in MP4, MOV and
+              M4A are read from there, and PCM in AVI. AAC, Opus, MP3 and other sound, and all sound in MKV,
+              WebM and other files, is decoded from the start of the file, so a clip late in a long file
+              costs the decoding up to its end.
+            - For many clips of one long file, take the sound of the whole video once and cut it with
+              `signal.crop`.
+
+        Args:
+            video: The video whose sound to take.
+
+        Outputs:
+            audio: The soundtrack of a video.
+
+        `senselab.describe("multimodal.demux")` has every setting, with its default and range.
+
+        Run `multimodal.Demux` on the inputs: exactly `multimodal.Demux(model, **params)(...)`.
         """
         return _multimodal_Demux(
             model,
@@ -3189,7 +3985,11 @@ class signal:
     """The `signal.*` tasks."""
 
     class Resample(ConfiguredTask):
-        """The configured, immutable task signal.resample v5 (transform): series -> series."""
+        """Resample a regularly sampled series to `target_rate`, keeping its channels and gain.
+
+        The configured, immutable task signal.resample v5 (transform): series -> series.
+        `help(senselab.signal.resample)` says what it takes and gives and where it fails.
+        """
 
         name = "signal.resample"
 
@@ -3266,9 +4066,20 @@ class signal:
         target_rate: int,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Resample` on the inputs: exactly `signal.Resample(model, **params)(...)`.
+        """Resample a regularly sampled series to `target_rate`, keeping its channels and gain.
 
-        Resample a regularly sampled series to `target_rate`, keeping its channels and gain.
+        Limits:
+            - Downsampling removes everything above half the new rate.
+
+        Args:
+            series: The sound or other evenly sampled series to resample.
+
+        Outputs:
+            series: The series at a new sampling rate.
+
+        `senselab.describe("signal.resample")` has every setting, with its default and range.
+
+        Run `signal.Resample` on the inputs: exactly `signal.Resample(model, **params)(...)`.
         """
         return _signal_Resample(
             model,
@@ -3277,7 +4088,11 @@ class signal:
         )(series)
 
     class Channels(ConfiguredTask):
-        """The configured, immutable task signal.channels v2 (transform): series -> channels."""
+        """Apply a channel operation to a regularly sampled series, keeping its rate and class.
+
+        The configured, immutable task signal.channels v2 (transform): series -> channels.
+        `help(senselab.signal.channels)` says what it takes and gives and where it fails.
+        """
 
         name = "signal.channels"
 
@@ -3359,9 +4174,20 @@ class signal:
         channels: tuple[str, ...] = (),
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Channels` on the inputs: exactly `signal.Channels(model, **params)(...)`.
+        """Apply a channel operation to a regularly sampled series, keeping its rate and class.
 
-        Apply a channel operation to a regularly sampled series, keeping its rate and class.
+        Limits:
+            - Mixing two microphones can cancel or blur sound picked up at different delays.
+
+        Args:
+            series: The sound or other evenly sampled series whose channels to pick or combine.
+
+        Outputs:
+            channels: One channel mixed from several (mean or vector magnitude), or re-referenced channels.
+
+        `senselab.describe("signal.channels")` has every setting, with its default and range.
+
+        Run `signal.Channels` on the inputs: exactly `signal.Channels(model, **params)(...)`.
         """
         return _signal_Channels(
             model,
@@ -3371,7 +4197,12 @@ class signal:
         )(series)
 
     class MaskByLabel(ConfiguredTask):
-        """The configured, immutable task signal.mask_by_label v1 (transform): series, spans -> masked."""
+        """Give each label of `spans` a channel of a one-channel series: the series inside its spans, silence
+        outside.
+
+        The configured, immutable task signal.mask_by_label v1 (transform): series, spans -> masked.
+        `help(senselab.signal.mask_by_label)` says what it takes and gives and where it fails.
+        """
 
         name = "signal.mask_by_label"
 
@@ -3463,9 +4294,25 @@ class signal:
         ramp_s: float = 0.05,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.MaskByLabel` on the inputs: exactly `signal.MaskByLabel(model, **params)(...)`.
+        """Give each label of `spans` a channel of a one-channel series: the series inside its spans, silence
+        outside.
 
-        Give each label of `spans` a channel of a one-channel series: the series inside its spans, silence outside.
+        Limits:
+            - A mask separates no sources: where labels overlap, each of their channels holds the mixed
+              signal.
+            - The whole signal is held in memory, once for each channel, so memory grows with its length.
+
+        Args:
+            series: The series to divide, one channel.
+            spans: Who or what is heard when: spans with a label, such as the speaker turns of
+                `audio.diarize`.
+
+        Outputs:
+            masked: One channel per label: the signal inside that label's spans, silence outside.
+
+        `senselab.describe("signal.mask_by_label")` has every setting, with its default and range.
+
+        Run `signal.MaskByLabel` on the inputs: exactly `signal.MaskByLabel(model, **params)(...)`.
         """
         return _signal_MaskByLabel(
             model,
@@ -3476,7 +4323,11 @@ class signal:
         )(series, spans)
 
     class Filter(ConfiguredTask):
-        """The configured, immutable task signal.filter v1 (transform): series -> filtered."""
+        """Filter each channel of a regularly sampled series, in zero phase, keeping its rate and class.
+
+        The configured, immutable task signal.filter v1 (transform): series -> filtered.
+        `help(senselab.signal.filter)` says what it takes and gives and where it fails.
+        """
 
         name = "signal.filter"
 
@@ -3563,9 +4414,21 @@ class signal:
         order: int | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Filter` on the inputs: exactly `signal.Filter(model, **params)(...)`.
+        """Filter each channel of a regularly sampled series, in zero phase, keeping its rate and class.
 
-        Filter each channel of a regularly sampled series, in zero phase, keeping its rate and class.
+        Limits:
+            - Filtering changes the signal that voice measures are computed from; record the settings used.
+
+        Args:
+            series: The sound or other evenly sampled series to filter.
+
+        Outputs:
+            filtered: The series filtered (low-pass, high-pass, band-pass, notch or detrend) without
+                shifting it in time.
+
+        `senselab.describe("signal.filter")` has every setting, with its default and range.
+
+        Run `signal.Filter` on the inputs: exactly `signal.Filter(model, **params)(...)`.
         """
         return _signal_Filter(
             model,
@@ -3576,7 +4439,12 @@ class signal:
         )(series)
 
     class GroupEmbeddings(ConfiguredTask):
-        """The configured, immutable task signal.group_embeddings v2 (transform): embeddings -> groups."""
+        """Group `embeddings` by the `band` you give: cosines under its first number are unlike, from its
+        second on alike.
+
+        The configured, immutable task signal.group_embeddings v2 (transform): embeddings -> groups.
+        `help(senselab.signal.group_embeddings)` says what it takes and gives and where it fails.
+        """
 
         name = "signal.group_embeddings"
 
@@ -3668,9 +4536,80 @@ class signal:
         max_pairs: int = 100,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.GroupEmbeddings` on the inputs: exactly `signal.GroupEmbeddings(model, **params)(...)`.
+        """Group `embeddings` by the `band` you give: cosines under its first number are unlike, from its
+        second on alike.
 
-        Group `embeddings` by the `band` you give: cosines under its first number are unlike, from its second on alike.
+        Limits:
+            - Set `band`, two similarities, for your model; no model has a packaged value yet.
+              `sl.evaluation.choose_band` suggests one from people you know, at least three with two
+              recordings each. It names the two people who are most alike and the similarity at which they
+              are joined. People more alike than these two may be merged. Include relatives if you study
+              families: with only strangers known, people of a family were merged in 26.7 % of the runs of a
+              simulation, no better than with a fixed band of 0.4 to 0.6.
+            - With relatives known they were merged in 2.1 % of the runs, when the new people were about as
+              alike as the known ones. More alike people are merged far more often. In a small check with
+              known people 0.7 alike and three in ten turns very noisy, new people were merged in 1 of 116
+              sets when they were 0.7 alike too, in 50 when 0.8 and in 115 when 0.9. Alike is before the
+              noise here: the similarities measured between their recordings were 0.46, 0.53 and 0.60.
+            - One person had two groups in 9.8 % of the runs: look at `may_be_one`. `choose_band` gives no
+              band in about a third of the cases where one could work, and then says who overlaps and what
+              to do. It names recordings to listen to, for a wrong name, noise or a second voice. A run
+              counts as merged when more than 2 % of the turns are in another person's group. All of this is
+              on made-up vectors, not on real voices or faces.
+            - To choose by hand, group the known people with several second numbers. Take a `band` at which
+              no two of them share a label, and of several such bands the one that leaves the fewest of them
+              without a label. Do not take it from the similarities of all pairs: many pairs of unlike
+              people hide the few that are alike. Either way, check the groups on recordings that you kept
+              back.
+            - A `band` that is too low merges people into one group. One that is too high splits a person or
+              leaves many embeddings out as `small-group`, which does not mean that the recordings are bad.
+            - A value is for one model. Centered embeddings and those of another model need their own.
+            - Faces that are small, cut by the edge, turned or blurred can end in another person's group.
+              Leave out the small and the cut ones first, by the `face_height_read` and the box that
+              `video.face_embeddings` gives, as its example does.
+            - The grouping was tested on made-up vectors only, never on real voices or faces, of adults or
+              of children.
+            - People who look or sound alike, such as parents, children and siblings, can end in one group,
+              and no line says so. A `lowest_similarity` under the first number of `band` says that two
+              members are unlike. That there is none does not mean one person: on made-up vectors, with a
+              band around the threshold, it missed the one mixed group.
+            - On made-up vectors, two people were in one group at a band of 0.4 to 0.6 when the mean
+              similarity between their recordings was 0.64, against 0.80 between those of one person, with
+              6, 20 or 50 turns alike. At 0.4 to 0.7 they were not. Where three in ten turns were noisy, the
+              mean was 0.54, and they were normally in one group all the same. A person with 6 of 185 turns
+              whose recordings were 0.48 like another's was `left_out`, not merged; with 20 turns they had a
+              group.
+            - `may_be_one` lists the closest pairs of groups. Listen to or look at both; do not merge
+              automatically.
+            - A child's voice and face change. One child can become two groups, or join a sibling; this was
+              not tested. Group recordings of about one age, and check by hand.
+            - Small groups are often short or noisy samples, but also people who appear briefly.
+              `min_group_fraction` leaves them out; with 0, each counts as a group.
+            - `label` is empty for the rows that are `unsure` or `left_out`, and `sizes` does not count
+              them.
+            - One embedding of a recording with several speakers is a mixture of them. Cut the recording
+              into turns first, as the second example does.
+            - Labels are local to one list: P0 of one family, or of one call, is not P0 of another. A
+              pipeline that gathers turns without `over` groups within each recording.
+            - In a pipeline, a recording that fails blocks the group it is in. `results.failures` names it:
+              take it out of the dataset and run again.
+            - If the turns or the embedding of one recording could not be made at that time, its whole group
+              is absent with that cause. Run again.
+            - Embeddings that can identify a person are identifying data, and the groups link the recordings
+              of one person. Labels beside file names show who was where.
+
+        Args:
+            embeddings: The embeddings to group, all of one model: one per recording, or many rows from one
+                recording.
+
+        Outputs:
+            groups: The group of each embedding, such as one per person: `label` where it is clearly in one,
+                else a `status` of `unsure` or `left_out` with its `reason`. `nearest` and `second_nearest`
+                name the two closest groups and do not say that the embedding is in them.
+
+        `senselab.describe("signal.group_embeddings")` has every setting, with its default and range.
+
+        Run `signal.GroupEmbeddings` on the inputs: exactly `signal.GroupEmbeddings(model, **params)(...)`.
         """
         return _signal_GroupEmbeddings(
             model,
@@ -3682,7 +4621,11 @@ class signal:
         )(embeddings)
 
     class Rescale(ConfiguredTask):
-        """The configured, immutable task signal.rescale v1 (transform): series -> rescaled."""
+        """Convert every channel of a regularly sampled series to `to_units`, keeping its rate and class.
+
+        The configured, immutable task signal.rescale v1 (transform): series -> rescaled.
+        `help(senselab.signal.rescale)` says what it takes and gives and where it fails.
+        """
 
         name = "signal.rescale"
 
@@ -3759,9 +4702,20 @@ class signal:
         to_units: str,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Rescale` on the inputs: exactly `signal.Rescale(model, **params)(...)`.
+        """Convert every channel of a regularly sampled series to `to_units`, keeping its rate and class.
 
-        Convert every channel of a regularly sampled series to `to_units`, keeping its rate and class.
+        Limits:
+            - Only units of one family convert; full-scale audio has no physical unit.
+
+        Args:
+            series: The evenly sampled series whose units to convert.
+
+        Outputs:
+            rescaled: The series converted to other units of the same kind.
+
+        `senselab.describe("signal.rescale")` has every setting, with its default and range.
+
+        Run `signal.Rescale` on the inputs: exactly `signal.Rescale(model, **params)(...)`.
         """
         return _signal_Rescale(
             model,
@@ -3770,7 +4724,12 @@ class signal:
         )(series)
 
     class Crop(ConfiguredTask):
-        """The configured, immutable task signal.crop v4 (transform): series, spans -> clips, extents."""
+        """Cut a series or a video at `spans`: one element per interval, in interval order, of the input's
+        class.
+
+        The configured, immutable task signal.crop v4 (transform): series, spans -> clips, extents.
+        `help(senselab.signal.crop)` says what it takes and gives and where it fails.
+        """
 
         name = "signal.crop"
 
@@ -3852,9 +4811,24 @@ class signal:
         pad_s: float = 0.0,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Crop` on the inputs: exactly `signal.Crop(model, **params)(...)`.
+        """Cut a series or a video at `spans`: one element per interval, in interval order, of the input's
+        class.
 
-        Cut a series or a video at `spans`: one element per interval, in interval order, of the input's class.
+        Limits:
+            - An interval outside the recording is refused.
+            - A clip of a damaged video file can show wrong pictures, with nothing to mark it.
+
+        Args:
+            series: The sound, other series, or video to cut.
+            spans: The parts to cut out, on its clock.
+
+        Outputs:
+            clips: One piece of the recording or video per interval, each on its own timeline from zero.
+            extents: The intervals actually cut, to put results back in place with `signal.place`.
+
+        `senselab.describe("signal.crop")` has every setting, with its default and range.
+
+        Run `signal.Crop` on the inputs: exactly `signal.Crop(model, **params)(...)`.
         """
         return _signal_Crop(
             model,
@@ -3863,7 +4837,11 @@ class signal:
         )(series, spans)
 
     class Place(ConfiguredTask):
-        """The configured, immutable task signal.place v3 (transform): elements, spans -> placed, absent."""
+        """Join timed results, one per span of `spans`, with each result's times moved by its span's start.
+
+        The configured, immutable task signal.place v3 (transform): elements, spans -> placed, absent.
+        `help(senselab.signal.place)` says what it takes and gives and where it fails.
+        """
 
         name = "signal.place"
 
@@ -3937,9 +4915,27 @@ class signal:
         model: ModelRef | str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Place` on the inputs: exactly `signal.Place(model, **params)(...)`.
+        """Join timed results, one per span of `spans`, with each result's times moved by its span's start.
 
-        Join timed results, one per span of `spans`, with each result's times moved by its span's start.
+        Limits:
+            - Takes the `extents` of `signal.crop`, in order.
+            - Transcripts whose languages differ join to one whose language is `und`, which `audio.align`
+              refuses. A short clip is easily heard in a wrong language, so give `language` to
+              `audio.speech_to_text`.
+            - A clip without a result adds nothing to `placed`; read `absent` to tell it from a clip where
+              nothing was found.
+
+        Args:
+            elements: The results of the parts, one per span, with times from the start of each part.
+            spans: Where each part starts in the recording: the `extents` of `signal.crop`.
+
+        Outputs:
+            placed: Results computed on clips, joined back on the original recording's timeline.
+            absent: The spans whose clip gave no result, each labeled with why; empty when every clip did.
+
+        `senselab.describe("signal.place")` has every setting, with its default and range.
+
+        Run `signal.Place` on the inputs: exactly `signal.Place(model, **params)(...)`.
         """
         return _signal_Place(
             model,
@@ -3947,7 +4943,11 @@ class signal:
         )(elements, spans)
 
     class MergeWindows(ConfiguredTask):
-        """The configured, immutable task signal.merge_windows v2 (transform): elements, windows -> merged, absent."""
+        """Join the intervals or the events found in overlapping windows into one result on the windows' clock.
+
+        The configured, immutable task signal.merge_windows v2 (transform): elements, windows -> merged, absent.
+        `help(senselab.signal.merge_windows)` says what it takes and gives and where it fails.
+        """
 
         name = "signal.merge_windows"
 
@@ -4039,9 +5039,35 @@ class signal:
         score: Literal["agreement", "max", "mean"] | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.MergeWindows` on the inputs: exactly `signal.MergeWindows(model, **params)(...)`.
+        """Join the intervals or the events found in overlapping windows into one result on the windows' clock.
 
-        Join the intervals or the events found in overlapping windows into one result on the windows' clock.
+        Limits:
+            - Spans or instants of one label closer than `gap_s` are merged, so two nearby events may become
+              one.
+            - `agreement` says how far the windows agree, and is no confidence of a model. It is 1 where one
+              window alone covers an event, so it means little where windows do not overlap. A long event
+              can score 1 although windows over it found nothing, so compare the scores of events no longer
+              than a window.
+            - Without `score`, scores of the pieces are left out.
+            - A window without a result adds nothing to `merged`; read `absent` to tell it from a window
+              where nothing was found.
+
+        Args:
+            elements: The intervals or events found in each window, with times from its start.
+            windows: The windows, one per element: the `extents` of `signal.crop`.
+
+        Outputs:
+            merged: Intervals or events found in overlapping windows, joined into one result on the whole
+                recording's timeline. Spans of one label that overlap or lie at most `gap_s` apart are
+                chained into one; a chain of events is one event at its first time; a chain shorter than
+                `min_duration_s` is dropped. With `score`, each has a score: `agreement` is the number of
+                windows that hold a piece of it, divided by the number of windows with a result that cover
+                its middle, at most 1; `max` and `mean` join the scores of its pieces, however long each is.
+            absent: The windows without a result, each labeled with why; empty when every window has one.
+
+        `senselab.describe("signal.merge_windows")` has every setting, with its default and range.
+
+        Run `signal.MergeWindows` on the inputs: exactly `signal.MergeWindows(model, **params)(...)`.
         """
         return _signal_MergeWindows(
             model,
@@ -4052,7 +5078,11 @@ class signal:
         )(elements, windows)
 
     class Envelope(ConfiguredTask):
-        """The configured, immutable task signal.envelope v4 (transform): series -> envelope."""
+        """The amplitude envelope of every channel of a regularly sampled series, at its rate and on its clock.
+
+        The configured, immutable task signal.envelope v4 (transform): series -> envelope.
+        `help(senselab.signal.envelope)` says what it takes and gives and where it fails.
+        """
 
         name = "signal.envelope"
 
@@ -4139,9 +5169,22 @@ class signal:
         units: Literal["linear", "dbfs"] = "linear",
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Envelope` on the inputs: exactly `signal.Envelope(model, **params)(...)`.
+        """The amplitude envelope of every channel of a regularly sampled series, at its rate and on its clock.
 
-        The amplitude envelope of every channel of a regularly sampled series, at its rate and on its clock.
+        Limits:
+            - Full-scale dB depends on recording gain; it is not sound pressure level.
+            - The result is not a sound: tasks for sound, `write_audio`, and listening pages do not take it.
+
+        Args:
+            series: The sound or other evenly sampled series.
+
+        Outputs:
+            envelope: How loud the signal is over time (Hilbert or RMS envelope), optionally in dB relative
+                to full scale.
+
+        `senselab.describe("signal.envelope")` has every setting, with its default and range.
+
+        Run `signal.Envelope` on the inputs: exactly `signal.Envelope(model, **params)(...)`.
         """
         return _signal_Envelope(
             model,
@@ -4152,7 +5195,12 @@ class signal:
         )(series)
 
     class Windows(ConfiguredTask):
-        """The configured, immutable task signal.windows v2 (transform): series -> windows."""
+        """Windows of `length_s` every `hop_s` from the start of a series or a video, as intervals on its
+        clock.
+
+        The configured, immutable task signal.windows v2 (transform): series -> windows.
+        `help(senselab.signal.windows)` says what it takes and gives and where it fails.
+        """
 
         name = "signal.windows"
 
@@ -4249,9 +5297,21 @@ class signal:
         align: Literal["time", "frames"] = "time",
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Windows` on the inputs: exactly `signal.Windows(model, **params)(...)`.
+        """Windows of `length_s` every `hop_s` from the start of a series or a video, as intervals on its
+        clock.
 
-        Windows of `length_s` every `hop_s` from the start of a series or a video, as intervals on its clock.
+        Limits:
+            - The last partial window follows the `tail` rule.
+
+        Args:
+            series: The sound, other series, or video to divide.
+
+        Outputs:
+            windows: Fixed-length windows across a recording or video.
+
+        `senselab.describe("signal.windows")` has every setting, with its default and range.
+
+        Run `signal.Windows` on the inputs: exactly `signal.Windows(model, **params)(...)`.
         """
         return _signal_Windows(
             model,
@@ -4264,7 +5324,11 @@ class signal:
         )(series)
 
     class Spectrum(ConfiguredTask):
-        """The configured, immutable task signal.spectrum v3 (transform): series, spans -> measures."""
+        """Spectral measures of each window of a regularly sampled series, as value columns of the windows.
+
+        The configured, immutable task signal.spectrum v3 (transform): series, spans -> measures.
+        `help(senselab.signal.spectrum)` says what it takes and gives and where it fails.
+        """
 
         name = "signal.spectrum"
 
@@ -4366,9 +5430,22 @@ class signal:
         hop_s: float | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Spectrum` on the inputs: exactly `signal.Spectrum(model, **params)(...)`.
+        """Spectral measures of each window of a regularly sampled series, as value columns of the windows.
 
-        Spectral measures of each window of a regularly sampled series, as value columns of the windows.
+        Limits:
+            - Band power is in the samples' units, so it depends on recording gain.
+
+        Args:
+            series: The sound or other evenly sampled series to measure.
+            spans: The windows to measure, as `signal.windows` gives them.
+
+        Outputs:
+            measures: Spectral measures per window: band power, roll-off, dominant frequency, spectral
+                entropy.
+
+        `senselab.describe("signal.spectrum")` has every setting, with its default and range.
+
+        Run `signal.Spectrum` on the inputs: exactly `signal.Spectrum(model, **params)(...)`.
         """
         return _signal_Spectrum(
             model,
@@ -4381,7 +5458,12 @@ class signal:
         )(series, spans)
 
     class AboveBackground(ConfiguredTask):
-        """The configured, immutable task signal.above_background v1 (transform): series, within -> above."""
+        """A track less its own running background: at each sample, the `percentile` of the track in the window
+        around it.
+
+        The configured, immutable task signal.above_background v1 (transform): series, within -> above.
+        `help(senselab.signal.above_background)` says what it takes and gives and where it fails.
+        """
 
         name = "signal.above_background"
 
@@ -4468,9 +5550,46 @@ class signal:
         percentile: float,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.AboveBackground` on the inputs: exactly `signal.AboveBackground(model, **params)(...)`.
+        """A track less its own running background: at each sample, the `percentile` of the track in the window
+        around it.
 
-        A track less its own running background: at each sample, the `percentile` of the track in the window around it.
+        Limits:
+            - `within` says where the background is read. With `signal.windows` over the whole recording a
+              sound that fills much of the window becomes its own background and seems low. Take the sounds
+              out with `signal.spans`, as in the example, or make the window several times as long as a
+              sound.
+            - The background may be in one part of the window only. For the highest value of a sound it is
+              read around its highest moment, not on both sides of its span.
+            - Nothing holds the background up: in a stretch much quieter than the rest, a faint sound stands
+              far out.
+            - In a sound longer than the window, the background is a straight line between those before and
+              after it. At the start and the end of the track the window is cut short, so the background
+              rests on fewer samples.
+            - The percentile is taken over about 200 points of the window. On recordings of speech and of
+              knocking it was within 0.6 dB (root mean square) of that over every sample. Where the
+              background jumps it can be several dB off for a moment.
+            - A level measured with `rms` falls within its `smooth_s` of digital silence, and those low
+              values do count as background.
+            - The knocks of the example are sounds that stand out, rise within 0.01 s (`rise_s` of
+              `signal.activity`), and are over within 0.1 s. The three limits are settings: knocks on wood
+              took up to 0.016 s to rise, and bursts of speech, such as a `t`, can be as fast. A knock
+              within `min_gap_s` of another sound joins it and can be lost, and so is one that the recording
+              begins in.
+            - It subtracts, so a pitch track in Hz gives a difference in Hz, not in semitones.
+            - For one level for the whole recording, take `signal.background_level`.
+
+        Args:
+            series: The evenly sampled track to measure, such as a level in dBFS.
+            within: The spans in which to read the background: the whole recording, or what is left of it
+                without the events.
+
+        Outputs:
+            above: How far each sample of a track, such as a level, is above the background around it: the
+                percentile you name of the track within the window you name.
+
+        `senselab.describe("signal.above_background")` has every setting, with its default and range.
+
+        Run `signal.AboveBackground` on the inputs: exactly `signal.AboveBackground(model, **params)(...)`.
         """
         return _signal_AboveBackground(
             model,
@@ -4480,7 +5599,11 @@ class signal:
         )(series, within)
 
     class Activity(ConfiguredTask):
-        """The configured, immutable task signal.activity v4 (transform): series -> spans."""
+        """The spans where a one-channel regularly sampled track is up, with hysteresis.
+
+        The configured, immutable task signal.activity v4 (transform): series -> spans.
+        `help(senselab.signal.activity)` says what it takes and gives and where it fails.
+        """
 
         name = "signal.activity"
 
@@ -4582,9 +5705,28 @@ class signal:
         min_gap_s: float = 0.0,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Activity` on the inputs: exactly `signal.Activity(model, **params)(...)`.
+        """The spans where a one-channel regularly sampled track is up, with hysteresis.
 
-        The spans where a one-channel regularly sampled track is up, with hysteresis.
+        Limits:
+            - Any loud noise counts as activity; it does not tell speech from other sound.
+            - `rise_s` ends where a track in dB is first within 1 dB of its highest value, as the highest
+              value itself can be anywhere on a steady sound; with other units it ends at the highest value.
+              It is missing (NaN) for a span that begins with the recording.
+            - `rise_s` starts where the span does. A lower `off_level`, or an earlier sound joined by
+              `min_gap_s`, makes it longer. It is no finer than one step of the track, and the `smooth_s` of
+              a level blurs it.
+
+        Args:
+            series: The track to search, one channel, such as a level.
+
+        Outputs:
+            spans: Where a level track (such as an envelope in dB) is above a threshold, with hysteresis,
+                with its highest value in each span (`peak`) and the seconds the span takes to it
+                (`rise_s`).
+
+        `senselab.describe("signal.activity")` has every setting, with its default and range.
+
+        Run `signal.Activity` on the inputs: exactly `signal.Activity(model, **params)(...)`.
         """
         return _signal_Activity(
             model,
@@ -4598,7 +5740,12 @@ class signal:
         )(series)
 
     class BackgroundLevel(ConfiguredTask):
-        """The configured, immutable task signal.background_level v1 (transform): series -> background."""
+        """How loud a recording is when nothing happens: the quietest stretch of `window_s` in each channel of
+        its level.
+
+        The configured, immutable task signal.background_level v1 (transform): series -> background.
+        `help(senselab.signal.background_level)` says what it takes and gives and where it fails.
+        """
 
         name = "signal.background_level"
 
@@ -4675,9 +5822,35 @@ class signal:
         window_s: float,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.BackgroundLevel` on the inputs: exactly `signal.BackgroundLevel(model, **params)(...)`.
+        """How loud a recording is when nothing happens: the quietest stretch of `window_s` in each channel of
+        its level.
 
-        How loud a recording is when nothing happens: the quietest stretch of `window_s` in each channel of its level.
+        Limits:
+            - With no pause as long as `window_s`, it is the level of the quietest speech, not of the
+              background.
+            - `level` is a mean of decibels, which is at or below the level of the mean power.
+            - Digital silence is left out only where the track reads the lowest level. Measure the level
+              with `rms`: a `hilbert` envelope reads other low levels there, and they would be taken for the
+              background.
+            - On a linear track digital silence reads 0.0 and does count as background.
+            - `signal.summarize` gives the lowest pause with `min`: NaN, with a `count` of 0, when no pause
+              was as long as `window_s`.
+            - The `rms` level falls within `smooth_s` of digital silence, so keep `smooth_s` well below
+              `window_s`.
+            - Full-scale dB depends on recording gain; it is not sound pressure level.
+            - It is one level for the whole recording. Where the noise changes on the way, take
+              `signal.above_background`, which follows it.
+
+        Args:
+            series: A level track, such as `signal.envelope` gives with `rms` and `dbfs`.
+
+        Outputs:
+            background: The quietest stretch of each channel of a level track: where it is, its mean level,
+                and how long it is (0 when no stretch could be measured).
+
+        `senselab.describe("signal.background_level")` has every setting, with its default and range.
+
+        Run `signal.BackgroundLevel` on the inputs: exactly `signal.BackgroundLevel(model, **params)(...)`.
         """
         return _signal_BackgroundLevel(
             model,
@@ -4686,7 +5859,11 @@ class signal:
         )(series)
 
     class TrackMovement(ConfiguredTask):
-        """The configured, immutable task signal.track_movement v1 (transform): track, spans -> movement, readings."""
+        """How far one channel of a track moves up and down within each span, and between which values.
+
+        The configured, immutable task signal.track_movement v1 (transform): track, spans -> movement, readings.
+        `help(senselab.signal.track_movement)` says what it takes and gives and where it fails.
+        """
 
         name = "signal.track_movement"
 
@@ -4783,9 +5960,41 @@ class signal:
         max_step: float | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.TrackMovement` on the inputs: exactly `signal.TrackMovement(model, **params)(...)`.
+        """How far one channel of a track moves up and down within each span, and between which values.
 
-        How far one channel of a track moves up and down within each span, and between which values.
+        Limits:
+            - It says how a track moves, not whether that is good or what was meant: a held note and a
+              failed glide can read the same.
+            - `rise` and `fall` follow the order in time, so they are not the highest less the lowest value.
+              Vibrato rises and falls by its width, however many waves there are.
+            - A movement across a gap counts, as when a voice breaks off low and goes on high: the readings
+              on both sides follow one another. To leave gaps out, give each stretch between them as a span
+              of its own.
+            - A pitch tracker can jump by an octave, and that counts as movement: look for a `largest_step`
+              near 12 semitones. `max_step` leaves such steps out and counts them, but also a real leap of
+              the voice, and a step across a gap. A tracker that is an octave off throughout does not show.
+            - With `max_step`, movements add up across a step that is left out. A voice that sinks by 7
+              semitones, jumps back up, and sinks again has a `fall` of 14, so `rise` and `fall` can be more
+              than `highest` less `lowest`.
+            - The example compares the level with the quietest moment, so a note that fills the recording
+              has no hold.
+            - Without `smooth_s` one wrong reading is a rise and a fall. With it, turns shorter than about
+              half of it are lost, so keep it well under a wave of vibrato, about 0.2 s.
+
+        Args:
+            track: The track to measure, such as a pitch or a level; a missing reading is NaN.
+            spans: The spans to measure it in, such as words or turns.
+
+        Outputs:
+            movement: How a track, such as a pitch or a level, moves within each span: the largest `rise`
+                from a value to a later one, the largest `fall`, the `largest_step` from one reading to the
+                next, and the `median`, `lowest`, and `highest` value.
+            readings: What the movement rests on: `measured`, the share of the track's times in the span
+                that have a reading, and with `max_step` also `jumps`, the number of steps over it.
+
+        `senselab.describe("signal.track_movement")` has every setting, with its default and range.
+
+        Run `signal.TrackMovement` on the inputs: exactly `signal.TrackMovement(model, **params)(...)`.
         """
         return _signal_TrackMovement(
             model,
@@ -4797,7 +6006,12 @@ class signal:
         )(track, spans)
 
     class SelectRows(ConfiguredTask):
-        """The configured, immutable task signal.select_rows v1 (transform): rows -> rows."""
+        """The rows that fulfill one rule, whole and in their order: `labels`, or a comparison of a `column`
+        with a `value`.
+
+        The configured, immutable task signal.select_rows v1 (transform): rows -> rows.
+        `help(senselab.signal.select_rows)` says what it takes and gives and where it fails.
+        """
 
         name = "signal.select_rows"
 
@@ -4899,9 +6113,32 @@ class signal:
         if_missing: bool = False,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.SelectRows` on the inputs: exactly `signal.SelectRows(model, **params)(...)`.
+        """The rows that fulfill one rule, whole and in their order: `labels`, or a comparison of a `column`
+        with a `value`.
 
-        The rows that fulfill one rule, whole and in their order: `labels`, or a comparison of a `column` with a `value`.
+        Limits:
+            - The columns and their units are in `value_names` and `value_units` of the rows; the page of
+              the tool that made them says what they mean. `unit` has to be the column's own: `1` for a
+              number without one.
+            - A row without a value in the column (NaN, or the lowest level in dB) is left out;
+              `if_missing=True` keeps it. The result does not say how many were left out: compare the
+              numbers of rows.
+            - When no row fulfills the rule the result is empty and is no error. A label that no row has
+              gives the same, so look at a misspelled label first.
+            - One rule at a time: for two that must both hold, select twice. `==` is exact, so use it for
+              numbers of things, not for measurements.
+            - Embeddings are paired with their rows by position. Select both with
+              `signal.select_embeddings`.
+
+        Args:
+            rows: The rows to choose from, with their labels and value columns.
+
+        Outputs:
+            rows: The rows that fulfill the rule, whole and in their order, with all their columns.
+
+        `senselab.describe("signal.select_rows")` has every setting, with its default and range.
+
+        Run `signal.SelectRows` on the inputs: exactly `signal.SelectRows(model, **params)(...)`.
         """
         return _signal_SelectRows(
             model,
@@ -4915,7 +6152,11 @@ class signal:
         )(rows)
 
     class SelectEmbeddings(ConfiguredTask):
-        """The configured, immutable task signal.select_embeddings v1 (transform): rows, embeddings -> rows, embeddings."""
+        """The rows that fulfill one rule, as `signal.select_rows` finds them, and their embeddings.
+
+        The configured, immutable task signal.select_embeddings v1 (transform): rows, embeddings -> rows, embeddings.
+        `help(senselab.signal.select_embeddings)` says what it takes and gives and where it fails.
+        """
 
         name = "signal.select_embeddings"
 
@@ -5022,9 +6263,29 @@ class signal:
         if_missing: bool = False,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.SelectEmbeddings` on the inputs: exactly `signal.SelectEmbeddings(model, **params)(...)`.
+        """The rows that fulfill one rule, as `signal.select_rows` finds them, and their embeddings.
 
-        The rows that fulfill one rule, as `signal.select_rows` finds them, and their embeddings.
+        Limits:
+            - Rows and embeddings are paired by position alone: give the two outputs of one tool, unchanged.
+              Another number of embeddings than rows is refused, but as many in another order are not
+              noticed.
+            - A row without a value in the column is left out; `if_missing=True` keeps it. That is about the
+              column, not the embedding: a row whose embedding is missing stays, with the reason.
+            - When no row fulfills the rule both outputs are empty, and `signal.group_embeddings` refuses
+              them.
+
+        Args:
+            rows: The rows to choose from, with their labels and value columns.
+            embeddings: One embedding per row, in the same order, as `video.face_embeddings` gives them.
+
+        Outputs:
+            rows: The rows that fulfill the rule, whole and in their order, with all their columns.
+            embeddings: The embeddings of those rows, in the same order, with the reason where one is
+                missing.
+
+        `senselab.describe("signal.select_embeddings")` has every setting, with its default and range.
+
+        Run `signal.SelectEmbeddings` on the inputs: exactly `signal.SelectEmbeddings(model, **params)(...)`.
         """
         return _signal_SelectEmbeddings(
             model,
@@ -5038,7 +6299,11 @@ class signal:
         )(rows, embeddings)
 
     class Spans(ConfiguredTask):
-        """The configured, immutable task signal.spans v2 (transform): spans -> spans."""
+        """Combine, join or filter intervals on one clock, in integer nanoseconds.
+
+        The configured, immutable task signal.spans v2 (transform): spans -> spans.
+        `help(senselab.signal.spans)` says what it takes and gives and where it fails.
+        """
 
         name = "signal.spans"
 
@@ -5130,9 +6395,21 @@ class signal:
         label: str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Spans` on the inputs: exactly `signal.Spans(model, **params)(...)`.
+        """Combine, join or filter intervals on one clock, in integer nanoseconds.
 
-        Combine, join or filter intervals on one clock, in integer nanoseconds.
+        Limits:
+            - All inputs must be times of one recording; `signal.place` moves those found in its clips to
+              it.
+
+        Args:
+            spans: The sets of intervals to combine, all on one clock.
+
+        Outputs:
+            spans: Intervals combined (union, intersection, subtraction), gaps merged or short ones dropped.
+
+        `senselab.describe("signal.spans")` has every setting, with its default and range.
+
+        Run `signal.Spans` on the inputs: exactly `signal.Spans(model, **params)(...)`.
         """
         return _signal_Spans(
             model,
@@ -5144,7 +6421,12 @@ class signal:
         )(spans)
 
     class Qc(ConfiguredTask):
-        """The configured, immutable task signal.qc v1 (transform): series -> clipping, gaps, flatline, discontinuities, measures."""
+        """Where each channel of a regularly sampled series is broken, and per window how much it is, with no
+        verdict.
+
+        The configured, immutable task signal.qc v1 (transform): series -> clipping, gaps, flatline, discontinuities, measures.
+        `help(senselab.signal.qc)` says what it takes and gives and where it fails.
+        """
 
         name = "signal.qc"
 
@@ -5246,9 +6528,27 @@ class signal:
         flatline_min_s: float | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Qc` on the inputs: exactly `signal.Qc(model, **params)(...)`.
+        """Where each channel of a regularly sampled series is broken, and per window how much it is, with no
+        verdict.
 
-        Where each channel of a regularly sampled series is broken, and per window how much it is, with no verdict.
+        Limits:
+            - It reports where and how much; deciding what to exclude is yours.
+
+        Args:
+            series: The sound or other evenly sampled series to check.
+
+        Outputs:
+            clipping: Runs where the signal is held at its extreme (clipping).
+            gaps: Runs of exact zeros (dropouts).
+            flatline: Runs of one repeated non-zero value.
+            discontinuities: Sudden steps between two samples.
+            measures: Per window, the measures named in `measures`: by default the shares of samples out of
+                range and at the range limit; on request the signal-to-noise ratio, mains hum level and
+                clipped share.
+
+        `senselab.describe("signal.qc")` has every setting, with its default and range.
+
+        Run `signal.Qc` on the inputs: exactly `signal.Qc(model, **params)(...)`.
         """
         return _signal_Qc(
             model,
@@ -5262,7 +6562,12 @@ class signal:
         )(series)
 
     class Summarize(ConfiguredTask):
-        """The configured, immutable task signal.summarize v4 (transform): measures -> summary, counts."""
+        """Statistics of each value column of intervals, over all rows or those of each label or of each value
+        of a column.
+
+        The configured, immutable task signal.summarize v4 (transform): measures -> summary, counts.
+        `help(senselab.signal.summarize)` says what it takes and gives and where it fails.
+        """
 
         name = "signal.summarize"
 
@@ -5349,9 +6654,26 @@ class signal:
         over_column: str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Summarize` on the inputs: exactly `signal.Summarize(model, **params)(...)`.
+        """Statistics of each value column of intervals, over all rows or those of each label or of each value
+        of a column.
 
-        Statistics of each value column of intervals, over all rows or those of each label or of each value of a column.
+        Limits:
+            - Missing readings are left out. `counts` says how many were measured; with 0, a statistic is
+              NaN.
+            - With `over_column`, the rows without a value there are a group of their own, the last, labeled
+              `missing`. It is not one person: leave it out with `signal.select_rows` on that column.
+
+        Args:
+            measures: The rows to summarize, with their value columns.
+
+        Outputs:
+            summary: Statistics (mean, median, min, max, standard deviation, ...) of each measure, over all
+                rows, per label, such as per speaker, or per value of a column, such as per person's track.
+            counts: How many readings of each measure were measured.
+
+        `senselab.describe("signal.summarize")` has every setting, with its default and range.
+
+        Run `signal.Summarize` on the inputs: exactly `signal.Summarize(model, **params)(...)`.
         """
         return _signal_Summarize(
             model,
@@ -5362,7 +6684,11 @@ class signal:
         )(measures)
 
     class Changes(ConfiguredTask):
-        """The configured, immutable task signal.changes v1 (transform): measures -> changes."""
+        """Find where a value column of intervals changes from one row to the next.
+
+        The configured, immutable task signal.changes v1 (transform): measures -> changes.
+        `help(senselab.signal.changes)` says what it takes and gives and where it fails.
+        """
 
         name = "signal.changes"
 
@@ -5439,9 +6765,24 @@ class signal:
         columns: tuple[str, ...] | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Changes` on the inputs: exactly `signal.Changes(model, **params)(...)`.
+        """Find where a value column of intervals changes from one row to the next.
 
-        Find where a value column of intervals changes from one row to the next.
+        Limits:
+            - Rows must be in order of their starts, and the columns compared in one unit.
+            - A missing reading is passed over.
+            - Any difference counts, so use it on flags and counts rather than on continuous measures.
+
+        Args:
+            measures: The rows to compare, in order of their starts, with the value columns to follow, in
+                one unit.
+
+        Outputs:
+            changes: Where a value column differs from the row before, labeled by the column, with the
+                values `before` and `after`.
+
+        `senselab.describe("signal.changes")` has every setting, with its default and range.
+
+        Run `signal.Changes` on the inputs: exactly `signal.Changes(model, **params)(...)`.
         """
         return _signal_Changes(
             model,
@@ -5450,7 +6791,11 @@ class signal:
         )(measures)
 
     class Synchronize(ConfiguredTask):
-        """The configured, immutable task signal.synchronize v1 (transform): reference, other -> timemap."""
+        """The `TimeMap` from the clock of `other` to the clock of `reference`, with its uncertainty.
+
+        The configured, immutable task signal.synchronize v1 (transform): reference, other -> timemap.
+        `help(senselab.signal.synchronize)` says what it takes and gives and where it fails.
+        """
 
         name = "signal.synchronize"
 
@@ -5537,9 +6882,21 @@ class signal:
         max_offset_s: float,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Synchronize` on the inputs: exactly `signal.Synchronize(model, **params)(...)`.
+        """The `TimeMap` from the clock of `other` to the clock of `reference`, with its uncertainty.
 
-        The `TimeMap` from the clock of `other` to the clock of `reference`, with its uncertainty.
+        Limits:
+            - Signals that repeat themselves cannot be aligned unambiguously; both series need one channel.
+
+        Args:
+            reference: The series whose clock the other is put on, one channel.
+            other: The series of the other device, of the same events: one channel, at the same rate.
+
+        Outputs:
+            timemap: The offset and drift between two recordings of the same event, with its uncertainty.
+
+        `senselab.describe("signal.synchronize")` has every setting, with its default and range.
+
+        Run `signal.Synchronize` on the inputs: exactly `signal.Synchronize(model, **params)(...)`.
         """
         return _signal_Synchronize(
             model,
@@ -5549,7 +6906,11 @@ class signal:
         )(reference, other)
 
     class Impute(ConfiguredTask):
-        """The configured, immutable task signal.impute v1 (transform): series, gaps -> imputed, filled."""
+        """A series with its samples inside `gaps` filled, and an `Intervals` of the gaps that were.
+
+        The configured, immutable task signal.impute v1 (transform): series, gaps -> imputed, filled.
+        `help(senselab.signal.impute)` says what it takes and gives and where it fails.
+        """
 
         name = "signal.impute"
 
@@ -5641,9 +7002,22 @@ class signal:
         by_channel: bool = False,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Impute` on the inputs: exactly `signal.Impute(model, **params)(...)`.
+        """A series with its samples inside `gaps` filled, and an `Intervals` of the gaps that were.
 
-        A series with its samples inside `gaps` filled, and an `Intervals` of the gaps that were.
+        Limits:
+            - Only gaps up to `max_gap_s` are filled; longer ones stay missing.
+
+        Args:
+            series: The evenly sampled series that has gaps.
+            gaps: Where its samples are missing.
+
+        Outputs:
+            imputed: The series with short gaps filled.
+            filled: The gaps that were filled.
+
+        `senselab.describe("signal.impute")` has every setting, with its default and range.
+
+        Run `signal.Impute` on the inputs: exactly `signal.Impute(model, **params)(...)`.
         """
         return _signal_Impute(
             model,
@@ -5654,7 +7028,12 @@ class signal:
         )(series, gaps)
 
     class Regularize(ConfiguredTask):
-        """The configured, immutable task signal.regularize v2 (transform): recording -> regular, gaps, timemap."""
+        """The one irregular group of a recording, linearly interpolated onto a grid at `rate` from its first
+        timestamp.
+
+        The configured, immutable task signal.regularize v2 (transform): recording -> regular, gaps, timemap.
+        `help(senselab.signal.regularize)` says what it takes and gives and where it fails.
+        """
 
         name = "signal.regularize"
 
@@ -5736,9 +7115,23 @@ class signal:
         max_gap_s: float,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.Regularize` on the inputs: exactly `signal.Regularize(model, **params)(...)`.
+        """The one irregular group of a recording, linearly interpolated onto a grid at `rate` from its first
+        timestamp.
 
-        The one irregular group of a recording, linearly interpolated onto a grid at `rate` from its first timestamp.
+        Limits:
+            - Interpolation across a gap carries no information; read `gaps`.
+
+        Args:
+            recording: The recording with one group of unevenly timed samples.
+
+        Outputs:
+            regular: An irregularly timed recording interpolated onto a regular grid.
+            gaps: Stretches with no samples, where the grid carries no information.
+            timemap: How the new grid's timeline maps to the original.
+
+        `senselab.describe("signal.regularize")` has every setting, with its default and range.
+
+        Run `signal.Regularize` on the inputs: exactly `signal.Regularize(model, **params)(...)`.
         """
         return _signal_Regularize(
             model,
@@ -5748,7 +7141,12 @@ class signal:
         )(recording)
 
     class DetectPeaks(ConfiguredTask):
-        """The configured, immutable task signal.detect_peaks v1 (transform): series -> peaks, prominences."""
+        """The peaks of a one-channel series, with their amplitude and prominence, as two `Events` at the same
+        times.
+
+        The configured, immutable task signal.detect_peaks v2 (transform): series -> peaks, prominences.
+        `help(senselab.signal.detect_peaks)` says what it takes and gives and where it fails.
+        """
 
         name = "signal.detect_peaks"
 
@@ -5756,14 +7154,26 @@ class signal:
             self,
             model: ModelRef | str | None = None,
             *,
+            prominence: float,
             profile: str = "ecg_rpeak",
+            low_hz: float | None = None,
+            high_hz: float | None = None,
+            wlen_s: float | None = None,
+            refractory_s: float | None = None,
+            max_rate_hz: float | None = None,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
             super().__init__(
                 model,
                 {
+                    "prominence": prominence,
                     "profile": profile,
+                    "low_hz": low_hz,
+                    "high_hz": high_hz,
+                    "wlen_s": wlen_s,
+                    "refractory_s": refractory_s,
+                    "max_rate_hz": max_rate_hz,
                 },
                 backend_params,
             )
@@ -5771,12 +7181,24 @@ class signal:
         def with_params(
             self,
             *,
+            prominence: float = UNSET,
             profile: str = UNSET,
+            low_hz: float | None = UNSET,
+            high_hz: float | None = UNSET,
+            wlen_s: float | None = UNSET,
+            refractory_s: float | None = UNSET,
+            max_rate_hz: float | None = UNSET,
         ) -> "signal.DetectPeaks":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
                 {
+                    "prominence": prominence,
                     "profile": profile,
+                    "low_hz": low_hz,
+                    "high_hz": high_hz,
+                    "wlen_s": wlen_s,
+                    "refractory_s": refractory_s,
+                    "max_rate_hz": max_rate_hz,
                 },
             )
 
@@ -5822,16 +7244,45 @@ class signal:
         series: RegularSeries | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
+        prominence: float,
         profile: str = "ecg_rpeak",
+        low_hz: float | None = None,
+        high_hz: float | None = None,
+        wlen_s: float | None = None,
+        refractory_s: float | None = None,
+        max_rate_hz: float | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `signal.DetectPeaks` on the inputs: exactly `signal.DetectPeaks(model, **params)(...)`.
+        """The peaks of a one-channel series, with their amplitude and prominence, as two `Events` at the same
+        times.
 
-        The peaks of a one-channel series, with their amplitude and prominence, as two `Events` at the same times.
+        Limits:
+            - `prominence` has no default, as it is in the series' units and depends on the sensor and the
+              person. It is measured after the band-pass, so it can differ from the height you see in the
+              recording.
+            - The other values come from the profile: conventions for ECG and for walking, not fitted to
+              recordings. Each is a param, so a child or a runner can have another `max_rate_hz`.
+
+        Args:
+            series: The series to search, one channel of the type that the `profile` is for, such as ECG.
+
+        Outputs:
+            peaks: The peaks of a signal, such as heartbeats in ECG or steps in accelerometry.
+            prominences: How far each peak stands out from its surroundings.
+
+        `senselab.describe("signal.detect_peaks")` has every setting, with its default and range.
+
+        Run `signal.DetectPeaks` on the inputs: exactly `signal.DetectPeaks(model, **params)(...)`.
         """
         return _signal_DetectPeaks(
             model,
+            prominence=prominence,
             profile=profile,
+            low_hz=low_hz,
+            high_hz=high_hz,
+            wlen_s=wlen_s,
+            refractory_s=refractory_s,
+            max_rate_hz=max_rate_hz,
             backend_params=backend_params,
         )(series)
 
@@ -5840,7 +7291,11 @@ class text:
     """The `text.*` tasks."""
 
     class PiiSpans(ConfiguredTask):
-        """The configured, immutable task text.pii_spans v1 (transform): text -> spans."""
+        """Find the spans of a text that identify a person: `TextSpans` labeled by category, each with a score.
+
+        The configured, immutable task text.pii_spans v1 (transform): text -> spans.
+        `help(senselab.text.pii_spans)` says what it takes and gives and where it fails.
+        """
 
         name = "text.pii_spans"
 
@@ -5922,9 +7377,23 @@ class text:
         family: str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `text.PiiSpans` on the inputs: exactly `text.PiiSpans(model, **params)(...)`.
+        """Find the spans of a text that identify a person: `TextSpans` labeled by category, each with a score.
 
-        Find the spans of a text that identify a person: `TextSpans` labeled by category, each with a score.
+        Limits:
+            - A language model finds most but not all identifiers; review before releasing data.
+            - The packaged guidance is written for English and for the speech tasks it names.
+            - Needs a GPU with about 43 GB (vLLM) or 77 GB (transformers) of memory.
+
+        Args:
+            text: The text to search, such as the text of a transcript.
+
+        Outputs:
+            spans: The stretches of a text that identify a person (names, places, dates, contact details, ID
+                numbers, organizations, rare conditions), each with its category and a score.
+
+        `senselab.describe("text.pii_spans")` has every setting, with its default and range.
+
+        Run `text.PiiSpans` on the inputs: exactly `text.PiiSpans(model, **params)(...)`.
         """
         return _text_PiiSpans(
             model,
@@ -5934,7 +7403,11 @@ class text:
         )(text)
 
     class Turns(ConfiguredTask):
-        """The configured, immutable task text.turns v1 (transform): transcript, speakers -> transcript, turns, units, by_speaker."""
+        """Divide a transcript of timed words into the turns and backchannels of its speakers.
+
+        The configured, immutable task text.turns v1 (transform): transcript, speakers -> transcript, turns, units, by_speaker.
+        `help(senselab.text.turns)` says what it takes and gives and where it fails.
+        """
 
         name = "text.turns"
 
@@ -6036,9 +7509,29 @@ class text:
         backchannel_window_s: float = 1.0,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `text.Turns` on the inputs: exactly `text.Turns(model, **params)(...)`.
+        """Divide a transcript of timed words into the turns and backchannels of its speakers.
 
-        Divide a transcript of timed words into the turns and backchannels of its speakers.
+        Limits:
+            - The whole transcript is held in memory, so memory use grows with its length.
+            - Needs a transcript with word times, and speaker spans on the same clock.
+            - The packaged backchannel words are for English. A transcript that names no language is read as
+              English, which the run says; one in another language is refused until `lexicon` gives the
+              list.
+
+        Args:
+            transcript: The transcript of the conversation, with the time of each word.
+            speakers: Who spoke when: a row per word, or spans such as the speaker turns of `audio.diarize`.
+
+        Outputs:
+            transcript: The transcript divided into one segment per turn or backchannel, in start order.
+            turns: Who holds each turn or backchannel.
+            units: Each speaker's inter-pausal units: words less than `pause_s` apart.
+            by_speaker: Each speaker's turns and backchannels: counts, rates per minute, seconds spoken and
+                their share.
+
+        `senselab.describe("text.turns")` has every setting, with its default and range.
+
+        Run `text.Turns` on the inputs: exactly `text.Turns(model, **params)(...)`.
         """
         return _text_Turns(
             model,
@@ -6051,7 +7544,11 @@ class text:
         )(transcript, speakers)
 
     class DialogueActs(ConfiguredTask):
-        """The configured, immutable task text.dialogue_acts v1 (transform): transcript, speakers -> acts, turn_acts, turns, by_speaker."""
+        """Label what each utterance of a conversation does: ask, state, direct, agree, thank and so on.
+
+        The configured, immutable task text.dialogue_acts v1 (transform): transcript, speakers -> acts, turn_acts, turns, by_speaker.
+        `help(senselab.text.dialogue_acts)` says what it takes and gives and where it fails.
+        """
 
         name = "text.dialogue_acts"
 
@@ -6138,9 +7635,36 @@ class text:
         substantive_min_words: int = 2,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `text.DialogueActs` on the inputs: exactly `text.DialogueActs(model, **params)(...)`.
+        """Label what each utterance of a conversation does: ask, state, direct, agree, thank and so on.
 
-        Label what each utterance of a conversation does: ask, state, direct, agree, thank and so on.
+        Limits:
+            - The whole transcript is held in memory, so memory use grows with its length.
+            - On 1,594 human-tagged utterances of American English telephone conversations, `rules` matches
+              the human's act for 88.5% and `vllm` for 90.7%; `statement` for every utterance would match
+              60.7%. Expect less on recognized speech.
+            - Agreements are often taken for backchannels, mostly by `rules`.
+            - In a transcript without punctuation a whole turn is one utterance, and with `vllm` a turn too
+              long for the model fails the whole conversation.
+            - The test corpus is public and the `vllm` model may have seen it, so its figure may be too
+              high.
+            - The rules, word lists and sentence-final marks are for English. A transcript that names no
+              language is read as English, which the run says; `rules` refuses one in another language, and
+              `vllm` until `lexicon` gives its lists.
+
+        Args:
+            transcript: The transcript with one segment per turn, as `text.turns` gives it.
+            speakers: Who said each segment: the `turns` of `text.turns`.
+
+        Outputs:
+            acts: What each utterance does: asks, states, directs, agrees, thanks and so on, with a
+                confidence.
+            turn_acts: The act of each turn.
+            turns: The turns, with whether each ends in a question.
+            by_speaker: How often each speaker performs each act.
+
+        `senselab.describe("text.dialogue_acts")` has every setting, with its default and range.
+
+        Run `text.DialogueActs` on the inputs: exactly `text.DialogueActs(model, **params)(...)`.
         """
         return _text_DialogueActs(
             model,
@@ -6150,7 +7674,11 @@ class text:
         )(transcript, speakers)
 
     class Disfluencies(ConfiguredTask):
-        """The configured, immutable task text.disfluencies v1 (transform): transcript, speakers -> disfluencies, by_speaker."""
+        """Find the disfluencies in what each speaker said, over the times of their words.
+
+        The configured, immutable task text.disfluencies v1 (transform): transcript, speakers -> disfluencies, by_speaker.
+        `help(senselab.text.disfluencies)` says what it takes and gives and where it fails.
+        """
 
         name = "text.disfluencies"
 
@@ -6252,9 +7780,29 @@ class text:
         silent_pause_s: float = 0.2,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `text.Disfluencies` on the inputs: exactly `text.Disfluencies(model, **params)(...)`.
+        """Find the disfluencies in what each speaker said, over the times of their words.
 
-        Find the disfluencies in what each speaker said, over the times of their words.
+        Limits:
+            - The whole transcript is held in memory, so memory use grows with its length.
+            - Finds only what the transcript holds: a recognizer that drops filled pauses leaves them
+              uncounted.
+            - The packaged word lists are for English. A transcript that names no language is read as
+              English, which the run says; one in another language is refused until `lexicon` gives the
+              lists.
+
+        Args:
+            transcript: The transcript with one segment per turn, as `text.turns` gives it.
+            speakers: Who said each segment: the `turns` of `text.turns`.
+
+        Outputs:
+            disfluencies: Each filled pause, repetition, cut-off word and prolongation, with the silence
+                around filled pauses.
+            by_speaker: Each speaker's counts of disfluencies and their rates per 100 words and per minute
+                spoken.
+
+        `senselab.describe("text.disfluencies")` has every setting, with its default and range.
+
+        Run `text.Disfluencies` on the inputs: exactly `text.Disfluencies(model, **params)(...)`.
         """
         return _text_Disfluencies(
             model,
@@ -6267,7 +7815,12 @@ class text:
         )(transcript, speakers)
 
     class TurnMarkers(ConfiguredTask):
-        """The configured, immutable task text.turn_markers v1 (transform): transcript, speakers -> markers, by_speaker."""
+        """Count the words of each turn that manage the conversation, and those taken up from the other
+        speaker.
+
+        The configured, immutable task text.turn_markers v1 (transform): transcript, speakers -> markers, by_speaker.
+        `help(senselab.text.turn_markers)` says what it takes and gives and where it fails.
+        """
 
         name = "text.turn_markers"
 
@@ -6349,9 +7902,28 @@ class text:
         lexicon: dict[str, tuple[str, ...]] = UNSET,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `text.TurnMarkers` on the inputs: exactly `text.TurnMarkers(model, **params)(...)`.
+        """Count the words of each turn that manage the conversation, and those taken up from the other
+        speaker.
 
-        Count the words of each turn that manage the conversation, and those taken up from the other speaker.
+        Limits:
+            - The whole transcript is held in memory, so memory use grows with its length.
+            - Counts come from word lists, which do not read meaning or context.
+            - The packaged word lists are for English. A transcript that names no language is read as
+              English, which the run says; one in another language is refused until `lexicon` gives the
+              lists.
+
+        Args:
+            transcript: The transcript with one segment per turn, as `text.turns` gives it.
+            speakers: Who said each segment: the `turns` of `text.turns`.
+
+        Outputs:
+            markers: Per turn: discourse markers, hedges, pronouns, politeness strategies and the share of
+                content words taken up from the other speaker.
+            by_speaker: Each speaker's rates per 100 words, politeness counts and mean lexical alignment.
+
+        `senselab.describe("text.turn_markers")` has every setting, with its default and range.
+
+        Run `text.TurnMarkers` on the inputs: exactly `text.TurnMarkers(model, **params)(...)`.
         """
         return _text_TurnMarkers(
             model,
@@ -6360,7 +7932,12 @@ class text:
         )(transcript, speakers)
 
     class Classify(ConfiguredTask):
-        """The configured, immutable task text.classify v1 (transform): text -> scores, windows."""
+        """Score a text against a model's labels (sentiment or emotion): a probability per label, summing to
+        one.
+
+        The configured, immutable task text.classify v1 (transform): text -> scores, windows.
+        `help(senselab.text.classify)` says what it takes and gives and where it fails.
+        """
 
         name = "text.classify"
 
@@ -6442,9 +8019,28 @@ class text:
         overlap_tokens: int | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `text.Classify` on the inputs: exactly `text.Classify(model, **params)(...)`.
+        """Score a text against a model's labels (sentiment or emotion): a probability per label, summing to
+        one.
 
-        Score a text against a model's labels (sentiment or emotion): a probability per label, summing to one.
+        Limits:
+            - Scores the words only, not how they sound.
+            - The default model gives sentiment; for emotion, pick
+              `j-hartmann/emotion-english-distilroberta-base`, which states no license.
+            - A text longer than the model takes (512 tokens for both packaged models) is scored in windows,
+              or on the first alone with `long_text="truncate"`.
+            - A model whose labels do not exclude each other is refused.
+
+        Args:
+            text: The text to score, such as an utterance.
+
+        Outputs:
+            scores: A probability for each of the model's labels (sentiment or emotion) over the text,
+                summing to one.
+            windows: The same probabilities for each window of a long text.
+
+        `senselab.describe("text.classify")` has every setting, with its default and range.
+
+        Run `text.Classify` on the inputs: exactly `text.Classify(model, **params)(...)`.
         """
         return _text_Classify(
             model,
@@ -6454,7 +8050,12 @@ class text:
         )(text)
 
     class Valence(ConfiguredTask):
-        """The configured, immutable task text.valence v1 (transform): scores -> valence."""
+        """Reduce each scored span of a text to one signed number: its positive less its negative score, in
+        [-1, 1].
+
+        The configured, immutable task text.valence v1 (transform): scores -> valence.
+        `help(senselab.text.valence)` says what it takes and gives and where it fails.
+        """
 
         name = "text.valence"
 
@@ -6536,9 +8137,22 @@ class text:
         negative: str = "negative",
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `text.Valence` on the inputs: exactly `text.Valence(model, **params)(...)`.
+        """Reduce each scored span of a text to one signed number: its positive less its negative score, in
+        [-1, 1].
 
-        Reduce each scored span of a text to one signed number: its positive less its negative score, in [-1, 1].
+        Limits:
+            - Other labels, such as neutral, do not enter the number.
+            - Every span needs both labels; with an emotion model, name them in `positive` and `negative`.
+
+        Args:
+            scores: Spans of a text with a score per label, positive and negative among them.
+
+        Outputs:
+            valence: The positive score less the negative score of each scored span of a text.
+
+        `senselab.describe("text.valence")` has every setting, with its default and range.
+
+        Run `text.Valence` on the inputs: exactly `text.Valence(model, **params)(...)`.
         """
         return _text_Valence(
             model,
@@ -6552,7 +8166,11 @@ class video:
     """The `video.*` tasks."""
 
     class Standardize(ConfiguredTask):
-        """The configured, immutable task video.standardize v2 (transform): video -> video."""
+        """Re-encode a video to one seek-friendly H.264 and AAC MP4, keeping its native timestamps.
+
+        The configured, immutable task video.standardize v2 (transform): video -> video.
+        `help(senselab.video.standardize)` says what it takes and gives and where it fails.
+        """
 
         name = "video.standardize"
 
@@ -6659,9 +8277,21 @@ class video:
         audio_channels: int | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `video.Standardize` on the inputs: exactly `video.Standardize(model, **params)(...)`.
+        """Re-encode a video to one seek-friendly H.264 and AAC MP4, keeping its native timestamps.
 
-        Re-encode a video to one seek-friendly H.264 and AAC MP4, keeping its native timestamps.
+        Limits:
+            - Re-encoding loses some image quality; analyze the original when that matters.
+
+        Args:
+            video: The video to encode again.
+
+        Outputs:
+            video: A copy of the video in one standard format (H.264 and AAC in MP4) that every tool can
+                seek in, with its original timing.
+
+        `senselab.describe("video.standardize")` has every setting, with its default and range.
+
+        Run `video.Standardize` on the inputs: exactly `video.Standardize(model, **params)(...)`.
         """
         return _video_Standardize(
             model,
@@ -6676,7 +8306,11 @@ class video:
         )(video)
 
     class Embeddings(ConfiguredTask):
-        """The configured, immutable task video.embeddings v1 (transform): video -> embedding."""
+        """Embed one clip of a video in the space of the model that produced it.
+
+        The configured, immutable task video.embeddings v1 (transform): video -> embedding.
+        `help(senselab.video.embeddings)` says what it takes and gives and where it fails.
+        """
 
         name = "video.embeddings"
 
@@ -6768,9 +8402,24 @@ class video:
         pool: Literal["mean"] = "mean",
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `video.Embeddings` on the inputs: exactly `video.Embeddings(model, **params)(...)`.
+        """Embed one clip of a video in the space of the model that produced it.
 
-        Embed one clip of a video in the space of the model that produced it.
+        Limits:
+            - Each clip must be the model's length; window and crop a longer video first.
+            - A clip with too few frames, as a gap in its frame times leaves, is absent.
+            - Whether a vector can identify a person in the clip is not known: treat it as if it can.
+
+        Args:
+            video: The clip to embed, a video or a part of one: `frames_per_clip` frames, or one more, at
+                `fps`.
+
+        Outputs:
+            embedding: A vector that places one video clip in the model's space: clips with similar content
+                and motion are close.
+
+        `senselab.describe("video.embeddings")` has every setting, with its default and range.
+
+        Run `video.Embeddings` on the inputs: exactly `video.Embeddings(model, **params)(...)`.
         """
         return _video_Embeddings(
             model,
@@ -6782,7 +8431,12 @@ class video:
         )(video)
 
     class LocalizeEvents(ConfiguredTask):
-        """The configured, immutable task video.localize_events v1 (transform): video, audio -> segments, points."""
+        """Experimental, not for event times: a video-language model's list of the labeled events it finds in
+        one clip.
+
+        The configured, immutable task video.localize_events v1 (transform): video, audio -> segments, points.
+        `help(senselab.video.localize_events)` says what it takes and gives and where it fails.
+        """
 
         name = "video.localize_events"
 
@@ -6909,9 +8563,74 @@ class video:
         audio_tolerance_s: float = UNSET,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `video.LocalizeEvents` on the inputs: exactly `video.LocalizeEvents(model, **params)(...)`.
+        """Experimental, not for event times: a video-language model's list of the labeled events it finds in
+        one clip.
 
-        Experimental, not for event times: a video-language model's list of the labeled events it finds in one clip.
+        Limits:
+            - The default model is hardly better than a guess made without looking, such as one every four
+              seconds. Its share of starts found, less chance, was 6 points above the better of two such
+              guesses in the 54 landscape clips (95 % interval -4 to 17), and 10 points above it in all 70
+              videos (0.3 to 19).
+            - The answers come from a language model: they are not validated measurements, and can miss or
+              invent events; check them against human annotation before use.
+            - What `glimmer` adds over guessing is fewer made-up answers, hardly more starts. On 24 short
+              public videos with 59 events, a guess every four seconds without looking gets 35 starts within
+              a second, but 64 of its 122 answers are made up. `glimmer` got 32 to 39 in four runs that
+              differ only in `seed`, with 12 to 19 of 64 to 70 made up. The default backend got 19, with 3
+              of 31 made up, and 26, with 6 of 51, in the windows of `sweep_events`. Less the share that as
+              many evenly spaced answers get, that is 14 points for the guess, 30 to 41 for `glimmer`, and
+              20 and 24 for the default backend.
+            - Do not use the `glimmer` backend for event counts or times without checking them. It was
+              tested on those 24 videos only (17 to 29 seconds, one label each, some of them from the train
+              split), not on long recordings, clinic or lab video, or `points`.
+            - Each clip must fit the model; a long video is windowed and cropped first (the
+              `localize_events` pipeline does this).
+            - Needs a GPU served by vLLM.
+            - With the default model, in 54 public landscape clips at 640x360, 49 of 140 starts were within
+              a second (23 to 24 by chance), 54 events had no answer, and 24 of 98 answers were made up:
+              they neither start within a second of an event nor touch one. The start of a clip's first
+              event was found in 27 of 54 clips, a later one's 22 of 86 times. The run says nothing on
+              whether the model reports events that are absent, and the model may have been trained on these
+              clips ([#883](https://github.com/sensein/senselab/issues/883)).
+            - In 14 public upright clips, 24 of 42 starts were within a second (10 to 12 by chance) and no
+              answer was made up. In made-up upright clips most times were wrong by more than a second at
+              every size measured.
+            - In made-up landscape clips of 7 and 14 seconds, far fewer starts were right at 960x540 than at
+              640x360, so a larger video can be reduced first with `sl.video.standardize(video,
+              profile="transient", resolution=640)`. Real clips did not show this: at 960x540 slightly more
+              events had both edges within a second.
+            - Also measured on made-up clips only: in long windows, what is seen late in a window is placed
+              too early, by a few seconds; the packaged rate and window length were not measured for this.
+            - The `glimmer` backend hears no sound and is slow. In `sweep_events` it is asked about one
+              window at a time: 49 GPU seconds for a window of 14 seconds, about 3.5 GPU minutes for a
+              minute of video, and up to two minutes to start. The default backend takes 6 GPU seconds for a
+              minute of video.
+            - The same video can give clearly different events with another `seed`: only 12 of the 24 videos
+              got the same answers in all four runs. 26 of the 59 starts were found in every run, 18 in some
+              and 15 in none, and 9 of the 25 places where an event was made up came back in every run. So a
+              second run finds a few more events, but an event that both runs give can still be made up.
+            - The `glimmer` backend needs a GPU with about 79 GB of memory, such as an H100, and an NVIDIA
+              driver for CUDA 13 (580 or later; tested with 620 only). A smaller GPU is refused. It uses a
+              development build of vLLM; if its environment can no longer be built, see
+              [#995](https://github.com/sensein/senselab/issues/995).
+            - Muse Glimmer comes with a use policy besides its license: read the model's entry in the
+              catalogue first.
+
+        Args:
+            video: The clip to search: a video, or a part of one, short enough for the model.
+            audio: The sound of the whole video, from `multimodal.demux`, made one channel at the model's
+                rate. An `Absent` one sends the video alone. `glimmer` does not use it.
+
+        Outputs:
+            segments: Experimental, not for event times: the events of a label set you give that a
+                video-language model finds in a clip's frames and sound, one interval per answer. Many
+                events are missed and times are rough.
+            points: Experimental, not for event times: the model's instants of the labels you declare as
+                points, such as an onset.
+
+        `senselab.describe("video.localize_events")` has every setting, with its default and range.
+
+        Run `video.LocalizeEvents` on the inputs: exactly `video.LocalizeEvents(model, **params)(...)`.
         """
         return _video_LocalizeEvents(
             model,
@@ -6929,7 +8648,11 @@ class video:
         )(video, audio)
 
     class SampleFrames(ConfiguredTask):
-        """The configured, immutable task video.sample_frames v1 (transform): video -> frames."""
+        """Choose still frames of a video by content: one at each scene cut, and one per interval between them.
+
+        The configured, immutable task video.sample_frames v1 (transform): video -> frames.
+        `help(senselab.video.sample_frames)` says what it takes and gives and where it fails.
+        """
 
         name = "video.sample_frames"
 
@@ -7031,9 +8754,24 @@ class video:
         comparison: Comparison = UNSET,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `video.SampleFrames` on the inputs: exactly `video.SampleFrames(model, **params)(...)`.
+        """Choose still frames of a video by content: one at each scene cut, and one per interval between them.
 
-        Choose still frames of a video by content: one at each scene cut, and one per interval between them.
+        Limits:
+            - The default settings come from senselab 1.x and are not fitted; the scene-cut threshold has
+              not been checked on recorded calls.
+            - Cuts are found at the rate frames are compared (`analysis_fps`), and a cross-fade gives one
+              frame.
+
+        Args:
+            video: The video to take still frames from.
+
+        Outputs:
+            frames: The still frames chosen: one at each scene cut and one per interval between them, with
+                the color-histogram distance to the frame compared before it.
+
+        `senselab.describe("video.sample_frames")` has every setting, with its default and range.
+
+        Run `video.SampleFrames` on the inputs: exactly `video.SampleFrames(model, **params)(...)`.
         """
         return _video_SampleFrames(
             model,
@@ -7047,7 +8785,11 @@ class video:
         )(video)
 
     class FrameMetrics(ConfiguredTask):
-        """The configured, immutable task video.frame_metrics v1 (transform): video -> measures, tiles."""
+        """Measure the light, sharpness, color and dark area of frames of a video; no model.
+
+        The configured, immutable task video.frame_metrics v1 (transform): video -> measures, tiles.
+        `help(senselab.video.frame_metrics)` says what it takes and gives and where it fails.
+        """
 
         name = "video.frame_metrics"
 
@@ -7149,9 +8891,24 @@ class video:
         camera_off: CameraOff = UNSET,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `video.FrameMetrics` on the inputs: exactly `video.FrameMetrics(model, **params)(...)`.
+        """Measure the light, sharpness, color and dark area of frames of a video; no model.
 
-        Measure the light, sharpness, color and dark area of frames of a video; no model.
+        Limits:
+            - `laplacian_variance` (sharpness) compares only between frames measured at one size.
+            - The dark-area, bar and camera-off thresholds come from senselab 1.x and are not fitted.
+            - Tiles are not detected: without boxes you give, `tiles` is absent.
+
+        Args:
+            video: The video to measure.
+
+        Outputs:
+            measures: Light, contrast, sharpness, color, dark area and letterbox or pillarbox bars of each
+                frame.
+            tiles: For each participant tile you give, its dark area and whether its camera is off.
+
+        `senselab.describe("video.frame_metrics")` has every setting, with its default and range.
+
+        Run `video.FrameMetrics` on the inputs: exactly `video.FrameMetrics(model, **params)(...)`.
         """
         return _video_FrameMetrics(
             model,
@@ -7165,7 +8922,12 @@ class video:
         )(video)
 
     class DescribeScene(ConfiguredTask):
-        """The configured, immutable task video.describe_scene v1 (transform): video -> scene, tiles, notes."""
+        """Describe the visible environment of a recorded call in one frame, as a vision-language model
+        answers.
+
+        The configured, immutable task video.describe_scene v1 (transform): video -> scene, tiles, notes.
+        `help(senselab.video.describe_scene)` says what it takes and gives and where it fails.
+        """
 
         name = "video.describe_scene"
 
@@ -7267,9 +9029,32 @@ class video:
         prompt: ScenePrompt = UNSET,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `video.DescribeScene` on the inputs: exactly `video.DescribeScene(model, **params)(...)`.
+        """Describe the visible environment of a recorded call in one frame, as a vision-language model
+        answers.
 
-        Describe the visible environment of a recorded call in one frame, as a vision-language model answers.
+        Limits:
+            - The values are a language model's judgment and carry no confidence; check them against your
+              own coding.
+            - Only the first frame of the clip given is described.
+            - One frame gets one reply in every run only from `transformers` on an NVIDIA GPU, on one kind
+              of card; its backend param `deterministic: false` gives that up for speed and memory. `vllm`,
+              Apple silicon and a CPU promise no repeatable answer.
+            - A frame with no valid reply is absent in every output, never filled in.
+            - The remark may describe a person; `notes=False` leaves it out.
+
+        Args:
+            video: A clip of the recorded call, usually of one frame: its first frame is described.
+
+        Outputs:
+            scene: The visible environment of one frame of a recorded call: number of tiles, cameras on and
+                people visible, layout, and whether other people or distractions are seen.
+            tiles: Per participant tile: camera on, people visible, setting, background, lighting, head
+                framing and distractions.
+            notes: The model's one-sentence remark about the frame.
+
+        `senselab.describe("video.describe_scene")` has every setting, with its default and range.
+
+        Run `video.DescribeScene` on the inputs: exactly `video.DescribeScene(model, **params)(...)`.
         """
         return _video_DescribeScene(
             model,
@@ -7283,7 +9068,12 @@ class video:
         )(video)
 
     class Tiles(ConfiguredTask):
-        """The configured, immutable task video.tiles v1 (transform): video -> tiles, layout."""
+        """Find the fixed participant tiles of a video call recorded in gallery view, and when the layout
+        differs.
+
+        The configured, immutable task video.tiles v1 (transform): video -> tiles, layout.
+        `help(senselab.video.tiles)` says what it takes and gives and where it fails.
+        """
 
         name = "video.tiles"
 
@@ -7352,9 +9142,32 @@ class video:
         model: ModelRef | str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `video.Tiles` on the inputs: exactly `video.Tiles(model, **params)(...)`.
+        """Find the fixed participant tiles of a video call recorded in gallery view, and when the layout
+        differs.
 
-        Find the fixed participant tiles of a video call recorded in gallery view, and when the layout differs.
+        Limits:
+            - For calls recorded in gallery view with fixed tiles: a row of `layout` that is not `reference`
+              marks where the tiles do not hold.
+            - Each tile is one camera's picture, from its own place and with its own lens: do not compare
+              positions or sizes between tiles, and do not conclude that two people look at each other. The
+              tiles share the recording's clock, but each picture came with a delay of its own, which is not
+              known. A tile is not a person: several can be in it.
+            - When no tile is found, the whole frame is one tile with confidence 0. Look at the tiles before
+              you use them.
+            - The settings come from senselab 1.x and are not fitted.
+
+        Args:
+            video: The recording of a video call in gallery view.
+
+        Outputs:
+            tiles: Where each participant's tile is in a recorded video call, where its name label is, and
+                which rule found it.
+            layout: When the call shows these tiles (`reference`), some of them (`subset`) or another layout
+                (`different`).
+
+        `senselab.describe("video.tiles")` has every setting, with its default and range.
+
+        Run `video.Tiles` on the inputs: exactly `video.Tiles(model, **params)(...)`.
         """
         return _video_Tiles(
             model,
@@ -7362,7 +9175,11 @@ class video:
         )(video)
 
     class FaceLandmarks(ConfiguredTask):
-        """The configured, immutable task video.face_landmarks v3 (transform): video, tiles -> faces."""
+        """Measure each face in each tile of a video: head pose, eyes, mouth and expression, frame by frame.
+
+        The configured, immutable task video.face_landmarks v3 (transform): video, tiles -> faces.
+        `help(senselab.video.face_landmarks)` says what it takes and gives and where it fails.
+        """
 
         name = "video.face_landmarks"
 
@@ -7444,9 +9261,44 @@ class video:
         fps: int | float | str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `video.FaceLandmarks` on the inputs: exactly `video.FaceLandmarks(model, **params)(...)`.
+        """Measure each face in each tile of a video: head pose, eyes, mouth and expression, frame by frame.
 
-        Measure each face in each tile of a video: head pose, eyes, mouth and expression, frame by frame.
+        Limits:
+            - Small faces are neither counted nor measured: one photograph, at five places in tiles of 640
+              and 320 pixels, was always found when the face was 12 % of the tile's longer side wide (37 of
+              320 pixels; 62 of 640 was enough), and never below 8 %.
+            - `n_faces` is the number of faces the model could find: 1 does not mean that one person is in
+              view.
+            - With a limit, the backend's `num_faces`, the model follows the faces it has and looks for no
+              other while it has that many; a frame in which it loses them can have none measured. With 1 it
+              also smooths the measures over time, which assumes one person in the tile. The result's record
+              counts the frames of a tile with more faces than the limit (`frames_over_num_faces`).
+            - Several faces in a tile are several rows, in no order that says who is who; to take one,
+              choose by its box. Do not join the rows of `video.face_landmarks` and `video.facial_affect` by
+              tile and time alone there: each has the boxes of its own model.
+            - Each tile is one camera's picture, from its own place and with its own lens: do not compare
+              positions or sizes between tiles, and do not conclude that two people look at each other. The
+              tiles share the recording's clock, but each picture came with a delay of its own, which is not
+              known. A tile is not a person: several can be in it.
+            - The head's position, in cm from the camera (right in the image, up, and negative in front),
+              and its angles are estimates for an assumed camera and a face of standard size. A head that
+              keeps facing the camera reads as turned about 5 degrees for each 10 degrees it is off the
+              middle of the picture: compare them within one tile, for a face that stays about where it is.
+            - Tested on one photograph of one adult, not on children, dark scenes or side views.
+            - No build for Linux on ARM or for Macs with an Intel processor.
+
+        Args:
+            video: The video that shows the faces.
+            tiles: Where to look and when: the output of `video.tiles`, or any spans of the video to look at
+                the whole frame.
+
+        Outputs:
+            faces: Head pose and position, iris offset, mouth opening, movement and 52 expression scores of
+                each face in each tile, with the number of faces the model could find (`n_faces`).
+
+        `senselab.describe("video.face_landmarks")` has every setting, with its default and range.
+
+        Run `video.FaceLandmarks` on the inputs: exactly `video.FaceLandmarks(model, **params)(...)`.
         """
         return _video_FaceLandmarks(
             model,
@@ -7455,7 +9307,12 @@ class video:
         )(video, tiles)
 
     class Gaze(ConfiguredTask):
-        """The configured, immutable task video.gaze v2 (transform): faces -> gaze."""
+        """Estimate where each face looks, from head pose and iris offset, and score how near that is to the
+        camera.
+
+        The configured, immutable task video.gaze v2 (transform): faces -> gaze.
+        `help(senselab.video.gaze)` says what it takes and gives and where it fails.
+        """
 
         name = "video.gaze"
 
@@ -7552,9 +9409,39 @@ class video:
         target_yaw_deg: float | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `video.Gaze` on the inputs: exactly `video.Gaze(model, **params)(...)`.
+        """Estimate where each face looks, from head pose and iris offset, and score how near that is to the
+        camera.
 
-        Estimate where each face looks, from head pose and iris offset, and score how near that is to the camera.
+        Limits:
+            - Not calibrated to a person or a camera, and no constant is fitted: compare `toward_camera`
+              within one tile only.
+            - Each tile is one camera's picture, from its own place and with its own lens: do not compare
+              positions or sizes between tiles, and do not conclude that two people look at each other. The
+              tiles share the recording's clock, but each picture came with a delay of its own, which is not
+              known. A tile is not a person: several can be in it.
+            - The target applies to every row: run the task once per person, and keep the rows of that
+              person's face, chosen by its tile and its box, as in the example. A tile can show several
+              faces. It runs no model.
+            - Do not compare people in different places by `toward_camera`: it depends on where the person
+              sits. To correct for one place, set `target_pitch_deg` and `target_yaw_deg` to the median
+              angles of that face over a stretch in which the person is known to look at the camera, as in
+              the example. The angles do not change, and a person who moves to another place needs new
+              values.
+            - With a camera above the screen, looking at the screen reads as looking down; set
+              `target_pitch_deg` for looks at the screen.
+
+        Args:
+            faces: The faces of `video.face_landmarks`, with head pose and iris offset.
+
+        Outputs:
+            gaze: An estimate of where each face looks, from its head pose and iris offset, and a score of
+                how near that is to the camera. The score, `toward_camera`, depends on where the person
+                sits: someone 20 degrees off the middle of the picture who looks at the camera scores about
+                0.6 at best.
+
+        `senselab.describe("video.gaze")` has every setting, with its default and range.
+
+        Run `video.Gaze` on the inputs: exactly `video.Gaze(model, **params)(...)`.
         """
         return _video_Gaze(
             model,
@@ -7567,7 +9454,12 @@ class video:
         )(faces)
 
     class FaceEmbeddings(ConfiguredTask):
-        """The configured, immutable task video.face_embeddings v3 (transform): video, tiles -> faces, embeddings."""
+        """Find the faces in each tile of a video, frame by frame, and give for each a vector made to tell
+        people apart.
+
+        The configured, immutable task video.face_embeddings v3 (transform): video, tiles -> faces, embeddings.
+        `help(senselab.video.face_embeddings)` says what it takes and gives and where it fails.
+        """
 
         name = "video.face_embeddings"
 
@@ -7649,9 +9541,61 @@ class video:
         fps: int | float | str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `video.FaceEmbeddings` on the inputs: exactly `video.FaceEmbeddings(model, **params)(...)`.
+        """Find the faces in each tile of a video, frame by frame, and give for each a vector made to tell
+        people apart.
 
-        Find the faces in each tile of a video, frame by frame, and give for each a vector made to tell people apart.
+        Limits:
+            - The vectors identify people, also ones who did not agree to it. Keep and share them as you do
+              the video.
+            - Nothing was measured on children, whose faces change quickly, or on relatives, who look alike:
+              they can end in one group, and nothing says so.
+            - People were compared on 30 photographs of ten adults only, mostly posed and well lit. The
+              median cosine was 0.66 for the 31 pairs of pictures of one person and 0.11 for the 404 pairs
+              of different people. The two overlap: 0.23 to 0.86 for one person, -0.16 to 0.36 for different
+              people. In the two lowest pairs of one person, 0.23 and 0.24, one box was a helmet, the
+              largest box of its picture. This does not say how often two people are taken for one, or one
+              for two, and gives no value to use as a limit or as a `band`.
+            - The ten people were chosen to differ, and to include pairs alike by sex, age and appearance,
+              but so few show no difference between groups. The pictures were photographs, not frames of a
+              moving, compressed video, and of people in public life, whom the model may have seen in its
+              training.
+            - Every face found is embedded, whatever its size and turn. Vectors of small, cut, turned or
+              blurred faces can look like another person's. One portrait against itself at 160 pixels high
+              had a cosine of 0.94 at 80 pixels, 0.78 at 40 and 0.62 at 30, and of 0.57 to 0.65 with half of
+              the face cut off: an example, not a limit to use. `face_height_read` has the height the model
+              saw; a box within about 1 % of the tile's edge may be that of a cut face.
+            - Small faces are missed: of one portrait, faces were found from 30 pixels high in a picture 960
+              wide, from 22 in an upright one, none at 10 or 20. Close faces, higher than 480 pixels, are
+              found in a smaller copy of the tile. The numbers rest on one person, from the front, enlarged
+              for all faces above 115 pixels.
+            - Faces that overlap can be given as one: two boxes that share more than 0.3 of the area they
+              cover together, the backend's `face_overlap`, are taken for one face, and `n_faces` does not
+              say so. Of a face close to the camera, higher than 480 pixels, and one in front of it, a wrong
+              box can stand in the place of the one in front, and one in front that is found in the large
+              picture only is left out, without a sign. A row whose `face_height_read` is well above 480 is
+              normally a box that the smaller copy of the tile did not confirm: look at it.
+            - A face on a poster, a screen or a photograph in the room is a face.
+            - A box need not be a face: in 2 of the 30 photographs one was not, and in 1 of them it was the
+              largest. Look at `face_score`.
+            - The cards of both models point to training data with non-commercial terms, so both are refused
+              until you allow them. The authors of SFace name CASIA-WebFace, VGGFace2 and MS1MV2, sets of
+              photographs collected from the web; which of them trained this file is not stated.
+
+        Args:
+            video: The video that shows the faces.
+            tiles: Where to look and when: the output of `video.tiles`, or any spans of the video to look at
+                the whole frame.
+
+        Outputs:
+            faces: Each face found in each tile: its box, the detector's score, and the places of the eyes,
+                the nose and the corners of the mouth, with the number of faces found (`n_faces`).
+            embeddings: A vector for each row of `faces`, in the same order, made to tell people apart:
+                those of one person's face should be more alike than those of two. On photographs of ten
+                adults they were, with some overlap.
+
+        `senselab.describe("video.face_embeddings")` has every setting, with its default and range.
+
+        Run `video.FaceEmbeddings` on the inputs: exactly `video.FaceEmbeddings(model, **params)(...)`.
         """
         return _video_FaceEmbeddings(
             model,
@@ -7660,7 +9604,12 @@ class video:
         )(video, tiles)
 
     class FaceBoxes(ConfiguredTask):
-        """The configured, immutable task video.face_boxes v1 (transform): video, tiles -> faces."""
+        """Find every face in each tile of a video, frame by frame: how many there are, where, and the
+        detector's score.
+
+        The configured, immutable task video.face_boxes v1 (transform): video, tiles -> faces.
+        `help(senselab.video.face_boxes)` says what it takes and gives and where it fails.
+        """
 
         name = "video.face_boxes"
 
@@ -7742,9 +9691,41 @@ class video:
         fps: int | float | str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `video.FaceBoxes` on the inputs: exactly `video.FaceBoxes(model, **params)(...)`.
+        """Find every face in each tile of a video, frame by frame: how many there are, where, and the
+        detector's score.
 
-        Find every face in each tile of a video, frame by frame: how many there are, where, and the detector's score.
+        Limits:
+            - `n_faces` is the number of faces the detector found: people who turn away or stand far off are
+              not in it. Of one portrait, faces were found from 30 pixels high in a picture 960 wide, from
+              22 in an upright one, none at 10 or 20.
+            - Faces that overlap can be given as one: two boxes that share more than 0.3 of the area they
+              cover together, the backend's `face_overlap`, are taken for one face, and `n_faces` does not
+              say so. Of a face close to the camera, higher than 480 pixels, and one in front of it, a wrong
+              box can stand in the place of the one in front, and one in front that is found in the large
+              picture only is left out, without a sign. A row whose `face_height_read` is well above 480 is
+              normally a box that the smaller copy of the tile did not confirm: look at it.
+            - A face on a poster, a screen or a photograph in the room is a face, and a box need not be a
+              face: look at `face_score`.
+            - Nothing says who a face is, and the order of the rows says nothing about it.
+            - Each tile is one camera's picture, from its own place and with its own lens: do not compare
+              positions or sizes between tiles, and do not conclude that two people look at each other. The
+              tiles share the recording's clock, but each picture came with a delay of its own, which is not
+              known. A tile is not a person: several can be in it.
+            - The model's card points to training data with non-commercial terms, so it is refused until you
+              allow it.
+
+        Args:
+            video: The video that shows the faces.
+            tiles: Where to look and when: the output of `video.tiles`, or any spans of the video to look at
+                the whole frame.
+
+        Outputs:
+            faces: Each face found in each tile: its box, the detector's score, and the places of the eyes,
+                the nose and the corners of the mouth, with the number of faces found (`n_faces`).
+
+        `senselab.describe("video.face_boxes")` has every setting, with its default and range.
+
+        Run `video.FaceBoxes` on the inputs: exactly `video.FaceBoxes(model, **params)(...)`.
         """
         return _video_FaceBoxes(
             model,
@@ -7753,7 +9734,11 @@ class video:
         )(video, tiles)
 
     class FacialAffect(ConfiguredTask):
-        """The configured, immutable task video.facial_affect v3 (transform): video, tiles -> affect."""
+        """Score the expression of each face in each tile of a video: emotions, valence, arousal, action units.
+
+        The configured, immutable task video.facial_affect v3 (transform): video, tiles -> affect.
+        `help(senselab.video.facial_affect)` says what it takes and gives and where it fails.
+        """
 
         name = "video.facial_affect"
 
@@ -7835,9 +9820,42 @@ class video:
         fps: int | float | str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Run `video.FacialAffect` on the inputs: exactly `video.FacialAffect(model, **params)(...)`.
+        """Score the expression of each face in each tile of a video: emotions, valence, arousal, action units.
 
-        Score the expression of each face in each tile of a video: emotions, valence, arousal, action units.
+        Limits:
+            - Scores what a face shows, as raters labeled other faces; it does not measure what a person
+              feels.
+            - Small faces are missed: one photograph, at five places in a tile of 480 pixels, was always
+              found when the face was 17 pixels wide (3.5 % of the tile's width), and never at 13.
+            - `n_faces` is the number of faces the model could find: 1 does not mean that one person is in
+              view.
+            - Several faces in a tile are several rows, in no order that says who is who; to take one,
+              choose by its box. Do not join the rows of `video.face_landmarks` and `video.facial_affect` by
+              tile and time alone there: each has the boxes of its own model.
+            - Each tile is one camera's picture, from its own place and with its own lens: do not compare
+              positions or sizes between tiles, and do not conclude that two people look at each other. The
+              tiles share the recording's clock, but each picture came with a delay of its own, which is not
+              known. A tile is not a person: several can be in it.
+            - By the model's card, AU20 does not work (F1 0.057), and AU06 and AU15 are weak.
+            - `gaze_pitch` (up) and `gaze_yaw` (to the person's right) are the model's own estimate from the
+              face crop, not checked here against a known gaze, and not those of `video.gaze`.
+            - Tested on one photograph of one adult, not on children, dark scenes or side views.
+            - The default model is licensed for noncommercial research only.
+            - On another device an action unit can differ by a few hundredths in rare frames.
+            - The license of the face detector, RetinaFace, is unclear. A plan lists it.
+
+        Args:
+            video: The video that shows the faces.
+            tiles: Where to look and when: the output of `video.tiles`, or any spans of the video to look at
+                the whole frame.
+
+        Outputs:
+            affect: Seven emotions, valence, arousal, 20 facial action units, head pose and gaze of each
+                face in each tile, with the number of faces found (`n_faces`).
+
+        `senselab.describe("video.facial_affect")` has every setting, with its default and range.
+
+        Run `video.FacialAffect` on the inputs: exactly `video.FacialAffect(model, **params)(...)`.
         """
         return _video_FacialAffect(
             model,

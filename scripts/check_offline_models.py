@@ -324,7 +324,7 @@ def _speech() -> Any:  # noqa: ANN401 - an array
     import numpy  # noqa: PLC0415 - read by the child process alone
     import soundfile  # noqa: PLC0415 - as above
     from senselab.signal.tasks.resample import resample_array  # noqa: PLC0415 - as above
-    from senselab_core.testing.contracts import AUDIO_RATE  # noqa: PLC0415 - as above
+    from senselab_core.testing.wire_inputs import AUDIO_RATE  # noqa: PLC0415 - as above
 
     path = Path(__file__).resolve().parents[1] / "tutorial_audio_files" / "sample_speech.wav"
     samples, rate = soundfile.read(path, dtype="float32", always_2d=True)

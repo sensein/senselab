@@ -1120,8 +1120,8 @@ def resume(  # noqa: PLR0913 - the plan hash, then keyword-only run inputs
     anything is written. The plan is started (`Plan.run`), the placement written to a new
     `placements/<attempt>.json`. The plan hash is unchanged; a node placed on another backend has another key and is
     computed again, and a job the store holds is served from it. `store` is the root of the store results are read
-    and written in, which holds the run directory too; with none, that is in the cache, and the store is the one
-    `manifest.json` names. `session` is as in `Plan.run`; the run directory is under its `run_root`.
+    and written in, which holds the run directory too; with none, that is in the cache, and the store is that of the
+    run (`next_store`). `session` is as in `Plan.run`; the run directory is under its `run_root`.
     `config` defaults to `RunConfig()` under the plan's reuse policy and the license policy the run was started under;
     its license policy may not be laxer than the run's.
     `placement` and `placement_hook` are as in `plan`: a run a site refused continues from the store with
@@ -1144,6 +1144,7 @@ def resume(  # noqa: PLR0913 - the plan hash, then keyword-only run inputs
         Run,
         bind_sources,
         load_plan,
+        next_store,
         start,
         stored_policy,
     )
@@ -1172,8 +1173,7 @@ def resume(  # noqa: PLR0913 - the plan hash, then keyword-only run inputs
             stored.logical, profile, hardware or host_hardware(profile.sizing.device_query_s), config, overrides
         )
     if store is None:
-        named = Run(run_dir).manifest().get("store")
-        store, root = Path(named) if isinstance(named, str) else None, cache_root()
+        store, root = next_store(Run(run_dir)), cache_root()
     stored = replace(stored, sources=reread(stored, store, config.identity_policy))
     values = bind_sources(stored)
     placed = replace(

@@ -883,6 +883,13 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
 - `catalogue@2.5` adds an entry's `unused`, patterns of the files of its revision that no backend reads.
 - `run-licenses@1` may hold `accept`, written only when it is not empty, so older documents keep their digest.
 
+## Amendment 2026-12-29: the processor of a result (#1111)
+
+- `execution-context@4.3` adds `cpu`, the `vendor` and `model` of the processor of the computer that ran the job, on the
+  GPU too, since steps there also compute on the CPU. Each is `unknown` when the host does not tell it; an ARM core
+  without a name is given by its part number. It is null when the document does not say. It is not fingerprinted and in no
+  key: a result of another processor is reused.
+
 ## Amendment 2026-12-27: the JSON form of a value keeps each array's number type (#978)
 
 - `kernel.wire.json_form` writes a value, its wire form or a list of them as JSON: the wire form with each array as
@@ -926,3 +933,14 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
 - New wire format `regular-recording@1.0` for `RegularRecording`: one regular group on a clock, of any channel type
   and units. `signal.envelope` returns it. Its identity is that of a `Recording` of the same group.
 - `Audio` holds only channels in units of full scale (`FS`). `audio@3.0` keeps its layout.
+
+## Amendment 2026-12-29: the cache has a result store for each identity
+
+- The default result store is `<cache root>/2x/results-<n>`, where `n` is the number of `senselab-identity@<n>`. It was
+  `2x/results` for every identity, so each raise stopped all who had not chosen a store.
+- While the folder of the current identity does not exist, a warning names the folders of others. Nothing deletes them.
+- `resume` and the `run` command take up a run of an older default store in the current one; all its jobs are computed
+  again. The results of such a run are read from the store it names, which is refused.
+- A store the user names, with `sl.use(store=...)`, in a call, or of a session, is refused with `StoreIdentityMismatch`,
+  as before. `SENSELAB_CACHE` names the cache root, in which senselab chooses the folder, so it is not such a case.
+- The number makes no order: two versions on one machine each keep their folder, whichever is newer.
