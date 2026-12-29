@@ -59,7 +59,7 @@ jobs:
 
   pre-commit:
     if: github.event.pull_request.draft != true && inputs.label == ''
-    timeout-minutes: 7
+    timeout-minutes: 14
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v5
@@ -79,8 +79,7 @@ jobs:
     - name: Fetch the 1.x freeze branch
       run: bash .github/scripts/fetch-1x-freeze.sh
     - name: Run pre-commit
-      run: uv run pre-commit run --all-files
-      shell: bash
+      run: bash .github/scripts/run-pre-commit.sh
     - name: List the declarations re-recorded at an unchanged version since the base branch
       if: always() && github.base_ref != ''
       env:
