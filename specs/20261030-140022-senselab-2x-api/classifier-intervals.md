@@ -43,8 +43,8 @@ and Xu (2014). Neither scipy nor scikit-learn has it.
   that case by drawing whole people.
 - **No error, no p-value.** Two scores that rank every pair alike, or a perfect one against a constant one, have a variance
   of 0. #645 gives None there too.
-- **Settings.** The coverage and `min_each`, 20 by the rule of the other minimums (`config-derivations.md`). It is
-  lower than the 40 of `compare_classifiers`, whose number also covers intervals of one classifier. Nothing is drawn, so there is no seed.
+- **Settings.** The coverage and `min_each`, 40 by the rule of the other minimums up to an AUROC of .97
+  (`config-derivations.md`). Nothing is drawn, so there is no seed.
 
 ## Holm
 

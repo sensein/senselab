@@ -125,10 +125,10 @@ def delong(
 ) -> DeLong:
     """Return the AUROCs of two classifiers on the same test rows and DeLong's test of their difference.
 
-    There are no bounds and no p-value with fewer than 20 rows of either label, as the bounds would be too narrow; the
-    areas are given all the same. The limit is a setting of `DeLongSettings`. Even with 20 or more rows of each label,
-    95 % bounds can miss the true difference in about 8 % of cases rather than 5 %, most often when the two true
-    AUROCs are far apart.
+    There are no bounds and no p-value with fewer than 40 rows of either label, as the bounds would be too narrow; the
+    areas are given all the same. The limit is a setting of `DeLongSettings`. Even with 40 or more rows of each label,
+    95 % bounds can miss the true difference in about 8 % of cases rather than 5 %. That holds up to a true AUROC of
+    0.97. At 0.99 against 0.95 it was about 12 %, and nearer to 1 it was not measured and is likely more.
 
     The method takes every row as independent of the others. Tables with several rows of a person are refused, as the
     bounds would be too narrow: `compare_classifiers` draws whole people and gives the difference of their AUROCs too.

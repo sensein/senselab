@@ -3385,7 +3385,10 @@ MCC, accuracy, F1, AUROC, and PR-AUC, of one classifier, of the difference betwe
 AUROC of .75. The rule is that of `min_groups`: the smallest number of people of the rarer label from which on, in every cell, the share
 of intervals that miss the true value, plus 1.645 standard errors, is at most .10. 30 misses it (.125, one AUROC of .97) and 40 meets
 it (.089). With one number per metric only F1 of the positive label would be lower. The differences alone would need 25; one number is simpler and errs
-on the safe side. The interval of an AUROC near 1 stays the worst one: #1204 has what could be better.
+on the safe side.
+
+The rule holds up to an AUROC of .97. At .99 (`--auroc 0.99`, the difference also from .95) one classifier misses in .146 with 40 and .109
+with 60, so no number tried meets it there. The minimum stays 40, the page and `help` say so, and #1204 has what could be better.
 
 ### few_of_a_label
 
@@ -3452,13 +3455,13 @@ The lowest coverage over the cells of the same run, for the note beside an inter
 
 ### delong
 
-`min_each` is 20 rows of the rarer label, from `benchmarks/evaluation_delong.py`: 3000 simulated datasets per cell of 60, 200, or 1000
-people with one row each, normal scores, and independent or correlated classifiers. The true AUROC of the first is .75, .90, or .97, and
-that of the second is equal or .75. The rule is that of `min_groups`: the smallest number from which on, in every cell, the share of 95 %
-bounds that miss the true difference, plus 1.645 standard errors, is at most .10. The worst cell misses in .115 with 8 rows, .106 with
-10, .094 with 15 (.103 with the error added), .076 with 20, .071 with 30, and .063 with 40. With equal classifiers alone the shares are
-.086, .074, .073, and .070 for 8, 10, 15, and 20, so the p-value would do with fewer rows; the bounds of an unequal pair need more. `missed` holds
-these shares for the reference page.
+`min_each` is 40 rows of the rarer label, from `benchmarks/evaluation_delong.py`: 3000 simulated datasets per cell of 60, 200, or 1000
+people with one row each, normal scores, and independent or correlated classifiers. The pairs of true AUROCs are .75, .90, .97, and .99 each
+with itself and with .75, .97 with .90, and .99 with .95. The rule is that of `min_groups`: the smallest number from which on, in every
+cell, the share of 95 % bounds that miss the true difference, plus 1.645 standard errors, is at most .10. Up to .97 it gives 40: 20 rows
+miss in .100, 30 in .096 (.105 with the error added), and 40 in .077. With .99 against .95 it gives 60 (.088), and 40 misses in .116.
+The minimum is 40, the same as `min_label_groups`, which holds over the same range, and the page and `help` say what happens at .99. Two
+equally good classifiers need fewer (.086 with 10), so a p-value is safer than the bounds. `missed` holds these shares for the page.
 
 ### detection
 

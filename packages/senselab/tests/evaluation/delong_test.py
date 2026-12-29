@@ -70,7 +70,7 @@ def test_the_variances_are_those_of_the_definition() -> None:
     """On #645's 20 cases with ties, they are those of all pairs compared one by one, and the areas scikit-learn's."""
     for seed in range(20):
         y, *scores = _case(seed)
-        found = delong(_table(y, scores[0]), _table(y, scores[1]), "unseen_group")
+        found = delong(_table(y, scores[0]), _table(y, scores[1]), "unseen_group", settings=ANY)
         sides = []
         for s in scores:
             up, down = s[y == 1][:, None], s[y == 0][None, :]
@@ -98,7 +98,7 @@ def test_a_person_with_two_rows_is_refused() -> None:
 @pytest.mark.parametrize(
     ("y", "scores", "settings", "reason"),
     [
-        ([0] * 20 + [1] * 7, None, None, "7 rows of a label, below the minimum of 20 (the setting min_each)"),
+        ([0] * 20 + [1] * 7, None, None, "7 rows of a label, below the minimum of 40 (the setting min_each)"),
         (
             [0, 1] * 10,
             ([0.1, 0.9] * 10, [0.5] * 20),
@@ -152,7 +152,7 @@ def test_the_split_is_checked_and_the_result_says_how_it_was_made() -> None:
     wide = delong(first, second, "unseen_group", settings=DeLongSettings(confidence=0.99))
     assert wide.low < together.low and wide.digest != together.digest  # type: ignore[operator]
     plain = json.loads(json.dumps(wide.to_dict(), allow_nan=False))
-    assert plain["settings"] == {"confidence": 0.99, "min_each": 20} and plain["groups"] == 120
+    assert plain["settings"] == {"confidence": 0.99, "min_each": 40} and plain["groups"] == 120
     assert "significant" not in str(wide)
     leaking = {"split": ["train"] * 60 + ["test"] * 60, "group": [*range(60), 0, *range(61, 120)]}
     with pytest.raises(SplitViolation):
@@ -161,10 +161,10 @@ def test_the_split_is_checked_and_the_result_says_how_it_was_made() -> None:
 
 def test_help_and_the_page_name_the_fewest_rows_and_how_often_the_bounds_miss() -> None:
     """The limits come right after what the function does, with the numbers of the settings and the table."""
-    fewest = DeLongSettings().min_each
-    worst = max(share for rows, share in DEFAULTS["delong"]["missed"].items() if rows >= fewest)
+    fewest, measured = DeLongSettings().min_each, DEFAULTS["delong"]["missed"]
+    usual, near = (max(100 * measured[rows][at] for rows in measured if rows >= fewest) for at in (0, 1))
     limits = " ".join(str(delong.__doc__).split("\n\n")[1].split())
-    told = f"with {fewest} or more rows of each label, 95 % bounds can miss the true difference in about "
-    told += f"{100 * worst:.0f} %"
-    assert f"fewer than {fewest} rows" in limits and told in limits
-    assert told in " ".join(evaluation_page().split())
+    assert f"fewer than {fewest} rows" in limits
+    for text in (limits, " ".join(evaluation_page().split())):
+        assert f"miss the true difference in about {usual:.0f} % of cases rather than 5 %" in text
+        assert f"At 0.99 against 0.95 it was about {near:.0f} %" in text

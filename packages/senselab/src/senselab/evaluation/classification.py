@@ -302,7 +302,8 @@ def classification_report(
     There is no interval with fewer than 60 groups (people), or fewer than 40 with rows of the rarest label, as it
     would be too narrow; the metrics are given all the same. Both limits are settings of `Resampling`. Even with 40 or
     more of each label a 95 % interval can miss the true value in about 9 % of cases rather than 5 %, most often for
-    `auroc` near 1, then for `balanced_accuracy` and `pr_auc`.
+    `auroc`, then for `balanced_accuracy` and `pr_auc`. That holds up to a true AUROC of 0.97; at 0.99 it was about
+    15 %, and nearer to 1 it was not measured and is likely more.
 
     With a `split` or `fold` column the test rows are scored, and only once the split is found to meet `protocol`.
     Without one every row is scored and the report says `declared`. Either way senselab sees only the table: it cannot
@@ -501,8 +502,9 @@ def compare_classifiers(
 
     There is no interval and no p-value with fewer than 60 groups (people), or fewer than 40 with rows of the rarest
     label, as it would be too narrow; the metrics are given all the same. Both limits are settings of `Resampling`.
-    Even with 40 or more of each label a 95 % interval can miss the true value in about 7 % of cases rather than 5 %,
-    and in about 9 % for the `auroc` of one classifier near 1, as `classification_report` gives it.
+    Even with 40 or more of each label a 95 % interval can miss the true difference in about 7 % of cases rather than
+    5 %. That holds up to a true AUROC of 0.97; at 0.99 it was about 9 %, and nearer to 1 it was not measured and is
+    likely more.
 
     The interval and the p-value of a difference draw whole groups (people), the same ones for both classifiers. They
     are for the chance in which groups were tested, with the predictions as they are, and do not cover training the
