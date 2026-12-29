@@ -1866,6 +1866,31 @@ A `Transcript` is a `Text`: `content` is its segments' canonical texts joined by
 
 ## packages/senselab/src/senselab/data/pipelines/speech_pii.yaml
 
+The settings were measured with right transcripts (tables below), and with the default recognizer's own transcripts of the six
+recordings under `speech_to_text_pieces.yaml` (jobs 35144334, 35145844, and 35147413). There every word that recognizer and
+reference share was masked alone with the default mask, its words placed by `qwen-aligner`. `audible`: words with more than
+5 ms outside the mask, and wholly outside it. `others`: other words silenced for each word masked.
+
+| times from | words | audible, in part or wholly | wholly | others | mean mask |
+|---|---|---|---|---|---|
+| segments with the fault of #1182 | 8,721 | 240 (2.8 %) | 177 (2.0 %) | 307 | 109 s |
+| **segments now** | 8,880 | 117 (1.3 %) | 68 (0.8 %) | 7.2 | 3.2 s |
+| the same, the aligner searching 1 s further on each side | 8,880 | 270 (3.0 %) | 194 (2.2 %) | 9.3 | 3.9 s |
+| 3 s further | 8,880 | 1,279 (14.4 %) | 1,211 (13.6 %) | 17.9 | 7.1 s |
+| 5 s further | 8,880 | 1,631 (18.4 %) | 1,571 (17.7 %) | 22.3 | 8.8 s |
+| the recognizer's word times, no aligner | 8,874 | 568 (6.4 %) | 65 (0.7 %) | 3.0 | 1.2 s |
+
+The first row is low only because its masks are that long. A wider search and the recognizer's word times leave more audible,
+so neither is a default. Of the 68, 27 were put by the aligner at another place in their segment (median 0.6 s away), 7 were
+spoken outside the segment, and 34 have the same word of the reference at the masked place, so the pairing may be wrong.
+
+Names, with the default identifier: words of the reference that name a person, a place, or a company, listed before the
+results were seen. All mentions of people in the room, 24, were silenced, 2 of them in part, before and after #1182; of 14
+others (Garfield, T-Rex, Australia, America, Telewest) 12 stayed audible before and 13 after, as the identifier did not mark
+them. The transcript has 18 of the 38 as the reference spells them. The other 20 are written otherwise or missing; most of
+those in the room were silenced all the same, as the other spelling was marked or a name beside them was.
+Silent in all: 1,185 s of 6,788 before, 153 s after.
+
 ### align_model
 
 `Qwen/Qwen3-ForcedAligner-0.6B`: no catalogue model is the default of `audio.align`, and of the three that serve it this is the one with a permissive license (Apache-2.0; `facebook/mms-1b-all` is CC-BY-NC-4.0, `drivendata/pasketti-phonetic` bigcode-openrail-m) and which takes the default ASR model's 16 kHz and 180 s per segment.

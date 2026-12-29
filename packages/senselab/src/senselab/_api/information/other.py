@@ -903,9 +903,7 @@ ABOUT: dict[str, About] = {
 PIPELINES: dict[str, PipelineAbout] = {
     "speech_pii": PipelineAbout(
         questions=("private-information", "what-was-said"),
-        need="Do not rely on this for long recordings yet: a name can stay audible "
-        "([#1182](https://github.com/sensein/senselab/issues/1182)). "
-        "It is for sharing video or audio recordings of speech with the identifying words removed.",
+        need="Share video or audio recordings of speech with the identifying words removed.",
         outputs={
             "audio": Output(
                 measures="The soundtrack with identifying words masked.",
@@ -954,13 +952,15 @@ PIPELINES: dict[str, PipelineAbout] = {
             "some of them no names, 55 of the 83 for one segment of 57 s.",
             "Some of a masked word can stay audible. In those meetings 2.4 % of the masked words did so in part, and "
             "0.7 % were wholly outside the mask; with segments of 30 s 3.8 and 1.5 %. Of 9,467 words of read English "
-            "none did. These numbers are for right transcripts with right segments. A word that the recognizer or the "
-            "identifier misses is not masked at all.",
-            "The recognizer can give a segment the wrong time, and a name in it is then masked at the wrong place and "
-            "stays audible. In three whole meetings 20 % of the words the default recognizer gave were more than 1 s "
-            "outside their segment ([#1182](https://github.com/sensein/senselab/issues/1182)). In the public video, "
-            "words spoken from 49 to 69 s stood in a segment that starts at 68.9 s; the wide mask covered them by "
-            "chance. A person should listen to the result before it is shared.",
+            "none did. These numbers are for right transcripts with right segments. With the default recognizer's own "
+            "transcripts of three whole meetings, 117 of 8,880 words (1.3 %) would stay audible at least in part, and "
+            "68 of them (0.8 %) wholly: the aligner put 27 at another place in the segment, 7 were spoken outside it, "
+            "and for 34 the same word was said by someone at the masked place, so the count may be wrong for them.",
+            "A name that the identifier does not mark is not masked. In those meetings, each recorded in two ways, "
+            "people in the room were named 24 times: 22 were silent and 2 audible in part. Of 14 mentions of others, "
+            "places, and companies (such as Garfield and Australia) 13 stayed audible, as they were not marked. A "
+            "name written wrongly can still be marked, such as `Fransana` for Francina. A person should listen to the "
+            "result before it is shared.",
             "[A run config](#settings) changes the mask: `expand_to_neighbors: False` masks a word "
             "only at its own times, widened by `pad_s`, which left 10 % of the masked words in those meetings audible "
             "in part. `pad_s`, `fill` (`silence` or `bleep`, with `bleep_hz`) and `align_model` are set there too. "
