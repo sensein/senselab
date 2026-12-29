@@ -62,7 +62,7 @@ class PoseSimilarityParams(TaskParams):
         description="The least likeness that `recall` counts. None: the packaged value.",
         examples=[0.75],
     )
-    same_person: float | None = Field(
+    min_oks_to_match: float | None = Field(
         default=None,
         ge=0,
         le=1,
@@ -119,15 +119,15 @@ class PoseSimilarity:
     tool's scores of points are not read.
 
     In each frame every person gets one pose at most, so that all are the most alike together, and none that is alike by
-    less than `same_person`, which is taken as somebody else's. COCO gives them out by the score of the pose, so where
-    people are close its pairs can differ. A pose too many is not counted. Somebody without a labeled point is not
+    less than `min_oks_to_match`, which is taken as somebody else's. COCO gives them out by the score of the pose, so
+    where people are close its pairs can differ. A pose too many is not counted. Somebody without a labeled point is not
     scored. Nor is one with a value above 0 in a column `ignore`, who still takes a pose.
 
     Each measure pools over recordings as sums over people. The result's record, under `senselab:validation`, counts
     the labeled frames (`labeled_frames`), those the tool did not look at (`labeled_frames_not_looked_at`) with the
     people to be scored in them (`people_in_them`), the tool's frames that have no label (`frames_without_a_label`),
     the labeled rows with an area and no point (`people_without_a_labeled_point`), and, for each labeled point that no
-    pose of the tool has, the people with it (such as `people_with_absent_nose`).
+    pose of the tool has, the people to be scored with it (such as `people_with_absent_nose`).
     """
 
     inputs = {"reference": Intervals, "hypothesis": Intervals}
@@ -267,7 +267,7 @@ def likenesses(inputs: Mapping[str, Any], params: PoseSimilarityParams) -> Liken
     if params.only is not None:
         counts &= column(reference, params.only, "`only`") > 0
     both = frames(reference, hypothesis, params.tolerance_s)
-    least = SETTINGS["same_person"] if params.same_person is None else params.same_person
+    least = SETTINGS["min_oks_to_match"] if params.min_oks_to_match is None else params.min_oks_to_match
     of = numpy.full(len(person), numpy.nan)
     for some, given in both.paired:
         people, poses = some[person[some]], given[posed[given]]
@@ -278,9 +278,9 @@ def likenesses(inputs: Mapping[str, Any], params: PoseSimilarityParams) -> Liken
             of[people[who]] = likeness[who, which]
     looked = [rows for rows, _ in both.paired]
     seen = numpy.concatenate(looked) if looked else numpy.zeros(0, dtype=numpy.int64)
-    with_point = numpy.isfinite(ours[:, :, 0]).sum(axis=0).tolist()
+    with_point = numpy.isfinite(ours[counts, :, 0]).sum(axis=0).tolist()
     given_of = given_points(reference, hypothesis, params)
-    absent = {p: n for p, n in zip(spread, with_point, strict=True) if not given_of.get(p, True)}
+    absent = {p: n for p, n in zip(spread, with_point, strict=True) if n and not given_of.get(p, True)}
     return Likeness(
         of[seen[counts[seen]]],
         len(both.paired),
