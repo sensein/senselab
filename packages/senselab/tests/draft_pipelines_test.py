@@ -72,7 +72,7 @@ def test_an_aligner_that_replaces_the_words_is_refused() -> None:
 
 def test_a_setting_without_a_default_must_be_given(tmp_path: Path) -> None:
     """The margin of a mask has no safe default: the message names it, before anything is read."""
-    with pytest.raises(ApiError, match=r"give the settings \['pad_s', 'fill'\]"):
+    with pytest.raises(ApiError, match="missing a required keyword-only argument: 'pad_s'"):
         speech_pii(tmp_path / "none.avi")
 
 

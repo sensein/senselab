@@ -248,7 +248,7 @@ class Result:
     origins: dict[str, Origin]
     store: Path = field(repr=False, compare=False)
     given: "tuple[ReadRecord, ...]" = field(repr=False, compare=False)
-    _lineage: "Callable[[str], Lineage]" = field(repr=False, compare=False)
+    _lineage: "Callable[[Result, str], Lineage]" = field(repr=False, compare=False)
 
     def __getattr__(self, name: str) -> Any:  # noqa: ANN401 - an output has the type of its port
         """Return output `name` by its name, as `outputs[name]`; an unknown name raises `AttributeError`."""
@@ -325,7 +325,7 @@ class Result:
             output = names[0]
         if output not in self.outputs:
             raise LookupError(f"there is no output {output!r}; there are {names}")
-        return self._lineage(output)
+        return self._lineage(self, output)
 
 
 EnvOpener = Callable[[BackendSpec, ExecutionProfile, str], EnvHandle]

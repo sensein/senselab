@@ -146,5 +146,6 @@ def test_explain_and_help_say_the_same(tmp_path: Path, capsys: pytest.CaptureFix
         assert _explained(TOOL, path, capsys) == _explained(resample, path, capsys)
     for target in (sl.signal.resample, resample):
         said = pydoc.plain(pydoc.render_doc(target))
-        assert "resample(series: " in said and "target_rate: int" in said
+        unbroken = "".join(said.split())
+        assert "resample(series:" in unbroken and "target_rate:int" in unbroken
         assert str(inspect.getdoc(target)).splitlines()[0] in said and "class Pipeline" not in said

@@ -1,6 +1,5 @@
 """One task call, run as a one-node plan on a warm pool: `call`."""
 
-from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +17,7 @@ from senselab_core.runtime.call import (
 from senselab_core.runtime.execution.ancestry import GivenToCall, Lineage, ancestry
 from senselab_core.runtime.execution.executor import FaultRecord, Stored
 from senselab_core.runtime.execution.fragments import check_version, fragment_jobs, node_fragment
-from senselab_core.runtime.execution.lineage import ReadRecord, given_records
+from senselab_core.runtime.execution.lineage import given_records
 from senselab_core.runtime.execution.outputs import InputClocks, job_clocks, served
 from senselab_core.runtime.execution.portable import StoredContexts, reading_store
 from senselab_core.runtime.execution.results import NotRun, Output
@@ -36,9 +35,11 @@ class CallFailed(RuntimeError):
         self.failure = failure
 
 
-def _lineage(store: Path, stored: Stored, given: tuple[ReadRecord, ...], output: str) -> Lineage:  # noqa: ARG001
-    """Return the lineage of `stored`, the one entry of a call that was `given` its inputs, whichever the output."""
-    return ancestry(StoredContexts(reading_store(store)), stored, GivenToCall(given))
+def _lineage(result: Result, output: str) -> Lineage:
+    """Return what made `output` of the `result` of a call."""
+    origin = result.origins[output]
+    stored = Stored(origin.entry, origin.output_identity, origin.lineage_digest)
+    return ancestry(StoredContexts(reading_store(result.store)), stored, GivenToCall(result.given))
 
 
 def _checked(task: TaskCall) -> TaskSpec:
@@ -120,11 +121,10 @@ def call(
         lineage_digest=found.lineage,
         language=event.language,
     )
-    held_in, read = Path(run.store().path), given_records(bound, run_config.identity_policy)
     return Result(
         outputs=outputs,
         origins=dict.fromkeys(outputs, origin),
-        store=held_in,
-        given=read,
-        _lineage=partial(_lineage, held_in, Stored(entry, identity, found.lineage), read),
+        store=Path(run.store().path),
+        given=given_records(bound, run_config.identity_policy),
+        _lineage=_lineage,
     )

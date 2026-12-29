@@ -21,7 +21,7 @@ from senselab_core.runtime.execution.run_lineage import input_name
 from senselab_core.runtime.planner import Plan
 
 
-def _lineage(results: ResultSet, record: str, inputs: tuple[str, ...], output: str) -> Lineage:
+def _lineage(results: ResultSet, record: str, inputs: tuple[str, ...], result: Result, output: str) -> Lineage:  # noqa: ARG001
     """Return what made `output` of `record`, the one of `results`, its `inputs` named as a tool's call names them."""
     found = results.lineage(output, None if output in results.shared else record)
     names = {input_name(p, record): f"{GIVEN_TO_CALL} as {p!r}" if len(inputs) > 1 else GIVEN_TO_CALL for p in inputs}
