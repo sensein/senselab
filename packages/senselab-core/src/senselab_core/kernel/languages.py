@@ -30,23 +30,24 @@ ay aymara, az azerbaijani, ba bashkir, be belarusian, bg bulgarian, bi bislama, 
 tibetan, br breton, bs bosnian, ca catalan, ca valencian, ce chechen, ch chamorro, co corsican, cr cree, cs czech, cu
 church slavic, cv chuvash, cy welsh, da danish, de german, dv divehi, dz dzongkha, ee ewe, el greek, en english, eo
 esperanto, es spanish, es castilian, et estonian, eu basque, fa persian, fa farsi, ff fula, fi finnish, fil filipino,
-fj fijian, fo faroese, fr french, fy western frisian, fy frisian, ga irish, gd scottish gaelic, gd gaelic, gl galician, gn guarani,
-gu gujarati, gv manx, ha hausa, haw hawaiian, he hebrew, hi hindi, ho hiri motu, hr croatian, ht haitian creole, ht
-haitian, hu hungarian, hy armenian, hz herero, ia interlingua, id indonesian, ie interlingue, ig igbo, ii sichuan yi,
-ik inupiaq, io ido, is icelandic, it italian, iu inuktitut, ja japanese, jv javanese, ka georgian, kg kongo, ki
-kikuyu, kj kuanyama, kk kazakh, kl kalaallisut, km khmer, kn kannada, ko korean, kr kanuri, ks kashmiri, ku kurdish,
-kv komi, kw cornish, ky kyrgyz, ky kirghiz, la latin, lb luxembourgish, lb letzeburgesch, lg ganda, li limburgish, ln
-lingala, lo lao, lt lithuanian, lu luba-katanga, lv latvian, mg malagasy, mh marshallese, mi maori, mk macedonian, ml
-malayalam, mn mongolian, mr marathi, ms malay, mt maltese, my burmese, my myanmar, na nauru, nb norwegian bokmal, nb
-bokmal, nd north ndebele, ne nepali, ng ndonga, nl dutch, nl flemish, nn norwegian nynorsk, nn nynorsk, no norwegian,
-nr south ndebele, nv navajo, ny nyanja, ny chichewa, oc occitan, oj ojibwa, om oromo, om afaan oromo, or odia, or
-oriya, os ossetic, pa punjabi, pa panjabi, pi pali, pl polish, ps pashto, ps pushto, pt portuguese, qu quechua, rm
-romansh, rn rundi, ro romanian, ro moldavian, ro moldovan, ru russian, rw kinyarwanda, sa sanskrit, sc sardinian, sd
-sindhi, se northern sami, sg sango, si sinhala, si sinhalese, sk slovak, sl slovenian, sm samoan, sn shona, so somali,
-sq albanian, sr serbian, ss swati, st southern sotho, su sundanese, sv swedish, sw swahili, ta tamil, te telugu, tg
-tajik, th thai, ti tigrinya, tk turkmen, tl tagalog, tn tswana, to tongan, tr turkish, ts tsonga, tt tatar, tw twi, ty
-tahitian, ug uyghur, ug uighur, uk ukrainian, ur urdu, uz uzbek, ve venda, vi vietnamese, vo volapuk, wa walloon, wo
-wolof, xh xhosa, yi yiddish, yo yoruba, yue cantonese, za zhuang, zh chinese, zh mandarin, zu zulu
+fj fijian, fo faroese, fr french, fy western frisian, fy frisian, ga irish, gd scottish gaelic, gd gaelic, gl
+galician, gn guarani, gu gujarati, gv manx, ha hausa, haw hawaiian, he hebrew, hi hindi, ho hiri motu, hr croatian, ht
+haitian creole, ht haitian, hu hungarian, hy armenian, hz herero, ia interlingua, id indonesian, ie interlingue, ig
+igbo, ii sichuan yi, ik inupiaq, io ido, is icelandic, it italian, iu inuktitut, ja japanese, jv javanese, ka
+georgian, kg kongo, ki kikuyu, kj kuanyama, kk kazakh, kl kalaallisut, km khmer, kn kannada, ko korean, kr kanuri, ks
+kashmiri, ku kurdish, kv komi, kw cornish, ky kyrgyz, ky kirghiz, la latin, lb luxembourgish, lb letzeburgesch, lg
+ganda, li limburgish, ln lingala, lo lao, lt lithuanian, lu luba-katanga, lv latvian, mg malagasy, mh marshallese, mi
+maori, mk macedonian, ml malayalam, mn mongolian, mr marathi, ms malay, mt maltese, my burmese, my myanmar, na nauru,
+nb norwegian bokmal, nb bokmal, nd north ndebele, ne nepali, ng ndonga, nl dutch, nl flemish, nn norwegian nynorsk, nn
+nynorsk, no norwegian, nr south ndebele, nv navajo, ny nyanja, ny chichewa, oc occitan, oj ojibwa, om oromo, om afaan
+oromo, or odia, or oriya, os ossetic, pa punjabi, pa panjabi, pi pali, pl polish, ps pashto, ps pushto, pt portuguese,
+qu quechua, rm romansh, rn rundi, ro romanian, ro moldavian, ro moldovan, ru russian, rw kinyarwanda, sa sanskrit, sc
+sardinian, sd sindhi, se northern sami, sg sango, si sinhala, si sinhalese, sk slovak, sl slovenian, sm samoan, sn
+shona, so somali, sq albanian, sr serbian, ss swati, st southern sotho, su sundanese, sv swedish, sw swahili, ta
+tamil, te telugu, tg tajik, th thai, ti tigrinya, tk turkmen, tl tagalog, tn tswana, to tongan, tr turkish, ts tsonga,
+tt tatar, tw twi, ty tahitian, ug uyghur, ug uighur, uk ukrainian, ur urdu, uz uzbek, ve venda, vi vietnamese, vo
+volapuk, wa walloon, wo wolof, xh xhosa, yi yiddish, yo yoruba, yue cantonese, za zhuang, zh chinese, zh mandarin, zu
+zulu
 """
 """Each ISO 639 code with an English name of its language, in lower case and without accents."""
 CODES = {name: code for code, name in (" ".join(entry.split()).split(" ", 1) for entry in _NAMES.split(","))}
