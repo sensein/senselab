@@ -94,7 +94,7 @@ ERROR_CODES: tuple[tuple[type[Exception], str, str], ...] = (
     (InconsistentInputs, "inconsistent_inputs", "give inputs and params that agree; `describe` lists the constraints"),
     (RetiredTask, "retired_task", _RETIRED_FIX),
     (UnknownTask, "unknown_task", "name a declared task; `tasks()` lists them"),
-    (AmbiguousClock, "ambiguous_clock", "give the recordings of one content the same anchor"),
+    (AmbiguousClock, "ambiguous_clock", "see the message; recordings of one content need the same anchor"),
     (OutputTypeMismatch, "output_type_mismatch", "a backend returned a value of the wrong type; report the backend"),
     (WireFormatRetired, "wire_format_retired", "recompute the call; its stored output is in a retired format"),
     (UnlistedSource, "unlisted_source", "list the model source in the execution profile's allowlist"),

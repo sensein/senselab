@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 import numpy
 from pydantic import Field, model_validator
-from senselab_core.kernel.declare import TaskParams, task
+from senselab_core.kernel.declare import InputsAgree, TaskParams, task
 from senselab_core.kernel.results import Intervals
 from senselab_worker.faults import ContentFault
 
@@ -67,7 +67,12 @@ class SpansParams(TaskParams):
         return self
 
 
-@task(name="signal.spans", version="2", kind="transform")
+@task(
+    name="signal.spans",
+    version="2",
+    kind="transform",
+    constraints=(InputsAgree(ports=("spans", "spans"), property="clock_id"),),
+)
 class Spans:
     """Combine, join or filter intervals on one clock, in integer nanoseconds.
 
@@ -77,7 +82,11 @@ class Spans:
     empty ones as points. Each result interval carries the label of the first interval of the first input that
     contributed to it, or `label` when given, and no value columns; `min_duration` keeps whole rows with their labels
     and values. A gap and a duration are compared exactly. The result is on the inputs' clock at their coarsest
-    `time_step_ns`; inputs on other clocks are refused, and `merge_gaps` and `min_duration` take one input.
+    `time_step_ns`, and `merge_gaps` and `min_duration` take one input.
+
+    Spans of one recording are on one clock, whether found on it or on a track derived from it. Spans of two recordings,
+    or of a clip and the recording it was cut from, are refused; `signal.place` moves a clip's spans to its recording.
+    Two clips of the same samples whose start is not known count as one clip, and their spans are combined.
     """
 
     inputs = {"spans": list[Intervals]}

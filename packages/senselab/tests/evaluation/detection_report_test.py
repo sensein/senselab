@@ -289,6 +289,10 @@ def test_a_recording_that_only_one_side_has_is_counted_and_noted() -> None:
     assert report.metrics["interval_recall@0.5"].value == pytest.approx(2 / 3)
     assert any(note.startswith("1 recording is only in truth=") for note in report.notes)
     assert any(note.startswith("1 recording is only in predictions=") for note in report.notes)
+    assert str(report).startswith(
+        "4 recordings (1 only in truth=, 1 only in predictions=), 3 true events, 3 detections"
+    )
+    assert str(detection_report({"a": truth["a"]}, truth)).startswith("3 recordings (2 only in truth=), 3 true")
     both = detection_report(truth, truth)
     assert (both.only_in_truth, both.only_in_predictions) == (0, 0)
     assert not any("only in" in note for note in both.notes)
