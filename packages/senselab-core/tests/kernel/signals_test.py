@@ -22,6 +22,7 @@ from senselab_core.kernel.signals import (
     SourceStamp,
     Text,
     audio_channels,
+    text_identity,
 )
 from senselab_core.kernel.time import TimeAnchor
 from senselab_worker.canonical import canonical_npy_bytes
@@ -460,3 +461,12 @@ def test_accelerometry_refuses_nan() -> None:
     assert numpy.isnan(gappy.data).any()
     with pytest.raises(ValidationError, match="regular"):
         Accelerometry(groups={ACCEL_GROUP: gappy}, anchor=_ANCHOR)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("given", ["I am Zelvira Quonsett", {"text": "Zelvira Quonsett"}], ids=["str", "mapping"])
+def test_a_refused_text_identity_does_not_quote_the_text(given: object) -> None:
+    """The message says the type given, not the value."""
+    with pytest.raises(ValueError, match=f"got a {type(given).__name__}$") as raised:
+        text_identity("text", given)
+    assert "Zelvira" not in str(raised.value)

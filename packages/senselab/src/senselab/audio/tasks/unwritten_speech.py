@@ -44,6 +44,7 @@ class UnwrittenSpeechParams(TaskParams):
     version="1",
     kind="transform",
     constraints=(InputsAgree(ports=("turns", "transcript"), property="clock_id"),),
+    other_counts={WITHOUT_SPEECH: "words of a transcript whose turns have nobody speaking: none was compared"},
 )
 class UnwrittenSpeech:
     """List where someone speaks and the transcript has no word, and where two or more people speak at once.

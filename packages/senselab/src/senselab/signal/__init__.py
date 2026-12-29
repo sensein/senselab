@@ -24,6 +24,7 @@ __all__ = [
     "Impute",
     "MaskByLabel",
     "MergeWindows",
+    "Mix",
     "NotRequested",
     "Pad",
     "Place",
@@ -35,6 +36,7 @@ __all__ = [
     "SelectRows",
     "Spans",
     "Spectrum",
+    "Stack",
     "Summarize",
     "Synchronize",
     "TrackMovement",
@@ -53,6 +55,7 @@ __all__ = [
     "impute",
     "mask_by_label",
     "merge_windows",
+    "mix",
     "not_requested",
     "pad",
     "place",
@@ -64,6 +67,7 @@ __all__ = [
     "select_rows",
     "spans",
     "spectrum",
+    "stack",
     "summarize",
     "synchronize",
     "track_movement",
@@ -87,6 +91,7 @@ if TYPE_CHECKING:
     Impute = _namespace.Impute
     MaskByLabel = _namespace.MaskByLabel
     MergeWindows = _namespace.MergeWindows
+    Mix = _namespace.Mix
     NotRequested = _namespace.NotRequested
     Pad = _namespace.Pad
     Place = _namespace.Place
@@ -98,6 +103,7 @@ if TYPE_CHECKING:
     SelectRows = _namespace.SelectRows
     Spans = _namespace.Spans
     Spectrum = _namespace.Spectrum
+    Stack = _namespace.Stack
     Summarize = _namespace.Summarize
     Synchronize = _namespace.Synchronize
     TrackMovement = _namespace.TrackMovement
@@ -116,6 +122,7 @@ if TYPE_CHECKING:
     impute = _namespace.impute
     mask_by_label = _namespace.mask_by_label
     merge_windows = _namespace.merge_windows
+    mix = _namespace.mix
     not_requested = _namespace.not_requested
     pad = _namespace.pad
     place = _namespace.place
@@ -127,6 +134,7 @@ if TYPE_CHECKING:
     select_rows = _namespace.select_rows
     spans = _namespace.spans
     spectrum = _namespace.spectrum
+    stack = _namespace.stack
     summarize = _namespace.summarize
     synchronize = _namespace.synchronize
     track_movement = _namespace.track_movement

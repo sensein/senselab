@@ -10,7 +10,7 @@ the aligned transcript; `audio.redact` of the demuxed audio by those spans; `aud
 masked and by those of `gaps` and `overlaps` that `mask_unwritten` picks. With `none` nobody looks for such speech, and
 both are absent (`not-requested`). The run config's `pipelines.speech_pii` mapping may give `mask_unwritten`
 (`gaps`, `overlaps`, `both` or `none`), `unwritten_margin_s`, `pad_s`, `expand_to_neighbors`, `mask_doubtful_times`,
-`fill`, `bleep_hz` (with `fill` `bleep`), `language`, `family`, `asr_model` and `align_model`.
+`fill`, `bleep_hz` (with `fill` `bleep`), `language`, `family`, `asr_model`, `diarize_model` and `align_model`.
 `data/pipelines/speech_pii.yaml` has the defaults of the mask and of the aligner, and the catalogue those of the ASR and
 the diarization model. With no `language` the words are aligned in the one the ASR model detects, and a recording with
 words whose language could not be told, or that is in more than one, fails until `language` is given. When the ASR model
@@ -45,6 +45,7 @@ SETTINGS = (
     "family",
     "asr_model",
     "align_model",
+    "diarize_model",
 )
 """The keys of `pipelines.speech_pii` that `build` reads."""
 MASKED: dict[str, tuple[str, ...]] = {
@@ -55,7 +56,9 @@ MASKED: dict[str, tuple[str, ...]] = {
 }
 """The outputs of `audio.unwritten_speech` that each value of `mask_unwritten` masks."""
 WITHOUT_TURNS = (
-    'To run without this model, set `mask_unwritten` to "none": sl.use(config=sl.RunConfig(settings='
+    "Or name another diarizer in `diarize_model` of `pipelines.speech_pii`, as nvidia/diar_sortformer_4spk-v1: no "
+    "sign-up, not for commercial use, and less speech found. "
+    'Or, to run without a diarizer, set `mask_unwritten` to "none": sl.use(config=sl.RunConfig(settings='
     '{"pipelines": {"speech_pii": {"mask_unwritten": "none"}}})), then build the pipeline again. Speech that the '
     "recognizer did not write, and speech of several people at once, is then not looked for and not masked: names in "
     "it stay audible."
@@ -85,7 +88,7 @@ def settings(config: Config) -> dict[str, Any]:
             `mask_unwritten` is not one of `MASKED`.
     """
     found = run_config_section(config, NAME, (), SETTINGS)
-    for key in ("asr_model", "align_model"):
+    for key in ("asr_model", "align_model", "diarize_model"):
         if key in found and not isinstance(found[key], str):
             raise PipelineError(f"pipelines.{NAME}.{key} of the run config is text, not {type(found[key]).__name__}")
     given = {**packaged_settings(), **found}
@@ -143,6 +146,7 @@ def build(config: Config = None) -> Pipeline:
     asr, asr_id = _model(given.get("asr_model"), "asr_model")
     align, align_id = _model(given["align_model"], "align_model")
     _refuse_replacing(align_id)
+    diarize, _ = _model(given.get("diarize_model"), "diarize_model")
     rate = _rate(asr_id, align_id)
     try:
         redact = sl.audio.Redact(
@@ -153,6 +157,7 @@ def build(config: Config = None) -> Pipeline:
             mask_doubtful_times=given["mask_doubtful_times"],
         )
         compare = sl.audio.UnwrittenSpeech(margin_s=given["unwritten_margin_s"])
+        diarizer = sl.audio.Diarize(diarize, backend_params={"pyannote": {"exclusive": False}})
     except ApiError as err:
         raise PipelineError(f"pipelines.{NAME}: {err}") from err
     ports = MASKED[given["mask_unwritten"]]
@@ -177,9 +182,7 @@ def build(config: Config = None) -> Pipeline:
         redact, id="redact", audio=sound.out.audio, spans=found.out.spans, transcript=placed.out.transcript
     )
     if ports:
-        turns = pipeline.add(
-            sl.audio.Diarize(backend_params={"pyannote": {"exclusive": False}}), id="turns", audio=resampled.out.series
-        )
+        turns = pipeline.add(diarizer, id="turns", audio=resampled.out.series)
         listed = pipeline.add(compare, id="unwritten", turns=turns.out.turns, transcript=placed.out.transcript).out
         gaps, overlaps = listed.gaps, listed.overlaps
         spans = [masked.out.masked, *(getattr(listed, port) for port in ports)]

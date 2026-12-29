@@ -248,6 +248,19 @@ def test_speech_that_was_not_written_is_listed_whole_and_masked_as_set(which: st
 
 
 @pytest.mark.logic
+def test_another_diarizer_is_named_by_a_setting() -> None:
+    """The turns come from the model of `diarize_model` at its catalogue revision, and by default from the task's."""
+    other = "nvidia/diar_sortformer_4spk-v1"
+
+    def turns(**changed: Any) -> Any:  # noqa: ANN401 - settings of the pipeline, its node
+        graph = speech_pii.build(_config(**changed)).graph()
+        return next(n for n in graph.nodes if isinstance(n, TaskNode) and n.id == "turns")
+
+    assert turns().model is None
+    assert str(turns(diarize_model=other).model) == f"{other}@{CATALOGUE.entry(other).revision}"
+
+
+@pytest.mark.logic
 def test_speech_that_nobody_looked_for_is_not_an_empty_list(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """With `none` no diarizer is in the pipeline, the sound is that of `redact`, and neither list was requested."""
     monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
@@ -305,6 +318,8 @@ def test_a_run_config_names_the_models_the_language_the_family_and_the_mask() ->
         ({**GIVEN, "bleep_hz": 100.0}, "bleep_hz"),
         ({**GIVEN, "asr_model": "nobody/nothing"}, "nobody/nothing"),
         ({**GIVEN, "align_model": 5}, "align_model"),
+        ({"diarize_model": 5}, "diarize_model"),
+        ({"diarize_model": "nobody/nothing"}, "nobody/nothing"),
         ("pad_s", "mapping"),
     ],
     ids=[
@@ -317,6 +332,8 @@ def test_a_run_config_names_the_models_the_language_the_family_and_the_mask() ->
         "hz-without-bleep",
         "unknown-model",
         "not-text",
+        "diarizer-not-text",
+        "unknown-diarizer",
         "mapping",
     ],
 )
@@ -817,6 +834,7 @@ def test_who_may_not_have_the_diarizer_is_told_how_to_run_without_it(tmp_path: P
     [(node, text)] = said().items()
     assert node == ("speech_pii/turns" if nested else "turns")
     assert '"mask_unwritten": "none"' in text and "not masked" in text
+    assert "`diarize_model`" in text and "nvidia/diar_sortformer_4spk-v1" in text
     assert said(mask_unwritten="none") == {}
 
 

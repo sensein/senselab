@@ -21,9 +21,9 @@ class Silent(hf.StubPipeline):
 class NoVoice(pyannote.StubModel):
     """The stub diarizer, with no turn in any recording."""
 
-    def diarize(self, *_: object) -> list[tuple[str, float, float]]:
+    def diarize(self, *_: object) -> tuple[list[tuple[str, float, float]], dict[str, int]]:
         """Return no turn."""
-        return []
+        return [], {}
 
 
 def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:

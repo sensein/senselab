@@ -805,6 +805,9 @@ PIPELINES: dict[str, PipelineAbout] = {
             "misses speech too.",
             "The diarizer is a model behind a sign-up (`pyannote/speaker-diarization-community-1`): accept its terms "
             "on the Hugging Face Hub and give your token as `HF_TOKEN`. Without them the run stops before any work. "
+            "`diarize_model` names another: `nvidia/diar_sortformer_4spk-v1` needs no sign-up, but is not for "
+            "commercial use, tells at most four people apart, found less in the meetings (31.6 against 38.6 % of the "
+            "unwritten words, from its turns), and did not fit a GPU of 80 GB for a recording of 25 minutes. "
             "`mask_unwritten: none` runs without that model, and speech that was not written is then not masked.",
             "An `align_model` that writes the words it hears in place of the recognizer's, such as "
             "`pasketti-phonetic`, is refused before the run: names would not be found in them.",
