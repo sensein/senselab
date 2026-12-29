@@ -3,9 +3,9 @@
 import functools
 import inspect
 import re
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from os import PathLike
-from typing import Any, ClassVar, NoReturn, ParamSpec, Self, cast
+from typing import Any, ClassVar, NoReturn, ParamSpec, Self, TypeVar, cast
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 from senselab_core.kernel._base import FrozenMapping, NonEmptyStr, closest
@@ -169,23 +169,51 @@ def reraise(error: Exception) -> NoReturn:
 
 
 Given = ParamSpec("Given")
+Returned = TypeVar("Returned")
 
 
-def with_example(task: str) -> Callable[[Callable[Given, Result]], Callable[Given, Result]]:
-    """Return a decorator of `task`'s function: its `TypeError` for arguments that do not fit ends with an example.
+def bound(
+    name: str, signature: inspect.Signature, args: Sequence[Any], kwargs: Mapping[str, Any]
+) -> inspect.BoundArguments:
+    """Return the arguments of a call of `name` by parameter name.
 
-    The example is the one of the task's `About`.
+    Raises:
+        ApiError: `unknown_param` for a name `signature` does not have, `wrong_inputs` for any other misfit. It ends
+            with the example of the `About` of task `name`, if it has one.
+    """
+    try:
+        return signature.bind(*args, **kwargs)
+    except TypeError as error:
+        from senselab._api.information import ABOUT  # noqa: PLC0415 - only an error needs the texts
+
+        example = ABOUT[name].example if name in ABOUT else ""
+        known = [p for p in signature.parameters if p != "self"]
+        unknown = next((k for k in kwargs if k not in known), None)
+        missing = next((p for p in known if f"argument: {p!r}" in str(error)), None)
+        why = str(error) if unknown is None else f"got an unexpected keyword argument {unknown!r}"
+        shown = f". For example:\n\n{example}" if example else ""
+        raise ApiError(
+            "wrong_inputs" if unknown is None else "unknown_param",
+            f"{name}(): {why}{shown}",
+            f"it takes {known}",
+            field=unknown or missing,
+            suggestions=() if unknown is None else closest(unknown, known),
+        ) from None
+
+
+def checked(task: str | None = None) -> Callable[[Callable[Given, Returned]], Callable[Given, Returned]]:
+    """Return a decorator of a callable of `task`: arguments that do not fit it are an `ApiError` (`bound`).
+
+    With None it is a method of an object that has the `name`.
     """
 
-    def decorate(function: Callable[Given, Result]) -> Callable[Given, Result]:
-        @functools.wraps(function)
-        def call(*args: Given.args, **kwargs: Given.kwargs) -> Result:
-            try:
-                inspect.signature(function).bind(*args, **kwargs)
-            except TypeError as error:
-                from senselab._api.information import ABOUT  # noqa: PLC0415 - only an error needs the texts
+    def decorate(function: Callable[Given, Returned]) -> Callable[Given, Returned]:
+        signature = inspect.signature(function)
 
-                raise TypeError(f"{task}(): {error}. For example:\n\n{ABOUT[task].example}") from None
+        @functools.wraps(function)
+        def call(*args: Given.args, **kwargs: Given.kwargs) -> Returned:
+            name = task if task is not None else cast("Any", args[0]).name
+            bound(name, signature, args, kwargs)
             return function(*args, **kwargs)
 
         return call
@@ -237,6 +265,30 @@ def _is_data(value: object, declared: type | None) -> bool:
     return isinstance(value, str | PathLike) or declared is None or isinstance(value, declared)
 
 
+def check_inputs(
+    name: str, declared: Mapping[str, str], inputs: Mapping[str, Any], accepting: Collection[str] = ()
+) -> None:
+    """Refuse a value of `inputs` that its input of tool or pipeline `name` cannot take.
+
+    `declared` is the type of each input and `accepting` those that take an absent value. In a pipeline being written,
+    what a step gives has no value yet and is checked by its type.
+
+    Raises:
+        ApiError: `wrong_input_type`, naming the input.
+    """
+    types = kernel_types()
+    for port, value in inputs.items():
+        if (isinstance(value, Absent) and port in accepting) or (BUILD.get() is not None and _of_steps(value)):
+            continue
+        if not _is_data(value, types.get(declared[port])):
+            raise ApiError(
+                "wrong_input_type",
+                f"input {port!r} of {name!r} is a {declared[port]}, got {type(value).__name__}",
+                f"pass a {declared[port]}, a path or a URI",
+                field=port,
+            )
+
+
 class ConfiguredTask:
     """Base of the generated task classes: immutable, configured with a model and params.
 
@@ -251,6 +303,12 @@ class ConfiguredTask:
     _model: ModelRef | None
     _params: TaskParams
     _step_name: str | None
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:  # noqa: ANN401 - passed on
+        """Check the arguments of the class's own methods (`checked`)."""
+        super().__init_subclass__(**kwargs)
+        for method in {"__init__", "with_params", "call", "__call__", "map"} & set(vars(cls)):
+            setattr(cls, method, checked(cls.name)(vars(cls)[method]))
 
     def __init__(
         self,
@@ -337,7 +395,7 @@ class ConfiguredTask:
     def _run(self, inputs: Mapping[str, Any]) -> Result:
         """Run this task on `inputs`; in a pipeline being written, add it as a step, whose outputs read as a result."""
         if BUILD.get() is not None:
-            self._check_types({p: v for p, v in inputs.items() if not _of_steps(v)})
+            check_inputs(self.name, self.spec.inputs, inputs, self.spec.accepting)
             return cast("Result", add(self, inputs, self._step_name))
         task = self._call(inputs)
         try:
@@ -378,7 +436,7 @@ class ConfiguredTask:
                 f"give exactly the inputs {sorted(spec.inputs)}",
                 field=", ".join(sorted(set(inputs) ^ set(spec.inputs))),
             )
-        self._check_types(inputs)
+        check_inputs(spec.name, spec.inputs, inputs, spec.accepting)
         return TaskCall(
             task=spec.name,
             task_version=spec.version,
@@ -387,19 +445,6 @@ class ConfiguredTask:
             model=self._model,
             backend_params=self._backend_params,
         )
-
-    def _check_types(self, inputs: Mapping[str, Any]) -> None:
-        """Refuse a value of `inputs` that its port cannot take."""
-        spec, types = self.spec, kernel_types()
-        for port, value in inputs.items():
-            accepted = isinstance(value, Absent) and port in spec.accepting
-            if not accepted and not _is_data(value, types.get(spec.inputs[port])):
-                raise ApiError(
-                    "wrong_input_type",
-                    f"input {port!r} of {spec.name!r} is a {spec.inputs[port]}, got {type(value).__name__}",
-                    f"pass a {spec.inputs[port]}, a path or a URI",
-                    field=port,
-                )
 
 
 def _model_ref(model: ModelRef | str | None) -> ModelRef | None:

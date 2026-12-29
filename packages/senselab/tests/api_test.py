@@ -381,12 +381,32 @@ def test_signatures_are_real(generated: ModuleType) -> None:
     assert init["colour"].default is Colour.RED and init["pair"].default == (1, "a")
     assert init["colours"].default == (Colour.RED, Colour.BLUE)
     assert init["required"].kind is inspect.Parameter.KEYWORD_ONLY
-    with pytest.raises(TypeError, match="windw"):
-        generated.speech.Embed(required=1, windw=3)
     assert list(inspect.signature(generated.speech.Embed.call).parameters) == ["self", "audio"]
     assert list(inspect.signature(generated.speech.Embed.__call__).parameters) == ["self", "audio"]
     assert list(inspect.signature(generated.speech.FitSpace.call).parameters) == ["self", "first", "second"]
     assert list(inspect.signature(generated.speech.embed).parameters)[0] == "audio"
+
+
+@pytest.mark.logic
+def test_arguments_that_do_not_fit_are_an_api_error(generated: ModuleType) -> None:
+    """A missing input or param and an unknown name are the same `ApiError` in the class form and the function."""
+    embed, given = generated.speech.Embed(required=1), {"required": 1}
+    unknown = [
+        lambda: generated.speech.Embed(required=1, windw=3),
+        lambda: embed.with_params(windw=3),
+        lambda: embed(_AUDIO, windw=3),
+        lambda: generated.speech.embed(_AUDIO, windw=3),
+    ]
+    missing = [embed, embed.call, embed.map, lambda: generated.speech.embed(**given), generated.speech.Embed]
+    for code, fields, wrong in (
+        ("unknown_param", ["windw"] * 4, unknown),
+        ("wrong_inputs", ["audio", "audio", "dataset", "audio", "required"], missing),
+    ):
+        for field, wrongly in zip(fields, wrong, strict=True):
+            with pytest.raises(ApiError) as refused:
+                wrongly()
+            assert (refused.value.envelope.code, refused.value.envelope.field) == (code, field)
+            assert str(refused.value).startswith("speech.embed(): ") and field in str(refused.value)
 
 
 @pytest.mark.logic
@@ -982,11 +1002,11 @@ def test_boxes_from_a_detector_are_given_as_an_array() -> None:
 @pytest.mark.parametrize("name", ["face_embeddings", "face_landmarks", "facial_affect"])
 def test_a_call_without_tiles_is_refused_with_an_example_of_both_ways(name: str) -> None:
     """The example runs on a video of one camera first, and on a call by its tiles second."""
-    with pytest.raises(TypeError, match="missing a required argument: 'tiles'") as refused:
+    with pytest.raises(ApiError, match="missing a required argument: 'tiles'") as refused:
         getattr(senselab.video, name)("a.mp4")
     said = str(refused.value)
     configured = getattr(senselab.video, "".join(w.capitalize() for w in name.split("_")))()
-    with pytest.raises(TypeError, match="missing a required argument: 'tiles'") as also:
+    with pytest.raises(ApiError, match="missing a required argument: 'tiles'") as also:
         configured("a.mp4")
     assert str(also.value) == said
     assert 0 < said.index("clock_id=video.anchor.clock_id") < said.index("sl.video.tiles(")
