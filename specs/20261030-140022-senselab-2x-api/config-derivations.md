@@ -3309,6 +3309,16 @@ one tool failing is close, .707 and .905. The note says it in tenths, 7 and 9 of
 
 The lowest coverage over the cells of the same run, for the note beside an interval that a user asked for below `min_groups`.
 
+### delong
+
+`min_each` is 20 rows of the rarer label, from `benchmarks/evaluation_delong.py`: 3000 simulated datasets per cell of 60, 200, or 1000
+people with one row each, normal scores, and independent or correlated classifiers. The true AUROC of the first is .75, .90, or .97, and
+that of the second is equal or .75. The rule is that of `min_groups`: the smallest number from which on, in every cell, the share of 95 %
+bounds that miss the true difference, plus 1.645 standard errors, is at most .10. The worst cell misses in .115 with 8 rows, .106 with
+10, .094 with 15 (.103 with the error added), .076 with 20, .071 with 30, and .063 with 40. With equal classifiers alone the shares are
+.086, .074, .073, and .070 for 8, 10, 15, and 20, so the p-value would do with fewer rows; the bounds of an unequal pair need more. `missed` holds
+these shares for the reference page.
+
 ### detection
 
 `shuffle_draws` is 10, the default of `shuffle_floor` in the 1.x module of #636; `seed` is any fixed number, so that a report repeats, and the report records both. More draws only make the mean score of the shuffled detections steadier: the time of a report grows with them.

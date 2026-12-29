@@ -29,3 +29,25 @@
 - **Folds.** The models of a cross-validation share training groups, so the predictions of different folds depend on
   each other. A draw of groups takes no account of that, and no unbiased estimate of the variance of a cross-validated
   score exists (Bengio and Grandvalet 2004). The notes and the page say so; there is no correction.
+
+## DeLong
+
+`delong` is the method of DeLong, DeLong, and Clarke-Pearson (1988), with the parts of each row from midranks as in Sun
+and Xu (2014). Neither scipy nor scikit-learn has it.
+
+- **Checked** against the numbers the SAS/STAT guide prints for the ovarian cancer data of the 1988 paper (43 patients
+  with all three tests: areas, standard errors, differences, bounds, p-values), all met to the last digit printed, and
+  against the definition by all pairs on #645's 20 test cases.
+- **One row per person.** The variance takes rows as independent. With several rows of a person it is too small, so such
+  tables are refused. The form for clustered data (Obuchowski 1997) is not built, as `compare_classifiers` covers
+  that case by drawing whole people.
+- **No error, no p-value.** Two scores that rank every pair alike, or a perfect one against a constant one, have a variance
+  of 0. #645 gives None there too.
+- **Settings.** The coverage and `min_each`, 20 by the rule of the other minimums (`config-derivations.md`). It is
+  lower than the 40 of `compare_classifiers`, whose number also covers intervals of one classifier. Nothing is drawn, so there is no seed.
+
+## Holm
+
+`holm` returns adjusted p-values and no decision, so it takes no level; #645's returns one for a given level. It is eight
+lines, and statsmodels, which has it, is no dependency. An undefined p-value stays undefined and counts as the largest of
+the family. Leaving it out would make the family smaller and the other p-values with it.

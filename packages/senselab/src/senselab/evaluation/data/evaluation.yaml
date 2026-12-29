@@ -63,6 +63,12 @@ worst_coverage:
   25: 0.853
   30: 0.859
   40: 0.890
+# DeLong's comparison of two AUROCs.
+delong:
+  # The fewest rows of either label bounds and a p-value are given for.
+  min_each: 20
+  # The largest share measured of nominal 95 % bounds that miss the true difference, by rows of the rarer label.
+  missed: {8: 0.115, 10: 0.106, 15: 0.094, 20: 0.076, 30: 0.071, 40: 0.063}
 # The shuffled detections of `detection_report`.
 detection:
   # How often the detections are shuffled.

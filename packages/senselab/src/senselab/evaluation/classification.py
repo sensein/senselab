@@ -29,8 +29,9 @@ from senselab.evaluation.table import Table, as_name, ordered
 
 NO_PREDICTED = "the table has no predicted= column"
 NO_SCORE = "the table has no score= column"
-RANKED_TOGETHER = (
-    "The scores of all {folds} folds are ranked together: folds with scores on different scales lower auroc and pr_auc."
+FOLDS_SHARE = (
+    "The models of the folds share training groups, so their predictions are not independent. The intervals take no "
+    "account of that and can be too narrow."
 )
 
 
@@ -258,10 +259,18 @@ def _notes(report: ClassificationReport) -> Iterator[str]:
     if len(report.labels) - absent == 1:
         yield "Every scored row has one label, so no metric can be above chance."
     if ranks and report.folds > 1:
-        yield RANKED_TOGETHER.format(folds=report.folds)
+        yield ranked_together(report.folds)
     yield f"The largest group has {report.largest_group} of {_count(report.rows, 'row')}."
     yield _label_groups_note({name: score.groups for name, score in report.labels.items() if score.examples})
     yield from _interval_notes(report.metrics, report.groups, report.folds)
+
+
+def ranked_together(folds: int) -> str:
+    """Return the note on AUROC and PR-AUC over the scores of several folds."""
+    return (
+        f"The scores of all {folds} folds are ranked together: folds with scores on different scales lower auroc and "
+        "pr_auc."
+    )
 
 
 def _label_groups_note(groups: Mapping[str, int]) -> str:
@@ -278,10 +287,7 @@ def _interval_notes(scores: Mapping[str, "Score | Difference"], groups: int, fol
         "out how a model would change if it were trained again."
     )
     if folds > 1:
-        yield (
-            "The models of the folds share training groups, so their predictions are not independent. The intervals "
-            "take no account of that and can be too narrow."
-        )
+        yield FOLDS_SHARE
     yield f"Measured for error rates, not for these metrics: {rare_failures()}"
     if groups < DEFAULTS["min_groups"]:
         near, held = worst_coverage(groups)
@@ -334,7 +340,7 @@ def classification_report(
         SplitViolation: the table's split does not meet `protocol`.
     """
     how = intervals or Resampling()
-    scored = _Scored.of(table, protocol, fold)
+    scored = Scored.of(table, protocol, fold)
     metrics = scored.metrics()
     reasons = {
         name: refusal(own, how, scored.label_groups)
@@ -446,7 +452,7 @@ class ClassifierComparison:
         return (
             *([declared] if self.evidence == "declared" else []),
             *([missed] if first or second else []),
-            *([RANKED_TOGETHER.format(folds=self.folds)] if ranks and self.folds > 1 else []),
+            *([ranked_together(self.folds)] if ranks and self.folds > 1 else []),
             f"The largest group has {self.largest_group} of {_count(self.rows, 'row')}.",
             _label_groups_note(self.label_groups),
             *_interval_notes(self.metrics, self.groups, self.folds),
@@ -522,10 +528,7 @@ def compare_classifiers(
         SplitViolation: a table's split does not meet `protocol`.
     """
     how = intervals or Resampling()
-    if first.positive != second.positive:
-        raise ValueError("the tables have different positive labels; give both the same positive=")
-    one = _Scored.of(first, protocol, fold)
-    two = _Scored.of(second, protocol, fold, like=one)
+    one, two = Scored.pair(first, second, protocol, fold)
     pair, owns = (one.metrics(), two.metrics()), (one.own(), two.own())
     found: dict[str, Difference] = {}
     for name in dict.fromkeys([*pair[0], *pair[1]]):
@@ -569,7 +572,7 @@ def compare_classifiers(
 
 
 @dataclass(frozen=True)
-class _Scored:
+class Scored:
     """The rows of a table that are scored, their labels as positions in `vocabulary` and their groups as numbers."""
 
     table: Table
@@ -582,7 +585,7 @@ class _Scored:
     folds: int
 
     @classmethod
-    def of(cls, table: Table, protocol: Protocol, fold: object, like: "_Scored | None" = None) -> "_Scored":
+    def of(cls, table: Table, protocol: Protocol, fold: object, like: "Scored | None" = None) -> "Scored":
         """Return the test rows of `table`, or all without a split; with `like`, in the order of its items.
 
         Raises:
@@ -610,6 +613,18 @@ class _Scored:
             evidence="declared" if splits is None else "checked",
             folds=0 if splits is None else len(splits.folds) if fold is None else 1,
         )
+
+    @classmethod
+    def pair(cls, first: Table, second: Table, protocol: Protocol, fold: object) -> "tuple[Scored, Scored]":
+        """Return the scored rows of both tables, in the order of the first's items.
+
+        Raises:
+            ValueError, SplitViolation: as `of`, and when the tables have different positive labels.
+        """
+        if first.positive != second.positive:
+            raise ValueError("the tables have different positive labels; give both the same positive=")
+        one = cls.of(first, protocol, fold)
+        return one, cls.of(second, protocol, fold, like=one)
 
     @cached_property
     def prevalence(self) -> numpy.ndarray:
@@ -724,7 +739,7 @@ class _Scored:
         return {name: numpy.where(lacking, numpy.nan, values) for name, values in found.items()}
 
 
-def _aligned(table: Table, rows: numpy.ndarray, like: _Scored) -> numpy.ndarray:
+def _aligned(table: Table, rows: numpy.ndarray, like: Scored) -> numpy.ndarray:
     """Return `rows` of `table` in the order of the items of `like`.
 
     Raises:
@@ -744,7 +759,7 @@ def _aligned(table: Table, rows: numpy.ndarray, like: _Scored) -> numpy.ndarray:
     return numpy.array([j for _, j in both])
 
 
-def _drawn(scored: Sequence[_Scored], how: Resampling) -> list[dict[str, numpy.ndarray]]:
+def _drawn(scored: Sequence[Scored], how: Resampling) -> list[dict[str, numpy.ndarray]]:
     """Return the metrics of each of `scored` in every draw of groups, the same draws for all."""
     groups = scored[0].groups
     blocks: list[list[dict[str, numpy.ndarray]]] = [[] for _ in scored]
