@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import numpy
 import pytest
@@ -51,7 +51,7 @@ from senselab_core.testing.contracts import (
     contract_items,
 )
 from senselab_core.testing.synth_video import AVI_FPS
-from senselab_core.testing.wire_inputs import AUDIO_FRAMES, AUDIO_RATE, WIRE_INPUTS, video_frames
+from senselab_core.testing.wire_inputs import AUDIO_FRAMES, AUDIO_RATE, WIRE_INPUTS, video_frames, wire_audio
 from senselab_worker.fake import FakeFaults
 from senselab_worker.files import OUTPUT_DIR_KEY
 
@@ -895,7 +895,7 @@ def _drifting(audio: Audio) -> Audio:
 
 def _constant(audio: Audio) -> Audio:  # noqa: ARG001 - a form that ignores its input
     """Return one fixed audio whatever the input: a form that makes every item the same."""
-    fixed = from_wire_form(WIRE_INPUTS["Audio"]("fixed", "pair"))
+    fixed = from_wire_form(wire_audio("fixed", "pair"))
     assert isinstance(fixed, Audio)
     return fixed
 
@@ -937,7 +937,7 @@ def test_generated_times_survive_quantising_to_100_ms(kind: str) -> None:
     """The time an item sets spans the range it is drawn from, so 100 ms frames keep most of 8 items apart."""
     frames = set()
     for n in range(8):
-        value = from_wire_form(WIRE_INPUTS[kind](f"i{n}", "pair"))
+        value = from_wire_form(cast("dict[str, Any]", WIRE_INPUTS[kind](f"i{n}", "pair")))
         if isinstance(value, Intervals):
             frames.add(int(_frames_100ms(value).end_ns[0]))
         else:
