@@ -3,6 +3,8 @@
 DECLARATION_MODULES: tuple[str, ...] = (
     "senselab._api.declarations",
     "senselab.signal.tasks.resample",
+    "senselab.signal.tasks.pad",
+    "senselab.signal.tasks.concatenate",
     "senselab.signal.tasks.channels",
     "senselab.signal.tasks.mask_by_label",
     "senselab.signal.tasks.filter",
