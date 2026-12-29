@@ -24,10 +24,16 @@ _NS = 1e9
 
 
 class DerParams(TaskParams):
-    """Params of `metrics.der`: `collar` in s, split over both sides of each reference boundary; `skip_overlap`."""
+    """Params of `metrics.der`."""
 
-    collar: float = Field(default=0.0, ge=0.0)
-    skip_overlap: bool = False
+    collar: float = Field(
+        default=0.0,
+        ge=0.0,
+        description="The seconds around each boundary of the reference that are not scored, half on each side.",
+    )
+    skip_overlap: bool = Field(
+        default=False, description="Leave out the times at which the reference has more than one speaker."
+    )
 
 
 @task(
