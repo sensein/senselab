@@ -224,8 +224,6 @@ def confine(words: Sequence[Word], region: Region, kind: Kind) -> tuple[list[Wor
 
 CHANGED = "changed_times"
 """The count of the words whose span has a time that is not the model's own, in a note of the item."""
-MAX_NAMED = 5
-"""The words a note of words left without a span names."""
 INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 """The keys of the `init` a worker of `audio.align` takes."""
 Read = Callable[[dict[str, Any], FakeFaults], tuple[numpy.ndarray, str]]
@@ -281,12 +279,8 @@ def model_bytes(state: State) -> int:
 
 
 def left_message(left: Sequence[str]) -> str:
-    """Return the message of a note of the words `left` without a span: their count and the first `MAX_NAMED`."""
-    shown = ", ".join(left[:MAX_NAMED])
-    return (
-        f"{len(left)} word(s) left without a span, being outside the segment, across its edge or of no length: "
-        f"{shown}{', ...' if len(left) > MAX_NAMED else ''}"
-    )
+    """Return the message of a note of the words `left` without a span: their count, and none of the words."""
+    return f"{len(left)} word(s) left without a span, being outside the segment, across its edge or of no length"
 
 
 def _no_words(regions_: Sequence[Region], backend: str) -> dict[str, Any]:

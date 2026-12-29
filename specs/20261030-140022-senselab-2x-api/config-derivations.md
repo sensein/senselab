@@ -1241,7 +1241,7 @@ A group of its own: the BigCode OpenRAIL-M license a hub card names `bigcode-ope
 
 ## packages/senselab/src/senselab/audio/tasks/forced_alignment/ (Task 19)
 
-`RECEPTIVE_FIELD_SAMPLES` 400 and the step of 320 samples (20 ms at 16 kHz) of `mms` and `pasketti-phonetic` are those of the convolutional feature encoder both models share (kernels 10, 3, 3, 3, 3, 2, 2 and strides 5, 2, 2, 2, 2, 2, 2: the field is 1 + the sum of (kernel - 1) times the strides before it, the step their product); the step is read from the loaded model's `conv_stride` and the env tests read both from each pinned config, so a frame is never placed on a grid the model does not have. 1.x stretched `duration / frames` per segment instead of using the step, which differs from it by under one frame at every length. `MIN_INPUT_NS` of `mms` is the receptive field, the least audio with a frame; no minimum is declared, since text needs a frame for each character. `ctc.py` finds the likeliest CTC path (`align`, see "Search of `mms`" below), in numpy so that it imports in any env; it began as the trellis of 1.x (derived from WhisperX, whose BSD notice it carries); a word's span is from the first frame of its first character to the last frame of its last, and a character the adapter's vocabulary lacks is dropped from the target. The MMS adapters are 1.x's `ISO_1_TO_3` minus Japanese and Chinese, which 1.x romanised with `uroman` (R-373), with the names of the Norwegian and Urdu adapters corrected. `MARGIN_SAMPLES` 8000 (0.5 s) and `NOISE_RMS` 1e-4 are shared by the three backends (`common.window`): a segment is decoded among up to 0.5 s of the audio on each side, the words found in that window are in samples of the audio, and `common.confine` keeps what is the segment's. A word that reaches across the segment's edge, or has no length, keeps its text and has no span (a part of it that lies inside the segment keeps its own); a word wholly in the context is the transcript's own word for a forced aligner (`mms`, `qwen-aligner`), which keeps it with no span, and a word the recogniser heard (`pasketti-phonetic`) that is no part of the segment, which drops it; every other word is in samples of the segment. The words `confine` leaves without a span are one note of their segment (`MAX_NAMED` 5 are named). `pasketti-phonetic` pads the window with noise of rms 1e-4, from a fixed seed, where the recording ends; `mms` and `qwen-aligner` take the real context only, which ends where the recording does. `pasketti-phonetic` emits a phone at the first and the last frame of its window wherever the speech is, so the first phone of a recording lies in the noise before it and joins the first word, which then reaches into the margin and has no span; so has the last word of a recording. The margin and the noise were chosen with the margin's frames set to blank, when the first and last word were placed from their own phones, as follows. Measured on the three fixture utterances with a second of silence added before, after or both, and the silence cut to one frame of the speech (seven variants each), the pasketti-phonetic first start and last end against MMS-1B-All's on the same variant, worst over utterances and variants, in 20 ms frames, and against its own shift (the variant's time minus the original's minus the silence moved):
+`RECEPTIVE_FIELD_SAMPLES` 400 and the step of 320 samples (20 ms at 16 kHz) of `mms` and `pasketti-phonetic` are those of the convolutional feature encoder both models share (kernels 10, 3, 3, 3, 3, 2, 2 and strides 5, 2, 2, 2, 2, 2, 2: the field is 1 + the sum of (kernel - 1) times the strides before it, the step their product); the step is read from the loaded model's `conv_stride` and the env tests read both from each pinned config, so a frame is never placed on a grid the model does not have. 1.x stretched `duration / frames` per segment instead of using the step, which differs from it by under one frame at every length. `MIN_INPUT_NS` of `mms` is the receptive field, the least audio with a frame; no minimum is declared, since text needs a frame for each character. `ctc.py` finds the likeliest CTC path (`align`, see "Search of `mms`" below), in numpy so that it imports in any env; it began as the trellis of 1.x (derived from WhisperX, whose BSD notice it carries); a word's span is from the first frame of its first character to the last frame of its last, and a character the adapter's vocabulary lacks is dropped from the target. The MMS adapters are 1.x's `ISO_1_TO_3` minus Japanese and Chinese, which 1.x romanised with `uroman` (R-373), with the names of the Norwegian and Urdu adapters corrected. `MARGIN_SAMPLES` 8000 (0.5 s) and `NOISE_RMS` 1e-4 are shared by the three backends (`common.window`): a segment is decoded among up to 0.5 s of the audio on each side, the words found in that window are in samples of the audio, and `common.confine` keeps what is the segment's. A word that reaches across the segment's edge, or has no length, keeps its text and has no span (a part of it that lies inside the segment keeps its own); a word wholly in the context is the transcript's own word for a forced aligner (`mms`, `qwen-aligner`), which keeps it with no span, and a word the recogniser heard (`pasketti-phonetic`) that is no part of the segment, which drops it; every other word is in samples of the segment. The words `confine` leaves without a span are counted in one note of their segment, which names none. `pasketti-phonetic` pads the window with noise of rms 1e-4, from a fixed seed, where the recording ends; `mms` and `qwen-aligner` take the real context only, which ends where the recording does. `pasketti-phonetic` emits a phone at the first and the last frame of its window wherever the speech is, so the first phone of a recording lies in the noise before it and joins the first word, which then reaches into the margin and has no span; so has the last word of a recording. The margin and the noise were chosen with the margin's frames set to blank, when the first and last word were placed from their own phones, as follows. Measured on the three fixture utterances with a second of silence added before, after or both, and the silence cut to one frame of the speech (seven variants each), the pasketti-phonetic first start and last end against MMS-1B-All's on the same variant, worst over utterances and variants, in 20 ms frames, and against its own shift (the variant's time minus the original's minus the silence moved):
 
 | context, noise rms | vs MMS first start | vs MMS last end | own shift, start | own shift, end | median vs MMS |
 |---|---|---|---|---|---|
@@ -4833,6 +4833,16 @@ The times are of one run each on a shared node with an H100, 24 pieces at once, 
 recording was not taken: it cannot hear recordings of different length in one batch, it names one language, from the first
 30 s, and it wrote French after English in English.
 
+Another kind of recording: four HCRC Map Task dialogues (two people, one task; q1ec1, q2ec1, q3ec1, and q4ec1; the mixed channel;
+1,389 s, 3,413 words), the same model, before and after (job 35158985):
+
+| | outside, > 1 s | > 3 s | > 10 s | word error rate |
+|---|---|---|---|---|
+| windows with overlap (before) | 28.3 % | 26.1 % | 21.7 % | 18.1 % |
+| **pieces, `cut_within_s` 5** | 0.1 % | 0.0 % | 0.0 % | 15.4 % |
+
+Before, three of the four had 7.6 %, 43.7 %, and 61.7 % of their words more than 1 s outside, and the fourth 0.1 %.
+
 ### cut_within_s
 
 5.0: chosen; 10 and 15 were measured beside it and are no better. More gives shorter pieces, so less context and more
@@ -5113,6 +5123,60 @@ The spans that the knock example keeps with a limit of 10 ms:
 | Apollo 8 liftoff, 132 s | 241 | 248 | 257 |
 
 A track in other units keeps the highest value, as a decibel is no step of theirs.
+
+## packages/senselab/src/senselab/audio/tasks/speaker_diarization (the settings of the number of speakers)
+
+`GROUPING` holds what the pinned pipeline has: `Fa` 0.07 and `Fb` 0.8 in its `config.yaml`, and 0.2, the default of
+`min_active_ratio` in `BaseClustering.filter_embeddings` of pyannote.audio 4.0.7. `THRESHOLDS` is `PostProcessingParams`
+of NeMo 3.0.0, which the model takes when it is given no file. The pyannote worker compares its values at each load and
+refuses a model that differs; an env test compares Sortformer's.
+
+- pyannote checks no range for `Fa` or `Fb`, and searches `Fa` from 0.01 to 0.5 and `Fb` from 0.01 to 15 when it is
+  tuned. So they have no upper limit here. `Fb` divides, so it is above 0.
+- `min_active_ratio` is no parameter of the pipeline: its clustering calls `filter_embeddings` without it. The worker
+  puts a function in the place of that method, which gives the share and counts what is left out. At 0 the method also
+  takes the silent voice slots of a window, and two people became one, so it is above 0.
+- `offset` may not be above `onset`: NeMo ends a turn at the step after its start while the probability is between the
+  two, so a steady 0.35 with 0.2 and 0.5 gives 200 turns in 4 s.
+- `Fa` and `Fb` are named `evidence_weight` and `speaker_penalty`: they weigh the evidence of the voice prints, and what
+  a further speaker must bring, in the variational clustering (VBx).
+
+What they do, on three recordings of VoxConverse with 8, 5, and 4 speakers in the reference
+(`benchmarks/speaker_settings.py`, an A100). The seconds of speech of pyannote are the same for every value: its settings
+say whose the speech is, not where it is.
+
+The number of speakers and the seconds of speech; `equal` marks turns equal to those of the defaults:
+
+| Backend | Setting | `ralnu`, 8 speakers | `xmyyy`, 5 speakers | `ytmef`, 4 speakers |
+| --- | --- | --- | --- | --- |
+| pyannote | defaults | 6, 148.9 s | 5, 232.7 s | 4, 495.2 s |
+| pyannote | `evidence_weight` 0.02 | 1, 148.9 s | 2, 232.7 s | 3, 495.2 s |
+| pyannote | `evidence_weight` 0.04 | 3, 148.9 s | 3, 232.7 s | 3, 495.2 s |
+| pyannote | `evidence_weight` 0.15 | 7, 148.9 s | 13, 232.7 s | 5, 495.2 s |
+| pyannote | `evidence_weight` 0.4 | 11, 148.9 s | 18, 232.7 s | 6, 495.2 s |
+| pyannote | `speaker_penalty` 0.1 | 9, 148.9 s | 13, 232.7 s | 6, 495.2 s |
+| pyannote | `speaker_penalty` 0.4 | 6, 148.9 s, equal | 7, 232.7 s | 4, 495.2 s, equal |
+| pyannote | `speaker_penalty` 2 | 3, 148.9 s | 3, 232.7 s | 3, 495.2 s |
+| pyannote | `speaker_penalty` 10 | 1, 148.9 s | 2, 232.7 s | 3, 495.2 s |
+| pyannote | `min_active_ratio` 0.01 | 8, 148.9 s | 6, 232.7 s | 4, 495.2 s |
+| pyannote | `min_active_ratio` 0.05 | 8, 148.9 s | 6, 232.7 s | 4, 495.2 s |
+| pyannote | `min_active_ratio` 0.1 | 6, 148.9 s | 6, 232.7 s | 4, 495.2 s |
+| pyannote | `min_active_ratio` 0.4 | 4, 148.9 s | 5, 232.7 s, equal | 4, 495.2 s, equal |
+| pyannote | `min_active_ratio` 0.6 | 4, 148.9 s | 6, 232.7 s | 3, 495.2 s |
+| sortformer | defaults | 4, 165.8 s | 4, 224.0 s | 4, 491.5 s |
+| sortformer | `onset` 0.2, `offset` 0.2 | 4, 219.0 s | 4, 265.2 s | 4, 498.6 s |
+| sortformer | `onset` 0.5, `offset` 0.2 | 4, 192.7 s | 4, 233.8 s | 4, 495.4 s |
+| sortformer | `onset` 0.8, `offset` 0.5 | 4, 135.4 s | 3, 205.1 s | 4, 488.0 s |
+| sortformer | `onset` 0.8, `offset` 0.8 | 4, 114.9 s | 3, 189.9 s | 4, 481.2 s |
+
+- The defaults given explicitly, no setting, and the version before the settings give equal turns.
+- pyannote's `threshold`, 0.6, is no setting. It decides where the grouping starts, and VBx then corrects that: from 0.4
+  to 0.8 no turn changed in the three recordings. At 1.2 all people were one, which `evidence_weight` and
+  `speaker_penalty` reach too, and 1.x did not give it to its users.
+- Raising `evidence_weight` gives more speakers and raising `speaker_penalty` fewer, in all three. `min_active_ratio` has
+  no such direction: 6, 5, and 6 speakers with 0.1, 0.2, and 0.6 in the second recording.
+- Sortformer's thresholds change the seconds of speech, and the number of speakers in two cases of twelve.
+- No value is better than another here: three recordings of broadcast speech in the wild do not tune a setting.
 
 ## packages/senselab-core/src/senselab_core/runtime/data/uv.yaml
 

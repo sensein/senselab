@@ -17,7 +17,7 @@ from senselab_core.kernel.dataset import StoredInput
 from senselab_core.kernel.dataset_profile import DatasetProfile
 from senselab_core.kernel.graph import Graph, branches, walk
 from senselab_core.kernel.pipeline import Pipeline, PipelineError
-from senselab_core.runtime.call import RunConfig, TaskCall, naming
+from senselab_core.runtime.call import ITEM_ID, InputMismatch, InputUnreadable, Result, RunConfig, TaskCall, naming
 from senselab_core.runtime.compare import RunConfigFile
 from senselab_core.runtime.datasets import from_frame, from_hf, from_mapping, from_records
 from senselab_core.runtime.downloads import Fetched, uses_of
@@ -25,8 +25,9 @@ from senselab_core.runtime.downloads import fetch as fetch_uses
 from senselab_core.runtime.execution.calls import CallFailed
 from senselab_core.runtime.execution.events import CHOSEN_STORE
 from senselab_core.runtime.execution.executor import FaultRecord
+from senselab_core.runtime.execution.pipelines import BUILD, pipeline_result
 from senselab_core.runtime.execution.results import NotRun, ResultSet
-from senselab_core.runtime.execution.run import Run
+from senselab_core.runtime.execution.run import Run, bind_sources, start
 from senselab_core.runtime.explain import MISSING
 from senselab_core.runtime.folder import Kind, file_dataset
 from senselab_core.runtime.hardware import HardwareInfo
@@ -40,6 +41,7 @@ from senselab_core.runtime.site_placement import PlacementHook
 from senselab._api import doubtful_times, slow_tiles
 from senselab._api.call import ApiError, ConfiguredTask, reraise
 from senselab._api.languages import warn_of_run
+from senselab._api.pipeline import Pipeline as FunctionPipeline
 from senselab.unread import unread_windows
 
 logger = logging.getLogger("senselab")
@@ -117,12 +119,12 @@ def _check_built(target: Graph | TaskCall | ConfiguredTask | Pipeline, config: R
         return
     graph = target if isinstance(target, Graph) else target.graph(validate=False)
     graphs = [graph, *(inner for _, node in walk(graph) for inner in branches(node))]
-    built = [g.built for g in graphs if g.built is not None]
-    if len(built) < len(graphs):
+    if any(g.built is None for g in graphs):
         raise PipelineError(
             f"the run config has settings of the pipelines {sorted(sections)}, and a graph that was read from a file "
             "or copied does not say what it was built with: give the pipeline itself"
         )
+    built = [b for g in graphs if g.built is not None for b in (g.built, *g.built.inside)]
     for name, section in sections.items():
         if not isinstance(section, Mapping):
             raise PipelineError(f"{PIPELINES}.{name} of the run config is a mapping, not {type(section).__name__}")
@@ -130,10 +132,11 @@ def _check_built(target: Graph | TaskCall | ConfiguredTask | Pipeline, config: R
         if not all(b.agrees(section) for b in of_name):
             raise PipelineError(
                 f"the pipeline {name} was built with other settings than {PIPELINES}.{name} of the run config, or "
-                f"reads none: build a packaged one after sl.use, senselab.pipelines.{name}.build(), or by build(config)"
+                f"reads none: build a packaged one after sl.use, senselab.pipelines.{name}.build(), or by "
+                "build(config), and give a function's by with_params"
             )
         if not of_name and name not in _packaged_names():
-            warnings.warn(f"{PIPELINES}.{name} of the run config: no pipeline has this name", UserWarning, stacklevel=3)
+            warnings.warn(f"{PIPELINES}.{name} of the run config: no pipeline has this name", UserWarning, stacklevel=4)
 
 
 def _packaged_names() -> set[str]:
@@ -354,7 +357,7 @@ class PlanKwargs(TypedDict, total=False):
 
 
 def plan(
-    target: Graph | TaskCall | ConfiguredTask | Pipeline,
+    target: Graph | TaskCall | ConfiguredTask | Pipeline | FunctionPipeline,
     dataset: DatasetProtocol | None = None,
     **plan_kwargs: Unpack[PlanKwargs],
 ) -> Plan:
@@ -370,9 +373,7 @@ def plan(
     Raises:
         PipelineError: the run config gives a pipeline in `target` other settings than it was built with.
     """
-    current = session()
-    _check_built(target, plan_kwargs.get("config", current.config))
-    planned = plan_on(current, target, dataset, **plan_kwargs)
+    planned = plan_on(session(), target, dataset, **plan_kwargs)
     if planned.refusals:
         text = f"running this plan will be refused by its license policy:\n{planned.refusal_text}"
         warnings.warn(text, UserWarning, stacklevel=2)
@@ -400,11 +401,15 @@ def fetch(planned: Plan) -> Fetched:
 
 def plan_on(
     current: Session,
-    target: Graph | TaskCall | ConfiguredTask | Pipeline,
+    target: Graph | TaskCall | ConfiguredTask | Pipeline | FunctionPipeline,
     dataset: DatasetProtocol | None = None,
     **plan_kwargs: Unpack[PlanKwargs],
 ) -> Plan:
-    """Return `plan` with `current` as the session's defaults."""
+    """Return `plan` with `current` as the session's defaults.
+
+    Raises:
+        PipelineError: the run config gives a pipeline in `target` other settings than it was built with.
+    """
     plan_kwargs.setdefault("execution", current.execution)
     plan_kwargs.setdefault("config", current.config)
     plan_kwargs.setdefault("store", current.store)
@@ -412,7 +417,14 @@ def plan_on(
     def planned(of: Graph | TaskCall) -> Plan:
         return plan_runtime(of, dataset, session=current.pool, **plan_kwargs)
 
-    if isinstance(target, ConfiguredTask) and dataset is not None:
+    if isinstance(target, ConfiguredTask | FunctionPipeline) and dataset is None:
+        raise ApiError("wrong_inputs", f"{target.name!r} runs over a dataset", "give one, such as `Dataset.files(...)`")
+    if isinstance(target, FunctionPipeline):
+        written = target.write()
+        plan_kwargs["inputs"] = {**(plan_kwargs.get("inputs") or {}), **written.inputs}
+        target = written.graph
+    _check_built(target, plan_kwargs["config"])
+    if isinstance(target, ConfiguredTask):
         return planned(one_node_graph(target._task_call(), target.registry))  # noqa: SLF001
     if isinstance(target, Pipeline) and dataset is not None:
         return planned(_over_records(target))
@@ -422,6 +434,18 @@ def plan_on(
 def results_on(current: Session, planned: Plan) -> ResultSet:
     """Run `planned` on the pool of `current` and the store it was planned on, wait and return its results."""
     return _ended(planned.run(current.pool, store=planned.store))
+
+
+def run_once(target: FunctionPipeline, inputs: Mapping[str, object]) -> Result:
+    """Run `target` on one record that has `inputs`, on the session's pool, and return what it gave."""
+    current = session()
+    try:
+        planned = plan_on(current, target, from_mapping({ITEM_ID: inputs}))
+        values = bind_sources(planned)
+    except (InputMismatch, InputUnreadable) as err:
+        said = str(err).removeprefix(f"record {ITEM_ID!r}: ")
+        raise type(err)(f"pipeline {target.name!r}: {said}") from err
+    return pipeline_result(planned, _ended(start(planned, current.pool, store=planned.store, values=values)), values)
 
 
 def _ended(started: Run) -> ResultSet:
@@ -449,7 +473,7 @@ def _ended(started: Run) -> ResultSet:
 
 
 def run(
-    target: Graph | TaskCall | ConfiguredTask | Pipeline,
+    target: Graph | TaskCall | ConfiguredTask | Pipeline | FunctionPipeline,
     dataset: DatasetProtocol | None = None,
     **plan_kwargs: Unpack[PlanKwargs],
 ) -> ResultSet:
@@ -461,7 +485,6 @@ def run(
         NotOnThisComputer: the run is offline and lacks a model or environment (`fetch`), before anything runs.
     """
     current = session()
-    _check_built(target, plan_kwargs.get("config", current.config))
     return results_on(current, plan_on(current, target, dataset, **plan_kwargs))
 
 
@@ -500,25 +523,43 @@ def resume(
     return _ended(started)
 
 
-def plan_map(current: Session, task: ConfiguredTask, dataset: DatasetProtocol, bind: Mapping[str, str] | None) -> Plan:
-    """Return `task` over every record of `dataset`, planned with `current` as the session's defaults.
+def plan_map(
+    current: Session,
+    task: ConfiguredTask | FunctionPipeline,
+    dataset: DatasetProtocol,
+    bind: Mapping[str, str] | None,
+) -> Plan:
+    """Return the tool or pipeline `task` over every record of `dataset`, planned with `current`'s defaults.
 
     A port reads `bind[port]`, else the record input of its name; the one port with neither reads the records' single
     input when no other port reads it.
     """
+    named = f"{'task' if isinstance(task, ConfiguredTask) else 'pipeline'} {task.name!r}"
     if not isinstance(getattr(dataset, "ignored", None), Mapping):
         raise ApiError(
             "wrong_input_type",
-            f"task {task.name!r}: .map takes a Dataset, got {type(dataset).__name__}",
+            f"{named}: .map takes a Dataset, got {type(dataset).__name__}",
             "build one with Dataset.from_mapping({'<record>': {'<input>': <value>}})",
         )
-    graph = one_node_graph(task._task_call(), task.registry, every_port=True)  # noqa: SLF001
-    with naming(f"task {task.name!r}"):
-        return plan_on(current, graph, dataset, bind=dict(bind or {}))
+    target: ConfiguredTask | FunctionPipeline | Graph = task
+    if isinstance(task, ConfiguredTask):
+        target = one_node_graph(task._task_call(), task.registry, every_port=True)  # noqa: SLF001
+    with naming(named):
+        return plan_on(current, target, dataset, bind=dict(bind or {}))
 
 
-def map_over(task: ConfiguredTask, dataset: DatasetProtocol, bind: Mapping[str, str] | None) -> ResultSet:
-    """Run `task` on every record of `dataset`, its ports bound as in `plan_map`."""
+def map_over(
+    task: ConfiguredTask | FunctionPipeline, dataset: DatasetProtocol, bind: Mapping[str, str] | None
+) -> ResultSet:
+    """Run `task` on every record of `dataset`, its ports bound as in `plan_map`.
+
+    Raises:
+        ApiError: a pipeline is being written.
+    """
+    if BUILD.get() is not None:
+        raise ApiError(
+            "invalid_pipeline", f"{task.name}: .map runs over a dataset", "in a pipeline, call it on a value"
+        )
     current = session()
     try:
         return results_on(current, plan_map(current, task, dataset, bind))
