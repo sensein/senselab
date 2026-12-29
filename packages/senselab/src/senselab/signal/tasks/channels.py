@@ -13,7 +13,7 @@ from pydantic import Field
 from senselab_core.kernel.declare import TaskParams, task
 from senselab_core.kernel.signals import ChannelInfo, RegularSeries
 from senselab_core.runtime.config import load_yaml
-from senselab_worker.faults import ContentFault
+from senselab_worker.faults import ContentFault, UnsupportedInput
 
 from senselab.signal.tasks import series
 
@@ -45,14 +45,15 @@ class ChannelsParams(TaskParams):
 
 
 @task(
-    name="signal.channels", version="1", kind="transform", like={"channels": "series"}, data_sources=(_SETTINGS_FILE,)
+    name="signal.channels", version="2", kind="transform", like={"channels": "series"}, data_sources=(_SETTINGS_FILE,)
 )
 class Channels:
     """Apply a channel operation to a regularly sampled series, keeping its rate and class.
 
     `mean` and `vector_magnitude` give one channel, named `mean` and `magnitude`, of the type and units of the
-    channels combined; they refuse channels that differ in either. `mean` refuses channels that cancel each other to
-    silence; what cancels in part is not noticed. `rereference` keeps every channel and records the
+    channels combined; they refuse channels that differ in either. `vector_magnitude` refuses sound:
+    `signal.envelope` gives its level. `mean` refuses channels that cancel each other to silence; what cancels in
+    part is not noticed. `rereference` keeps every channel and records the
     reference on each. The sum is in float64 and the output float32.
     """
 
@@ -62,7 +63,7 @@ class Channels:
 
 
 @series.host_backend(
-    "signal.channels", WORKER_MODULE, requirements=("numpy",), version="2", data_sources=(_SETTINGS_FILE,)
+    "signal.channels", WORKER_MODULE, requirements=("numpy",), version="3", data_sources=(_SETTINGS_FILE,)
 )
 class Numpy:
     """The channel operations in numpy."""
@@ -103,6 +104,7 @@ def combine(
     Raises:
         ContentFault: a name is unknown or repeated, `select` names none, or `mean` or `vector_magnitude` combines
             channels of different types or units, or `mean` gives silence of channels that are not.
+        UnsupportedInput: `vector_magnitude` is asked of sound.
     """
     rows = _indices(channels, names)
     if op == "select":
@@ -124,6 +126,10 @@ def combine(
                 "Take one with select instead"
             )
         return (ChannelInfo(name=MEAN_NAME, type=kind, units=units),), mean
+    if kind == "audio":
+        raise UnsupportedInput(
+            "the magnitude of sound over its channels is no sound; use `signal.envelope` for its level"
+        )
     root = numpy.sqrt(numpy.square(samples[rows]).sum(axis=0, keepdims=True))
     return (ChannelInfo(name=MAGNITUDE_NAME, type=kind, units=units),), root
 

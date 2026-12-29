@@ -105,7 +105,7 @@
         "senselab.signal.tasks.activity": "b8693a9acc3a83276fe2961910be9ea09852f1c8f852b9b3a47b69a5fc58034e",
         "senselab.signal.tasks.background_level": "2d6daa3b9f6db2b4bc5ed9e3d7862b69f2db81b1a821739af0a8c386d1bebbb8",
         "senselab.signal.tasks.changes": "35da6b1dc2c5ed69d5160f26a7c7d8b3a77e2da3d25bb15009b600bb3397c22b",
-        "senselab.signal.tasks.channels": "0763631896b66e9d9599c67d38be8e49978d7de4658672ee16e50540cf79a13b",
+        "senselab.signal.tasks.channels": "3600312b1e4ba92a8b1513db8be703bd9835f001c680422d9cd5e7e6e0f6930a",
         "senselab.signal.tasks.crop": "0e603553bf3865353d004a1791e675f25fb1c81ae756fa08332cfde228d76270",
         "senselab.signal.tasks.crop_pyav_backend": "f0b0bad92d51e56059940fb4cde7626fd9f302cf0db3e927aedee1f8845e39dc",
         "senselab.signal.tasks.crop_video": "3bfe2f17fab00e1ee3adb00589e40184490a944aab4d33988968c05ce11aa43e",
@@ -2131,7 +2131,7 @@
             ]
         },
         "signal.channels": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.signal.tasks.channels",
                 "senselab.signal.tasks.series",
@@ -2157,7 +2157,7 @@
             ]
         },
         "signal.channels/numpy": {
-            "version": "2",
+            "version": "3",
             "sources": [
                 "senselab.signal.tasks.channels",
                 "senselab.signal.tasks.series",

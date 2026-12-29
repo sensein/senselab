@@ -41,7 +41,7 @@ from senselab_core.kernel.declare import (
 from senselab_core.kernel.graph import Graph
 from senselab_core.kernel.identity import TEXT_IDENTITY_FORMS
 from senselab_core.kernel.results import TextSpans, Transcript
-from senselab_core.kernel.signals import Audio, PlainText
+from senselab_core.kernel.signals import Audio, PlainText, RegularRecording
 from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.call import (
     Packaged,
@@ -988,3 +988,14 @@ def test_a_call_without_tiles_is_refused_with_an_example_of_both_ways(name: str)
         configured("a.mp4")
     assert str(also.value) == said
     assert 0 < said.index("clock_id=video.anchor.clock_id") < said.index("sl.video.tiles(")
+
+
+@pytest.mark.logic
+def test_a_series_given_as_sound_is_told_where_it_goes() -> None:
+    """An envelope given to a task for sound is refused with the tasks that take it."""
+    level = RegularRecording.from_group(Audio.from_array(numpy.zeros(8, dtype=numpy.float32), 8000).group)
+    with pytest.raises(ApiError) as refused:
+        senselab.audio.Enhance().call(cast(Any, level))
+    envelope = refused.value.envelope
+    assert envelope.message.endswith("is of type Audio, got RegularRecording")
+    assert envelope.fix is not None and envelope.fix.endswith("the `signal` tasks take any series")

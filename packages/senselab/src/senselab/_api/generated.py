@@ -3250,7 +3250,7 @@ class signal:
         )(series)
 
     class Channels(ConfiguredTask):
-        """The configured, immutable task signal.channels v1 (transform): series -> channels."""
+        """The configured, immutable task signal.channels v2 (transform): series -> channels."""
 
         name = "signal.channels"
 
