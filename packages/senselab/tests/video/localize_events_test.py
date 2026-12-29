@@ -17,7 +17,7 @@ from hypothesis import strategies as st
 from pydantic import ValidationError
 from senselab._api.packaged import CATALOGUE
 from senselab.evaluation import detection_report
-from senselab.multimodal import frames, vllm_engine, vllm_settings
+from senselab.multimodal import frame_notes, frames, vllm_engine, vllm_settings
 from senselab.signal.tasks import merge_windows
 from senselab.video.tasks.localize_events import reply, vllm_backend
 from senselab.video.tasks.localize_events import vllm as worker
@@ -60,9 +60,9 @@ COUNTS = (
     *reply.COUNT_KEYS,
     worker.AUDIO_FILLED,
     worker.AUDIO_ABSENT,
-    worker.HELD_FRAMES,
-    worker.LATE_FRAMES,
-    worker.PASSED_OVER,
+    frame_notes.HELD_FRAMES,
+    frame_notes.LATE_FRAMES,
+    frame_notes.PASSED_OVER,
     worker.FIRST_FRAME_GAP,
     worker.UPSCALED_FRAMES,
 )
@@ -429,7 +429,9 @@ def test_an_instant_in_a_gap_is_sent_the_frame_on_screen() -> None:
     assert window.frames.tolist() == [0, 5, 10, 15, 20, *[24] * 10, 25, 30, 35, 40, 45] and window.fps == 5
     assert window.audio is not None and window.audio.size == round(4.0 * RATE)
     [note] = result["notes"]
-    assert note["counts"][worker.HELD_FRAMES] == 10 and note["spans_ns"] == {worker.HELD_FRAMES: [[NS, 3 * NS]]}
+    assert note["counts"][frame_notes.HELD_FRAMES] == 10 and note["spans_ns"] == {
+        frame_notes.HELD_FRAMES: [[NS, 3 * NS]]
+    }
 
 
 @logic
@@ -464,7 +466,7 @@ def test_nothing_is_sent_before_the_first_frame_and_a_clip_holds_its_last_to_its
     held = [[900, 1100], [1300, 1500], [1700, 2500]] if clip else [[2400, 2600], [2800, 3000]]
     assert windows[0].frames.tolist() == ([0, 1, 2, 3, 3, 4, 4, 4, 4, 4] if clip else [0, 1, 2, 3, 3, 4])
     assert result["notes"][0]["spans_ns"] == {
-        worker.HELD_FRAMES: [[a * MS, b * MS] for a, b in held],
+        frame_notes.HELD_FRAMES: [[a * MS, b * MS] for a, b in held],
         worker.FIRST_FRAME_GAP: [[0, (500 if clip else 2000) * MS]],
     }
 
@@ -473,7 +475,9 @@ def test_nothing_is_sent_before_the_first_frame_and_a_clip_holds_its_last_to_its
 def test_a_rate_that_does_not_divide_the_frame_rate_is_taken_by_the_frames_times() -> None:
     """6 fps of 25 takes the first frame at or after each sixth of a second, none repeated."""
     [window], result = _sent(frames.timeline_of([i * STEP for i in range(25)], Fraction(25)), "6")
-    assert window.frames.tolist() == [0, 5, 9, 13, 17, 21] and result["notes"][0]["counts"][worker.HELD_FRAMES] == 0
+    assert (
+        window.frames.tolist() == [0, 5, 9, 13, 17, 21] and result["notes"][0]["counts"][frame_notes.HELD_FRAMES] == 0
+    )
 
 
 @logic
@@ -482,8 +486,8 @@ def test_an_instant_whose_frame_may_be_one_too_late_is_recorded() -> None:
     times = [t * MS for t in (0, 100, 200, 301, 402)]
     _, result = _sent(frames.timeline_of(times, None, tick_ns=MS), "5000/1003")
     [note] = result["notes"]
-    assert note["counts"][worker.LATE_FRAMES] == 1 and note["counts"][worker.HELD_FRAMES] == 0
-    assert note["spans_ns"] == {worker.LATE_FRAMES: [[200_600_000, 301 * MS]]}
+    assert note["counts"][frame_notes.LATE_FRAMES] == 1 and note["counts"][frame_notes.HELD_FRAMES] == 0
+    assert note["spans_ns"] == {frame_notes.LATE_FRAMES: [[200_600_000, 301 * MS]]}
 
 
 @logic
@@ -494,8 +498,8 @@ def test_a_frame_that_reads_just_beyond_the_tolerance_is_recorded_as_passed_over
     [window], result = _sent(frames.timeline_of(times, None, tick_ns=tick), "2")
     [note] = result["notes"]
     assert window.frames.tolist()[:4] == [0, 1, 4, 5]
-    assert (note["counts"][worker.PASSED_OVER], note["counts"][worker.LATE_FRAMES]) == (1, 0)
-    assert note["spans_ns"][worker.PASSED_OVER] == [[NS, 1040 * MS]]
+    assert (note["counts"][frame_notes.PASSED_OVER], note["counts"][frame_notes.LATE_FRAMES]) == (1, 0)
+    assert note["spans_ns"][frame_notes.PASSED_OVER] == [[NS, 1040 * MS]]
 
 
 @logic
@@ -664,7 +668,7 @@ def test_a_rate_above_the_frame_rate_repeats_frames_and_says_so() -> None:
     """50 fps of 25 sends each frame twice, the repeats counted, so its place is still its time."""
     [window], result = _sent(frames.timeline_of([i * STEP for i in range(4)], Fraction(25)), "50")
     assert window.frames.tolist() == [0, 0, 1, 1, 2, 2, 3, 3]
-    assert result["notes"][0]["counts"][worker.HELD_FRAMES] == 4
+    assert result["notes"][0]["counts"][frame_notes.HELD_FRAMES] == 4
 
 
 @logic

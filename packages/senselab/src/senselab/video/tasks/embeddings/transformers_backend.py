@@ -2,14 +2,14 @@
 
 from senselab_core.kernel.declare import Env, backend
 
-from senselab.multimodal.backend import FRAMES, worker_sources
+from senselab.multimodal.backend import FRAME_NOTES, FRAMES, worker_sources
 from senselab.video.tasks.embeddings.transformers import VJEPA2_VITG, VJEPA2_VITL, WORKER_MODULE
 
 
 @backend(
     task="video.embeddings",
     name="transformers",
-    version="2",
+    version="3",
     stack="transformers",
     env=Env.isolated("video-transformers"),
     models=(VJEPA2_VITL, VJEPA2_VITG),
@@ -20,7 +20,7 @@ from senselab.video.tasks.embeddings.transformers import VJEPA2_VITG, VJEPA2_VIT
     reads_clips=True,
     supports={"layers": ("output",), "pool": ("mean",)},
     worker=WORKER_MODULE,
-    worker_sources=worker_sources(WORKER_MODULE, FRAMES),
+    worker_sources=worker_sources(WORKER_MODULE, FRAMES, FRAME_NOTES),
 )
 class Transformers:
     """A transformers video encoder over the pinned catalogue model it is called with; each item is encoded alone.

@@ -10,12 +10,19 @@ from typing import Any, NamedTuple
 
 import numpy
 from senselab_worker.faults import ContentFault
+from senselab_worker.notes import validation
 from senselab_worker.units import NS_PER_S
 
+from senselab.multimodal.frame_notes import COVERED_NS, counted
 from senselab.multimodal.frames import PyAvFrames, StubFrames, at_rate, fitted, rgb
 from senselab.video.tile_rows import TILE_ROWS, Box, Placement, check_inside, crop, placements, rows_wire, widest
 
-TILE_FRAMES = ("senselab.video.tile_frames", "senselab.multimodal.frames", *TILE_ROWS)
+TILE_FRAMES = (
+    "senselab.video.tile_frames",
+    "senselab.multimodal.frame_notes",
+    "senselab.multimodal.frames",
+    *TILE_ROWS,
+)
 """This module and the ones it imports, which a worker that imports it is given the source of."""
 
 
@@ -68,11 +75,15 @@ class Rows:
 
 
 class Analyzed:
-    """What was read: the tile and the time span of each sample in time order, and the step between analyzed frames."""
+    """What was read: the tile and the time span of each sample in time order, and the step between analyzed frames.
 
-    def __init__(self, step_ns: int) -> None:
+    `counts` and `where` are the instants without a frame of their own (`counted`) and the time covered, while a tile
+    was on screen.
+    """
+
+    def __init__(self, step_ns: int, counts: dict[str, int], where: dict[str, list[tuple[int, int]]]) -> None:
         """Hold no sample; `step_ns` is the time between analyzed frames."""
-        self.step_ns = step_ns
+        self.step_ns, self.counts, self.where = step_ns, counts, where
         self.tiles: list[Any] = []
         self._spans = array("q")
 
@@ -85,11 +96,26 @@ class Analyzed:
         """Return the start and end of each sample, `(samples, 2)`."""
         return numpy.frombuffer(self._spans, dtype=numpy.int64).reshape(-1, 2)
 
+    def note(self, backend: str, counts: Mapping[str, int] | None = None) -> dict[str, Any]:
+        """Return the note of `backend` with `counts` and what was left out and covered."""
+        return validation(backend, {**self.counts, **(counts or {})}, self.where)
+
     def wire(self, columns: Mapping[str, str], rows: Rows, clock_id: str) -> dict[str, Any]:
         """Return the `intervals@3.0` wire form of `rows`, with the tile and the span of its sample."""
         given = rows.per_sample()
         labels, spans = numpy.repeat(self.tiles, given).tolist(), numpy.repeat(self.spans(), given, axis=0)
         return rows_wire(labels, spans, columns, rows.values(), clock_id, self.step_ns)
+
+
+def _joined(spans: Iterable[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Return the spans, in order of their starts, with those that meet as one."""
+    found: list[tuple[int, int]] = []
+    for start, end in spans:
+        if found and start <= found[-1][1]:
+            found[-1] = (found[-1][0], max(end, found[-1][1]))
+        else:
+            found.append((start, end))
+    return found
 
 
 def each(
@@ -112,10 +138,10 @@ def each(
     line = frames.timeline(video)
     rows = placements(tiles)
     fps = Fraction(str(sampling.max_fps) if sampling.fps is None else sampling.fps)
-    indices = at_rate(line, fps).frames
+    taken = at_rate(line, fps)
+    indices = taken.frames
     times, step_ns = line.times_ns[indices], max(round(NS_PER_S / fps), line.step_ns)
     ends = numpy.append(times[1:], min(times[-1] + step_ns, line.end_ns))
-    found = Analyzed(step_ns)
     shown: dict[int, list[Placement]] = {}
     seen_last: dict[tuple[Any, Box | None], int] = {}
     for place in rows:
@@ -125,6 +151,12 @@ def each(
         if on:
             key = (place.tile, place.box)
             seen_last[key] = max(on[-1], seen_last.get(key, 0))
+    counts, where = counted(line, taken, fps, used=numpy.isin(numpy.arange(indices.size), list(shown)))
+    where[COVERED_NS] = _joined(
+        (int(times[at]), min(int(ends[at]), max(place.end_ns for place in shown[at]))) for at in sorted(shown)
+    )
+    counts[COVERED_NS] = sum(end - start for start, end in where[COVERED_NS])
+    found = Analyzed(step_ns, counts, where)
     if not shown:
         return found
     read = {int(indices[at]): at for at in shown}

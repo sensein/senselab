@@ -8312,7 +8312,7 @@ class video:
     class Embeddings(ConfiguredTask):
         """Embed one clip of a video in the space of the model that produced it.
 
-        The configured, immutable task video.embeddings v1 (transform): video -> embedding.
+        The configured, immutable task video.embeddings v2 (transform): video -> embedding.
         `help(senselab.video.embeddings)` says what it takes and gives and where it fails.
         """
 
@@ -8411,6 +8411,8 @@ class video:
         Limits:
             - Each clip must be the model's length; window and crop a longer video first.
             - A clip with too few frames, as a gap in its frame times leaves, is absent.
+            - An `fps` above the video's own rate takes every frame, so 64 frames cover more time than asked
+              for: the result's record has the time (`covered_ns`, under `senselab:validation`).
             - Whether a vector can identify a person in the clip is not known: treat it as if it can.
 
         Args:
@@ -8654,7 +8656,7 @@ class video:
     class SampleFrames(ConfiguredTask):
         """Choose still frames of a video by content: one at each scene cut, and one per interval between them.
 
-        The configured, immutable task video.sample_frames v1 (transform): video -> frames.
+        The configured, immutable task video.sample_frames v2 (transform): video -> frames.
         `help(senselab.video.sample_frames)` says what it takes and gives and where it fails.
         """
 
@@ -8765,6 +8767,8 @@ class video:
               not been checked on recorded calls.
             - Cuts are found at the rate frames are compared (`analysis_fps`), and a cross-fade gives one
               frame.
+            - An interval in a gap of the frame times has no frame; the result's record says where
+              (`held_frames`, under `senselab:validation`).
 
         Args:
             video: The video to take still frames from.
@@ -8791,7 +8795,7 @@ class video:
     class FrameMetrics(ConfiguredTask):
         """Measure the light, sharpness, color and dark area of frames of a video; no model.
 
-        The configured, immutable task video.frame_metrics v1 (transform): video -> measures, tiles.
+        The configured, immutable task video.frame_metrics v2 (transform): video -> measures, tiles.
         `help(senselab.video.frame_metrics)` says what it takes and gives and where it fails.
         """
 
@@ -8899,6 +8903,8 @@ class video:
 
         Limits:
             - `laplacian_variance` (sharpness) compares only between frames measured at one size.
+            - A gap in the frame times has no row; the result's record says where (`held_frames`, under
+              `senselab:validation`).
             - The dark-area, bar and camera-off thresholds come from senselab 1.x and are not fitted.
             - Tiles are not detected: without boxes you give, `tiles` is absent.
 
@@ -9181,7 +9187,7 @@ class video:
     class FaceLandmarks(ConfiguredTask):
         """Measure each face in each tile of a video: head pose, eyes, mouth and expression, frame by frame.
 
-        The configured, immutable task video.face_landmarks v3 (transform): video, tiles -> faces.
+        The configured, immutable task video.face_landmarks v4 (transform): video, tiles -> faces.
         `help(senselab.video.face_landmarks)` says what it takes and gives and where it fails.
         """
 
@@ -9461,7 +9467,7 @@ class video:
         """Find the faces in each tile of a video, frame by frame, and give for each a vector made to tell
         people apart.
 
-        The configured, immutable task video.face_embeddings v3 (transform): video, tiles -> faces, embeddings.
+        The configured, immutable task video.face_embeddings v4 (transform): video, tiles -> faces, embeddings.
         `help(senselab.video.face_embeddings)` says what it takes and gives and where it fails.
         """
 
@@ -9611,7 +9617,7 @@ class video:
         """Find every face in each tile of a video, frame by frame: how many there are, where, and the
         detector's score.
 
-        The configured, immutable task video.face_boxes v1 (transform): video, tiles -> faces.
+        The configured, immutable task video.face_boxes v2 (transform): video, tiles -> faces.
         `help(senselab.video.face_boxes)` says what it takes and gives and where it fails.
         """
 
@@ -9740,7 +9746,7 @@ class video:
     class FacialAffect(ConfiguredTask):
         """Score the expression of each face in each tile of a video: emotions, valence, arousal, action units.
 
-        The configured, immutable task video.facial_affect v3 (transform): video, tiles -> affect.
+        The configured, immutable task video.facial_affect v4 (transform): video, tiles -> affect.
         `help(senselab.video.facial_affect)` says what it takes and gives and where it fails.
         """
 

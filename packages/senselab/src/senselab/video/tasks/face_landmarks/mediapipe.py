@@ -17,11 +17,11 @@ from typing import Any, NamedTuple, Protocol
 
 import numpy
 from senselab_worker.fake import injected
-from senselab_worker.notes import validation
 from senselab_worker.precision import check_precision
 from senselab_worker.units import NS_PER_S
 
 from senselab.item_faults import init_model, per_item
+from senselab.multimodal.frame_notes import noted
 from senselab.multimodal.frames import PyAvFrames, StubFrames
 from senselab.video.tile_frames import Rows, Sample, Sampling, each
 from senselab.video.tile_rows import Box, in_video
@@ -355,22 +355,18 @@ class _Tracks:
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"faces": <intervals@3.0 wire form>}}` per item, or its typed fault.
 
-    An item in which a tile had more faces than the settings' `num_faces` has a note with the number of such frames.
+    An item's note is `Analyzed.note`, with the number of frames in which a tile had more faces than the settings'
+    `num_faces`, if any.
     """
     settings = params["backend_params"]["settings"]
     sampling = Sampling(params["fps"], settings["max_fps"], settings["tile_width"])
-
-    over: dict[str, int] = {}
+    notes: dict[str, dict[str, Any]] = {}
 
     def measure(item: dict[str, Any]) -> dict[str, Any]:
         video = item["inputs"]["video"]
         with contextlib.closing(_Tracks(state.model, settings)) as tracks:
             found = each(state.frames, video, item["inputs"]["tiles"], sampling, tracks.visit)
-        over[item["id"]] = len(tracks.over)
+        notes[item["id"]] = found.note(BACKEND, {OVER: len(tracks.over)} if tracks.over else {})
         return {"faces": found.wire(COLUMNS, tracks.rows, video["anchor"]["clock_id"])}
 
-    results = per_item(items, injected(params), measure, ("faces",))
-    for item, result in zip(items, results, strict=True):
-        if "outputs" in result and over.get(item["id"]):
-            result["notes"] = [validation(BACKEND, {OVER: over[item["id"]]})]
-    return results
+    return noted(items, per_item(items, injected(params), measure, ("faces",)), notes)

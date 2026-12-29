@@ -8,7 +8,7 @@ from pydantic import Field, model_validator
 from senselab_core.kernel.declare import DeclaredParams, Env, backend
 
 from senselab.device_memory import stated_bytes
-from senselab.multimodal.backend import FRAMES, VLLM_ENGINE, WINDOWING, worker_sources
+from senselab.multimodal.backend import FRAME_NOTES, FRAMES, VLLM_ENGINE, WINDOWING, worker_sources
 from senselab.multimodal.vllm_settings import LAUNCH_VARIABLES, EngineParams, EngineSettings, engine_settings
 from senselab.video.tasks.localize_events.api import SETTINGS_SOURCE as TASK_SOURCE
 from senselab.video.tasks.localize_events.api import packaged_settings
@@ -129,6 +129,7 @@ class GlimmerParams(EngineParams):
     worker_sources=worker_sources(
         WORKER_MODULE,
         FRAMES,
+        FRAME_NOTES,
         VLLM_ENGINE,
         WINDOWING,
         "senselab.video.tasks.localize_events.reply",

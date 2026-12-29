@@ -15,7 +15,7 @@ import numpy
 import pytest
 from senselab._api.packaged import CATALOGUE  # noqa: F401 - fills the registry
 from senselab.metrics.tasks.interval_detection import IntervalDetectionParams, score
-from senselab.video.tasks.localize_events import vllm as worker
+from senselab.multimodal import frame_notes
 from senselab.video.tasks.localize_events.api import LocalizeEventsParams, packaged_settings
 from senselab.video.tasks.localize_events.vllm_backend import VllmParams
 from senselab_core.kernel.declare import REGISTRY
@@ -131,8 +131,8 @@ def test_events_after_a_gap_are_found_at_their_own_times(real_worker: RealWorker
                 assert "outputs" in result, result.get("error")
                 [note] = result["notes"]
                 spans = [[round(edge * NS) for edge in GAP_S]]
-                assert note["counts"][worker.HELD_FRAMES] == (HELD if kind == "uneven" else 0)
-                assert note.get("spans_ns") == ({worker.HELD_FRAMES: spans} if kind == "uneven" else None)
+                assert note["counts"][frame_notes.HELD_FRAMES] == (HELD if kind == "uneven" else 0)
+                assert note.get("spans_ns") == ({frame_notes.HELD_FRAMES: spans} if kind == "uneven" else None)
                 found = from_wire_form(result["outputs"]["segments"])
                 assert isinstance(found, Intervals)
                 rows["replies"][f"{kind} {start}"] = (numpy.stack([found.start_ns, found.end_ns], 1) / NS).tolist()

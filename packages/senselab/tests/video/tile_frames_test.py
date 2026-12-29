@@ -105,6 +105,23 @@ def test_uneven_frame_times_are_sampled_by_the_frames_own_times(fps: str | None)
     found = tile_frames.each(Uneven(), video, tiles, tile_frames.Sampling(fps, 10.0, 640), visit)
     assert read == [(0, [0]), (110, [2]), (230, [4]), (700, [5]), (810, [7]), (1000, [9])]
     assert (found.spans() // ms).tolist() == [[0, 110], [110, 230], [230, 700], [700, 810], [810, 1000], [1000, 1050]]
+    note = found.note("b", {"more": 1})
+    assert note["counts"] == {
+        "held_frames": 5, "late_frames": 0, "passed_over": 0, "covered_ns": 1050 * ms, "more": 1
+    }  # fmt: skip
+    assert note["spans_ns"]["held_frames"] == [[300 * ms, 700 * ms], [900 * ms, 1000 * ms]]
+
+
+def test_only_the_time_a_tile_is_on_screen_is_counted() -> None:
+    """Two rows of tiles that overlap are one span; no time is covered while none is there."""
+    tiles = _tiles(
+        ("T0", (0, 3 * STEP), (0, 0, 8, 8)),
+        ("T1", (2 * STEP, 5 * STEP), (8, 0, 8, 8)),
+        ("T0", (8 * STEP, 9 * STEP), (0, 0, 8, 8)),
+    )
+    _, found = _read(tiles, "50")
+    assert found.where["covered_ns"] == [(0, 5 * STEP), (8 * STEP, 9 * STEP)]
+    assert (found.counts["covered_ns"], found.counts["held_frames"]) == (6 * STEP, 6)
 
 
 def test_a_video_shorter_than_a_period_is_analyzed_at_its_first_frame() -> None:

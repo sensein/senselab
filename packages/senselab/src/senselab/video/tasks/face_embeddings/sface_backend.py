@@ -25,7 +25,7 @@ class SfaceParams(BackendParams):
     WORKER_MODULE,
     SETTINGS_SOURCE,
     name="sface",
-    version="5",
+    version="6",
     stack="opencv-face",
     env=Env.isolated("opencv-face"),
     models=(MODEL_ID,),
