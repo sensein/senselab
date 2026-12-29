@@ -113,14 +113,14 @@ MP4 = "mov,mp4,m4a,3gp,3g2,mj2"
 
 
 class Container:
-    """An opened container of `streams`, of FFmpeg's format `name`, whose every decode yields `frames`.
+    """An opened container of `streams`, of FFmpeg's format `name`, whose every decode yields `frames`, or raises one.
 
     After a seek it yields them from the frame it landed on.
 
     `decoded` counts the frames yielded and `sought` holds the ticks of each seek.
     """
 
-    def __init__(self, streams: list[Stream], frames: Sequence[Frame | Picture], name: str = MP4) -> None:
+    def __init__(self, streams: list[Stream], frames: Sequence[Frame | Picture | Exception], name: str = MP4) -> None:
         """Hold `streams`, `frames` and the format's `name`."""
         self.format = types.SimpleNamespace(name=name)
         self.streams, self._frames, self._at = streams, frames, 0
@@ -138,6 +138,8 @@ class Container:
     def decode(self, stream: Stream) -> Iterator[Frame | Picture]:
         """Yield the frames."""
         for frame in self._frames[self._at :]:
+            if isinstance(frame, Exception):
+                raise frame
             self.decoded += 1
             yield frame
 

@@ -380,11 +380,12 @@ def test_help_names_the_fewest_people_as_the_settings_have_them() -> None:
 
 
 def test_help_and_the_page_say_how_often_an_interval_misses_above_the_minimum() -> None:
-    """Both name the largest share measured from the minimum on, of one classifier and of a difference."""
-    fewest = Resampling().min_label_groups
+    """Both name the largest share measured from the minimum on: up to an AUROC of 0.97, and at 0.99."""
+    fewest, page = Resampling().min_label_groups, " ".join(evaluation_page().split())
+    assert DEFAULTS["few_of_a_label"]["auroc"][-2:] == [0.97, 0.99]
     for function, what in ((classification_report, "one"), (compare_classifiers, "difference")):
-        worst = max(max(row) for people, row in DEFAULTS["few_of_a_label"][what].items() if people >= fewest)
-        told = f"{fewest} or more of each label a 95 % interval can miss the true value in about {100 * worst:.0f} %"
-        assert told in " ".join(str(function.__doc__).split())
-    page = " ".join(evaluation_page().split())
-    assert f"with {fewest} or more people of each label, a 95 % interval can miss the true value in about 9 %" in page
+        rows = [row for people, row in DEFAULTS["few_of_a_label"][what].items() if people >= fewest]
+        usual, near = (max(100 * share for row in rows for share in row[part]) for part in (slice(3), slice(3, 4)))
+        told = f"in about {usual:.0f} % of cases rather than 5 %"
+        for text in (" ".join(str(function.__doc__).split()), page):
+            assert told in text and f"at 0.99 it was about {near:.0f} %" in text
