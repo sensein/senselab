@@ -211,8 +211,8 @@ class _LandmarkerTracker:
         self._detector.close()
 
 
-def check_release() -> None:
-    """Refuse any installed `mediapipe` but `RELEASE`.
+def check_release(task: str) -> None:
+    """Refuse any installed `mediapipe` but `RELEASE` for `task`.
 
     Raises:
         RuntimeError: another release is installed, or none is.
@@ -223,21 +223,26 @@ def check_release() -> None:
         found = "none"
     if found != RELEASE:
         raise RuntimeError(
-            f"video.face_landmarks runs on mediapipe {RELEASE} only, and this env has {found}: later releases send "
+            f"{task} runs on mediapipe {RELEASE} only, and this env has {found}: later releases send "
             f"usage figures to Google. {RELEASE} has no wheel for Linux on aarch64, so the task does not run there"
         )
 
 
-def computed(path: str) -> Iterator[str]:
-    """Yield the dtype of each input and output of each network in the bundle at `path`."""
+def tensor_types(network: bytes) -> Iterator[str]:
+    """Yield the dtype of each input and output of a `.tflite` network."""
     from mediapipe.tasks.metadata import schema_py_generated as schema  # noqa: PLC0415 - loads with the model
 
     names = {value: name.lower() for name, value in vars(schema.TensorType).items() if isinstance(value, int)}
+    graph = schema.Model.GetRootAs(network, 0).Subgraphs(0)
+    for tensor in (*graph.InputsAsNumpy(), *graph.OutputsAsNumpy()):
+        yield names[graph.Tensors(tensor).Type()]
+
+
+def computed(path: str) -> Iterator[str]:
+    """Yield the dtype of each input and output of each network in the bundle at `path`."""
     with zipfile.ZipFile(path) as bundle:
         for name in (n for n in bundle.namelist() if n.endswith(".tflite")):
-            graph = schema.Model.GetRootAs(bundle.read(name), 0).Subgraphs(0)
-            for tensor in (*graph.InputsAsNumpy(), *graph.OutputsAsNumpy()):
-                yield names[graph.Tensors(tensor).Type()]
+            yield from tensor_types(bundle.read(name))
 
 
 class Landmarker:
@@ -252,7 +257,7 @@ class Landmarker:
         """
         import huggingface_hub  # noqa: PLC0415 - loads with the model
 
-        check_release()
+        check_release("video.face_landmarks")
 
         self._path = huggingface_hub.hf_hub_download(model["id"], MODEL_FILE, revision=model["identity"])
         check_precision(computed(self._path), dtype, str(model["id"]))
