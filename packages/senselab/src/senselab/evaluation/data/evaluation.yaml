@@ -41,6 +41,12 @@ worst_coverage:
   25: 0.853
   30: 0.859
   40: 0.890
+# The shuffled detections of `detection_report`.
+detection:
+  # How often the detections are shuffled.
+  shuffle_draws: 10
+  # The seed of the shuffled detections.
+  seed: 0
 # What choose_band suggests a `band` from.
 band:
   # The part of the known embeddings that is at least as like its own person as `held` says.

@@ -206,10 +206,10 @@ ABOUT: dict[str, About] = {
             "the first time it can be, and all else is `added`: of `I went, I went home` for `I went home` the first "
             "`I went` counts. Of one word said several times in a row the first counts. Of two words that changed "
             "places the one said first is `as_expected`, and the other is both `left_out` and `added`.",
-            "A text read twice therefore shows the first reading, and the second as `added`. A word that was wrong in "
-            "the first reading and right in the second is taken from the next place it is said, and the words after it "
-            "from there on; the wrong word is then `added`, not `replaced`. To judge each reading, cut the recording "
-            "between them.",
+            "A text read twice therefore shows the first reading, and the second as `added`. If the second reading has "
+            "no mistake, a word that was wrong in the first is taken from the next place it is said, and the words "
+            "after it from there on; the wrong word is then `added`, not `replaced`. With mistakes in both, the words "
+            "shown can come from either. To judge each reading, cut the recording between them.",
             "Of a text read in part the rest is `left_out`. Whether enough was read is your rule, from the counts.",
             "Fillers such as `um`, words broken off, and what a recognizer writes in brackets are words like any "
             "other: most are `added`, but one said where an expected word is missing stands as its replacement. "

@@ -2,7 +2,7 @@ name: 2x-build
 
 # Builds the three wheels and sdists, checks them (scripts/release_gate.py) and keeps them as an artifact named by their
 # commit; then installs the kept wheels in a clean environment outside the checkout and runs them. Nothing is published
-# here. 2x-publish.yaml calls it with `pypi`, for a version PyPI accepts, and uploads the artifact.
+# here. 2x-publish.yaml calls it with the `version` of a test build and uploads the artifact.
 on:
   pull_request:
     branches: [2.x, 2x/**]
@@ -20,9 +20,9 @@ on:
   workflow_dispatch:
   workflow_call:
     inputs:
-      pypi:
-        type: boolean
-        default: false
+      version:
+        type: string
+        default: ''
     outputs:
       artifact-id:
         value: ${{ jobs.build.outputs.artifact-id }}
@@ -55,8 +55,8 @@ jobs:
     - name: Build the wheels and sdists and check what they hold
       env: &version
         TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
-        PYPI: ${{ inputs.pypi && '--pypi' || '' }}
-      run: uv run --no-project --python 3.13 --with packaging==26.3 python scripts/release_gate.py dist --build --skip-installs --dev $PYPI ${TAG:+--tag "$TAG"}
+        VERSION: ${{ inputs.version }}
+      run: uv run --no-project --python 3.13 --with packaging==26.3 python scripts/release_gate.py dist --build --skip-installs --dev ${VERSION:+--version "$VERSION"} ${TAG:+--tag "$TAG"}
     - name: The commit that was built
       id: built
       run: echo "commit=$(git rev-parse --short=10 HEAD)" >> "$GITHUB_OUTPUT"
@@ -87,7 +87,7 @@ jobs:
         path: dist
     - name: Check the kept files, and that each distribution installs
       env: *version
-      run: uv run --no-project --python 3.13 --with packaging python scripts/release_gate.py dist --dev $PYPI ${TAG:+--tag "$TAG"}
+      run: uv run --no-project --python 3.13 --with packaging python scripts/release_gate.py dist --dev ${VERSION:+--version "$VERSION"} ${TAG:+--tag "$TAG"}
     - name: Install the wheels in a clean environment and run them
       run: |
         cd "$RUNNER_TEMP"   # in the checkout, uv applies the constraints of pyproject.toml

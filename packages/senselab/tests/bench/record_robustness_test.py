@@ -154,6 +154,7 @@ def test_every_task_tried_on_sound_is_said_to_be_for_children_or_not() -> None:
     held = tools.settings(ROOT)
     tried = {t.task for t in TOOLS if tools.kind_of(ROOT, t) == "audio"}
     allowed, kept = set(held["for_children"]), set(held["not_for_children"])
+    assert all(held[name] == sorted(held[name]) for name in ("for_children", "not_for_children"))
     assert not allowed & kept and tried <= allowed | kept and kept <= tried
     for task in allowed:
         spec = tools.spec(task)

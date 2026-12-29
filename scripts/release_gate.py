@@ -3,10 +3,10 @@
 Usage::
 
     uv run --no-project --with packaging python scripts/release_gate.py dist --build
-        [--dev] [--pypi] [--skip-installs] [--tag TAG --prerelease true|false] [--floor VERSION]
+        [--dev] [--version VERSION] [--skip-installs] [--tag TAG --prerelease true|false] [--floor VERSION]
 
 ``--build`` first builds the wheel and sdist of every distribution into ``dist``. ``--dev`` accepts a test build
-too, ``.devN`` or a commit after a tag. ``--pypi`` gives that build the version of `pypi_version`.
+too, ``.devN`` or a commit after a tag. ``--version`` gives the build that version and requires it, whatever the tags say.
 ``--skip-installs`` leaves out the last check, which runs code of the newest dependencies. Exit status 0 means
 four checks passed over one listing of ``dist/``:
 
@@ -232,7 +232,9 @@ def check_contents(files: list[Path], root: Path = ROOT) -> None:
         with zipfile.ZipFile(path) as archive:
             held = {m for m in archive.namelist() if not m.endswith("/") and not m.split("/")[0].endswith(".dist-info")}
             changed = {m for m in tracked & held if archive.read(m) != (source / m).read_bytes()}
-            texts = {f"{path.name.split('-')[0]}-{version}.dist-info/licenses/{t}": f for t, f in LICENSES[name].items()}
+            texts = {
+                f"{path.name.split('-')[0]}-{version}.dist-info/licenses/{t}": f for t, f in LICENSES[name].items()
+            }
             unlicensed = {m for m, f in texts.items() if not _holds(archive, m, (root / f).read_bytes())}
         for paths, what in (
             (tracked - held, "lacks the tracked"),
@@ -242,24 +244,6 @@ def check_contents(files: list[Path], root: Path = ROOT) -> None:
         ):
             if paths:
                 raise GateError(f"{path.name} {what} {_names(paths)}")
-
-
-def pypi_version(root: Path) -> str:
-    """Return ``X.Y.Z.devN`` for the test build of HEAD: the floor's release, and N commits in HEAD's history.
-
-    N is the same whenever HEAD is built, and higher at every commit that descends from it.
-
-    Raises:
-        GateError: If the clone lacks commits to count, or a ``v2.*`` tag of the history sorts after the version.
-    """
-    if _run("git", "rev-parse", "--is-shallow-repository", cwd=str(root)).strip() == "true":
-        raise GateError("a shallow clone cannot count its commits: fetch the whole history")
-    count = _run("git", "rev-list", "--count", "HEAD", cwd=str(root)).strip()
-    version = Version(f"{release_floor().base_version}.dev{count}")
-    for tag in _run("git", "tag", "--merged", "HEAD", "--list", "v2.*", cwd=str(root)).split():
-        if Version(tag[1:]) > version:
-            raise GateError(f"{version} sorts before {tag}: test builds after it need another version in pypi_version")
-    return str(version)
 
 
 def _run(*args: str, cwd: str, env: dict[str, str] | None = None) -> str:
@@ -313,7 +297,7 @@ def main(  # noqa: PLR0913 - one argument per command-line option
     *,
     build: bool = False,
     dev: bool = False,
-    pypi: bool = False,
+    version: str | None = None,
     installs: bool = True,
     root: Path = ROOT,
     floor: str | None = None,
@@ -323,13 +307,11 @@ def main(  # noqa: PLR0913 - one argument per command-line option
     """Run the checks over one listing of ``dist``; print the reason and return 1 on failure, else 0.
 
     ``build`` first builds every distribution of the checkout ``root`` into ``dist``; ``dev`` accepts a dev version;
-    ``pypi`` gives the build, and requires, the version of `pypi_version`; ``installs`` runs `check_installs`.
+    ``version`` is given to the build and required of the files; ``installs`` runs `check_installs`.
     """
     try:
-        env = {}
-        if pypi:
-            env["SETUPTOOLS_SCM_PRETEND_VERSION"] = version = pypi_version(root)
-            tag = f"v{version}"
+        env = {"SETUPTOOLS_SCM_PRETEND_VERSION": version} if version else {}
+        tag = f"v{version}" if version else tag
         if build:
             _run("uv", "build", "--all-packages", "--out-dir", str(dist.resolve()), cwd=str(root), env=env)
         files = dist_files(dist)
@@ -342,7 +324,9 @@ def main(  # noqa: PLR0913 - one argument per command-line option
     except (GateError, ValueError) as exc:
         print(f"release gate refused: {exc}", file=sys.stderr)
         return 1
-    print(f"release gate passed: {len(files)} files of {parse_name(files[0])[2]}{'; each installs and imports' * installs}")
+    print(
+        f"release gate passed: {len(files)} files of {parse_name(files[0])[2]}{'; each installs and imports' * installs}"
+    )
     return 0
 
 
@@ -351,7 +335,7 @@ if __name__ == "__main__":
     parser.add_argument("dist", type=Path)
     parser.add_argument("--build", action="store_true")
     parser.add_argument("--dev", action="store_true")
-    parser.add_argument("--pypi", action="store_true")
+    parser.add_argument("--version")
     parser.add_argument("--skip-installs", action="store_true")
     parser.add_argument("--floor")
     parser.add_argument("--tag")
@@ -362,7 +346,7 @@ if __name__ == "__main__":
             arguments.dist,
             build=arguments.build,
             dev=arguments.dev,
-            pypi=arguments.pypi,
+            version=arguments.version,
             installs=not arguments.skip_installs,
             floor=arguments.floor,
             tag=arguments.tag,

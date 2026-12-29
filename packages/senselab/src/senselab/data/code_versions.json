@@ -1,7 +1,7 @@
 {
     "format": "code-versions@3",
     "modules": {
-        "senselab._api.declarations": "fa53e831a77ca9254b3e677c408f09fc7708eda2beca5091437fbcbbd401931c",
+        "senselab._api.declarations": "fe1bb40575a14681c31b67dce7e98669c5cec1cb5d86fa3454547f9e2ed7846f",
         "senselab.absences": "8e042924b988c69dac8ba984a45a3cb0df258a827cd2c418ee2f9e20da35d29f",
         "senselab.audio.tasks.classify.common": "8806b0363f3532e331e91216c7c03084baae01189b6b5d2489284184e96b060e",
         "senselab.audio.tasks.classify.transformers": "f7bf12b43d96ef19e8f6935d736a7b68ceee7535616fad1ba8671e49abe56ded",
@@ -91,7 +91,7 @@
         "senselab.metrics.tasks.eer": "65ed279c54ffec14487693c54db430c1f413bc1cfd16ce2904ae3dee8da4f822",
         "senselab.metrics.tasks.event_detection": "8ec8f74dced0d5324b6040ff93e88f3a41b29bc3a812bb7112d3a470259440ec",
         "senselab.metrics.tasks.expected_words": "c742cc3d06eab9443074334760a709fc42e903a41372f1e4df9b66aa9ec1a856",
-        "senselab.metrics.tasks.interval_detection": "f14bbc551003af92604373fca9fbc4c430266bc7f34a1624ea9b250a4153269b",
+        "senselab.metrics.tasks.interval_detection": "b7a60d66edcb67221bc0cdff40ebbab85ff5d844edc6116932dafac2c734732c",
         "senselab.metrics.tasks.resample_error": "3679d5dc6dd90a55d2cf28e81e3c47d8b98bda8bc793a45d71420463aa762fd0",
         "senselab.metrics.tasks.span_f1": "86f98e7d6c78a5ea11a0d7069ae7d30951ffcda2b4d3c8ed3d0e17a79c6317f5",
         "senselab.metrics.tasks.wer": "58a0e048b7d7c0ff818405f68d327aeb5a2e34c1a1b8f4a7de3d1d960dade0e7",
