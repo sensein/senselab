@@ -6,6 +6,8 @@ from typing import Any
 import numpy
 import pytest
 from senselab.evaluation import DeLongSettings, SplitViolation, Table, compare_classifiers, delong
+from senselab.evaluation.resampling import DEFAULTS
+from senselab.reference._code_pages import evaluation_page
 
 pytestmark = pytest.mark.logic
 ANY = DeLongSettings(min_each=2)
@@ -157,6 +159,12 @@ def test_the_split_is_checked_and_the_result_says_how_it_was_made() -> None:
         delong(_table(y, a, **leaking), _table(y, b, **leaking), "unseen_group")
 
 
-def test_help_names_the_fewest_rows_as_the_settings_have_them() -> None:
-    """The limit comes right after what the function does."""
-    assert f"fewer than {DeLongSettings().min_each} rows" in str(delong.__doc__).split("\n\n")[1]
+def test_help_and_the_page_name_the_fewest_rows_and_how_often_the_bounds_miss() -> None:
+    """The limits come right after what the function does, with the numbers of the settings and the table."""
+    fewest = DeLongSettings().min_each
+    worst = max(share for rows, share in DEFAULTS["delong"]["missed"].items() if rows >= fewest)
+    limits = " ".join(str(delong.__doc__).split("\n\n")[1].split())
+    told = f"with {fewest} or more rows of each label, 95 % bounds can miss the true difference in about "
+    told += f"{100 * worst:.0f} %"
+    assert f"fewer than {fewest} rows" in limits and told in limits
+    assert told in " ".join(evaluation_page().split())

@@ -291,6 +291,37 @@ def _few_of_a_label() -> str:
     )
 
 
+def _delong_and_holm_text() -> str:
+    """Return the reference of DeLong's comparison and of Holm's adjustment."""
+    return f"""{_api.entry("senselab.evaluation.delong", evaluation.delong)}
+### `DeLongSettings`
+
+{_api.doc(evaluation.DeLongSettings)}
+
+Defaults: {", ".join(f"`{name}` {value}" for name, value in evaluation.DeLongSettings())}. With fewer rows of a label
+the bounds are too narrow. How often nominal 95 % bounds missed the true difference on made-up data, at worst:
+{", ".join(f"{100 * share:.1f} % with {rows} rows" for rows, share in DEFAULTS["delong"]["missed"].items())}.
+Even with {evaluation.DeLongSettings().min_each} or more rows of each label, 95 % bounds can miss the true
+difference in about 8 % of cases rather than 5 %.
+
+### `DeLong`
+
+{_api.doc(evaluation.DeLong)}
+
+{_api.properties(evaluation.DeLong, ("notes",))}
+
+{_api.members(evaluation.DeLong, ("to_dict",))}
+## Several comparisons
+
+{_api.entry("senselab.evaluation.holm", evaluation.holm)}
+### `HolmAdjustment`
+
+{_api.doc(evaluation.HolmAdjustment)}
+
+{_api.members(evaluation.HolmAdjustment, ("to_dict",))}
+"""
+
+
 def _predictions_text() -> str:
     """Return the reference of the table, the split check, the classification report and the comparison of two."""
     settings = evaluation.Resampling()
@@ -366,31 +397,7 @@ To get an interval with fewer people, such as 25 of a label, give
 
 {_api.doc(evaluation.Difference)}
 
-{_api.entry("senselab.evaluation.delong", evaluation.delong)}
-### `DeLongSettings`
-
-{_api.doc(evaluation.DeLongSettings)}
-
-Defaults: {", ".join(f"`{name}` {value}" for name, value in evaluation.DeLongSettings())}. With fewer rows of a label
-the bounds are too narrow. How often nominal 95 % bounds missed the true difference on made-up data, at worst:
-{", ".join(f"{100 * share:.1f} % with {rows} rows" for rows, share in DEFAULTS["delong"]["missed"].items())}.
-
-### `DeLong`
-
-{_api.doc(evaluation.DeLong)}
-
-{_api.properties(evaluation.DeLong, ("notes",))}
-
-{_api.members(evaluation.DeLong, ("to_dict",))}
-## Several comparisons
-
-{_api.entry("senselab.evaluation.holm", evaluation.holm)}
-### `HolmAdjustment`
-
-{_api.doc(evaluation.HolmAdjustment)}
-
-{_api.members(evaluation.HolmAdjustment, ("to_dict",))}
-"""
+{_delong_and_holm_text()}"""
 
 
 def _detection_text() -> str:
