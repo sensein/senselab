@@ -8,7 +8,6 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from pydantic import BaseModel
-from pydantic_core import to_jsonable_python
 from senselab_core.kernel.declare import REGISTRY, BackendSpec, Registry, TaskSpec
 from senselab_core.runtime.call import input_binding, input_model
 from senselab_core.runtime.catalogue import Catalogue
@@ -46,25 +45,14 @@ def type_text(prop: Mapping[str, Any]) -> str:
     return f"{kind} ({bounds})" if bounds else kind
 
 
-def task_class(name: str, registry: Registry = REGISTRY) -> type:
-    """Return the class whose declaration is task `name`."""
-    spec = next(s for s in registry.tasks() if s.name == name)
-    module = importlib.import_module(registry.module(name) or "")
-    (found,) = [c for c in vars(module).values() if inspect.isclass(c) and getattr(c, "spec", None) is spec]
-    return found
-
-
 def _params(model: type[BaseModel], schema: Mapping[str, Any]) -> dict[str, Any]:
-    """Return each field of a params model as `{type, required, default, description, schema}`, typed by `schema`.
-
-    A default made by a factory is called, so every optional param states its value.
-    """
+    """Return each field of a params model as `{type, required, default, description, schema}`, typed by `schema`."""
     properties, required = schema.get("properties", {}), schema.get("required", ())
     return {
         name: {
             "type": type_text(properties.get(name, {})),
             "required": name in required,
-            "default": None if name in required else to_jsonable_python(field.get_default(call_default_factory=True)),
+            "default": properties.get(name, {}).get("default"),
             "description": field.description,
             "schema": properties.get(name, {}),
         }
@@ -162,7 +150,7 @@ def task_entry(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | 
     models = catalogue or CATALOGUE
     d = describe(name, registry, models)
     about = ABOUT[name]
-    doc = inspect.getdoc(task_class(name, registry)) or ""
+    doc = d["description"]
     inputs = d["inputs"]
     by_backend = {
         m: [m_["id"] for m_ in d["models"] if m in m_["backends"]] for m in (b["name"] for b in d["backends"])
