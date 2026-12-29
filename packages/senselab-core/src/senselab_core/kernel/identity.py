@@ -408,10 +408,10 @@ class ExecutionContext(Frozen):
     from its lock's license records (None when no records were handed to the runtime). `companions` are the companion
     models the call ran, by role, each as its reference's text, or None in a record that does not say. `host` is the
     writer's `host_token()`, never a name. None of these, nor `host`, `accepted_licenses` and `cpu`, is fingerprinted;
-    whether `env_license` is recorded is. `accepted_licenses` are the models and tools the run's license policy refuses by
-    default and was set to accept, by model id or backend name, each with the entry that accepts it; None in a record
-    that does not say. `cpu` is the `vendor` and `model` of the computer's processor, each `unknown` when it could not be
-    read; None in a record that does not say.
+    whether `env_license` is recorded is. `accepted_licenses` are the models and tools the run's license policy refuses
+    by default and was set to accept, by model id or backend name, each with the entry that accepts it; None in a record
+    that does not say. `cpu` is the `vendor` and `model` of the computer's processor, each `unknown` when it could not
+    be read; None in a record that does not say.
     """
 
     env_lock: NonEmptyStr
