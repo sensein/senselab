@@ -47,7 +47,7 @@ SEGMENT = "generate_greedy_with_attention"
 class Window:
     """One decoded window: its encoder input, its prompt, the ids it emits, and its decode's encoder output if seen.
 
-    `repeats_removed` counts the copies its decode took out of the ids, and `decoded_again` says whether the ids are of
+    `repeats_removed` counts the copies of a repeated piece the model first wrote that the ids no longer have, and `decoded_again` says whether the ids are of
     another decode than the first. Once scored, `token_logprob` holds the log-probability of each id, `encoded` is
     released, and `reused` says whether the score read the decode's encoder output.
     """
@@ -97,7 +97,7 @@ def capture_windows(
     `REPLACES` call on the same `features` and prompt replaces that window's ids and keeps its encoder output (coverage
     fallback, early-EOT recovery). With `score`, a window is scored and its encoder output released as soon as a decode
     on other features starts, and the rest at the end of the block; a window replaced after it was scored is scored
-    again, on its mel. With `loops`, the copies a decode takes out are counted. Yields the windows in decode order. The
+    again, on its mel. With `loops`, the copies a decode loses are counted. Yields the windows in decode order. The
     wrappers return what the caller would have received and are removed on exit.
     """
     recorder = _Recorder(score)
@@ -120,7 +120,8 @@ class _Recorder:
         self.index: dict[tuple[int, tuple[int, ...]], int] = {}
         self.segments: list[tuple[Any, list[int]]] = []
         self.pending: list[int] = []
-        self.removed: int | None = None
+        self.wrote: list[int] | None = None
+        self.pieces: set[tuple[int, ...]] | None = None
 
     def record(  # noqa: PLR0913 - a decode's input and what came of it
         self,
@@ -158,13 +159,15 @@ class _Recorder:
         def call(features: Any, prompt_tokens: Sequence[int], *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401
             self.settle(keep=features)
             self.segments.clear()
-            self.removed = 0
+            self.wrote, self.pieces = None, set()
             result = original(features, prompt_tokens, *args, **kwargs)
-            removed, self.removed = self.removed, None
+            ids = [int(t) for t in (result[0] if isinstance(result, tuple) else result)]
+            pieces, self.pieces = self.pieces, None
+            removed = sum(max(0, _copies(self.wrote or [], piece) - _copies(ids, piece)) for piece in pieces)
             prompt = [int(t) for t in prompt_tokens]
             encoded = next((enc for enc, p in self.segments if p == prompt), None)
             self.segments.clear()
-            self.record(features, prompt, result[0] if isinstance(result, tuple) else result, encoded, removed)
+            self.record(features, prompt, ids, encoded, removed)
             return result
 
         return call
@@ -178,16 +181,14 @@ class _Recorder:
         return call
 
     def loop(self, original: Callable[..., Any]) -> Callable[..., Any]:
-        """Count the copies after the first of each piece found during a window's decode, which takes them out."""
+        """Keep the first ids of a window's decode and each piece found in them, of which it takes copies out."""
 
         def call(ids: Sequence[int], *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401
             found = original(ids, *args, **kwargs)
-            if found is not None and self.removed is not None:
-                start, piece = found
-                size = len(piece)
-                while tuple(ids[start + size : start + 2 * size]) == tuple(piece):
-                    start += size
-                    self.removed += 1
+            if self.pieces is not None:
+                self.wrote = self.wrote or [int(t) for t in ids]
+                if found is not None:
+                    self.pieces.add(tuple(int(t) for t in found[1]))
             return found
 
         return call
@@ -198,6 +199,16 @@ class _Recorder:
             return original(encoded, prompt, *args, **kwargs)
 
         return call
+
+
+def _copies(ids: Sequence[int], piece: tuple[int, ...]) -> int:
+    """Return how often `piece` stands in `ids`, no two overlapping."""
+    count = at = 0
+    while at + len(piece) <= len(ids):
+        same = tuple(ids[at : at + len(piece)]) == piece
+        count += same
+        at += len(piece) if same else 1
+    return count
 
 
 @contextlib.contextmanager

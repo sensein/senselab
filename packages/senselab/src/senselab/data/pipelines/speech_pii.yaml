@@ -4,6 +4,8 @@ format: pipeline-settings@1.0
 align_model: Qwen/Qwen3-ForcedAligner-0.6B
 # Whether a mask runs from the end of the word before to the start of the word after, and not over the word's own times.
 expand_to_neighbors: true
+# Whether a mask is wider where the times of the segments cannot be right, and covers speech in no segment.
+mask_doubtful_times: true
 # Seconds a mask grows by on both sides.
 pad_s: 0.3
 # What a mask writes: silence, or bleep, a tone at the setting bleep_hz.

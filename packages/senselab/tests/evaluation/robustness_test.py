@@ -13,10 +13,12 @@ import pytest
 import soundfile
 from senselab._api.call import ApiError
 from senselab.evaluation import CheckSettings, Condition, RobustnessCheck, Tool, check_robustness, conditions
-from senselab.evaluation.robustness import RUNS_CAVEAT
+from senselab.evaluation.conditions import SETTINGS
+from senselab.evaluation.robustness import RUNS_CAVEAT, shortened
 from senselab.evaluation.time_limit import TimeLimitReached, time_limit
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.results import Events, Transcript, TranscriptNode
+from senselab_core.runtime.datasets import RecordSet
 from senselab_worker.faults import ContentFault, ResourceFault
 
 import senselab as sl
@@ -322,11 +324,11 @@ def test_a_check_that_cannot_be_made_is_refused_before_a_tool_runs() -> None:
     with pytest.raises(ValueError, match="mapping of outputs"):
         check_robustness({"never": never, "given": {"a": 1}}, RECORDINGS)
     with pytest.raises(ValueError, match="at least one recording"):
-        check_robustness({"never": never}, sl.Dataset.from_mapping({}))
+        check_robustness({"never": never}, RecordSet([]))
     with pytest.raises(ValueError, match="'audio' or 'video'"):
-        check_robustness({"never": never}, "sound")  # type: ignore[arg-type]
+        check_robustness({"never": never}, "sound")  # type: ignore[arg-type, unused-ignore]
     with pytest.raises(TypeError, match="from_mapping"):
-        check_robustness({"never": never}, {"a": "a.wav"})  # type: ignore[arg-type]
+        check_robustness({"never": never}, {"a": "a.wav"})  # type: ignore[arg-type, unused-ignore]
     with pytest.raises(ValueError, match="no input 'sound'"):
         _check(Tool(never, bind={"text": "sound"}))
     with pytest.raises(ApiError):
@@ -396,3 +398,11 @@ def test_without_a_timer_the_check_says_there_was_no_limit() -> None:
     thread.join(60)
     assert [i.status for i in found[0].items] == ["ran"] * 3
     assert any("no time limit" in note for note in found[0].notes)
+
+
+def test_a_long_reason_is_printed_with_its_start_and_its_end() -> None:
+    """The end of a worker's output names the cause; a short reason is printed whole."""
+    text = shortened(f"backend 'a' did not start:\n{'at line 3 ' * 90}\nImportError: no lib")
+    assert text.startswith("backend 'a' did not start: at") and text.endswith("ImportError: no lib")
+    assert " ... " in text and len(text) == SETTINGS["max_reason"]
+    assert shortened("a\nb") == "a b"

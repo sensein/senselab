@@ -406,6 +406,32 @@ def test_each_change_is_at_the_window_it_is_in_and_a_text_decoded_again_has_no_r
     assert changes == {REPEATS_REMOVED: (3, [(26, 40)]), DECODED_AGAIN: (1, [(0, 30)])}
 
 
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("written", "removed"),
+    [
+        ([[7, 3, 3, 3, 3, 3, 8], [7, 3, 9, 3, 3, 3, 3, 8], [7, 3, 9, 3, 8]], 3),
+        ([[3, 3, 3, 3, 8], [3, 9, 3, 3, 3, 8]], 0),
+        ([[3, 3, 3, 3, 8], [3, 9, 9, 9, 9, 9, 8], [3, 9, 8]], 3),
+    ],
+    ids=["written-again-and-cut", "all-written-again", "another-piece"],
+)
+def test_only_the_copies_the_text_lost_are_counted(written: list[list[int]], removed: int) -> None:
+    """The count is of the copies the model wrote first and the text no longer has, whatever was cut in between."""
+    library = sys.modules[cw.LOOPS]
+
+    class _Repairing(Engine):
+        def generate_with_repair(self, features: Any, prompt_tokens: Any, **_: Any) -> Any:  # noqa: ANN401, ARG002
+            for ids in written:
+                library.find_token_loop(ids)
+            return written[-1], len(written) - 1
+
+    engine = _Repairing("ct2", "repair")
+    with capture_windows(engine, loops=library) as windows:
+        engine.generate_with_repair(object(), PROMPT)
+    assert [w.repeats_removed for w in windows] == [removed]
+
+
 @pytest.mark.env
 @pytest.mark.parametrize("given", [cw.Edits(), cw.Edits(cut_repeats=False), cw.Edits(decode_again=False)])
 def test_the_library_is_told_which_changes_it_may_make(given: cw.Edits, monkeypatch: pytest.MonkeyPatch) -> None:

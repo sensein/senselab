@@ -503,8 +503,13 @@ def _notes(rows: Sequence[ToolRow], lengths: Mapping[str, float | None], untimed
     return tuple(note for note in notes if note and isinstance(note, str))
 
 
-def _short(reason: str) -> str:
-    return textwrap.shorten(reason, SETTINGS["max_reason"], placeholder=" ...")
+def shortened(reason: str) -> str:
+    """Return `reason` on one line, its middle left out past `max_reason` characters: its end can name the cause."""
+    text, limit = " ".join(reason.split()), SETTINGS["max_reason"]
+    if len(text) <= limit:
+        return text
+    head = textwrap.shorten(text, limit // 2, placeholder=" ... ")
+    return head + text[len(head) - limit :]
 
 
 def _tools_text(check: RobustnessCheck) -> str:
@@ -564,7 +569,7 @@ def _grouped(said: Iterable[tuple[str, str, str]]) -> list[str]:
 def _reasons(check: RobustnessCheck) -> list[str]:
     """Return why tools did not run: the messages for `generated` recordings, for others the types of the errors."""
     refused = {t.tool: t.refusal for t in check.tools if t.refusal}
-    lines = [f"{tool} cannot run here: {_short(why)}" for tool, why in refused.items()]
+    lines = [f"{tool} cannot run here: {shortened(why)}" for tool, why in refused.items()]
     others = [i for i in check.items if i.status != "ran" and i.tool not in refused]
     lines += _grouped((i.tool, i.recording, f"{WORDS[i.status][0]}: {_said(check, i)}") for i in others)
     functions = {t.tool for t in check.tools if t.kind == "function"}
@@ -581,11 +586,11 @@ def _said(check: RobustnessCheck, item: CheckRow) -> str:
     """Return why a tool did not run: on a recording senselab did not make, of an error of the tool only its type."""
     if item.fault_type and item.status != "stopped" and item.recording not in check.generated:
         return item.fault_type
-    return _short(item.reason)
+    return shortened(item.reason)
 
 
 def _remarks(check: RobustnessCheck) -> list[str]:
-    return _grouped((i.tool, i.recording, _short(i.reason)) for i in check.items if i.status == "ran" and i.reason)
+    return _grouped((i.tool, i.recording, shortened(i.reason)) for i in check.items if i.status == "ran" and i.reason)
 
 
 def _repeats(check: RobustnessCheck) -> list[str]:
@@ -594,7 +599,7 @@ def _repeats(check: RobustnessCheck) -> list[str]:
     numbers = [i for i in differ if i.difference is not None]
     largest = {i.tool: i for i in sorted(numbers, key=lambda i: i.difference or 0)}
     return _grouped((i.tool, i.recording, largest[i.tool].repeat_reason) for i in numbers) + _grouped(
-        (i.tool, i.recording, _short(i.repeat_reason) if i.recording in check.generated else "see the table `items`")
+        (i.tool, i.recording, shortened(i.repeat_reason) if i.recording in check.generated else "see the table `items`")
         for i in differ
         if i.difference is None
     )
@@ -609,5 +614,5 @@ def _flags(flags: Sequence[FlagRow]) -> list[str]:
         line
         + (" (the first message; the others are in the table `flags`)" if len({f.message for f in alike}) > 1 else "")
         for alike in held.values()
-        for line in _grouped((f.tool, f.recording or "every recording", _short(alike[0].message)) for f in alike)
+        for line in _grouped((f.tool, f.recording or "every recording", shortened(alike[0].message)) for f in alike)
     ]

@@ -3,17 +3,20 @@
 import platform
 import wave
 from collections.abc import Iterator, Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 from senselab._api.call import ApiError, ConfiguredTask
-from senselab.evaluation import CompareSettings, Resampling, Tool, compare
+from senselab.evaluation import CompareSettings, Resampling, Tool, check_robustness, compare
 from senselab_core.kernel.declare import REGISTRY, BackendSpec, Env, Registry, TaskParams, TaskSpec
 from senselab_core.kernel.results import Intervals, Transcript, TranscriptNode
 from senselab_core.runtime.call import Packaged, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.envs import EnvHandle
+from senselab_core.runtime.execution.executor import QueueHeld
+from senselab_core.runtime.execution.run import start as start_run
 from senselab_core.runtime.execution.warm import PoolSession
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.interpreter import source_tree_python
@@ -65,10 +68,11 @@ def _backend(spec: TaskSpec, stack: str, device: str, worker: str, env: Env = En
     )
 
 
+METRICS = ("metrics.wer", "metrics.mer", "metrics.wil", "metrics.wip", "metrics.cer", "metrics.der")
 TOYS = Registry()
 for _spec in (
     *(TALK, GPU_TALK, FAR_TALK, LISTEN, READ),
-    *(REGISTRY.spec(name) for name in ("metrics.wer", "metrics.der")),
+    *(REGISTRY.spec(name) for name in METRICS),
 ):
     TOYS.add_task(_spec)
 for _backend_spec in (
@@ -78,7 +82,7 @@ for _backend_spec in (
     _backend(FAR_TALK, "one", "cpu", "talker_fixture", Env.isolated("far")),
     _backend(LISTEN, "one", "cpu", "listener_fixture"),
     _backend(READ, "one", "cpu", "reader_fixture"),
-    *(b for name in ("metrics.wer", "metrics.der") for b in REGISTRY.backends(name)),
+    *(b for name in METRICS for b in REGISTRY.backends(name)),
 ):
     TOYS.add_backend(_backend_spec)
 
@@ -169,6 +173,30 @@ def test_a_task_a_function_and_given_outputs_are_scored_by_a_metric_task() -> No
     assert (task.computed, function.computed, given.computed) == (2, 3, 0)
 
 
+@pytest.mark.parametrize(
+    ("name", "expected", "said"),
+    [
+        ("wer", 1 / 5, "counted together"),
+        ("mer", 1 / 5, "counted together"),
+        ("cer", 1 / 8, "counted together"),
+        ("wil", 1 / 2, "counts the same"),
+        ("wip", 1 / 2, "counts the same"),
+    ],
+)
+def test_the_page_of_an_error_rate_says_how_compare_makes_one_value_of_several(
+    name: str, expected: float, said: str
+) -> None:
+    """A recording of four words read right and one of one word read wrong: by their counts, or each the same."""
+    references = {"r0": "a b c d", "r1": "a"}
+    metric = getattr(sl.metrics, name.capitalize())(normalise="none")
+    recordings = sl.Dataset.from_mapping({i: {"payload": {"text": t}} for i, t in references.items()})
+    outputs = {i: _said(t) for i, t in {**references, "r1": "x"}.items()}
+    result = compare({"given": outputs}, recordings, metric=metric, references=references, settings=FEW)
+    assert result.scores[0].own.value == pytest.approx(expected)
+    [line] = [line for line in sl.describe(f"metrics.{name}")["limits"] if "`senselab.evaluation.compare`" in line]
+    assert said in line
+
+
 def test_two_stacks_of_one_task_are_two_tools_and_a_stored_result_has_no_time() -> None:
     """Each stack's own output is scored; compared again, every item is marked reused and takes no time."""
     tools = {name: Tool(Talk(), stack=name) for name in ("one", "two")}
@@ -201,6 +229,32 @@ def test_a_tool_that_an_offline_computer_lacks_is_refused_and_the_others_go_on()
     far, near = result.scores
     assert (far.refused, far.own.value, near.scored) == (3, None, 3)
     assert "environment 'far' for cpu" in (result.tools[0].refusal or "") and "senselab fetch" in str(result)
+
+
+def test_a_tool_whose_interpreter_is_gone_says_so_wherever_it_is_run(tmp_path: Path) -> None:
+    """The run, its record, `compare` and `check_robustness` each hold the error, the tool and the env."""
+
+    def gone(backend: BackendSpec, profile: ExecutionProfile, device: str) -> EnvHandle:
+        handle = _this_interpreter(backend, profile, device)
+        return replace(handle, python=str(tmp_path / "python")) if backend.task == FAR_TALK.name else handle
+
+    use_packaged(Packaged(Catalogue(entries=()), gone, TOYS, mit_lock_records))
+    run = start_run(sl.plan(FarTalk(), _recordings()))
+    with pytest.raises(QueueHeld) as held:
+        run.wait()
+    compared = compare({"far": FarTalk()}, _recordings(), metric=sl.metrics.Wer(), references=TEXTS, settings=FEW)
+    checked = check_robustness({"far": FarTalk()}, _recordings())
+    said = [
+        str(held.value),
+        run.status().held,
+        *(i.message for i in compared.items),
+        *(i.reason for i in checked.items),
+    ]
+    assert len(said) == 2 + 2 * len(TEXTS)
+    for text in said:
+        assert text is not None and "FileNotFoundError" in text and str(tmp_path) not in text
+        assert "backend 'talk-cpu-one' of 'comparison_test.far_talk' in env 'far'" in text
+    assert {i.status for i in checked.items} == {"blocked"}
 
 
 def test_times_given_on_another_clock_are_read_on_the_recordings() -> None:
