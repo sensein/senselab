@@ -53,7 +53,7 @@ def described(audio: Audio, backend: str, given: Mapping[str, float]) -> str:
     params: dict[str, Any] = {"backend_params": {backend: dict(given)}} if given else {}
     model = f"{MODELS[backend]}@{CATALOGUE.entry(MODELS[backend]).revision}"
     turns = sl.audio.diarize(audio, model=model, **params).outputs["turns"]
-    start, end, label = (numpy.asarray(turns.columns[c]) for c in ("start_ns", "end_ns", "label"))
+    start, end, label = (numpy.asarray(column) for column in (turns.start_ns, turns.end_ns, turns.label))
     each = sorted((float((end - start)[label == who].sum()) / 1e9 for who in numpy.unique(label)), reverse=True)
     digest = hashlib.sha256(repr((start.tolist(), end.tolist(), label.tolist())).encode()).hexdigest()[:8]
     return f"{len(each)} | {sum(each):.1f} | {', '.join(f'{s:.1f}' for s in each)} | {digest}"
