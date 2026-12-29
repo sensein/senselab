@@ -4321,7 +4321,11 @@ class signal:
         Outputs:
             joined: The series one after another, on a new timeline from zero.
             extents: Where each input is in `joined`, one interval for each in the order given, labeled with
-                its position from 0.
+                its position from 0. In a pipeline over the records of each person (`over="person"`), the
+                inputs are in the order of the record ids sorted as text, not in that of the dataset:
+                `take1`, `take10`, `take2`. Name them `take01`, `take02`, `take10` to have them in the order
+                of the takes. For each `group, _` of `results.groups["person"]`, `group.records[position]`
+                is the record at a position of that person's list.
 
         `senselab.describe("signal.concatenate")` has every setting, with its default and range.
 

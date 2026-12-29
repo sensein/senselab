@@ -7,6 +7,13 @@ _NO_MODEL = {"numpy": "The only backend: plain signal processing, no model."}
 _PYAV = "Cuts a video without re-encoding it, in its own PyAV environment."
 _TRACK = "The sound itself is refused: give its level, from `signal.envelope`."
 _SERIES = "The series' own units, as the input."
+_BY_ID = (
+    'In a pipeline over the records of each person (`over="person"`), the inputs are in the order of the record ids '
+    "sorted as text, not in that of the dataset: `take1`, `take10`, `take2`. Name them `take01`, `take02`, `take10` to "
+    'have them in the order of the takes. For each `group, _` of `results.groups["person"]`, `group.records[position]` '
+    "is the record at a position of that person's list."
+)
+"""How the tasks that go by the position of an input count the records of a group."""
 
 
 def _series(measures: str) -> Output:
@@ -58,7 +65,7 @@ ABOUT: dict[str, About] = {
             "joined": _series("The series one after another, on a new timeline from zero."),
             "extents": Output(
                 measures="Where each input is in `joined`, one interval for each in the order given, labeled with its "
-                "position from 0.",
+                "position from 0. " + _BY_ID,
                 units="`start_ns`/`end_ns`, integer nanoseconds from the start of `joined`.",
                 resolution="Sample-exact edges.",
             ),
