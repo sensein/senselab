@@ -904,7 +904,7 @@ def record_execution(  # noqa: PLR0913 - the run root, then pydra's `on_commit` 
     )
     entities = (kprov.entity(i, core_vocabulary()) for i in dict.fromkeys([*(i for _, i in read), output]))
     provenance.add(kprov.plan(ref.plan_hash, core_vocabulary()), *entities, agent, activity)
-    provenance.write(_run_dir(ref.plan_hash, run_root))
+    provenance.write(_run_dir(ref.plan_hash, run_root), (ref.node, ref.element))
 
 
 def record_reuse(
@@ -966,7 +966,7 @@ def record_reuse(
         stored_agent,
         reuse,
     )
-    provenance.write(_run_dir(doc.ref.plan_hash, run_root))
+    provenance.write(_run_dir(doc.ref.plan_hash, run_root), (doc.ref.node, doc.ref.element))
 
 
 def collect_store(store: PortableStore) -> list[str]:
