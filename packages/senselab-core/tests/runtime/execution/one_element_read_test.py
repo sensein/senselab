@@ -132,7 +132,7 @@ def test_fragment_refuses_element_with_other_identity() -> None:
 
 
 @pytest.mark.logic
-@pytest.mark.parametrize("form", ["yes", 1, None, {"format": "audio@3.0"}])
+@pytest.mark.parametrize("form", ["yes", 1, None, {"format": "audio@5.0"}])
 def test_a_bool_port_refuses_any_other_value(form: object) -> None:
     """A `bool` port holds a bool or an absence; any other value is the result's content fault."""
     absent = Absent(cause_class="content", cause="unfitted")

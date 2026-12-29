@@ -176,7 +176,7 @@ def test_outputs_declared_of_the_same_rows_have_as_many() -> None:
 def test_the_same_absence_from_two_nodes_has_one_stored_identity() -> None:
     """`source` is provenance: stored outputs drop it, so two node names give one output identity."""
     identities = {
-        output_identity(as_stored(SPEC, {"v": _form("content", "unfitted", source), "j": 1})[1])
+        output_identity(as_stored(SPEC, {"v": _form("content", "unfitted", source), "j": 1}, frozenset())[1])
         for source in ("node/1", "node/2", None)
     }
     assert len(identities) == 1

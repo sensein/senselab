@@ -396,7 +396,7 @@ def test_quantised_input_digest_embeds_its_hasher() -> None:
 @pytest.mark.logic
 def test_policy_change_for_unread_type_does_not_rekey() -> None:
     """A policy quantising a type no job reads gives the plan's jobs their checksums under `bytes`."""
-    audio = IdentityPolicy(name="checksum-audio", types={"audio@3": FAKE_CLOSE.types["embedding@1"]})
+    audio = IdentityPolicy(name="checksum-audio", types={"audio@5": FAKE_CLOSE.types["embedding@1"]})
     register_identity_policy(audio)
     try:
         assert _keys(_chain(policy=audio.name)) == _keys(_chain())
@@ -505,11 +505,11 @@ def test_absence_suffix_is_pydras() -> None:
 
 
 @pytest.mark.logic
-def test_store_of_identity_8_is_refused(tmp_path: Path) -> None:
-    """A results root written as `senselab-identity@8` is refused, naming both identities."""
+def test_store_of_identity_9_is_refused(tmp_path: Path) -> None:
+    """A results root written as `senselab-identity@9` is refused, naming both identities."""
     portable.open_store(tmp_path / "store", tmp_path / "work")
-    relabel_store(tmp_path / "store", "senselab-identity@8")
-    with pytest.raises(portable.StoreIdentityMismatch, match="senselab-identity@8.*senselab-identity@9"):
+    relabel_store(tmp_path / "store", "senselab-identity@9")
+    with pytest.raises(portable.StoreIdentityMismatch, match="senselab-identity@9.*senselab-identity@10"):
         portable.open_store(tmp_path / "store", tmp_path / "work")
 
 
