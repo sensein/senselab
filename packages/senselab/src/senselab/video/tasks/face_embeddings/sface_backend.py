@@ -7,6 +7,7 @@ from senselab_core.kernel.companions import Companion
 from senselab_core.kernel.declare import BackendParams, Env
 
 from senselab.video.backend import tile_backend
+from senselab.video.found_faces import FOUND_FACES
 from senselab.video.tasks.face_embeddings.settings import SETTINGS_SOURCE, FaceEmbeddingsSettings, packaged_settings
 from senselab.video.tasks.face_embeddings.sface import DETECTOR, MODEL_ID, WORKER_MODULE
 
@@ -24,6 +25,7 @@ class SfaceParams(BackendParams):
     "video.face_embeddings",
     WORKER_MODULE,
     SETTINGS_SOURCE,
+    imported=(FOUND_FACES,),
     name="sface",
     version="5",
     stack="opencv-face",
