@@ -10,8 +10,10 @@ import numpy as np
 import pytest
 import soundfile
 from senselab.pipelines import localize_events, speech_pii, sweep_events, voice_activity
-from senselab_core.kernel.graph import Graph, TaskNode
+from senselab.pipelines.draft.speech_pii import speech_pii as speech_pii_function
+from senselab_core.kernel.graph import TaskNode
 from senselab_core.kernel.graph_form import read_graph
+from senselab_core.kernel.media import Video
 from senselab_core.kernel.pipeline import Pipeline, PipelineError
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
 from senselab_core.runtime.layers import load_profile
@@ -90,7 +92,13 @@ GPU = GpuInfo(name="a100", memory_bytes=80 * 10**9, driver="570.0", compute_capa
 HOST = HardwareInfo(cpu_count=64, memory_bytes=10**12, gpus=(GPU,), apple_silicon=False, platform="linux-x86_64")
 
 
-def _planned(target: Pipeline | Graph, folder: Path, **given: Any) -> list[TaskNode]:  # noqa: ANN401
+@sl.pipeline
+def around(video: Video, *, given: Any = None) -> Any:  # noqa: ANN401
+    """The function `speech_pii`, with the settings `given`, inside another."""
+    return {"audio": speech_pii_function(video, **(given or {})).audio}
+
+
+def _planned(target: Any, folder: Path, **given: Any) -> list[TaskNode]:  # noqa: ANN401
     """Plan `target` over one video and return the task nodes of the plan."""
     video = folder / "a.mp4"
     video.write_bytes(b"")
@@ -110,7 +118,9 @@ SET = {"pad_s": 1.0}
 
 
 @pytest.mark.logic
-@pytest.mark.parametrize("form", ["pipeline", "nested", "nested-graph"])
+@pytest.mark.parametrize(
+    "form", ["pipeline", "nested", "nested-graph", "function", "function-graph", "function-inside"]
+)
 @pytest.mark.parametrize(
     ("built", "ran", "accepted"),
     [
@@ -130,8 +140,12 @@ def test_a_run_takes_a_pipeline_only_with_the_settings_of_its_run_config(
     """Every form of the pipeline is compared by what it was built with, whatever else was built before."""
     speech_pii.build(_run_config("speech_pii", **(ran or {})))
     pipeline = speech_pii.build(_run_config("speech_pii", **built))
-    target: Pipeline | Graph = _nested(pipeline, "mask") if form.startswith("nested") else pipeline
+    target: Any = _nested(pipeline, "mask") if form.startswith("nested") else pipeline
     given = {} if ran is None else {"config": _run_config("speech_pii", **ran)}
+    if form.startswith("function"):
+        changed = speech_pii_function.with_params(**built)
+        target = around.with_params(given=built) if form == "function-inside" else changed
+        target = changed.write().graph if form == "function-graph" else target
     if form == "nested-graph":
         assert isinstance(target, Pipeline)
         target = target.graph()
