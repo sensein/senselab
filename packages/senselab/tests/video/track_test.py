@@ -33,6 +33,8 @@ from track_cases_fixture import (
 import senselab as sl
 
 logic = pytest.mark.logic
+CAREFUL = 0.5
+"""A `margin` at which two people who meet are seldom exchanged."""
 DRAWS = 10
 """The draws of each case at each rate."""
 MOST = {"cross": 40, "cross_seen": 45, "meet_and_turn": 40, "close_missed": 35}
@@ -82,11 +84,11 @@ def _count(found: list[tuple[Intervals, numpy.ndarray]], **params: Any) -> tuple
 def test_two_people_do_not_share_a_track(
     case: Callable[[Draw], list[Path]], fps: int, record_property: Callable[[str, object], None]
 ) -> None:
-    """Both counts are recorded. Someone who sits down in another's place within a second is taken for them.
+    """With a high `margin`; both counts are recorded.
 
-    One face beside a missed one is too.
+    Someone who sits down in another's place within a second is taken for them, and one face beside a missed one is too.
     """
-    swaps, breaks = _count([drawn(case, fps, seed) for seed in range(DRAWS)])
+    swaps, breaks = _count([drawn(case, fps, seed) for seed in range(DRAWS)], margin=CAREFUL)
     record_property("swaps", swaps)
     record_property("breaks", breaks)
     assert swaps <= {"replaced": 3, "close_missed": 1}.get(case.__name__, 0)
@@ -98,8 +100,16 @@ def test_a_margin_of_0_swaps_people_who_meet_and_breaks_less() -> None:
     """The margin is what ends the tracks of two people who could be exchanged."""
     found = [drawn(meet_and_turn, 10, seed) for seed in range(DRAWS)]
     swaps, breaks = _count(found, margin=0.0)
-    careful = _count(found)
+    careful = _count(found, margin=CAREFUL)
     assert swaps > careful[0] and breaks < careful[1]
+
+
+@logic
+def test_the_packaged_margin_breaks_less_than_a_high_one_and_swaps_less_than_none() -> None:
+    """On people who meet and turn back, where the three differ most."""
+    found = [drawn(meet_and_turn, 10, seed) for seed in range(DRAWS)]
+    (none, _), (swaps, breaks), (_, many) = (_count(found, **m) for m in ({"margin": 0.0}, {}, {"margin": CAREFUL}))
+    assert swaps < none and breaks < many
 
 
 @logic
@@ -111,7 +121,7 @@ def test_fewer_are_swapped_than_by_the_best_match(
 ) -> None:
     """In two other sets of made clips, by rules of their own."""
     found = [clips(fps, seed) for seed in range(2 * DRAWS)]
-    careful, best = _count(found), _count(found, margin=0.0)
+    careful, best = _count(found, margin=CAREFUL), _count(found, margin=0.0)
     record_property("careful", careful)
     record_property("best", best)
     print(clips.__name__, careful, best)
@@ -250,13 +260,14 @@ def test_the_place_of_someone_lost_is_not_given_to_the_neighbor() -> None:
 
 
 @logic
-def test_two_boxes_on_one_face_end_its_track() -> None:
-    """Which of the two is the person is not known, and `tracks` says that this is why the track ended."""
-    one, two = _still((0, 0), (10, 0), frames=10)
+def test_two_boxes_on_one_face_end_its_track_where_they_fit_alike() -> None:
+    """`tracks` says that this is why it ended. With a `margin` of 0 the track goes on with the nearer box."""
+    one, two = _still((0, 0), (5, 0), frames=10)
     two[:5] = numpy.nan
     two[6:] = numpy.nan
-    _, tracks = _tracked(rows_of(numpy.arange(10) / 5, [one, two])[0])
-    assert _column(tracks, "ended_unclear").tolist() == [1, 1, 1, 0]
+    boxes, _ = rows_of(numpy.arange(10) / 5, [one, two])
+    assert _column(_tracked(boxes)[1], "ended_unclear").tolist() == [1, 1, 1, 0]
+    assert _column(_tracked(boxes, margin=0.0)[1], "ended_unclear").tolist() == [0, 0]
 
 
 @logic

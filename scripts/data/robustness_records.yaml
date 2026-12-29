@@ -30,11 +30,13 @@ for_children:
 - signal.activity
 - signal.background_level
 - signal.channels
+- signal.concatenate
 - signal.crop
 - signal.detect_peaks
 - signal.envelope
 - signal.filter
 - signal.impute
+- signal.pad
 - signal.qc
 - signal.resample
 - signal.spans
@@ -176,6 +178,7 @@ types:
   list[Embedded]: embedding + clean_embedding
   list[Embedding]: embedding + clean_embedding
   list[Intervals]: turns
+  list[RegularSeries]: recording + filtered
   list[Transcript]: transcript + other_transcript
   TextSpans: text_scores
   Events: made

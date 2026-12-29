@@ -43,8 +43,8 @@ class RedactParams(FillParams):
     mask_doubtful_times: bool = Field(
         default=False,
         description="Mask more where the times of the segments cannot be right. A span in a segment too short for its "
-        "text, or that starts before the one before it, is masked from the end of the segment before to the start of "
-        "the segment after; speech outside every segment is masked whole, as no span can be in it.",
+        "text, or out of order with a neighbor, is masked from the end of the last right segment before to the start "
+        "of the first right one after; speech outside every segment is masked whole, as no span can be in it.",
         examples=[True],
     )
 

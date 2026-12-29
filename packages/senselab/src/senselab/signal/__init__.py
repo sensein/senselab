@@ -15,6 +15,7 @@ __all__ = [
     "BackgroundLevel",
     "Changes",
     "Channels",
+    "Concatenate",
     "Crop",
     "DetectPeaks",
     "Envelope",
@@ -24,6 +25,7 @@ __all__ = [
     "MaskByLabel",
     "MergeWindows",
     "NotRequested",
+    "Pad",
     "Place",
     "Qc",
     "Regularize",
@@ -42,6 +44,7 @@ __all__ = [
     "background_level",
     "changes",
     "channels",
+    "concatenate",
     "crop",
     "detect_peaks",
     "envelope",
@@ -51,6 +54,7 @@ __all__ = [
     "mask_by_label",
     "merge_windows",
     "not_requested",
+    "pad",
     "place",
     "qc",
     "regularize",
@@ -74,6 +78,7 @@ if TYPE_CHECKING:
     BackgroundLevel = _namespace.BackgroundLevel
     Changes = _namespace.Changes
     Channels = _namespace.Channels
+    Concatenate = _namespace.Concatenate
     Crop = _namespace.Crop
     DetectPeaks = _namespace.DetectPeaks
     Envelope = _namespace.Envelope
@@ -83,6 +88,7 @@ if TYPE_CHECKING:
     MaskByLabel = _namespace.MaskByLabel
     MergeWindows = _namespace.MergeWindows
     NotRequested = _namespace.NotRequested
+    Pad = _namespace.Pad
     Place = _namespace.Place
     Qc = _namespace.Qc
     Regularize = _namespace.Regularize
@@ -101,6 +107,7 @@ if TYPE_CHECKING:
     background_level = _namespace.background_level
     changes = _namespace.changes
     channels = _namespace.channels
+    concatenate = _namespace.concatenate
     crop = _namespace.crop
     detect_peaks = _namespace.detect_peaks
     envelope = _namespace.envelope
@@ -110,6 +117,7 @@ if TYPE_CHECKING:
     mask_by_label = _namespace.mask_by_label
     merge_windows = _namespace.merge_windows
     not_requested = _namespace.not_requested
+    pad = _namespace.pad
     place = _namespace.place
     qc = _namespace.qc
     regularize = _namespace.regularize

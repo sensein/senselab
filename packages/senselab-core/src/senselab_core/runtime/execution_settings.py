@@ -269,7 +269,7 @@ class JobLease(Frozen):
         wait_s: Seconds a wait for a lease lasts with no renewal seen and no takeover possible (pydra's `timeout`);
             at least `stale_after_s + attribute_delay_s`, the time a taker needs to take over a dead holder's lease,
             and raised to `stale_after_s` plus a larger measured delay; a waiter on an env build gives up after
-            `stale_after_s + wait_s` whatever its holder does.
+            `stale_after_s + wait_s` and the longest waits of uv in that build, whatever its holder does.
         poll_s: Seconds before the second attempt to take a held lease; later attempts back off to pydra's `POLL_MAX`.
         record_attempts: Times a holder displaced before its write takes the lease again and merges, for a run's
             `inputs.json` and a run manifest.

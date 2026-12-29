@@ -431,7 +431,7 @@ def _ended(started: Run) -> ResultSet:
     try:
         warn_of_run(results)
         slow_tiles.warn_of_run(started)
-        doubtful_times.warn_of_run(started)
+        doubtful_times.warn_of_run(results)
         unread = len(unread_windows(results))
     except (OSError, ValueError, LookupError) as err:
         logger.warning(

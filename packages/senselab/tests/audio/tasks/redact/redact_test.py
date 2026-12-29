@@ -943,12 +943,23 @@ def test_a_name_in_a_segment_too_short_for_its_text_is_masked_to_the_segments_be
 
 @pytest.mark.logic
 def test_a_name_in_a_segment_out_of_order_is_masked_to_the_edge_when_no_segment_is_beside_it() -> None:
-    """The last segment starts before the one before it, so the name can be anywhere after that one."""
+    """The last segment starts before the one before it, and neither time is sure, so the name can be anywhere."""
     heard = fx.segments(("hello there", 10_000, 15_000), (fx.SECRET, 2000, 4000))
     _, wide = fx.redact(
         _minute((2, 15)), heard, [fx.over(fx.joined(heard), fx.SECRET, "PERSON")], pad_s=0.0, mask_doubtful_times=True
     )
-    assert _rows(wide) == [(2000 * MS, 60_000 * MS, "PERSON+UNRECOGNIZED_SPEECH")]
+    assert _rows(wide) == [(0, 60_000 * MS, "PERSON+UNRECOGNIZED_SPEECH")]
+
+
+@pytest.mark.logic
+def test_a_name_in_a_segment_that_jumped_ahead_is_masked_where_it_can_have_been_said() -> None:
+    """The second of four segments is put after the last: the name was said between the first and the fourth."""
+    heard = fx.segments(
+        ("hello there", 0, 5000), (fx.SECRET, 40_000, 42_000), ("good", 10_000, 15_000), ("bye", 15_000, 20_000)
+    )
+    name = [fx.over(fx.joined(heard), fx.SECRET, "PERSON")]
+    _, wide = fx.redact(_minute((0, 20)), heard, name, pad_s=0.0, mask_doubtful_times=True)
+    assert _rows(wide) == [(5000 * MS, 42_000 * MS, "PERSON")]
 
 
 @pytest.mark.logic
