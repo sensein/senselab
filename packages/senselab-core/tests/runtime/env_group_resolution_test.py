@@ -10,7 +10,6 @@ from senselab_core.runtime.envs import (
     EnvGrouping,
     EnvLockError,
     LockInputs,
-    Uv,
     ensure_env,
     grouped_inputs,
     lock_digest,
@@ -18,6 +17,7 @@ from senselab_core.runtime.envs import (
 from senselab_core.runtime.execution_settings import JobLease
 from senselab_core.runtime.keys import Call, Placement, call_identity_of, environment_input
 from senselab_core.runtime.profiles import Envs
+from senselab_core.runtime.uv import Uv
 from senselab_core.testing.leases import packaged_lease
 
 pytestmark = pytest.mark.logic
