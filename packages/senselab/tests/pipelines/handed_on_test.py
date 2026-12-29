@@ -114,12 +114,12 @@ def test_a_value_changed_in_place_is_not_known(sound: Path) -> None:
     assert _tasks(_filtered(value)) == ["signal.filter"]
 
 
-def _transcribed(given: object) -> Result:
+def _transcribed(given: Any) -> Result:  # noqa: ANN401 - as above
     made: Result = sl.audio.speech_to_text(given, language="en")
     return made
 
 
-def _scored(said: object) -> Result:
+def _scored(said: Any) -> Result:  # noqa: ANN401 - as above
     made: Result = sl.metrics.wer(said, said)
     return made
 
@@ -135,8 +135,8 @@ def recognizer(sound: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
 @pytest.mark.parametrize("before", [_slower, _filtered])
 def test_times_made_from_processed_sound_name_their_source(sound: Path, before: Callable[[Any], Result]) -> None:
     """Spans of a resampled or filtered sound are stored on another clock than they are given out on."""
-    series = next(iter(before(sound).outputs.values()))
-    spans = sl.signal.windows(series, length_s=0.02).outputs["windows"]
+    series: Any = next(iter(before(sound).outputs.values()))
+    spans: Any = sl.signal.windows(series, length_s=0.02).outputs["windows"]
     made = sl.signal.mask_by_label(series, spans)
     assert _read(made)["spans"] == "signal.windows" and _sources(made.lineage()) == [NOT_KNOWN]
     assert made.entry == sl.signal.mask_by_label(copy.deepcopy(series), copy.deepcopy(spans)).entry
