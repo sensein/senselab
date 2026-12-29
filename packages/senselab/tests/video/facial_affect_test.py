@@ -15,7 +15,8 @@ from senselab.multimodal.frames import StubFrames
 from senselab.video.tasks.facial_affect import pyfeat as worker
 from senselab.video.tasks.facial_affect.api import FacialAffect
 from senselab.video.tasks.facial_affect.settings import packaged_settings
-from senselab.video.tile_rows import BOX, rows_wire
+from senselab.video.tile_frames import Sample
+from senselab.video.tile_rows import BOX, Placement, rows_wire
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.wire import from_wire_form, wire_form
@@ -46,12 +47,12 @@ def _table(*faces: list[float]) -> numpy.ndarray:
 
 
 @logic
-def test_the_largest_face_is_kept_in_degrees_and_shares_of_the_tile() -> None:
-    """Of two faces the larger box is measured; its angles are degrees and its box is over the crop's sides."""
-    [values] = worker.rows_of(_table(_face(2, 2, 0.1), _face(8, 4, 0.5)), (8, 16), "largest")
+def test_the_largest_face_is_kept_in_degrees_and_pixels_of_the_video() -> None:
+    """Of two faces the larger box is measured; its angles are degrees and its box is at its place in the video."""
+    [values] = worker.rows_of(_table(_face(2, 2, 0.1), _face(8, 4, 0.5)), (8, 16), (100, 60, 32, 24), "largest")
     row = dict(zip(NAMES, values, strict=True))
     assert (row["face_present"], row["n_faces"], row["face"], row["face_score"]) == (1, 2, 0, 0.9)
-    assert [row[n] for n in ("face_x", "face_y", "face_width", "face_height")] == [0.25, 0.25, 0.5, 0.5]
+    assert [row[n] for n in ("face_x", "face_y", "face_width", "face_height")] == [108, 66, 16, 12]
     for name in ("head_pitch", "head_yaw", "head_roll", "gaze_pitch", "gaze_yaw"):
         assert row[name] == pytest.approx(numpy.degrees(0.5)) and worker.COLUMNS[name] == "deg"
     assert row["happy"] == row["valence"] == row["AU12"] == 0.5
@@ -66,7 +67,7 @@ def test_each_column_holds_the_measure_it_names() -> None:
         "Surprise": "surprise", "Fear": "fear", "Disgust": "disgust", "Anger": "anger",
     }  # fmt: skip
     given = {n: 0.01 * k for k, n in enumerate(worker.DETECTED, 1)}
-    [values] = worker.rows_of(_table(list(given.values())), (1, 1), "largest")
+    [values] = worker.rows_of(_table(list(given.values())), (1, 1), (0, 0, 1, 1), "largest")
     row = dict(zip(NAMES, values, strict=True))
     for name, value in given.items():
         if name.startswith("FaceRect"):
@@ -81,7 +82,7 @@ def test_no_face_is_a_row_of_missing_measures() -> None:
     placeholder = _table([numpy.nan] * len(worker.DETECTED))
     for found in (_table(), placeholder):
         for face in ("largest", "all"):
-            [row] = worker.rows_of(found, (8, 16), face)
+            [row] = worker.rows_of(found, (8, 16), (0, 0, 16, 8), face)
             assert row[:2] == [0, 0] and numpy.isnan(row[2:]).all() and len(row) == len(NAMES)
 
 
@@ -89,7 +90,7 @@ def test_no_face_is_a_row_of_missing_measures() -> None:
 def test_every_face_is_a_row_ranked_by_size() -> None:
     """With `all`, three faces are three rows from the box with the longest side down, whatever its area."""
     faces = _table(_face(2, 2, 0.1), _face(8, 4, 0.5), _face(4, 1, 0.3))
-    rows = [dict(zip(NAMES, r, strict=True)) for r in worker.rows_of(faces, (8, 16), "all")]
+    rows = [dict(zip(NAMES, r, strict=True)) for r in worker.rows_of(faces, (8, 16), (0, 0, 16, 8), "all")]
     assert [(r["face"], r["n_faces"], r["AU12"]) for r in rows] == [(0, 3, 0.5), (1, 3, 0.3), (2, 3, 0.1)]
 
 
@@ -201,9 +202,10 @@ def test_few_crops_are_held_when_each_has_a_size_of_its_own() -> None:
     model = _Shapes()
     out = _affect(_run([_item("grow", rows, frames=12)], model, batch=4)[0])
     held: list[int] = []
+    place = Placement("P0", 0, STEP, None, None)
     batches = worker._Batches(model, SETTINGS | {"batch_size": 4}, "largest")
     for i in range(12):
-        batches.visit(None, numpy.zeros((4 + i, 16, 3), numpy.uint8))  # type: ignore[arg-type]
+        batches.visit(Sample(place, 0, STEP, i, True, (0, 0, 16, 4 + i)), numpy.zeros((4 + i, 16, 3), numpy.uint8))
         held.append(batches.held())
     assert max(held) <= 4 and (out.start_ns // STEP).tolist() == list(range(12))
 
