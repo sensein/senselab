@@ -2,12 +2,12 @@
 
 `build_prompt` turns the profile slice, the optional task family and a text into one prompt; `parse_completion`
 turns a model's JSON answer into spans located in the text; `spans_wire_form` writes them as `text-spans@1.0`.
-`handle` is every backend's worker entry point: it asks `State.model.generate(prompt)` once per item.
+`handle` is the worker entry point of the backends that ask `State.model.generate(prompt)`, once per item.
 """
 
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -18,7 +18,7 @@ from senselab_worker.faults import ContentFault
 from senselab.item_faults import raise_injected
 
 MODEL_ID = "google/gemma-4-31B-it-qat-w4a16-ct"
-"""The catalogue model every backend serves."""
+"""The catalogue model of the backends that write their answer from a prompt."""
 
 STUB_CATEGORY = "ID"
 _DIGITS = re.compile(r"\d+")
@@ -37,9 +37,19 @@ _ANSWER_FORMAT = (
 def build_prompt(profile: Mapping[str, Any], text: str, family: str | None) -> str:
     """Return the prompt: instruction, categories, the guidance entries matching `family`, answer format, text."""
     categories = "\n".join(["Categories:"] + [f"- {c['name']}: {c['description']}" for c in profile["categories"]])
-    guidance = [f["guidance"] for f in profile["families"] if family is not None and _matches(family, f["names"])]
-    parts = [str(profile["instruction"]), categories, *guidance, _ANSWER_FORMAT, f"{TEXT_OPEN}{text}{TEXT_CLOSE}"]
+    parts = [
+        str(profile["instruction"]),
+        categories,
+        *guidance_of(profile, family),
+        _ANSWER_FORMAT,
+        f"{TEXT_OPEN}{text}{TEXT_CLOSE}",
+    ]
     return "\n\n".join(parts)
+
+
+def guidance_of(profile: Mapping[str, Any], family: str | None) -> list[str]:
+    """Return the guidance of the profile's entries matching `family`."""
+    return [f["guidance"] for f in profile["families"] if family is not None and _matches(family, f["names"])]
 
 
 def _matches(family: str, names: Sequence[str]) -> bool:
@@ -69,6 +79,19 @@ def parse_completion(completion: str, text: str, categories: Sequence[str]) -> l
         entries = [(str(s["quote"]), str(s["category"]), s["score"]) for s in answer["spans"]]
     except (ValueError, KeyError, TypeError) as exc:
         raise ContentFault(f"the answer is not the span object asked for ({type(exc).__name__}: {exc})") from exc
+    return _merged(located(entries, text, categories), text)
+
+
+def located(
+    entries: Sequence[tuple[str, str, Any]], text: str, categories: Sequence[str]
+) -> list[tuple[int, int, str, float]]:
+    """Return `(start, end, category, score)` for every occurrence in `text` of each `(quote, category, score)`.
+
+    They are ordered by start and may overlap.
+
+    Raises:
+        ContentFault: a category is not in `categories`, a score is not a number, or a quote does not occur in `text`.
+    """
     found: list[tuple[int, int, str, float]] = []
     for quote, category, score in entries:
         if category not in categories:
@@ -81,7 +104,7 @@ def parse_completion(completion: str, text: str, categories: Sequence[str]) -> l
         while at >= 0:
             found.append((at, at + len(quote), category, min(1.0, max(0.0, float(score)))))
             at = text.find(quote, at + len(quote))
-    return _merged(sorted(found), text)
+    return sorted(found)
 
 
 def _merged(found: list[tuple[int, int, str, float]], text: str) -> list[tuple[int, int, str, float]]:
@@ -112,12 +135,17 @@ def spans_wire_form(text: Mapping[str, Any], spans: Sequence[tuple[int, int, str
     }
 
 
+def digit_runs(text: str) -> list[str]:
+    """Return each distinct run of digits of `text`, which the fake stack's models answer with."""
+    return sorted(set(_DIGITS.findall(text)))
+
+
 class StubModel:
     """The fake stack's model: answers with every digit run of the text as one `ID` span."""
 
     def generate(self, prompt: str) -> str:
         """Return the JSON answer marking each distinct digit run of the prompt's text."""
-        runs = sorted(set(_DIGITS.findall(text_of(prompt))))
+        runs = digit_runs(text_of(prompt))
         return (
             '{"spans": ['
             + ", ".join(f'{{"quote": "{r}", "category": "{STUB_CATEGORY}", "score": 0.5}}' for r in runs)
@@ -141,21 +169,31 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     Raises:
         ValueError: on a backend param; this backend takes none.
     """
-    if params.get("backend_params"):
-        raise ValueError(f"unknown backend params {sorted(params['backend_params'])}; known: []")
     profile = params["profile"]
     names = [c["name"] for c in profile["categories"]]
+
+    def spans_of(text: str) -> list[tuple[int, int, str, float]]:
+        completion = state.model.generate(build_prompt(profile, text, params.get("family")))
+        return parse_completion(completion, text, names)
+
+    return each_text(items, params, spans_of)
+
+
+def each_text(
+    items: list[dict[str, Any]],
+    params: dict[str, Any],
+    spans_of: Callable[[str], Sequence[tuple[int, int, str, float]]],
+) -> list[dict[str, Any]]:
+    """Return one result per item from `spans_of` of its text, as `handle` states it; what it raises is the item's."""
+    if params.get("backend_params"):
+        raise ValueError(f"unknown backend params {sorted(params['backend_params'])}; known: []")
     faults = injected(params)
     results: list[dict[str, Any]] = []
     for item in items:
         try:
             raise_injected(item["id"], faults)
             text = item["inputs"]["text"]
-            if not text["content"].strip():
-                results.append({"outputs": {"spans": spans_wire_form(text, [])}})
-                continue
-            completion = state.model.generate(build_prompt(profile, text["content"], params.get("family")))
-            spans = parse_completion(completion, text["content"], names)
+            spans = spans_of(text["content"]) if text["content"].strip() else []
             results.append({"outputs": {"spans": spans_wire_form(text, spans)}})
         except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's typed fault
             results.append({"error": exc})

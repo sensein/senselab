@@ -113,10 +113,17 @@ ABOUT: dict[str, About] = {
             "A language model finds most but not all identifiers; review before releasing data.",
             "The packaged guidance is written for English and for the speech tasks it names.",
             "Needs a GPU with about 43 GB (vLLM) or 77 GB (transformers) of memory.",
+            "The clairic backends need an H100 or H200, and `nvcc` of a CUDA 13 toolkit named by `CUDA_HOME`.",
         ),
         backends={
             "vllm": "Gemma 4 31B served by vLLM, the faster choice when the GPU has room.",
             "transformers": "The same model through transformers, without a server.",
+            "clairic": (
+                "Cloudflare's Clairic (27B), an extraction model asked for a list of values per category. It runs "
+                "the code of its own repository at the pinned commit. Words listed under two categories are one "
+                "span, under the higher score."
+            ),
+            "clairic-flash": "Cloudflare's Clairic Flash (9B), asked the same way, in less memory.",
         },
     ),
     "labels.membership": About(

@@ -1843,6 +1843,18 @@ The device memory the server holds, in bytes, taken from the 1.x runs of the sam
 
 73 079 MiB, 76 628 885 504 bytes: the card's used memory at its peak while the transformers backend served `text.pii_spans` on an H100 of 81 559 MiB (ORCD job 34209075, the memory step; the worker's request peaks were 67.2 GB for a text of about 2 400 tokens and 65.4 GB for one sentence). The checkpoint is dequantised on load, so the figure holds for any text; a card with less is refused at placement.
 
+## packages/senselab/src/senselab/data/device_memory/pii_spans_clairic.yaml
+
+### device_memory_bytes
+
+Provisional until measured on an H100.
+
+## packages/senselab/src/senselab/data/device_memory/pii_spans_clairic_flash.yaml
+
+### device_memory_bytes
+
+Provisional until measured on an H100.
+
 ## packages/senselab/src/senselab/data/device_memory/describe_scene_transformers.yaml
 
 ### device_memory_bytes
