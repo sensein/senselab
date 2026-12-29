@@ -4096,7 +4096,7 @@ refuse each one, which says nothing about it.
 
 ### params
 
-The `on_level` of `signal.activity` in the example of the task, 12, is in dB over a floor; the sound given here is between -1 and 1, so with 12 no recording could give a span. 0.1 is 20 dB below the largest value, above the noise of most recordings and below a voice.
+The `on_level` of `signal.activity` in the example of the task, 12, is in dB over a floor; the level given here is in dB of full scale, at most 0, so with 12 no recording could give a span. -20 is 20 dB below the largest value, above the noise of most recordings and below a voice.
 
 nvenc encodes only the smaller copy that is thrown away after use, `transient`; the example of the task asks for `archival`. The windows of `signal.synchronize` are 30 s in the example and it needs two in a recording; the generated recordings last 5 s, so they are 1 s, with a lag of a tenth of that.
 
@@ -4116,7 +4116,7 @@ Beside the generated ones, one real recording for each condition that a recipe i
 
 ### producers
 
-The default backend and model of a task makes the inputs of the others, as it would in a pipeline; a video is cut into windows by a backend of its own. A metric compares two outputs, so the second is of another model, of another output of the same tool or, for a series, of the series filtered. One embedding, of `clean`, is the second of a pair, so that recordings are compared with a proper one; a tool that takes a list of embeddings gets both.
+The default backend and model of a task makes the inputs of the others, as it would in a pipeline; a video is cut into windows by a backend of its own. A metric compares two outputs, so the second is of another model, of another output of the same tool or, for a series, of the series filtered. One embedding, of `clean`, is the second of a pair, so that recordings are compared with a proper one; a tool that takes a list of embeddings gets both. The tools that read a measured track refuse sound, so they get its `level`, with the settings of the example of `signal.background_level`.
 
 ### types
 
