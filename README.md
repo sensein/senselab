@@ -135,7 +135,8 @@ the first release: use WSL 2 there.
   recall per label) with notes on how to read them, and refuses a table whose own split has a person on two sides, or
   ids on two sides that differ only in case, spacing or idle zeros (`01`, `1.0`). Each metric has an
   interval over people, and `compare_classifiers` gives the difference between two models on the same rows with its
-  interval and p-value.
+  interval and p-value. With one row per person, `delong` compares two AUROCs by DeLong's method. `holm` adjusts the
+  p-values of one family.
 - `sl.evaluation.detection_report` scores the detected events of a whole dataset against the true ones: mean average
   precision, matches by overlap and by time, which recordings each label is found in and how often, and which labels
   are confused. Beside each score is what shuffled detections and whole recordings get. It has no confidence intervals yet.

@@ -46,6 +46,7 @@ __all__ = [
     "rgb",
     "rgb_of",
     "native_rate",
+    "near_misses",
     "stored",
     "timeline_of",
 ]
@@ -284,6 +285,21 @@ class Taken(NamedTuple):
     constant rate."""
 
 
+def near_misses(
+    times: Sequence[Fraction | int], found: Iterable[tuple[int, int]], fps: Fraction, early: Fraction | int
+) -> tuple[numpy.ndarray, numpy.ndarray]:
+    """Return `Taken.late` and `Taken.passed_over` of the frames `found`, `(index, instant)`, chosen with `early`.
+
+    `times` are counted from instant 0.
+    """
+    near = numpy.array(
+        [k for i, k in found if i and times[i] >= (at := k * NS_PER_S / fps) + 1 and at - times[i - 1] <= 2 * early],
+        dtype=numpy.int64,
+    )
+    none = numpy.empty(0, dtype=numpy.int64)
+    return (near, none) if early > EARLY_NS else (none, near)
+
+
 def at_rate(line: Timeline, fps: Fraction) -> Taken:
     """Return the frames `Regular` chooses from `line` at `fps`, instant 0 at its first frame.
 
@@ -303,20 +319,9 @@ def at_rate(line: Timeline, fps: Fraction) -> Taken:
         early = Fraction(EARLY_NS)
     regular = Regular(fps)
     found = [(index, instant) for index, t in enumerate(times) if (instant := regular.takes(t, early)) is not None]
-    near = [
-        k
-        for i, k in (found if rate is None else ())
-        if i and times[i] >= (at := k * NS_PER_S / fps) + 1 and at - times[i - 1] <= 2 * early
-    ]
-    late, passed_over = (near, []) if early > EARLY_NS else ([], near)
+    late, passed_over = near_misses(times, found if rate is None else (), fps, early)
     taken = numpy.array(found, dtype=numpy.int64)
-    return Taken(
-        taken[:, 0],
-        taken[:, 1],
-        regular.reached(end, early),
-        numpy.array(late, dtype=numpy.int64),
-        numpy.array(passed_over, dtype=numpy.int64),
-    )
+    return Taken(taken[:, 0], taken[:, 1], regular.reached(end, early), late, passed_over)
 
 
 class FrameDigest:

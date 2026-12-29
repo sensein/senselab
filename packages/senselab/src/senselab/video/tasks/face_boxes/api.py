@@ -9,7 +9,7 @@ from senselab.video.params import TileParams
 
 @task(
     name="video.face_boxes",
-    version="1",
+    version="2",
     kind="transform",
     constraints=(InputsAgree(ports=("video", "tiles"), property="clock_id"),),
     input_forms={"tiles": "senselab.video.tasks.forms:timed"},
@@ -38,6 +38,10 @@ class FaceBoxes:
     the area they cover together are taken for one face. Of a face close to the camera, higher than its `close_height`
     (480), and one in front of it, a wrong box can stand in the place of the one in front, or that one is left out.
     `n_faces` shows none of this.
+
+    The result's record, under `senselab:validation`, says how much time of the tiles was covered
+    (`covered_ns`), and how many instants of the rate have no frame of their own (`held_frames`), one that may be too
+    late (`late_frames`) or one after a frame that reads just too early (`passed_over`), and where.
 
     A rotation that the file states, as many phone videos do, is applied: frames are upright, and the boxes in `tiles`
     are read in its pixels. A file that states a mirroring, an angle that is no multiple of 90 degrees or a rotation

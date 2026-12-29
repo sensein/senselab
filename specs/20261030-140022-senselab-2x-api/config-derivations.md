@@ -1043,6 +1043,21 @@ Two tests hold what is true: the same item at the same chunking gives identical 
 
 `fcpe_voicing_threshold`, `fcpe_range_low_percentile`, `fcpe_range_high_percentile` and `fcpe_range_margin` are FCPE's (above). `search_floor_hz` 50 and `search_ceiling_hz` 600 are 1.x's wide search and the clip of the FCPE range. `pitch_floor_divisor` 1.5, `pitch_ceiling_quartile_multiplier` 2.5, `pitch_pinned_percentile` 95, `pitch_excursion_multiplier` 1.5 and `pitch_pinned_octave_ratio` 2.0 are 1.x's `DEFAULT_PITCH_*` constants, now the fallback's, taken from Hirst (2011) and the senselab triage derivation (`praat_features` in `specs/20260817-triage-workflow-dag/config-derivations.md`). `max_formants` 5, `maximum_formant_hz` 5000 and `pre_emphasis_from_hz` 50 are 1.x's `measure_f1f2_formants_bandwidths` defaults, Praat's own for an adult voice. The percentiles of the narrowing (5 and 75) and the arguments Praat's own commands take (the 0.0001 s, 0.02 s and 1.3 period limits of jitter and shimmer, the 1.6 amplitude factor, the harmonicity silence threshold 0.1 and 4.5 periods per window, the long-term-average-spectrum and slope bands) are Praat's documented defaults, copied from 1.x and constants of the worker.
 
+### shares left out
+
+`jitter_periods_left_out` and `shimmer_periods_left_out` apply the rules by which Praat chooses the periods it compares (`PERIOD_LIMITS`, `AMPLITUDE_FACTOR`) to Praat's own pulses. Computed on the pairs those rules keep, local jitter equals Praat's, and local shimmer is within 2% of it. On decaying pulses at 125 Hz, whose periods and amplitudes vary by a share, Praat's local jitter falls again when the voice is roughest, as more is left out (praat-parselmouth, one 2 s signal per row):
+
+| Spread of the periods | Local jitter | Periods left out of jitter | Local shimmer | Periods left out of shimmer | Time without periods |
+|---|---|---|---|---|---|
+| 0 | 0.000 | 0.00 | 0.000 | 0.00 | 0.05 |
+| 0.02 | 0.019 | 0.00 | 0.085 | 0.00 | 0.05 |
+| 0.05 | 0.051 | 0.00 | 0.165 | 0.06 | 0.05 |
+| 0.1 | 0.090 | 0.13 | 0.210 | 0.41 | 0.21 |
+| 0.2 | 0.114 | 0.30 | 0.195 | 0.71 | 0.36 |
+| 0.35 | 0.051 | 0.21 | 0.374 | 0.50 | 0.44 |
+
+These are at the default settings; the signal has 0.1 s of silence, the 0.05. `time_without_periods` is there because the share for jitter falls too in the last row, as Praat finds fewer pulses. It is a share of the recording and not of its voiced frames: FCPE takes most frames of the last two rows for unvoiced, so a share of the voiced ones was 0 at 0.2 and undefined at 0.35. No share has a limit above which a value is wrong.
+
 ### minimum input
 
 3 periods of the 50 Hz search floor, 60 ms: Praat's pitch analysis window. `opensmile` takes the same minimum.
@@ -3409,7 +3424,10 @@ MCC, accuracy, F1, AUROC, and PR-AUC, of one classifier, of the difference betwe
 AUROC of .75. The rule is that of `min_groups`: the smallest number of people of the rarer label from which on, in every cell, the share
 of intervals that miss the true value, plus 1.645 standard errors, is at most .10. 30 misses it (.125, one AUROC of .97) and 40 meets
 it (.089). With one number per metric only F1 of the positive label would be lower. The differences alone would need 25; one number is simpler and errs
-on the safe side. The interval of an AUROC near 1 stays the worst one: #1204 has what could be better.
+on the safe side.
+
+The rule holds up to an AUROC of .97. At .99 (`--auroc 0.99`, the difference also from .95) one classifier misses in .146 with 40 and .109
+with 60, so no number tried meets it there. The minimum stays 40, the page and `help` say so, and #1204 has what could be better.
 
 ### few_of_a_label
 
@@ -3473,6 +3491,16 @@ one tool failing is close, .707 and .905. The note says it in tenths, 7 and 9 of
 ### worst_coverage
 
 The lowest coverage over the cells of the same run, for the note beside an interval that a user asked for below `min_groups`.
+
+### delong
+
+`min_each` is 40 rows of the rarer label, from `benchmarks/evaluation_delong.py`: 3000 simulated datasets per cell of 60, 200, or 1000
+people with one row each, normal scores, and independent or correlated classifiers. The pairs of true AUROCs are .75, .90, .97, and .99 each
+with itself and with .75, .97 with .90, and .99 with .95. The rule is that of `min_groups`: the smallest number from which on, in every
+cell, the share of 95 % bounds that miss the true difference, plus 1.645 standard errors, is at most .10. Up to .97 it gives 40: 20 rows
+miss in .100, 30 in .096 (.105 with the error added), and 40 in .077. With .99 against .95 it gives 60 (.088), and 40 misses in .116.
+The minimum is 40, the same as `min_label_groups`, which holds over the same range, and the page and `help` say what happens at .99. Two
+equally good classifiers need fewer (.086 with 10), so a p-value is safer than the bounds. `missed` holds these shares for the page.
 
 ### detection
 

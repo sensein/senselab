@@ -4,7 +4,7 @@
         {
             "@id": "senselab:",
             "@type": "owl:Ontology",
-            "owl:versionInfo": "senselab-vocab@3.3"
+            "owl:versionInfo": "senselab-vocab@3.4"
         },
         {
             "@id": "senselab:Run",
@@ -267,6 +267,17 @@
                 "@id": "rdf:JSON"
             },
             "rdfs:comment": "How the sound the activity gave was rounded to 24-bit whole numbers: the output port, the power of two each sound's numbers are scaled by, and the most a sample moved."
+        },
+        {
+            "@id": "senselab:decoded",
+            "@type": "rdf:Property",
+            "rdfs:domain": {
+                "@id": "prov:Activity"
+            },
+            "rdfs:range": {
+                "@id": "rdf:JSON"
+            },
+            "rdfs:comment": "The sound stream of a container the activity read: its index in the file, whether the file has a moving picture too, and the decoder with its version."
         },
         {
             "@id": "senselab:nodeId",
