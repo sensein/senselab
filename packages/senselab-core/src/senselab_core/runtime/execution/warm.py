@@ -92,6 +92,7 @@ from senselab_core.runtime.keys import MIXED, Call, request_components
 from senselab_core.runtime.launch import OPT_OUTS
 from senselab_core.runtime.licenses import LicenseRefused
 from senselab_core.runtime.measures import resolve_roots
+from senselab_core.runtime.model_languages import language_notes
 from senselab_core.runtime.network import network_variables
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.revision import cache_root
@@ -289,7 +290,10 @@ def _settled(
     notes = [n.model_dump(mode="json") for n in given if isinstance(n, Unplaced)]
     encodings = [n.model_dump(mode="json") for n in given if isinstance(n, EncodeMode)]
     validations = [n.model_dump(mode="json") for n in given if isinstance(n, Validation)]
-    languages = [n.model_dump(mode="json") for n in given if isinstance(n, LanguageNote)]
+    worker_notes = [n for n in given if isinstance(n, LanguageNote)]
+    entry, name = packaged().catalogue.entry_of(job.call.model), carry.placement.backend.name
+    languages = [n.model_dump(mode="json") for n in worker_notes]
+    languages += language_notes(job.call, name, job.language, entry, worker_notes)
     store = worker_store(carry.store, carry.work)
     sources = recordings_in(job.values.values())
     try:

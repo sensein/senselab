@@ -1,7 +1,8 @@
-format: catalogue@2.5
+format: catalogue@2.6
 # Every Phase 2 model, pinned by the commit its hub metadata query returned on 2026-11-01 (no weights read).
 # `license` is the hub card's license field; flags are derived from the expression. `default_for` names the task
-# the model is the default of.
+# the model is the default of. `languages` are those of the card, stated for a model made for certain languages whose
+# backend does not list what it takes, or that takes fewer than its backend.
 entries:
 - id: openai/whisper-large-v3-turbo
   revision: 41f01f3fe87f28c78e2fbf8b568835947dd65ed9
@@ -112,6 +113,7 @@ entries:
   backends: [transformers]
   stacks: [transformers]
   default_for: [text.classify]
+  languages: [en]
   license:
     expression: CC-BY-4.0
     source: cardiffnlp/twitter-roberta-base-sentiment-latest README.md at 3216a57f2a0d9c45a2e6c20157c20c49fb4bf9c7
@@ -123,6 +125,7 @@ entries:
   backends: [transformers]
   stacks: [transformers]
   default_for: []
+  languages: [en]
   license:
     expression: LicenseRef-none-stated
     source: j-hartmann/emotion-english-distilroberta-base README.md at 0e1cd914e3d46199ed785853e12b57304e04178b (states no license; the repository ships no license file)
@@ -173,6 +176,7 @@ entries:
   backends: [maai]
   stacks: [maai]
   default_for: [audio.turn_taking]
+  languages: [en]
   license:
     expression: MIT
     source: maai-kyoto/vap_en_kyoto README.md at 8450d1d8bba95f1e240a82667b29cbc105b4ef78 (license mit)
@@ -229,6 +233,7 @@ entries:
   stacks: [nemo]
   default_for: []
   max_input: {samples: 640000, sampling_rate: 16000}
+  languages: [en]
   license:
     expression: CC-BY-4.0 AND Apache-2.0
     source: nvidia/canary-qwen-2.5b LICENSES at b1469e1bba1cfe140205529c79c434ca47180960 (the Canary-1B-Flash CC-BY-4.0 text and the Qwen3-1.7B Apache-2.0 notice; README license cc-by-4.0)
@@ -281,6 +286,7 @@ entries:
   stacks: [qwen-asr]
   default_for: []
   max_input: {samples: 1920000, sampling_rate: 16000}
+  languages: [en]
   license:
     expression: LicenseRef-bigcode-openrail-m
     source: drivendata/pasketti-word README.md at 7756647568342982e5f9777f1c34fdcd5fa59866 (license bigcode-openrail-m; the repository ships no license file)
@@ -333,6 +339,7 @@ entries:
   max_input: {samples: 480000, sampling_rate: 16000}
   input:
     audio_rate: {value: 16000, source: {file: preprocessor_config.json, key: sampling_rate}}
+  languages: [en]
   license:
     expression: LicenseRef-bigcode-openrail-m
     source: drivendata/pasketti-phonetic README.md at 675dfe392a2af7050f1374eeab4458cb1f003b3e (license bigcode-openrail-m; the repository ships no license file)

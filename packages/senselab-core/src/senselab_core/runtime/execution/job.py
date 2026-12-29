@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from senselab_worker import WIRE_VERSION
+from senselab_worker.faults import ContentFault
 from senselab_worker.units import NS_PER_S
 
 from senselab_core.kernel.content import content_identity, input_identity
@@ -56,6 +57,7 @@ from senselab_core.runtime.hardware import cpu_record, host_token, numerics_clas
 from senselab_core.runtime.keys import Call, Placement
 from senselab_core.runtime.launch import launch, worker_variables
 from senselab_core.runtime.license_gate import judge, refuse
+from senselab_core.runtime.model_languages import known_language
 from senselab_core.runtime.network import network_variables
 from senselab_core.runtime.precision import precision_of
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -93,7 +95,7 @@ class Job:
 
     `call.inputs` holds the identity of each input; `values` holds the value of each graph input, and `upstream`
     names each input read from the result store, which `execute` resolves. `clocks` is the job's `JobClocks`, or the
-    fault that refuses it at formation (`job_clocks`).
+    fault that refuses it at formation (`job_clocks`). `language` is the item's (`known_language`), once it is read.
     """
 
     ref: JobRef
@@ -101,6 +103,7 @@ class Job:
     values: Mapping[str, object]
     clocks: JobClocks | FaultRecord = field(default_factory=JobClocks)
     upstream: Mapping[str, Upstream] = field(default_factory=dict)
+    language: str | None = None
 
 
 def _span_ns(group: RegularGroup | IrregularGroup) -> int:
@@ -271,7 +274,8 @@ def read_inputs(
     upstream entry missing from the store or that cannot be read, one stored in a retired wire format, or a value of
     another identity or clocks (`IdentitiesMismatch`, its file or entry replaced since) is an infrastructure gap; an
     entry that lacks its port or item, holds a value not of its declared type, holds an `Absent` its port does not
-    accept (`check_accepted`), or gives inputs that break the task's constraints is a content fault of this job.
+    accept (`check_accepted`), gives inputs that break the task's constraints, or a
+    transcript in a language its model is not for (`known_language`) is a content fault of this job.
     A `Text` port holds any `Text` as plain text (`as_declared`).
     """
     clocks = job.clocks
@@ -289,9 +293,11 @@ def read_inputs(
             check_accepted(job.call.task, port, values[port])
         values = {p: presented(v, clocks.relabel.get(p, {})) for p, v in values.items()}
         job.call.task.check_inputs(values)
-    except (OutputTypeMismatch, InconsistentInputs, AmbiguousClock, AbsentNotAccepted) as exc:
+        entry = packaged().catalogue.entry_of(job.call.model)
+        language = known_language(job.call.params, values.values(), entry)
+    except (ContentFault, OutputTypeMismatch, InconsistentInputs, AmbiguousClock, AbsentNotAccepted) as exc:
         return FaultRecord.from_exception(exc)
-    return replace(job, values=as_declared(job.call.task, values))
+    return replace(job, values=as_declared(job.call.task, values), language=language)
 
 
 def _read_upstream(port: str, up: Upstream, ref: Read, read: PortReader, policy: IdentityPolicy) -> object:
