@@ -41,6 +41,7 @@ FACE_CASCADE = "opencv-python-headless==4.14.0.94/cv2/data/haarcascade_frontalfa
 PITCH_MODEL = "torchfcpe==0.0.4/torchfcpe/assets/fcpe_c_v001.pt"
 TURN_TAKING_ENCODER = "https://dl.fbaipublicfiles.com/librilight/CPC_checkpoints/60k_epoch4-d0f474de.pt"
 QWEN_MODELS = ("Qwen/Qwen3-ASR-1.7B", "drivendata/pasketti-word")
+CLAIRIC_MODELS = ("Cloudflare/clairic", "Cloudflare/clairic-flash")
 ALIGN_MODELS = (
     "Qwen/Qwen3-ForcedAligner-0.6B",
     "facebook/mms-1b-all",
@@ -68,6 +69,7 @@ def test_packaged_catalogue_loads() -> None:
         + (NEMO_TOKENIZER,)
         + (TURN_TAKING_MODEL, BACKCHANNEL_MODEL, TURN_TAKING_ENCODER, PITCH_MODEL, JAPANESE_SPLITTER, FACE_CASCADE)
         + QWEN_MODELS
+        + CLAIRIC_MODELS
         + ALIGN_MODELS
     )
     for task in ("audio.speech_to_text", "audio.diarize", "audio.embeddings", "text.pii_spans"):
@@ -105,6 +107,7 @@ def test_packaged_catalogue_loads() -> None:
     assert catalogue.default("audio.speech_to_text").id == "openai/whisper-large-v3-turbo"
     assert [e.id for e in catalogue.entries if e.tasks == ("audio.align",)] == list(ALIGN_MODELS)
     assert catalogue.sources() == (
+        "Cloudflare",
         "MIT",
         "Qwen",
         "cardiffnlp",
