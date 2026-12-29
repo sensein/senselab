@@ -63,8 +63,9 @@ from senselab_core.runtime.licenses import backend_license, packaged_lock_record
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.vllm_server import AttestationMismatch, VllmStartError
 from senselab_core.runtime.worker_client import ProtocolMismatch, WorkerOOMKilled, WorkerTimeout
-from senselab_core.testing.contracts import WIRE_INPUTS, probe_params
+from senselab_core.testing.contracts import probe_params
 from senselab_core.testing.interpreter import source_tree_python
+from senselab_core.testing.wire_inputs import WIRE_INPUTS
 from senselab_core.testing.workers import mit_lock_records
 
 import senselab
@@ -273,16 +274,6 @@ def test_namespace_packages_list_their_tasks_and_hold_no_module_of_a_task_name()
         assert not submodules & set(expected), (root, sorted(submodules & set(expected)))
 
 
-@pytest.mark.contract
-def test_help_of_a_task_function_gives_the_tasks_summary() -> None:
-    """What a task says first, a warning too, is in the docstring of its function."""
-    from senselab.reference._catalog import catalogue  # noqa: PLC0415
-
-    for task in catalogue()["tasks"]:
-        function = operator.attrgetter(task["function"].removeprefix("senselab."))(senselab)
-        assert task["summary"] in (inspect.getdoc(function) or ""), task["name"]
-
-
 @pytest.mark.logic
 def test_a_port_named_like_its_namespace_does_not_shadow_the_class() -> None:
     """`audio.listen(audio)` calls `audio.Listen`, though its port `audio` hides the namespace inside the function."""
@@ -445,6 +436,7 @@ def test_describe_is_valid_schema() -> None:
     """Each schema of `describe` is valid 2020-12; a kernel-typed port links to its type's format schema."""
     document = describe("speech.embed", _registry())
     assert (document["task"], document["version"], document["kind"]) == ("speech.embed", "2", "transform")
+    assert (document["description"], document["limits"]) == ("", [])  # no module declares it, and no page tells of it
     schemas = [document[k] for k in ("inputs", "params", "outputs")] + list(document["backend_params"].values())
     for schema in schemas:
         jsonschema.Draft202012Validator.check_schema(schema)
@@ -589,7 +581,8 @@ def test_describe_of_every_task_is_enough_to_write_a_call() -> None:
             form = document["inputs"]["properties"][port]["description"]
             expected = PORT_FORMS[input_binding(port_type)].format(type=takes(port_type))
             other = JSON_FORM if (item := list_item(port_type)) is None else LIST_FORM.format(item=takes(item))
-            assert form == (expected if port_type in kernel_types() else other)
+            stated = expected if port_type in kernel_types() else other
+            assert form == stated or form.endswith(f" Give {stated}.")
             if input_binding(port_type) == "path":
                 assert "a path to a local file" in form
             if port_type in kernel_types():

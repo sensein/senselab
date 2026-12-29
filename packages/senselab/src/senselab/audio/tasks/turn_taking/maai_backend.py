@@ -64,12 +64,13 @@ class TurnTaking:
 
 
 class MaaiParams(BackendParams):
-    """Backend params of `maai`: the `checkpoint` of the projection model.
+    """Backend params of `maai`."""
 
-    `multi-condition` was trained with noise and gain changes added, `standard` without.
-    """
-
-    checkpoint: Checkpoint = DEFAULT_CHECKPOINT
+    checkpoint: Checkpoint = Field(
+        default=DEFAULT_CHECKPOINT,
+        description="Which weights of the projection model: `multi-condition` was trained with noise and gain changes "
+        "added, `standard` without.",
+    )
 
 
 @backend(
