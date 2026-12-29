@@ -4,7 +4,7 @@
         {
             "@id": "senselab:",
             "@type": "owl:Ontology",
-            "owl:versionInfo": "senselab-vocab@3.2"
+            "owl:versionInfo": "senselab-vocab@3.3"
         },
         {
             "@id": "senselab:Run",
@@ -256,6 +256,17 @@
                 "@id": "rdf:JSON"
             },
             "rdfs:comment": "How the language of the activity's item came about when its call named none: the backend, whether it was detected or assumed, the languages, and the greatest probability of each when the backend gives it."
+        },
+        {
+            "@id": "senselab:rounding",
+            "@type": "rdf:Property",
+            "rdfs:domain": {
+                "@id": "prov:Activity"
+            },
+            "rdfs:range": {
+                "@id": "rdf:JSON"
+            },
+            "rdfs:comment": "How the sound the activity gave was rounded to 24-bit whole numbers: the output port, the power of two each sound's numbers are scaled by, and the most a sample moved."
         },
         {
             "@id": "senselab:nodeId",

@@ -200,7 +200,7 @@ def test_content_identity_hashes_each_kernel_value_by_its_own_type() -> None:
     """Each kernel value takes its own type's hasher wherever it is held; every other leaf is exact."""
     samples = _centres()
     near = samples + 1e-9
-    policy = IdentityPolicy(name="p", types={"audio@3": AUDIO_HASHER})
+    policy = IdentityPolicy(name="p", types={"audio@5": AUDIO_HASHER})
     one, two = content_identity(_audio(samples), policy), content_identity(_audio(near), policy)
     assert (
         one.identity == two.identity != content_identity(_audio(samples), IdentityPolicy(name="b", types={})).identity

@@ -22,6 +22,8 @@ from senselab_core.kernel.graph import Edge, Graph, TaskNode
 from senselab_core.kernel.identity import EXACT_SLICE
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.time import TimeAnchor
+from senselab_core.runtime import pcm
+from senselab_core.runtime.audio_io import READER
 from senselab_core.runtime.call import RunConfig, bind_input
 from senselab_core.runtime.compare import RunConfigFile
 from senselab_core.runtime.datasets import RecordSet
@@ -79,6 +81,11 @@ def _plan(
     return placed, {bind_input("x", "json", v)[0]: v for v in rows}
 
 
+def _stored(sound: Audio) -> Audio:
+    """Return `sound` with the samples the store holds."""
+    return Audio.from_array(pcm.held(sound.read(reader=READER)).samples, RATE)
+
+
 def _segments(rows: Sequence[str], config: RunConfig | None = None) -> tuple[Plan, dict[str, object]]:
     edges = [("input.spans", "split.spans", "map"), ("split.segments", "hear.audio", "map")]
     return _plan([("split", SPLIT), ("hear", HEAR)], edges, "spans", rows, config)
@@ -119,15 +126,33 @@ def _terminal(events: Sequence[Any], node: str) -> dict[tuple[int, ...], tuple[s
 @pytest.mark.contract
 @pytest.mark.parametrize("policy", ["bytes", "close"])
 def test_element_identity_equals_graph_input_identity(policy: str, tmp_path: Path) -> None:
-    """Each element is keyed by the reference the same value has as a graph input, under each packaged policy."""
+    """Each element is keyed by the reference the same stored value has as a graph input, under each packaged policy."""
     config = RunConfig(config=RunConfigFile.load({"identity": {"policy": policy}}))
     placed, values = _segments(["a,b"], config)
     outcome, _ = _run(placed, values, tmp_path)
     [split] = outcome.results["split"]
-    held = [segment(letter, i) for i, letter in enumerate("ab")]
+    held = [_stored(segment(letter, i)) for i, letter in enumerate("ab")]
     refs = [graph_input_identity(bind_input("x", "Audio", v)[0], v, config.identity_policy) for v in held]
     assert outcome.done and split.element_identities == {"segments": tuple(r.input_identity for r in refs)}
     assert split.element_hashers == {"segments": tuple(r.input_hasher for r in refs)}
+
+
+@pytest.mark.contract
+def test_the_execution_records_how_its_sound_was_rounded(tmp_path: Path) -> None:
+    """The step that gives sound names the port, the exponent of each sound, and the most a sample moved."""
+    placed, values = _segments(["a,z"])
+    outcome, _ = _run(placed, values, tmp_path)
+    run_dir = run_dir_of(placed.hash, session_root(tmp_path / "pool"))
+    provenance = ProvStore()
+    add_plan_entity(provenance, placed.hash)
+    provenance.write(run_dir)
+    noted = [n for a in ProvStore.read(run_dir).activities() if (n := a.node().get("senselab:rounding"))]
+    held = [pcm.held(samples(letter)[None]) for letter in "az"]
+    [record] = noted
+    assert outcome.done and prov.literal_value(record) == [
+        {"port": "segments", "exponents": [h.exponent for h in held], "moved": max(h.moved for h in held)}
+    ]
+    assert held[0].exponent != held[1].exponent
 
 
 @pytest.mark.contract
@@ -296,7 +321,8 @@ def test_a_twin_records_items_are_not_on_the_first_records_clock(tmp_path: Path)
                 item = read.values["audio"]
                 assert isinstance(item, Audio)
                 clocks.add((ref.job.element, item.anchor.clock_id))
-    assert outcome.done and clocks == {((0,), on_x.identity), ((1,), on_x.identity)}
+    stored = _stored(on_x).identity
+    assert outcome.done and clocks == {((0,), stored), ((1,), stored)}
 
 
 @pytest.mark.contract

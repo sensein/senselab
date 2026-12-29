@@ -83,6 +83,9 @@ output has, such as a label and scores. Each interval, event, text span or segme
 embeddings have none. A table is a list of mappings, `to_csv` writes it and `pandas.DataFrame` takes it. A recording
 that failed has no row, and a warning counts those. A recording without speech has no row either.
 
+Sound that senselab stores keeps 24 bits below its peak; source files are never changed. The provenance of a step says how
+far a sample of its sound moved.
+
 `sl.write_audios(results, "cleaned")` writes the sounds a run gave to a folder, one FLAC file each, such as
 `cleaned/visit1.wav_audio.flac` for the output `audio` of the record `visit1.wav`. `sl.write_audio` writes one sound, of
 a single call or of a run. Samples of a 16-bit file read back equal; others are rounded to 24 bits, or to 16 with

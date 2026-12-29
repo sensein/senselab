@@ -15,6 +15,7 @@ from senselab_core.kernel.dataset import Record
 from senselab_core.kernel.declare import REGISTRY, Env, Registry
 from senselab_core.kernel.signals import Audio, RegularSeries
 from senselab_core.kernel.time import TimeAnchor
+from senselab_core.runtime import pcm
 from senselab_core.runtime.call import Packaged, use_packaged
 from senselab_core.runtime.execution.results import Output, ResultSet
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -105,14 +106,15 @@ def test_a_folder_becomes_a_table_of_who_spoke_when(folder: Path, tmp_path: Path
     assert max(row["end_s"] for row in turns if row["record"] == "b.wav") == 3.0
 
 
-def test_the_steps_change_no_sample_of_a_recording_in_the_form(folder: Path) -> None:
-    """Averaging one channel and resampling to the rate it has give the samples of the file."""
+def test_the_steps_round_a_recording_in_the_form_once_and_change_nothing_else(folder: Path) -> None:
+    """Averaging one channel and resampling to the rate it has give the samples of the file, as the store holds them."""
     mono = sl.signal.channels(folder / "a.wav", op="mean").outputs["channels"]
     assert isinstance(mono, RegularSeries)
     rated = sl.signal.resample(mono, target_rate=16000).outputs["series"]
     assert isinstance(rated, RegularSeries)
     samples, _ = soundfile.read(folder / "a.wav", dtype="float32", always_2d=True)
-    numpy.testing.assert_array_equal(rated.read(), samples.T)
+    numpy.testing.assert_array_equal(mono.read(), pcm.held(samples.T).samples)
+    numpy.testing.assert_array_equal(rated.read(), mono.read())
 
 
 @pytest.mark.usefixtures("stand_in")

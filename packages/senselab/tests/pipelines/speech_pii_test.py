@@ -29,6 +29,7 @@ from senselab_core.kernel.pipeline import PipelineError
 from senselab_core.kernel.results import Intervals, Transcript
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
+from senselab_core.runtime import pcm
 from senselab_core.runtime.audio_io import READER
 from senselab_core.runtime.execution.job import as_declared
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
@@ -617,7 +618,7 @@ def _canned() -> dict[str, dict[str, Any]]:
 
 
 @pytest.mark.logic
-def test_a_recording_without_speech_gives_an_empty_transcript_no_spans_and_the_sound_unchanged(
+def test_a_recording_without_speech_gives_an_empty_transcript_no_spans_and_the_sound_as_stored(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The recognizer hears nothing: nothing is found or masked, and an event of the run says so."""
@@ -632,7 +633,8 @@ def test_a_recording_without_speech_gives_an_empty_transcript_no_spans_and_the_s
     found: dict[str, Any] = {port: from_wire_form(cast(dict[str, Any], results.outputs(port)["a"])) for port in ports}
     assert found["transcript"].segments == () and not len(found["spans"].start) and not len(found["masked"].start_ns)
     size = (tmp_path / "recording.avi").stat().st_size
-    assert numpy.array_equal(numpy.asarray(series.samples_of(found["audio"]))[0], canned_cut_off_fixture.tone(size))
+    given = pcm.held(canned_cut_off_fixture.tone(size)[None])
+    assert numpy.array_equal(numpy.asarray(series.samples_of(found["audio"])), given.samples)
 
 
 @pytest.mark.logic

@@ -14,7 +14,7 @@ def stored_clocks(
 
     `outputs` are a worker's wire outputs for a job whose one input recording is `source`.
     """
-    read, stored = as_stored(spec, outputs)
+    read, stored, _ = as_stored(spec, outputs, frozenset({source}))
     items = {p: [value_clocks(v, frozenset({source})) for v in vs] for p, vs in read.items() if isinstance(vs, list)}
     ports = {p: [value_clocks(v, frozenset({source}))] for p, v in read.items() if not isinstance(v, list)}
     return _starts(stored), items | ports

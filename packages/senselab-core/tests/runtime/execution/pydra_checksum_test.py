@@ -396,7 +396,7 @@ def test_quantised_input_digest_embeds_its_hasher() -> None:
 @pytest.mark.logic
 def test_policy_change_for_unread_type_does_not_rekey() -> None:
     """A policy quantising a type no job reads gives the plan's jobs their checksums under `bytes`."""
-    audio = IdentityPolicy(name="checksum-audio", types={"audio@3": FAKE_CLOSE.types["embedding@1"]})
+    audio = IdentityPolicy(name="checksum-audio", types={"audio@5": FAKE_CLOSE.types["embedding@1"]})
     register_identity_policy(audio)
     try:
         assert _keys(_chain(policy=audio.name)) == _keys(_chain())

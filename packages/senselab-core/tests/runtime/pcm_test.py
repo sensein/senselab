@@ -46,6 +46,27 @@ def test_rounding_a_rounded_sound_changes_nothing(samples: numpy.ndarray) -> Non
 
 
 @given(SOUNDS)
+def test_a_held_sound_is_held_as_it_is(samples: numpy.ndarray) -> None:
+    """A stored sound is the rounded one; stored again, whole or a part of it, no bit of it changes."""
+    held = pcm.held(samples)
+    whole, moved = pcm.rounded(samples, pcm.LONG, exponent=held.exponent)
+    numpy.testing.assert_array_equal(held.samples, _read(whole, held.exponent))
+    assert held.samples.dtype == numpy.float32 and held.moved == moved
+    assert held.changed == (held.samples.tobytes() != samples.tobytes())
+    for part in (held.samples, held.samples[:, 1:4]):
+        assert not pcm.held(part).changed
+
+
+def test_a_long_sound_is_held_by_blocks_with_one_exponent() -> None:
+    """The peak in the last block sets the exponent of the first, and the largest movement is that of any block."""
+    samples = numpy.full((1, pcm.BLOCK + 2), 1 / 3, dtype=numpy.float32)
+    samples[0, -1] = 1.0
+    held = pcm.held(samples)
+    assert held.exponent == 1 and held.moved == abs(float(held.samples[0, 0]) - float(samples[0, 0])) > 0
+    assert held.samples[0, -1] == 1 and numpy.unique(held.samples[0, :-1]).size == 1
+
+
+@given(SOUNDS)
 def test_the_exponent_is_the_smallest_that_cuts_no_sample_off(samples: numpy.ndarray) -> None:
     """One lower and a sample is outside the range of the numbers; only float32's own range ends the search."""
     exponent = pcm.fitted_exponent(samples)

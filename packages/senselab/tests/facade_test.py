@@ -135,7 +135,7 @@ def test_use_identity_policy_puts_the_policy_in_the_run_config() -> None:
     try:
         sl.register_identity_policy("facade-mine", document)
         with pytest.raises(ValueError, match="already registered"):
-            sl.register_identity_policy("facade-mine", {"audio@3": {"canonical": "quantised"}})
+            sl.register_identity_policy("facade-mine", {"audio@5": {"canonical": "quantised"}})
         with sl.use(identity_policy="close") as packaged_close:
             assert packaged_close.config is not None and packaged_close.config.identity_policy.name == "close"
         with sl.use(identity_policy="facade-mine") as mine:

@@ -178,6 +178,17 @@ class LanguageNote(Frozen):
         return data
 
 
+class Rounding(Frozen):
+    """How the sound of output `port` was rounded for the store (`pcm.held`).
+
+    `exponents` holds the exponent of each sound of the port, in order, and `moved` the most a sample of them moved.
+    """
+
+    port: NonEmptyStr
+    exponents: Annotated[tuple[int, ...], Field(min_length=1)]
+    moved: Annotated[float, Field(ge=0, allow_inf_nan=False)]
+
+
 class CutFile(Frozen):
     """A file of the graph input `input` that ends before its header says it does: `stated` and `held` bytes."""
 

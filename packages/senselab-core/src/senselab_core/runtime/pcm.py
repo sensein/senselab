@@ -29,6 +29,18 @@ class Measured(NamedTuple):
     bits: Bits
 
 
+class Held(NamedTuple):
+    """A sound as a store holds it: float32 samples, the exponent of their numbers, and the most a sample moved.
+
+    `changed` is False when each sample is the one given, to the bit; -0 becomes 0, which moves no sample.
+    """
+
+    samples: numpy.ndarray
+    exponent: int
+    moved: float
+    changed: bool
+
+
 def blocks(samples: numpy.ndarray) -> Iterator[numpy.ndarray]:
     """Yield `(channels, frames)` samples a block of frames at a time."""
     return (samples[:, i : i + BLOCK] for i in range(0, samples.shape[1], BLOCK))
@@ -111,6 +123,18 @@ def rounded(samples: numpy.ndarray, bits: int, gain: float = 1.0, exponent: int 
     whole = _whole(wanted, bits, exponent)
     moved = numpy.abs(numpy.ldexp(whole, exponent - (bits - 1)) - wanted).max(initial=0.0)
     return whole.astype(numpy.int32), float(moved)
+
+
+def held(samples: numpy.ndarray) -> Held:
+    """Return finite `(channels, frames)` float32 `samples` as a store holds them, rounded at their fitted exponent."""
+    exponent, moved = fitted_exponent(samples), 0.0
+    kept = numpy.empty(samples.shape, dtype=numpy.float32)
+    for out, block in zip(blocks(kept), blocks(samples), strict=True):
+        whole, by = rounded(block, LONG, exponent=exponent)
+        out[...] = numpy.ldexp(whole.astype(numpy.float64), exponent - (LONG - 1))
+        moved = max(moved, by)
+    changed = not numpy.array_equal(kept.view(numpy.int32), samples.view(numpy.int32))
+    return Held(kept, exponent, moved, changed)
 
 
 def _nearest(samples: numpy.ndarray | float, bits: int, exponent: int) -> numpy.ndarray:

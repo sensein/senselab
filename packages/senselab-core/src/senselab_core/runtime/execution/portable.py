@@ -119,18 +119,16 @@ VALIDATION = "validation"
 """The key of `JOB`'s section listing what the job's backend counted validating a model reply, as `Validation`."""
 LANGUAGE = "language"
 """The key of `JOB`'s section listing how the language of the job's item came about, as `LanguageNote` records."""
+ROUNDING = "rounding"
+"""The key of `JOB`'s section listing how the sound of each output was rounded, as `Rounding` records."""
 CUT = "cut"
 """The key of `JOB`'s section listing the files the job read that end too early, as `CutFile` records."""
 FORMATS = "formats"
 """The key of `JOB`'s section listing the wire format tags the job's outputs hold (`outputs.wire_formats_in`)."""
 BLOBS = "blobs"
 """The key of `JOB`'s section listing the blobs the job's entry names, each `{blob, size}` (`blobs.listed`)."""
-ENCODING_ATTRIBUTE = "senselab:encoding"
-"""The attribute of an execution whose item reported how it encoded its output."""
-VALIDATION_ATTRIBUTE = "senselab:validation"
-"""The attribute of an execution whose item reported the counts of validating a model reply."""
-LANGUAGE_ATTRIBUTE = "senselab:language"
-"""The attribute of an execution whose item reported how its language came about."""
+_REPORTED = (ENCODING, VALIDATION, LANGUAGE, ROUNDING)
+"""The keys whose records are an attribute of the execution too, `senselab:<key>`."""
 LENGTHS = "lengths_ns"
 """The key of `JOB`'s section holding the span of each recording output, by port (`ResultRef.lengths_ns`)."""
 ELEMENT_LENGTHS = "element_lengths_ns"
@@ -370,6 +368,7 @@ def ran(  # noqa: PLR0913 - the job and what its call gave
     encodings: Sequence[Mapping[str, object]] = (),
     validations: Sequence[Mapping[str, object]] = (),
     languages: Sequence[Mapping[str, object]] = (),
+    roundings: Sequence[Mapping[str, object]] = (),
     cut: Sequence[Mapping[str, object]] = (),
     blobs: Sequence[Mapping[str, object]] = (),
     formats: Sequence[str] = (),
@@ -381,10 +380,11 @@ def ran(  # noqa: PLR0913 - the job and what its call gave
     `ELEMENT_CLOCKS`; `absent` the absence classes its outputs hold and `absent_ports` the `Absent` form of each port
     whose whole value is one; `notes` the segments its item left unplaced, as `Unplaced` records; `encodings` how its
     item encoded a video, as `EncodeMode` records; `validations` what its backend counted validating a model reply, as
-    `Validation` records; `languages` how its item's language came about, as `LanguageNote` records; `cut` the files it
-    read that end too early, as `CutFile` records; `blobs` the files its entry names, which reuse checks are still
-    there; `formats` the wire formats its outputs hold, which reuse refuses once one is retired; `outside` the entries
-    of earlier runs it read, for its activity alone.
+    `Validation` records; `languages` how its item's language came about, as `LanguageNote` records; `roundings`
+    how the sound it gave was rounded, as `Rounding` records; `cut` the files it read that end too early, as `CutFile`
+    records; `blobs` the files its entry names, which reuse checks are still there; `formats` the wire formats its
+    outputs hold, which reuse refuses once one is retired; `outside` the entries of earlier runs it read, for its
+    activity alone.
     """
     with _RAN_LOCK:
         _RAN[checksum] = {
@@ -399,6 +399,7 @@ def ran(  # noqa: PLR0913 - the job and what its call gave
             ENCODING: [dict(n) for n in encodings],
             VALIDATION: [dict(n) for n in validations],
             LANGUAGE: [dict(n) for n in languages],
+            ROUNDING: [dict(n) for n in roundings],
             CUT: [dict(c) for c in cut],
             BLOBS: [dict(b) for b in blobs],
             FORMATS: list(formats),
@@ -620,11 +621,6 @@ def recorded_notes(context: Mapping[str, Any]) -> list[Any]:
     section = context.get(JOB)
     notes = section.get(NOTES) if isinstance(section, Mapping) else None
     return notes if isinstance(notes, list) else []
-
-
-def recorded_encodings(context: Mapping[str, Any]) -> list[Any]:
-    """Return the encoding records an entry's recorded `context` holds (`ran`): none for an entry that recorded none."""
-    return _recorded(context, ENCODING)
 
 
 def recorded_validations(context: Mapping[str, Any]) -> list[Any]:
@@ -884,12 +880,7 @@ def record_execution(  # noqa: PLR0913 - the run root, then pydra's `on_commit` 
         attributes[EXTERNAL_ATTRIBUTE] = outside
     if notes := recorded_notes(context):
         attributes[UNPLACED_ATTRIBUTE] = notes
-    if encodings := recorded_encodings(context):
-        attributes[ENCODING_ATTRIBUTE] = encodings
-    if validations := recorded_validations(context):
-        attributes[VALIDATION_ATTRIBUTE] = validations
-    if languages := recorded_languages(context):
-        attributes[LANGUAGE_ATTRIBUTE] = languages
+    attributes |= {f"senselab:{key}": found for key in _REPORTED if (found := _recorded(context, key))}
     verifies = _verifies(checksum)
     if verifies is not None:
         attributes["senselab:verifies"] = verifies

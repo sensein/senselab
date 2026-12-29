@@ -285,17 +285,17 @@ def _settled(
     validations = [n.model_dump(mode="json") for n in given if isinstance(n, Validation)]
     languages = [n.model_dump(mode="json") for n in given if isinstance(n, LanguageNote)]
     store = worker_store(carry.store, carry.work)
+    sources = recordings_in(job.values.values())
     try:
         wired = as_wire(result["outputs"])
         if incoming is not None:
             wired = blobs.keep_ports(job.call.task, store, incoming, wired)
-        read, outputs = as_stored(job.call.task, wired)
+        read, outputs, roundings = as_stored(job.call.task, wired, sources)
         identities = result_identities(job.call.task, outputs, policy)
         outputs = blobs.as_entry(store, outputs)
     except (OutputTypeMismatch, ContentFault) as exc:
         return _failed(ItemFailed(FaultRecord.from_exception(exc)))
     lists = {p for p, v in read.items() if isinstance(v, list) and p in identities.elements}
-    sources = recordings_in(job.values.values())
     lengths: dict[str, Mapping[str, object]] = {
         LENGTHS: {p: n for p, v in read.items() if (n := recording_span_ns(v)) is not None},
         ELEMENT_LENGTHS: {
@@ -323,6 +323,7 @@ def _settled(
         encodings=encodings,
         validations=validations,
         languages=languages,
+        roundings=[r.model_dump(mode="json") for r in roundings],
         cut=cut_files_of(job),
         blobs=blobs.listed(outputs),
         formats=wire_formats_in(outputs),
