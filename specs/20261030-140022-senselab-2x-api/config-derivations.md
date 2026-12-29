@@ -238,12 +238,31 @@ version enters no stored key: a result is keyed by declared code versions, an en
 the wheel set of the context leaves out senselab's own distributions. With them in it, a tool that runs in the caller's
 Python, such as `signal.resample`, computed again after every commit.
 
-PyPI takes a version once and none with a local segment, so a merge that is uploaded is `2.0.0.devN` (`pypi_version` in
-`scripts/release_gate.py`, passed to setuptools-scm as its pretend version). N is the number of commits in the history of
-the merge. A descendant always has more, so N grows on a branch that is never force-pushed. It depends on the commit
-alone, so a rerun has the same N, which the run number of a workflow would not give. The count of first parents, one per
-merge, can stand still or fall when the branch is fast-forwarded to a branch it was merged into. After a tag such as
-`v2.0.0a1`, `2.0.0.devN` would sort before the release, so the build then stops until the rule is changed.
+A commit can have two tags, a test build and the release made from it, and then the highest is its version. `git describe`
+alone takes an annotated tag before a lightweight one, and GitHub's release page makes lightweight tags.
+
+PyPI takes a version once and none with a local segment, so a merge that is uploaded is `2.0.0.devN`
+(`scripts/next_test_build.py`, passed to setuptools-scm as its pretend version). N is one more than in the last tag
+`v2.0.0.devN`. The tag is set after the tests, the build, and the install check, and before the first upload. A failed
+build thus uses no number. An upload that stops halfway keeps its number, and a rerun finishes it: the commit has the tag,
+so the number is the same, and the files are, because they repeat to the byte. If the tag came after the uploads, a run
+that stopped halfway would leave a used number that no tag shows, and the next merge would build other files under it,
+which PyPI refuses. A tag whose upload was never finished is a gap in the numbers, which harms nothing: senselab goes up
+last and pins its parts. After a tag such as `v2.0.0a1`, `2.0.0.devN` would sort before the release, so the run stops
+until the rule is changed.
+
+Runs that upload wait for each other, up to 100 of them (`queue: max`); GitHub cancels one beyond that. With GitHub's default a newer run cancels a waiting one.
+That would mostly be harmless, as the newer build holds the older change, but not when the newer merge has the label
+`skip-release` or fails its tests. For the same reason the packages are compared with those of the last tag, and not with
+the commit before the push: a change whose run failed, or whose pull request had the label, goes up with the next merge
+that has no label, as on `alpha`.
+
+GitHub refuses a tag from a workflow's token when the commit holds a workflow file that is on no branch. The branch holds
+the files of its last commit, so this can stop only a run that waited while a later merge changed a workflow file; then
+nothing is uploaded, and the later run takes the number. GitHub starts no workflow for a tag that a workflow's token set.
+
+No person approves an upload, by the owner's choice: whoever can merge into the branch can cause one. PyPI's trusted
+publishing still needs one environment for each new package, limited to the branch.
 
 ### tool.ruff.lint.mccabe
 
@@ -3166,6 +3185,10 @@ one tool failing is close, .707 and .905. The note says it in tenths, 7 and 9 of
 ### worst_coverage
 
 The lowest coverage over the cells of the same run, for the note beside an interval that a user asked for below `min_groups`.
+
+### detection
+
+`shuffle_draws` is 10, the default of `shuffle_floor` in the 1.x module of #636; `seed` is any fixed number, so that a report repeats, and the report records both. More draws only make the mean score of the shuffled detections steadier: the time of a report grows with them.
 
 ### band
 

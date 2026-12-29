@@ -6,6 +6,7 @@ from importlib import resources
 from pathlib import Path
 
 import pytest
+from senselab._api import modules
 from senselab._api.packaged import register
 from senselab_core.kernel.declare import Registry
 from senselab_core.testing import code_versions
@@ -45,6 +46,12 @@ def test_no_entry_holds_the_vendored_tree_and_every_entry_holds_the_kernel() -> 
     for name, entry in _current().items():
         assert KERNEL in entry.sources, name
         assert not [s for s in entry.sources if s.startswith(code_versions.VENDORED)], name
+
+
+def test_a_new_tool_changes_no_entry_of_another() -> None:
+    """The list of modules, where every new tool adds a line, is part of no entry; the shared declarations are."""
+    held = {name for entry in _current().values() for name in entry.sources}
+    assert modules.__name__ not in held and modules.DECLARATION_MODULES[0] in held
 
 
 def test_the_script_refuses_a_changed_entry_unless_named_unchanged(tmp_path: Path) -> None:

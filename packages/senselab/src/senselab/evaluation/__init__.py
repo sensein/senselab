@@ -4,6 +4,13 @@ from senselab.evaluation.bands import BandChoice, KnownPerson, ToCheck, choose_b
 from senselab.evaluation.classification import ClassificationReport, LabelScore, Score, classification_report
 from senselab.evaluation.comparison import ONE_RECORDING_EACH, CompareSettings, compare
 from senselab.evaluation.conditions import Condition, PictureRecipe, SoundRecipe, conditions
+from senselab.evaluation.detection import (
+    DetectionReport,
+    DetectionScore,
+    DetectionSettings,
+    PresenceScore,
+    detection_report,
+)
 from senselab.evaluation.resampling import Resampling
 from senselab.evaluation.results import Comparison
 from senselab.evaluation.robustness import CheckSettings, RobustnessCheck, check_robustness
@@ -19,9 +26,13 @@ __all__ = [
     "CompareSettings",
     "Comparison",
     "Condition",
+    "DetectionReport",
+    "DetectionScore",
+    "DetectionSettings",
     "LabelScore",
     "KnownPerson",
     "PictureRecipe",
+    "PresenceScore",
     "Resampling",
     "RobustnessCheck",
     "Score",
@@ -36,4 +47,5 @@ __all__ = [
     "classification_report",
     "compare",
     "conditions",
+    "detection_report",
 ]
