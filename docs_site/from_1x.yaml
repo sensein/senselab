@@ -285,6 +285,16 @@ rows:
   status: partial
   note: The quietest stretch, not a percentile of the recording; `signal.activity` has the percentile inside.
 - area: Voice features
+  1x: how far an event stands out of the background around it in triage (task_events)
+  tasks: [signal.above_background, signal.track_movement]
+  status: partial
+  note: The height in dB; the example of `signal.above_background` has the steps. The limits for a clear, a faint, and an absent event are not here.
+- area: Voice features
+  1x: impulses in triage (background_model)
+  tasks: [signal.above_background, signal.activity, signal.spans]
+  status: partial
+  note: Short knocks and clicks by height and length, without the rule on how fast they rise; the example of `signal.above_background`.
+- area: Voice features
   1x: dynamic_range_normalize
   tasks: []
   status: not planned yet
