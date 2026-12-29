@@ -276,13 +276,10 @@ def test_a_pair_of_periods_is_left_out_when_one_is_too_long_or_longer_than_the_o
 
 
 @pytest.mark.logic
-def test_a_voiced_frame_is_without_pulses_where_no_two_are_near_enough_for_a_period() -> None:
-    """A frame before the first pulse, after the last, or between two 100 ms apart lies in no period."""
-    pulses = numpy.array([0.1, 0.11, 0.12, 0.22])
-    voiced = numpy.array([0.05, 0.105, 0.115, 0.15, 0.3])
-    assert pr.share_without_pulses(voiced, pulses) == pytest.approx(3 / 5)
-    assert pr.share_without_pulses(voiced, numpy.empty(0)) == 1.0
-    assert numpy.isnan(pr.share_without_pulses(numpy.empty(0), pulses))
+def test_the_time_without_periods_is_all_that_no_two_near_pulses_enclose() -> None:
+    """Of half a second, two periods of 10 ms are inside; the 100 ms between two pulses is a pause, not a period."""
+    assert pr.share_without_periods(numpy.array([0.1, 0.11, 0.12, 0.22]), 0.5) == pytest.approx(0.96)
+    assert pr.share_without_periods(numpy.empty(0), 0.5) == 1.0
 
 
 class _Pulses:

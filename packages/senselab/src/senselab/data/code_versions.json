@@ -65,7 +65,7 @@
         "senselab.audio.tasks.voice_features.declaration": "13c3c6fa7ae652924cb60200526726eb2d54514f8e7b0f8d395335b0d429d2a0",
         "senselab.audio.tasks.voice_features.opensmile": "230c5196c4436210eab6727cc208c7a5b9e7f36c2b286dfd9511de2e52061acf",
         "senselab.audio.tasks.voice_features.opensmile_backend": "081512a523e5f887d3a48b5a8fffce9d22339453f2351253c14eba56170b39c1",
-        "senselab.audio.tasks.voice_features.praat": "949666e15d3c15d166f7ce9d1bfe789f9da1e604a9519d04c056d70612dc68b1",
+        "senselab.audio.tasks.voice_features.praat": "fc2fa85ec43fa8cbdf4227412d4bb3bb3c6cf40d4c7aaf6d6dfcfb6402e900a7",
         "senselab.audio.tasks.voice_features.praat_backend": "1e97a76b380d8b4bf6f14ab42e8eebfef548d18529121b9db1c3c66a48ac86ce",
         "senselab.audio.tasks.word_consensus.alignment": "2f677a4730f207f28e7b9fb3ce7692ecb8ebec2de1876141e70e8dfbd923a64d",
         "senselab.audio.tasks.word_consensus.consensus": "a4ca6143e5a5cf9e113770cd2385fbf919a23f10a3e2bc27bbe56297e0bdec89",

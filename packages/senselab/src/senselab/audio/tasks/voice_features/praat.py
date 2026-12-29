@@ -95,7 +95,7 @@ SUMMARY: dict[str, tuple[str, str]] = {
     "apq11_shimmer": ("shimmer", "1"),
     "dda_shimmer": ("shimmer", "1"),
     "shimmer_periods_left_out": ("shimmer", "1"),
-    "voiced_frames_without_pulses": ("pulses", "1"),
+    "time_without_periods": ("pulses", "1"),
 }
 """Each summary feature's group and unit; a group is computed once for all its requested features."""
 READS_RANGE = frozenset({"intensity", "harmonicity", "slope", "formants", "moments", "jitter", "shimmer", "pulses"})
@@ -147,13 +147,10 @@ def share_left_out(kept: int, of: int) -> float:
     return 1.0 - kept / of if of > 0 else float("nan")
 
 
-def share_without_pulses(voiced_s: numpy.ndarray, pulses_s: numpy.ndarray) -> float:
-    """Return the share of the frames at `voiced_s` that lie in no period: between no two pulses near enough for one."""
-    if voiced_s.size == 0:
-        return float("nan")
-    after = numpy.searchsorted(pulses_s, voiced_s)
-    edges = numpy.concatenate([[-numpy.inf], pulses_s, [numpy.inf]])
-    return float(numpy.mean(edges[after + 1] - edges[after] > PERIOD_LIMITS[1]))
+def share_without_periods(times_s: numpy.ndarray, duration_s: float) -> float:
+    """Return the share of `duration_s` in no period: between no two pulses of `times_s` near enough for one."""
+    periods = numpy.diff(times_s)
+    return 1.0 - float(periods[periods <= PERIOD_LIMITS[1]].sum()) / duration_s
 
 
 class Undefined(Exception):  # noqa: N818 - a state of the recording, not a failure
@@ -417,10 +414,10 @@ class PraatEngine:
         wanted = {SUMMARY[f][0] for f in features}
         given = settings.f0_range_hz
         derive = given is None and bool(wanted & (READS_RANGE | {"range"}))
-        voiced = voiced_s = numpy.empty(0)
-        if derive or wanted & {"pitch", "pulses"} or (given is not None and "range" in wanted):
+        voiced = numpy.empty(0)
+        if derive or "pitch" in wanted or (given is not None and "range" in wanted):
             track, mask = self.fcpe_voiced(samples, settings)
-            voiced, voiced_s = track.f0_hz[mask], track.times_s[mask]
+            voiced = track.f0_hz[mask]
         found: dict[str, float] = {}
         floor = ceiling = None
         if given is not None:
@@ -436,12 +433,7 @@ class PraatEngine:
             floor, ceiling = derived.get("pitch_floor"), derived.get("pitch_ceiling")
         if "pitch" in wanted:
             found |= self.attempt(lambda: self.pitch(voiced))
-        if "pulses" in wanted and floor is not None and ceiling is not None:
-            low, high = floor, ceiling
-            found |= self.attempt(
-                lambda: {"voiced_frames_without_pulses": share_without_pulses(voiced_s, self.pulses(snd, low, high)[1])}
-            )
-        for group in sorted(wanted - {"range", "pitch", "pulses"}):
+        for group in sorted(wanted - {"range", "pitch"}):
             if group in READS_RANGE and floor is None:
                 continue
             found |= self.attempt(lambda group=group: self.measure(group, snd, floor, ceiling, settings))  # type: ignore[misc]
@@ -468,6 +460,9 @@ class PraatEngine:
             "moments": lambda: self.moments(snd, floor, ceiling, settings),
             "jitter": lambda: self.jitter(snd, floor, ceiling),
             "shimmer": lambda: self.shimmer(snd, floor, ceiling),
+            "pulses": lambda: {
+                "time_without_periods": share_without_periods(self.pulses(snd, floor, ceiling)[1], float(snd.duration))
+            },
         }[group]()
 
     @staticmethod
@@ -636,9 +631,7 @@ class PraatEngine:
         apart = numpy.diff(times)
         low, high = numpy.minimum(heights[:-1], heights[1:]), numpy.maximum(heights[:-1], heights[1:])
         kept = (apart >= PERIOD_LIMITS[0]) & (apart <= PERIOD_LIMITS[1]) & (high <= AMPLITUDE_FACTOR * low)
-        pairs = (
-            int(self.call(pulses, "Get number of points")) - 3
-        )  # invariant: the first and last pulse have no amplitude
+        pairs = at_s.size - 3  # invariant: the first and last pulse have no amplitude
         return {"shimmer_periods_left_out": share_left_out(int(kept.sum()), pairs)} | {
             f"{key}_shimmer": float(
                 self.call([snd, pulses], f"Get shimmer ({kind})", 0, 0, *PERIOD_LIMITS, AMPLITUDE_FACTOR)

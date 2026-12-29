@@ -344,7 +344,7 @@ PRAAT_UNITS = (
     ("apq11_shimmer", "1"),
     ("dda_shimmer", "1"),
     ("shimmer_periods_left_out", "1"),
-    ("voiced_frames_without_pulses", "1"),
+    ("time_without_periods", "1"),
 )
 """Each praat summary feature and its unit, written out by hand from what Praat measures."""
 OPENSMILE_UNIT_COUNTS = {"1": 47, "dB": 12, "1/s": 6, "Hz": 6, "semitone": 5, "semitone/s": 4, "dB/Hz": 4, "s": 4}
@@ -1059,7 +1059,7 @@ def _chunked_item() -> numpy.ndarray:
     )
 
 
-SHARES = ["jitter_periods_left_out", "shimmer_periods_left_out", "voiced_frames_without_pulses", "hnr_frames_left_out"]
+SHARES = ["jitter_periods_left_out", "shimmer_periods_left_out", "time_without_periods", "hnr_frames_left_out"]
 
 
 def _pulses(spread: float) -> numpy.ndarray:

@@ -425,7 +425,7 @@ ABOUT: dict[str, About] = {
             "Praat leaves the most irregular periods out of jitter and shimmer, so a very rough voice can get a lower "
             "value than a less rough one. The shares left out are measures beside them: `jitter_periods_left_out` and "
             "`shimmer_periods_left_out` of the pairs of neighboring periods (a pause counts as one long period), "
-            "`voiced_frames_without_pulses` of the voiced frames, where Praat found no periods at all, and "
+            "`time_without_periods` of the recording, where Praat found no periods at all (pauses count too), and "
             "`hnr_frames_left_out` of the frames, which HNR takes for silence.",
             "`opensmile` leaves out frames by rules of its own and does not say how many.",
             "Measure on the raw recording, not on enhanced audio, and at a consistent microphone distance.",
