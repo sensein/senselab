@@ -79,6 +79,7 @@ from senselab_core.runtime.revision import PROCESS_RESOLVER, Resolver
 if TYPE_CHECKING:
     from senselab_core.runtime.execution.ancestry import GivenToCall, Lineage
     from senselab_core.runtime.execution.executor import LanguageNote
+    from senselab_core.runtime.execution.results import ReplyNote
 
 ITEM_ID = "call"
 
@@ -221,7 +222,7 @@ class Origin:
     `step` is the step's name in a pipeline, and of a tool's own call the last part of the tool's name. `reused` is the
     policy that admitted a stored result, or None when the step executed. `lineage_digest` is its entry's lineage
     digest. `language` is what is known of how the language of its item came about, empty when the call named it or none
-    matters.
+    matters. `reply_notes` is what was left out of a model's reply or changed in it (`ReplyNote`) in the step.
     """
 
     step: str
@@ -232,6 +233,7 @@ class Origin:
     reused: ReusePolicy | None
     lineage_digest: str = field(repr=False, compare=False)
     language: "tuple[LanguageNote, ...]" = field(default=(), compare=False)
+    reply_notes: "tuple[ReplyNote, ...]" = field(default=(), compare=False)
 
 
 @dataclass(frozen=True)
@@ -242,7 +244,7 @@ class Result:
     outputs. When several steps did, reading them raises a `LookupError`, and `origins[<output>]` has them. An output
     of a pipeline that is absent has no origin; `lineage` says what made it absent. `store` is the root of the result
     store that holds the outputs, and `given` what the call read of the values it was given, with the calls that gave
-    them.
+    them. `reply_notes` is that of every step, one whose output is not the call's too.
     """
 
     outputs: dict[str, object]
@@ -250,6 +252,7 @@ class Result:
     store: Path = field(repr=False, compare=False)
     given: "GivenToCall" = field(repr=False, compare=False)
     _lineage: "Callable[[Result, str], Lineage]" = field(repr=False, compare=False)
+    reply_notes: "tuple[ReplyNote, ...]" = field(default=(), compare=False)
 
     def __getattr__(self, name: str) -> Any:  # noqa: ANN401 - an output has the type of its port
         """Return output `name` by its name, as `outputs[name]`; an unknown name raises `AttributeError`."""

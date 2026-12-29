@@ -23,7 +23,7 @@ from senselab_core.testing.workers import mit_lock_records
 
 import senselab as sl
 
-HOST = {"env": Env.host(), "worker_sources": {}, "devices": ("cpu",), "precision": {"cpu": "float32"}}
+HOST = {"env": Env.host(), "worker_sources": {}, "devices": ("cpu",), "precision": {"cpu": "float32"}, "varies": ()}
 
 
 @pytest.fixture

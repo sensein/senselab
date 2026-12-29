@@ -109,7 +109,8 @@ def call(
     held = dict(bound.values())
     run = start(placed, session, values=held)
     run.wait()
-    [(_, gave)] = list(run.results())
+    results = run.results()
+    [(_, gave)] = list(results)
     if isinstance(gave, FaultRecord):
         raise CallFailed(gave)
     if isinstance(gave, NotRun):
@@ -133,6 +134,7 @@ def call(
         reused=run.reused(entry.checksum),
         lineage_digest=found.lineage,
         language=event.language,
+        reply_notes=tuple(results.reply_notes),
     )
     return Result(
         outputs=outputs,
@@ -140,4 +142,5 @@ def call(
         store=Path(run.store().path),
         given=given,
         _lineage=_lineage,
+        reply_notes=origin.reply_notes,
     )

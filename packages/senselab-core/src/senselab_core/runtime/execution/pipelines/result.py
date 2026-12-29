@@ -66,6 +66,7 @@ def pipeline_result(placed: Plan, results: ResultSet, values: Mapping[InputIdent
         given=GivenToCall(given_records(asked, plan_config(placed).identity_policy)),
         store=Path(run.store().path),
         _lineage=partial(_lineage, results, row.id, tuple(row.inputs)),
+        reply_notes=tuple(results.reply_notes),
     )
 
 
@@ -96,4 +97,5 @@ def _origin(placed: Plan, results: ResultSet, name: str, given: Output) -> Origi
         reused=run.reused(entry.checksum),
         lineage_digest=held.lineage,
         language=ended[-1].language,
+        reply_notes=tuple(n for n in results.reply_notes if n.step == step),
     )

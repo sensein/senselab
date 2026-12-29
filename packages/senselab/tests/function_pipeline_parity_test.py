@@ -98,9 +98,10 @@ USES: dict[str, Use] = {
         f".{name}": _of_result(attrgetter(name))
         for name in (
             *("origins", "checksum", "entry", "context", "placement", "output_identity", "reused"),
-            *("lineage_digest", "language", "store", "given"),
+            *("lineage_digest", "language", "reply_notes", "store"),
         )
     },
+    ".given": _of_result(lambda result: result.given.given),
     "lineage": _of_result(lambda result: str(result.lineage())),
     "lineage of an output": _of_result(lambda result: str(result.lineage("series"))),
     "print of a result": _of_result(str),
