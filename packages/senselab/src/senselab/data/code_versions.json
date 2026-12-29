@@ -31,7 +31,7 @@
         "senselab.audio.tasks.item_audio": "89fe29051927fda6d402ab36a214a9c1d67c55c6d5384b8fedc749835a6896e6",
         "senselab.audio.tasks.pinned_speechbrain": "74cc00231a32a6abe803b2953d76c4a75c7833a87ced4be8f559ba42716514eb",
         "senselab.audio.tasks.qwen_env": "be0c6a600c324abf4ed4a41ffc739c0a1f454bec59526cef9af051c689cb6903",
-        "senselab.audio.tasks.redact.mask": "467a84df31627224f2bf797c41866001d4fabc4da2bad8f6bf5f862e4d77f9c4",
+        "senselab.audio.tasks.redact.mask": "9daf5483c5ef8884eb6a1ad417d87703116b13f2ad56fff618fb08e373d7d5f6",
         "senselab.audio.tasks.scene_quality.brouhaha": "912984514e5ece1bfbdd6fee5587f621d1f1f5b462c475f4e4a4a2ee0cb0cf2d",
         "senselab.audio.tasks.scene_quality.brouhaha_backend": "88aefeed21b1a9c615f78bd7e29a45eaff5fc5aab9b45f1ce6910864ab24237a",
         "senselab.audio.tasks.segment_times": "2c0778df289654d5cca076b14aec74b88c986ebe18fb025730ef944e5eba2ef6",

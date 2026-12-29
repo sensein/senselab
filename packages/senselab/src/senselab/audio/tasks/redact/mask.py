@@ -71,6 +71,14 @@ class RedactParams(TaskParams):
         examples=[True],
     )
 
+    untimed_within: int | None = Field(
+        default=None,
+        ge=1,
+        description="Mask a word without a time from the start of this many timed words before it in its segment to "
+        "the end of as many after it, and not over the whole segment. With fewer on a side, to the segment's edge.",
+        examples=[3],
+    )
+
     @model_validator(mode="after")
     def _a_bleep_has_its_frequency(self) -> "RedactParams":
         if (self.fill == "bleep") != (self.bleep_hz is not None):
@@ -104,6 +112,10 @@ class Redact:
     long. A word that overlaps the places, has no time, no duration or no letter is passed over, and so is a segment
     without words; when no word is left, the mask goes to the start or the end of the recording. So masked words in a
     row are one mask, and a transcript without words is masked whole.
+
+    With `untimed_within` a word with no time, in a segment whose words spell its text, is spoken instead from the start
+    of that many timed words before it to the end of as many after it, in the order of the text, or to the segment's
+    edge where there are fewer.
 
     With `mask_doubtful_times` the times of the segments are checked against the text and the sound (`segment_times`).
     A span that touches a segment whose time cannot be right is masked from the last segment before it that has a right
@@ -147,12 +159,24 @@ def _letters(text: str) -> list[tuple[str, int]]:
     return [(c, i) for i, ch in enumerate(text) for c in unicodedata.normalize("NFKC", ch).casefold() if c.isalnum()]
 
 
-def _place_segment(segment: TranscriptNode, text: str, offset: int, at: list[Place | None]) -> None:
+def _between(words: Sequence[TranscriptNode], k: int, within: int, whole: Place) -> Place:
+    """Return the part of `whole` from the `within`th timed word before word `k` to the `within`th after it."""
+    before = [w.span for w in words[:k] if w.span is not None]
+    after = [w.span for w in words[k + 1 :] if w.span is not None]
+    spans = [w for w in whole.spans if w is not None]
+    if len(spans) < len(whole.spans):
+        return whole
+    low = before[-within].start_ns if len(before) >= within else min(w.start_ns for w in spans)
+    high = after[within - 1].end_ns if len(after) >= within else max(w.end_ns for w in spans)
+    return Place((spans[0].model_copy(update={"start_ns": low, "end_ns": high}),)) if low < high else whole
+
+
+def _place_segment(segment: TranscriptNode, text: str, offset: int, at: list[Place | None], within: int | None) -> None:
     """Set `at[offset + i]` to where character `i` of the canonical `text` of `segment` is spoken.
 
     When the letters of the text and of the words, in order, are the same, each letter has its word's span, or the
-    whole segment's for a word with no time; otherwise every letter has the whole segment's: its span joined with
-    the times of all its words, nowhere when it has no span.
+    whole segment's for a word with no time (with `within`, the part around it: `_between`); otherwise every letter has
+    the whole segment's: its span joined with the times of all its words, nowhere when it has no span.
 
     Raises:
         ContentFault: the words' times decrease in the order of the text.
@@ -168,12 +192,16 @@ def _place_segment(segment: TranscriptNode, text: str, offset: int, at: list[Pla
     starts = [w.span.start_ns for k in dict.fromkeys(k for _, k in heard) if (w := segment.children[k]).span]
     if any(b < a for a, b in zip(starts, starts[1:], strict=False)):
         raise ContentFault("the times of the words do not follow the order of the text: not in time order")
-    places = [whole if word.span is None else Place((word.span,)) for word in segment.children]
+    words = segment.children
+    places = [
+        Place((word.span,)) if word.span is not None else _between(words, k, within, whole) if within else whole
+        for k, word in enumerate(words)
+    ]
     for (_, i), (_, k) in zip(letters, heard, strict=True):
         at[offset + i] = places[k]
 
 
-def _text_places(transcript: Transcript) -> tuple[str, list[Place | None]]:
+def _text_places(transcript: Transcript, within: int | None = None) -> tuple[str, list[Place | None]]:
     """Return the text the spans are over and, for each of its characters, where it is spoken (None: not a letter)."""
     texts = [canonical_text(s.text) for s in transcript.segments]
     text = transcript.content
@@ -182,7 +210,7 @@ def _text_places(transcript: Transcript) -> tuple[str, list[Place | None]]:
     at: list[Place | None] = [None] * len(text)
     offset = 0
     for segment, canonical in zip(transcript.segments, texts, strict=True):
-        _place_segment(segment, canonical, offset, at)
+        _place_segment(segment, canonical, offset, at, within)
         offset += len(canonical) + len(Transcript.SEGMENT_SEPARATOR)
     return text, at
 
@@ -342,7 +370,7 @@ def _work(inputs: Mapping[str, Any], params: RedactParams) -> dict[str, Any]:
             f"a bleep at {params.bleep_hz} Hz aliases at a sampling rate of {rate} Hz: it must be under half"
         )
     duration_ns = Fraction(frames) * NS_PER_S / Fraction(rate)
-    text, at = _text_places(transcript)
+    text, at = _text_places(transcript, params.untimed_within)
     if spans.text != PlainText(content=text).identity or spans.length != len(text):
         raise ContentFault("the spans are over another text than the transcript's segments joined by one space")
     step = transcript.time_step_ns or 0

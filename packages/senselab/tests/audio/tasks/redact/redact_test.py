@@ -495,6 +495,56 @@ def test_an_untimed_word_in_a_timed_segment_is_masked_over_the_segment() -> None
     assert _rows(masked) == [(0, 500 * MS, "N")]
 
 
+SEVEN = "we met Ann Smith near the lake"
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("within", "name", "first", "stop"),
+    [(None, "Smith", 0, 700), (1, "Smith", 200, 500), (2, "Smith", 100, 600), (9, "Smith", 0, 700), (2, "we", 0, 300)],
+)
+def test_untimed_within_masks_an_untimed_word_from_so_many_timed_words_before_to_as_many_after(
+    within: int | None, name: str, first: int, stop: int
+) -> None:
+    """Seven words of 100 ms: the mask runs over that many timed words on each side, or to the segment's edge."""
+    transcript = fx.words(SEVEN, times={name: None})
+    whole = fx.words(SEVEN).segments[0].model_copy(update={"children": transcript.segments[0].children})
+    transcript = transcript.model_copy(update={"segments": (whole,)})
+    out, masked = fx.redact(fx.audio(), transcript, [fx.over(SEVEN, name, "N")], pad_s=0.0, untimed_within=within)
+    assert _zeroed(fx.samples(out)).tolist() == list(range(first, stop))
+    assert _rows(masked) == [(first * MS, stop * MS, "N")]
+
+
+@pytest.mark.logic
+def test_untimed_within_counts_timed_words_only_and_leaves_a_timed_word_alone() -> None:
+    """With "near" untimed too, one timed word after "Smith" is "the"; a word with a time is masked at its own."""
+    transcript = fx.words(SEVEN, times={"Smith": None, "near": None})
+    for name, rows in (("Smith", [(200 * MS, 600 * MS, "N")]), ("Ann", [(200 * MS, 300 * MS, "N")])):
+        _, masked = fx.redact(fx.audio(), transcript, [fx.over(SEVEN, name, "N")], pad_s=0.0, untimed_within=1)
+        assert _rows(masked) == rows
+
+
+@pytest.mark.logic
+def test_untimed_within_masks_the_segment_when_its_words_do_not_spell_it_or_the_words_beside_have_no_duration() -> None:
+    """What cannot be narrowed safely is masked over the segment."""
+    spans = [fx.over(SEVEN, "Smith", "N")]
+    other = fx.words(SEVEN, words=["we", "met", "Ann", "Smyth", "near", "the", "lake"])
+    point = (300 * MS, 300 * MS)
+    empty = fx.words(SEVEN, times={"Ann": point, "Smith": None, "near": point})
+    for transcript in (other, empty):
+        _, masked = fx.redact(fx.audio(), transcript, spans, pad_s=0.0, untimed_within=1)
+        assert _rows(masked) == [(0, 700 * MS, "N")]
+
+
+@pytest.mark.logic
+def test_untimed_within_is_one_word_or_more() -> None:
+    """None is the whole segment, and 0 is refused."""
+    ok = {"pad_s": 0.1, "fill": "silence"}
+    assert mask.RedactParams.model_validate(ok).untimed_within is None
+    with pytest.raises(ValidationError):
+        mask.RedactParams.model_validate({**ok, "untimed_within": 0})
+
+
 @pytest.mark.logic
 def test_a_spelling_difference_in_an_untimed_segment_is_refused() -> None:
     """With no span for the segment there is nowhere to place "Smith's": the item is refused."""

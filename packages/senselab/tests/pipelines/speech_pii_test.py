@@ -176,6 +176,7 @@ def test_words_are_placed_by_alignment_of_the_asr_segments_before_redaction() ->
         "bleep_hz": None,
         "expand_to_neighbors": False,
         "mask_doubtful_times": True,
+        "untimed_within": None,
     }
 
 
@@ -197,6 +198,7 @@ def test_with_no_settings_a_mask_is_wide_and_each_setting_can_be_changed(config:
         "bleep_hz": None,
         "expand_to_neighbors": True,
         "mask_doubtful_times": True,
+        "untimed_within": None,
     }
     nodes = {n.id: n for n in speech_pii.build(config).graph().nodes if isinstance(n, TaskNode)}
     assert nodes["redact"].params == wide
@@ -205,6 +207,7 @@ def test_with_no_settings_a_mask_is_wide_and_each_setting_can_be_changed(config:
         {"pad_s": 0.1},
         {"expand_to_neighbors": False},
         {"mask_doubtful_times": False},
+        {"untimed_within": 3},
         {"fill": "bleep", "bleep_hz": 500.0},
     ):
         section = {"pipelines": {speech_pii.NAME: changed}}
@@ -229,6 +232,7 @@ def test_a_run_config_names_the_models_the_language_the_family_and_the_mask() ->
         "bleep_hz": 1000.0,
         "expand_to_neighbors": False,
         "mask_doubtful_times": True,
+        "untimed_within": None,
     }
     assert str(nodes["asr"].model) == f"{default.id}@{default.revision}"
 

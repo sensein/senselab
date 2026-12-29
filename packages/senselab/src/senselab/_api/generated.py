@@ -1728,6 +1728,7 @@ class audio:
             bleep_hz: float | None = None,
             expand_to_neighbors: bool = False,
             mask_doubtful_times: bool = False,
+            untimed_within: int | None = None,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -1739,6 +1740,7 @@ class audio:
                     "bleep_hz": bleep_hz,
                     "expand_to_neighbors": expand_to_neighbors,
                     "mask_doubtful_times": mask_doubtful_times,
+                    "untimed_within": untimed_within,
                 },
                 backend_params,
             )
@@ -1751,6 +1753,7 @@ class audio:
             bleep_hz: float | None = UNSET,
             expand_to_neighbors: bool = UNSET,
             mask_doubtful_times: bool = UNSET,
+            untimed_within: int | None = UNSET,
         ) -> "audio.Redact":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
@@ -1760,6 +1763,7 @@ class audio:
                     "bleep_hz": bleep_hz,
                     "expand_to_neighbors": expand_to_neighbors,
                     "mask_doubtful_times": mask_doubtful_times,
+                    "untimed_within": untimed_within,
                 },
             )
 
@@ -1820,6 +1824,7 @@ class audio:
         bleep_hz: float | None = None,
         expand_to_neighbors: bool = False,
         mask_doubtful_times: bool = False,
+        untimed_within: int | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Mask the audio where the words that `spans` touch are spoken, and return where.
@@ -1877,6 +1882,7 @@ class audio:
             bleep_hz=bleep_hz,
             expand_to_neighbors=expand_to_neighbors,
             mask_doubtful_times=mask_doubtful_times,
+            untimed_within=untimed_within,
             backend_params=backend_params,
         )(audio, spans, transcript)
 
