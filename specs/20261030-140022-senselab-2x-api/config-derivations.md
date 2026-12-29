@@ -2417,6 +2417,14 @@ sides is reported from the last row before it to the first after it, where 1.x c
 change of layout is two rows, one for each flag column that changes (`layout.gallery` 1 to 0 and `layout.single` 0 to 1), where 1.x had
 one row from a name to a name.
 
+## Boxes of the video tools
+
+Every box and point that a video task gives or takes is in pixels of the upright video, at the size of its first frame.
+The tiles already were, so a face's box can be compared with a tile's, or with a person's, as it is; to be given as
+tiles, its columns are named `x`, `y`, `width`, and `height`. Rows with other columns only are refused, not read as the
+whole frame.
+Lengths across and down are then alike, and a box keeps its meaning when its tile moves or changes size; shares do not.
+
 ## packages/senselab/src/senselab/video/data/tiles.yaml
 
 None of these values is fitted to labeled calls. "1.x prior" is a value 1.x's `data/defaults.yaml` or its spec gave with
@@ -4542,3 +4550,11 @@ Ten seconds of one hour of stereo at 48 kHz in MP4, each read twice in a process
 | FLAC | from 3590 s | 5.4 s, 4.1 GB | 0.02 s, 62 MB | 106 of 37,500 |
 
 The whole hour takes as long and as much memory as before.
+
+## packages/senselab/src/senselab/signal/data/above_background.yaml
+
+### window_points
+
+200 points. The percentile of a window is taken over so many of its samples, as sorting every sample of a window at every
+sample would take hours for an hour of sound. `above-background.md` has the error for 50, 100, 200, and 400 points. Time
+grows with the square of the number: an hour at 16 kHz with a window of 0.5 s takes 8 s of processor time with 200.

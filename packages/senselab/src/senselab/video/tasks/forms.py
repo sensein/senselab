@@ -27,3 +27,8 @@ def posed(turns: Intervals) -> Intervals:
         value_units=gaze.READ_UNITS,
         values=numpy.repeat(turns.values[:, :1] / DIVISOR, len(gaze.READS), axis=1),
     )
+
+
+def timed(turns: Intervals) -> Intervals:
+    """Return the rows of `turns` without columns, which a tool that takes tiles reads as the whole frame."""
+    return turns.model_copy(update={"value_names": (), "value_units": (), "values": None})
