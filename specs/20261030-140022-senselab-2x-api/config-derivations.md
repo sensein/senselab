@@ -4794,3 +4794,66 @@ The spans that the knock example keeps with a limit of 10 ms:
 | Apollo 8 liftoff, 132 s | 241 | 248 | 257 |
 
 A track in other units keeps the highest value, as a decibel is no step of theirs.
+
+## packages/senselab/src/senselab/audio/tasks/speaker_diarization (the settings of the number of speakers)
+
+`GROUPING` holds what the pinned pipeline has: `threshold` 0.6, `Fa` 0.07, and `Fb` 0.8 in its `config.yaml`, and 0.2,
+the default of `min_active_ratio` in `BaseClustering.filter_embeddings` of pyannote.audio 4.0.7. `THRESHOLDS` is
+`PostProcessingParams` of NeMo 3.0.0, which the model takes when it is given no file. The pyannote worker compares its
+values at each load and refuses a model that differs; an env test compares Sortformer's.
+
+- `threshold` is a distance between vectors of length 1, so 2 is the largest that means anything. pyannote checks no
+  range for it, `Fa`, or `Fb`, and searches `Fa` from 0.01 to 0.5 and `Fb` from 0.01 to 15 when it is tuned. So they
+  have no upper limit here. `Fb` divides, so it is above 0.
+- `min_active_ratio` is no parameter of the pipeline: its clustering calls `filter_embeddings` without it. The worker
+  puts a function in the place of that method, which gives the share and counts what is left out.
+- `Fa` and `Fb` are named `evidence_weight` and `speaker_penalty`: they weigh the evidence of the voice prints, and what
+  a further speaker must bring, in the variational clustering (VBx).
+
+What they do, on three recordings of VoxConverse with 8, 5, and 4 speakers in the reference
+(`benchmarks/speaker_settings.py`, an A100). The seconds of speech of pyannote are the same for every value: its settings
+say whose the speech is, not where it is.
+
+The number of speakers and the seconds of speech; `equal` marks turns equal to those of the defaults:
+
+| Backend | Setting | `ralnu`, 8 speakers | `xmyyy`, 5 speakers | `ytmef`, 4 speakers |
+| --- | --- | --- | --- | --- |
+| pyannote | defaults | 6, 148.9 s | 5, 232.7 s | 4, 495.2 s |
+| pyannote | `clustering_threshold` 0 | 3, 148.9 s | 4, 232.7 s | 3, 495.2 s |
+| pyannote | `clustering_threshold` 0.1 | 3, 148.9 s | 3, 232.7 s | 3, 495.2 s |
+| pyannote | `clustering_threshold` 0.2 | 5, 148.9 s | 5, 232.7 s, equal | 3, 495.2 s |
+| pyannote | `clustering_threshold` 0.4 | 6, 148.9 s, equal | 5, 232.7 s, equal | 4, 495.2 s, equal |
+| pyannote | `clustering_threshold` 0.5 | 6, 148.9 s, equal | 5, 232.7 s, equal | 4, 495.2 s, equal |
+| pyannote | `clustering_threshold` 0.8 | 6, 148.9 s, equal | 5, 232.7 s, equal | 4, 495.2 s, equal |
+| pyannote | `clustering_threshold` 0.9 | 6, 148.9 s, equal | 4, 232.7 s | 4, 495.2 s, equal |
+| pyannote | `clustering_threshold` 1 | 3, 148.9 s | 2, 232.7 s | 4, 495.2 s, equal |
+| pyannote | `clustering_threshold` 1.1 | 1, 148.9 s | 1, 232.7 s | 3, 495.2 s |
+| pyannote | `clustering_threshold` 1.2 | 1, 148.9 s | 1, 232.7 s | 1, 495.2 s |
+| pyannote | `clustering_threshold` 1.4 | 1, 148.9 s | 1, 232.7 s | 1, 495.2 s |
+| pyannote | `clustering_threshold` 2 | 1, 148.9 s | 1, 232.7 s | 1, 495.2 s |
+| pyannote | `evidence_weight` 0.02 | 1, 148.9 s | 2, 232.7 s | 3, 495.2 s |
+| pyannote | `evidence_weight` 0.04 | 3, 148.9 s | 3, 232.7 s | 3, 495.2 s |
+| pyannote | `evidence_weight` 0.15 | 7, 148.9 s | 13, 232.7 s | 5, 495.2 s |
+| pyannote | `evidence_weight` 0.4 | 11, 148.9 s | 18, 232.7 s | 6, 495.2 s |
+| pyannote | `speaker_penalty` 0.1 | 9, 148.9 s | 13, 232.7 s | 6, 495.2 s |
+| pyannote | `speaker_penalty` 0.4 | 6, 148.9 s, equal | 7, 232.7 s | 4, 495.2 s, equal |
+| pyannote | `speaker_penalty` 2 | 3, 148.9 s | 3, 232.7 s | 3, 495.2 s |
+| pyannote | `speaker_penalty` 10 | 1, 148.9 s | 2, 232.7 s | 3, 495.2 s |
+| pyannote | `min_active_ratio` 0 | 8, 148.9 s | 6, 232.7 s | 4, 495.2 s |
+| pyannote | `min_active_ratio` 0.05 | 8, 148.9 s | 6, 232.7 s | 4, 495.2 s |
+| pyannote | `min_active_ratio` 0.1 | 6, 148.9 s | 6, 232.7 s | 4, 495.2 s |
+| pyannote | `min_active_ratio` 0.4 | 4, 148.9 s | 5, 232.7 s, equal | 4, 495.2 s, equal |
+| pyannote | `min_active_ratio` 0.6 | 4, 148.9 s | 6, 232.7 s | 3, 495.2 s |
+| sortformer | defaults | 4, 165.8 s | 4, 224.0 s | 4, 491.5 s |
+| sortformer | `onset` 0.2 | 4, 192.4 s | 4, 244.6 s | 4, 495.1 s |
+| sortformer | `onset` 0.8 | 4, 135.4 s | 3, 205.1 s | 4, 488.0 s |
+| sortformer | `offset` 0.2 | 4, 192.7 s | 4, 233.8 s | 4, 495.4 s |
+| sortformer | `offset` 0.8 | 4, 140.4 s | 4, 207.0 s | 4, 486.4 s |
+
+- The defaults given explicitly, no setting, and the version before the settings give equal turns.
+- `clustering_threshold` changes nothing from 0.4 to 0.8 in the three recordings, as VBx corrects the start. Its
+  range is where a tuned value would lie, so it is the weakest of the four; from 1.1 to 1.2 all people become one.
+- Raising `evidence_weight` gives more speakers and raising `speaker_penalty` fewer, in all three. `min_active_ratio` has
+  no such direction: 6, 5, and 6 speakers with 0.1, 0.2, and 0.6 in the second recording.
+- Sortformer's thresholds change the seconds of speech, and the number of speakers in one case of twelve.
+- No value is better than another here: three recordings of broadcast speech in the wild do not tune a setting.
