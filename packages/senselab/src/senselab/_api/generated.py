@@ -41,6 +41,7 @@ import senselab.metrics.tasks.interval_detection
 import senselab.metrics.tasks.event_detection
 import senselab.metrics.tasks.box_detection
 import senselab.metrics.tasks.pose_similarity
+import senselab.metrics.tasks.tracking
 import senselab.metrics.tasks.resample_error
 import senselab.metrics.tasks.asr_agreement
 import senselab.metrics.tasks.expected_words
@@ -3845,6 +3846,157 @@ class metrics:
             box_share=box_share,
             reference_box=reference_box,
             only=only,
+            tolerance_s=tolerance_s,
+            skipped=skipped,
+            backend_params=backend_params,
+        )(reference, hypothesis)
+
+    class Tracking(ConfiguredTask):
+        """Score the tracks of a tool against labeled people: whether each keeps to one person, and a person to
+        one track.
+
+        The configured, immutable task metrics.tracking v1 (transform): reference, hypothesis -> metric.
+        `help(senselab.metrics.tracking)` says what it takes and gives and where it fails.
+        """
+
+        name = "metrics.tracking"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            measure: Literal["idf1", "swaps", "breaks", "without_track", "frames"],
+            reference_box: str | None = None,
+            hypothesis_box: str | None = None,
+            overlap: Literal["union", "smaller"] = "union",
+            min_overlap: float | None = None,
+            tolerance_s: float | None = None,
+            skipped: Literal["left_out", "missed"] = "left_out",
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "measure": measure,
+                    "reference_box": reference_box,
+                    "hypothesis_box": hypothesis_box,
+                    "overlap": overlap,
+                    "min_overlap": min_overlap,
+                    "tolerance_s": tolerance_s,
+                    "skipped": skipped,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            measure: Literal["idf1", "swaps", "breaks", "without_track", "frames"] = UNSET,
+            reference_box: str | None = UNSET,
+            hypothesis_box: str | None = UNSET,
+            overlap: Literal["union", "smaller"] = UNSET,
+            min_overlap: float | None = UNSET,
+            tolerance_s: float | None = UNSET,
+            skipped: Literal["left_out", "missed"] = UNSET,
+        ) -> "metrics.Tracking":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "measure": measure,
+                    "reference_box": reference_box,
+                    "hypothesis_box": hypothesis_box,
+                    "overlap": overlap,
+                    "min_overlap": min_overlap,
+                    "tolerance_s": tolerance_s,
+                    "skipped": skipped,
+                },
+            )
+
+        def call(
+            self,
+            reference: Intervals | str | PathLike[str],
+            hypothesis: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def __call__(
+            self,
+            reference: Intervals | str | PathLike[str],
+            hypothesis: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("metrics.tracking")
+    def tracking(
+        reference: Intervals | str | PathLike[str],
+        hypothesis: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        measure: Literal["idf1", "swaps", "breaks", "without_track", "frames"],
+        reference_box: str | None = None,
+        hypothesis_box: str | None = None,
+        overlap: Literal["union", "smaller"] = "union",
+        min_overlap: float | None = None,
+        tolerance_s: float | None = None,
+        skipped: Literal["left_out", "missed"] = "left_out",
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Score the tracks of a tool against labeled people: whether each keeps to one person, and a person to
+        one track.
+
+        Limits:
+            - A swap mixes the data of two people, and a break only splits that of one. `idf1` does not say
+              which of the two went wrong: read `swaps` and `breaks` beside it.
+            - Boxes that the finder missed count as boxes without a track, and lower `idf1`. To compare
+              trackers alone, give all of them the same boxes.
+            - The fewer frames a second, the harder it is to follow somebody: compare trackers at one rate.
+
+        Args:
+            reference: The labeled boxes, with the number of each one's person in the column `person`.
+            hypothesis: The boxes with their tracks, such as `boxes` of `video.track`.
+
+        Outputs:
+            metric: How well each track keeps to one person, and each person to one track.
+
+        `senselab.describe("metrics.tracking")` has every setting, with its default and range.
+
+        Run `metrics.Tracking` on the inputs: exactly `metrics.Tracking(model, **params)(...)`.
+        """
+        return _metrics_Tracking(
+            model,
+            measure=measure,
+            reference_box=reference_box,
+            hypothesis_box=hypothesis_box,
+            overlap=overlap,
+            min_overlap=min_overlap,
             tolerance_s=tolerance_s,
             skipped=skipped,
             backend_params=backend_params,
@@ -10456,6 +10608,7 @@ _metrics_IntervalDetection = metrics.IntervalDetection
 _metrics_PoseSimilarity = metrics.PoseSimilarity
 _metrics_ResampleError = metrics.ResampleError
 _metrics_SpanF1 = metrics.SpanF1
+_metrics_Tracking = metrics.Tracking
 _metrics_Wer = metrics.Wer
 _multimodal_Demux = multimodal.Demux
 _signal_AboveBackground = signal.AboveBackground

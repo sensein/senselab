@@ -1,15 +1,19 @@
 """What the metrics of a video's frames share: reading the columns of a side, and pairing the frames of the two."""
 
+from collections.abc import Callable, Mapping
 from importlib import resources
-from typing import Any, Literal, NamedTuple
+from typing import Any, Literal, NamedTuple, Protocol, TypeVar
 
 import numpy
 from pydantic import Field
+from senselab_core.kernel.declare import InputsAgree, TaskParams
 from senselab_core.kernel.results import Intervals, Metric
 from senselab_core.runtime.config import load_yaml
 from senselab_worker.faults import ContentFault, UnsupportedInput
+from senselab_worker.notes import validation
 from senselab_worker.units import NS_PER_S
 
+from senselab.metrics.tasks import _worker
 from senselab.video.tile_rows import box_columns, shared_area, with_box
 
 SETTINGS_FILE = "metrics/data/boxes.yaml"
@@ -18,6 +22,30 @@ Overlap = Literal["union", "smaller"]
 Skipped = Literal["left_out", "missed"]
 IGNORE = "ignore"
 """The column of the reference that marks what is neither to be found nor false."""
+REFERENCE_BOX: Any = Field(
+    default=None,
+    description="What the names of the box's columns in `reference` start with: `face_` for `face_x`, `face_y`, "
+    "`face_width`, and `face_height`, an empty text for `x`, `y`, `width`, and `height`. None: the only box the "
+    "rows have.",
+    examples=["face_"],
+)
+HYPOTHESIS_BOX: Any = Field(
+    default=None,
+    description="The same for the box in `hypothesis`. None: the only box they have.",
+    examples=["face_"],
+)
+OVERLAP: Any = Field(
+    default="union",
+    description="How much two boxes overlap: the area they share over the area they cover together (`union`), or "
+    "over that of the `smaller` one, for tools that box more or less of a person than the labels do.",
+)
+MIN_OVERLAP: Any = Field(
+    default=None,
+    gt=0,
+    le=1,
+    description="The least overlap of a box with a labeled one for the two to be one. None: the packaged value.",
+    examples=[0.5],
+)
 TOLERANCE_S: Any = Field(
     default=None,
     ge=0,
@@ -45,6 +73,33 @@ def column(rows: Intervals, name: str, needed_by: str) -> numpy.ndarray:
         )
     values: numpy.ndarray = rows.values[:, rows.value_names.index(name)]
     return values
+
+
+TWO_SIDES: dict[str, Any] = {
+    "kind": "transform",
+    "constraints": (InputsAgree(ports=("reference", "hypothesis"), property="clock_id"),),
+}
+"""The declaration fields that the metrics of frames share."""
+
+
+class Counted(Protocol):
+    """What a metric of frames counts in one recording, of which every one says these."""
+
+    @property
+    def seen(self) -> int:
+        """The labeled frames the tool looked at."""
+
+    @property
+    def skipped(self) -> int:
+        """The labeled frames it did not look at."""
+
+    @property
+    def unlabeled(self) -> int:
+        """The tool's frames without a label."""
+
+
+C = TypeVar("C", bound=Counted)
+P = TypeVar("P", bound=TaskParams)
 
 
 class Boxes(NamedTuple):
@@ -168,6 +223,13 @@ def overlaps(some: numpy.ndarray, others: numpy.ndarray, over: Overlap) -> numpy
     return overlap
 
 
+def inside(boxes: numpy.ndarray, areas: numpy.ndarray, least: float) -> numpy.ndarray:
+    """Return which of `boxes` have at least the share `least` of their own area in one of `areas`."""
+    share = shared_area(boxes, areas) / boxes[:, 2:].prod(axis=1)[:, None]
+    inside: numpy.ndarray = (share >= least).any(axis=1)
+    return inside
+
+
 def check_seen(frames: int, skipped: int) -> None:
     """Check that a frame counts.
 
@@ -191,3 +253,28 @@ def ratio(name: str, numerator: float, denominator: int, empty_value: float | No
         denominator=float(denominator),
         empty_value=empty_value,
     )
+
+
+def serve(  # noqa: PLR0913 - the call, and the three steps of a metric
+    task: str,
+    items: list[dict[str, Any]],
+    params: dict[str, Any],
+    model: type[P],
+    count: Callable[[Mapping[str, Any], P], C],
+    metric: Callable[[C, P], Metric],
+    left_out: Callable[[C], dict[str, int]],
+) -> list[dict[str, Any]]:
+    """Return one `metric@2.0` wire form per item, with a note of the frames and of what is `left_out`, or its fault."""
+    made: list[C] = []
+
+    def notes(inputs: Mapping[str, Any], given: P) -> list[dict[str, Any]]:
+        held = count(inputs, given)
+        made[:] = [held]
+        said = {
+            "labeled_frames": held.seen + held.skipped,
+            "labeled_frames_not_looked_at": held.skipped,
+            "frames_without_a_label": held.unlabeled,
+        }
+        return [validation(task, said | left_out(held))]
+
+    return _worker.serve(None, items, params, model, lambda _, given: metric(made.pop(), given), notes)

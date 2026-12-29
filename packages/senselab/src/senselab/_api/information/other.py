@@ -344,6 +344,27 @@ ABOUT: dict[str, About] = {
         limits=("Results depend on the tolerance; report it.",),
         backends={"numpy-event-detection": _METRIC_ONLY},
     ),
+    "metrics.tracking": About(
+        questions=("evaluating-models", "events-in-video"),
+        inputs={
+            "reference": "The labeled boxes, with the number of each one's person in the column `person`.",
+            "hypothesis": "The boxes with their tracks, such as `boxes` of `video.track`.",
+        },
+        outputs=_metric(
+            "How well each track keeps to one person, and each person to one track.",
+            "A fraction; for `swaps` and `breaks`, how many for each labeled box.",
+        ),
+        use="Comparing trackers, or the settings of one, on videos in which you have labeled who is who.",
+        limits=(
+            "A swap mixes the data of two people, and a break only splits that of one. `idf1` does not say which of "
+            "the two went wrong: read `swaps` and `breaks` beside it.",
+            "Boxes that the finder missed count as boxes without a track, and lower `idf1`. To compare trackers alone, "
+            "give all of them the same boxes.",
+            "The fewer frames a second, the harder it is to follow somebody: compare trackers at one rate.",
+        ),
+        backends={"numpy-tracking": _METRIC_ONLY},
+        example=CODE_EXAMPLES["metrics.tracking"],
+    ),
     "metrics.pose_similarity": About(
         questions=("evaluating-models", "events-in-video"),
         inputs={

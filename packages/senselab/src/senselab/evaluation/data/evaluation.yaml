@@ -25,6 +25,7 @@ better:
   metrics.event_detection: higher
   metrics.box_detection: {recall: higher, precision: higher, f1: higher, false_per_frame: lower, frames: higher}
   metrics.pose_similarity: {oks: higher, recall: higher, without_pose: lower, frames: higher}
+  metrics.tracking: {idf1: higher, swaps: lower, breaks: lower, without_track: lower, frames: higher}
 # How far apart two values are that count as one: this, or this part of the largest value when that is above 1.
 same_value: 1.0e-9
 # The lowest coverage measured of a nominal 95 % interval, by number of groups, where this share of people is one a tool

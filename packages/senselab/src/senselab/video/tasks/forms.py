@@ -69,3 +69,19 @@ def boxed(turns: Intervals) -> Intervals:
             "values": numpy.column_stack([place, place, numpy.full((len(place), 2), 100.0)]),
         }
     )
+
+
+def numbered(turns: Intervals) -> Intervals:
+    """Return `boxed` rows of `turns` that are of person 1 and of track 1.
+
+    Raises:
+        ValueError: as `boxed`.
+    """
+    rows = boxed(turns)
+    return rows.model_copy(
+        update={
+            "value_names": (*BOX, "person", "track"),
+            "value_units": (*rows.value_units, "1", "1"),
+            "values": numpy.column_stack([rows.values, numpy.ones((len(rows.start_ns), 2))]),
+        }
+    )

@@ -6,6 +6,7 @@ from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
+import numpy
 import pytest
 from senselab._api.call import ApiError, ConfiguredTask
 from senselab.evaluation import CompareSettings, Comparison, Resampling, Tool, compare
@@ -65,7 +66,14 @@ def _backend(spec: TaskSpec, stack: str, device: str, worker: str, env: Env = En
     )
 
 
-METRICS = ("metrics.wer", "metrics.der", "metrics.event_detection", "metrics.box_detection", "metrics.pose_similarity")
+METRICS = (
+    "metrics.wer",
+    "metrics.der",
+    "metrics.event_detection",
+    "metrics.box_detection",
+    "metrics.pose_similarity",
+    "metrics.tracking",
+)
 TOYS = Registry()
 for _spec in (
     *(TALK, GPU_TALK, FAR_TALK, LISTEN, READ),
@@ -363,6 +371,32 @@ def test_two_pose_tools_are_compared_on_labeled_points() -> None:
         result = compare(tools, recordings, sl.metrics.PoseSimilarity(measure=measure), labeled)
         found[measure] = (result.better, *(row.own.value for row in result.scores))
     assert found == {"oks": ("higher", 1.0, 1 / 3), "without_pose": ("lower", 0.0, 2 / 3)}
+
+
+def test_two_trackers_are_compared_on_labeled_people() -> None:
+    """Swaps and breaks count over the labeled boxes of all recordings, and fewer are better."""
+    a, b = (0, 0, 10, 10), (50, 0, 10, 10)
+    where = [(0, a), (0, b), (1, a), (1, b)]
+    given: dict[str, dict[str, tuple[float, ...]]] = {
+        "keeps": {"r0": (1, 2, 1, 2), "r1": (1, 2, 1, 2)},
+        "swaps": {"r0": (1, 2, 2, 1), "r1": (1, 2, 1, 3)},
+    }
+    boxes = _boxes(*where)
+    labeled = {i: _with(boxes, "person", (7, 8, 7, 8)) for i in ("r0", "r1")}
+    tools = {name: {i: _with(boxes, "track", held) for i, held in of.items()} for name, of in given.items()}
+    recordings = sl.Dataset.from_records({"id": i, "inputs": {"payload": i}} for i in labeled)
+    found = {}
+    for measure in ("idf1", "swaps", "breaks"):
+        result = compare(tools, recordings, sl.metrics.Tracking(measure=measure), labeled)
+        found[measure] = (result.better, *(row.own.value for row in result.scores))
+    assert found == {"idf1": ("higher", 1.0, 5 / 8), "swaps": ("lower", 0.0, 2 / 8), "breaks": ("lower", 0.0, 1 / 8)}
+
+
+def _with(rows: Intervals, name: str, column: tuple[float, ...]) -> Intervals:
+    """Return `rows` with one more column."""
+    assert rows.values is not None
+    held = {"value_names": (*rows.value_names, name), "value_units": (*rows.value_units, "1")}
+    return rows.model_copy(update=held | {"values": numpy.column_stack([rows.values, column])})
 
 
 NAN = float("nan")

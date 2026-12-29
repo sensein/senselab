@@ -48,6 +48,46 @@ metrics.expected_words: |
   expected_count = len(words.status) - words.status.count("added")
   share_said = words.status.count("as_expected") / expected_count
   error_rate = (len(words.status) - words.status.count("as_expected")) / expected_count
+metrics.tracking: |
+  import numpy
+  from senselab_core.kernel.results import Intervals
+
+  import senselab as sl
+
+  # Your labels: the second of the frame, the left, top, width, and height of the face, and whose it is.
+  labeled = numpy.array(
+      [[0.0, 100, 80, 60, 70, 1], [0.0, 400, 90, 50, 60, 2], [0.5, 104, 80, 60, 70, 1], [0.5, 398, 90, 50, 60, 2]]
+  )
+  start = (labeled[:, 0] * 1e9).round().astype("int64")
+  names, units = ("x", "y", "width", "height"), ("px",) * 4
+
+
+  def rows(columns, values):
+      """A row for each face, with the box and the columns given."""
+      return Intervals(
+          start_ns=start,
+          end_ns=start + 500_000_000,
+          label=["camera"] * len(start),
+          clock_id="home",
+          time_step_ns=1,
+          value_names=(*names, *columns),
+          value_units=(*units, *("1" for _ in columns)),
+          values=values,
+      )
+
+
+  people = rows(("person",), labeled[:, 1:])
+
+  # The trackers get the labeled boxes without the persons, so the finder of the faces does not count.
+  faces = rows((), labeled[:, 1:5])
+  recordings = sl.Dataset.from_records([{"id": "home", "inputs": {"boxes": faces}}])
+  tools = {"margin 0.1": sl.video.Track(margin=0.1), "margin 0.5": sl.video.Track(margin=0.5)}
+  settings = sl.evaluation.CompareSettings(port="boxes")
+  for measure in ("idf1", "swaps", "breaks", "without_track"):
+      metric = sl.metrics.Tracking(measure=measure, min_overlap=0.99)  # near 1: the boxes are the labels
+      print(
+          sl.evaluation.compare(tools, recordings, metric=metric, references={"home": people}, settings=settings)
+      )
 metrics.pose_similarity: |
   from senselab_core.kernel.results import Intervals
   from senselab_core.runtime.video_io import open_video

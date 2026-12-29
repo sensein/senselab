@@ -20,6 +20,7 @@ __all__ = [
     "PoseSimilarity",
     "ResampleError",
     "SpanF1",
+    "Tracking",
     "Wer",
     "asr_agreement",
     "box_detection",
@@ -31,6 +32,7 @@ __all__ = [
     "pose_similarity",
     "resample_error",
     "span_f1",
+    "tracking",
     "wer",
 ]
 
@@ -47,6 +49,7 @@ if TYPE_CHECKING:
     PoseSimilarity = _namespace.PoseSimilarity
     ResampleError = _namespace.ResampleError
     SpanF1 = _namespace.SpanF1
+    Tracking = _namespace.Tracking
     Wer = _namespace.Wer
     asr_agreement = _namespace.asr_agreement
     box_detection = _namespace.box_detection
@@ -58,6 +61,7 @@ if TYPE_CHECKING:
     pose_similarity = _namespace.pose_similarity
     resample_error = _namespace.resample_error
     span_f1 = _namespace.span_f1
+    tracking = _namespace.tracking
     wer = _namespace.wer
 
 

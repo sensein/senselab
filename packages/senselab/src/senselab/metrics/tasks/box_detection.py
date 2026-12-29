@@ -5,30 +5,35 @@ from typing import Any, Literal, NamedTuple
 
 import numpy
 from pydantic import Field
-from senselab_core.kernel.declare import InputsAgree, TaskParams, backend, task
+from senselab_core.kernel.declare import TaskParams, backend, task
 from senselab_core.kernel.results import Intervals, Metric
 from senselab_worker.faults import ContentFault
-from senselab_worker.notes import validation
 
 from senselab.metrics.tasks import _worker
 from senselab.metrics.tasks._boxes import (
+    HYPOTHESIS_BOX,
     IGNORE,
+    MIN_OVERLAP,
+    OVERLAP,
+    REFERENCE_BOX,
     SETTINGS,
     SETTINGS_FILE,
     SKIPPED,
     TOLERANCE_S,
+    TWO_SIDES,
     Boxes,
     Overlap,
     Skipped,
     check_seen,
     frames,
+    inside,
     overlaps,
     ratio,
     read_both,
+    serve,
 )
 from senselab.metrics.tasks._detection import SETTINGS_FILE as COUNTS_FILE
 from senselab.metrics.tasks._detection import prf_metric
-from senselab.video.tile_rows import shared_area
 
 WORKER_MODULE = "senselab.metrics.tasks.box_detection"
 load = _worker.load
@@ -45,30 +50,10 @@ class BoxDetectionParams(TaskParams):
         examples=["recall", "false_per_frame"],
         json_schema_extra={"contract_probe": "f1"},
     )
-    reference_box: str | None = Field(
-        default=None,
-        description="What the names of the box's columns in `reference` start with: `face_` for `face_x`, `face_y`, "
-        "`face_width`, and `face_height`, an empty text for `x`, `y`, `width`, and `height`. None: the only box the "
-        "rows have.",
-        examples=["face_"],
-    )
-    hypothesis_box: str | None = Field(
-        default=None,
-        description="The same for the box in `hypothesis`. None: the only box they have.",
-        examples=["face_"],
-    )
-    overlap: Overlap = Field(
-        default="union",
-        description="How much two boxes overlap: the area they share over the area they cover together (`union`), or "
-        "over that of the `smaller` one, for tools that box more or less of a person than the labels do.",
-    )
-    min_overlap: float | None = Field(
-        default=None,
-        gt=0,
-        le=1,
-        description="The least overlap of a box with a labeled one for it to have found it. None: the packaged value.",
-        examples=[0.5],
-    )
+    reference_box: str | None = REFERENCE_BOX
+    hypothesis_box: str | None = HYPOTHESIS_BOX
+    overlap: Overlap = OVERLAP
+    min_overlap: float | None = MIN_OVERLAP
     min_score: float | None = Field(
         default=None,
         allow_inf_nan=False,
@@ -104,13 +89,12 @@ class BoxDetectionParams(TaskParams):
 @task(
     name="metrics.box_detection",
     version="1",
-    kind="transform",
-    constraints=(InputsAgree(ports=("reference", "hypothesis"), property="clock_id"),),
     data_sources=(SETTINGS_FILE, COUNTS_FILE),
     input_forms={
         "reference": "senselab.video.tasks.forms:boxed",
         "hypothesis": "senselab.video.tasks.forms:boxed",
     },
+    **TWO_SIDES,
 )
 class BoxDetection:
     """Score the boxes of a tool, such as faces or people, against labeled ones, frame by frame.
@@ -248,7 +232,7 @@ def counts(inputs: Mapping[str, Any], params: BoxDetectionParams) -> Counts:
         right = numpy.append(wanted[real], False)[takes]
         apart = (takes >= 0) & ~right
         apart |= (takes < 0) & ~_in_range(theirs.places[others], params)
-        apart |= (takes < 0) & _inside(theirs.places[others], ours.places[some[ignore[some]]], least)
+        apart |= (takes < 0) & inside(theirs.places[others], ours.places[some[ignore[some]]], least)
         found, ignored = found + int(right.sum()), ignored + int(apart.sum())
         false += len(others) - int(right.sum()) - int(apart.sum())
     in_skipped = sum(int(wanted[rows].sum()) for rows in both.skipped)
@@ -267,13 +251,6 @@ def counts(inputs: Mapping[str, Any], params: BoxDetectionParams) -> Counts:
     )
 
 
-def _inside(boxes: numpy.ndarray, areas: numpy.ndarray, least: float) -> numpy.ndarray:
-    """Return which of `boxes` have at least the share `least` of their own area in one of `areas`."""
-    share = shared_area(boxes, areas) / boxes[:, 2:].prod(axis=1)[:, None]
-    inside: numpy.ndarray = (share >= least).any(axis=1)
-    return inside
-
-
 def metric(held: Counts, params: BoxDetectionParams) -> Metric:
     """Return `params.measure` of `held`.
 
@@ -288,20 +265,14 @@ def metric(held: Counts, params: BoxDetectionParams) -> Metric:
     return prf_metric(NAME, params.measure, held.found, held.labeled, held.found + held.false)
 
 
-def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `metric@2.0` wire form per item, with the note of the frames and boxes left out, or its fault."""
-    made: list[Counts] = []
-
-    def notes(inputs: Mapping[str, Any], given: BoxDetectionParams) -> list[dict[str, Any]]:
-        held = counts(inputs, given)
-        made[:] = [held]
-        said = {
-            "labeled_frames": held.seen + held.skipped,
-            "labeled_frames_not_looked_at": held.skipped,
-            "boxes_in_them": held.in_skipped,
-            "frames_without_a_label": held.unlabeled,
-            "boxes_ignored": held.ignored,
-        }
-        return [validation("metrics.box_detection", said)]
-
-    return _worker.serve(state, items, params, BoxDetectionParams, lambda _, given: metric(made.pop(), given), notes)
+def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:  # noqa: ARG001 - no model
+    """Return one `metric@2.0` wire form per item, with its note, or its fault."""
+    return serve(
+        "metrics.box_detection",
+        items,
+        params,
+        BoxDetectionParams,
+        counts,
+        metric,
+        lambda held: {"boxes_in_them": held.in_skipped, "boxes_ignored": held.ignored},
+    )

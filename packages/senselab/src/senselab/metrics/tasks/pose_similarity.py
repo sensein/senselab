@@ -6,17 +6,17 @@ from typing import Annotated, Any, Literal, NamedTuple
 
 import numpy
 from pydantic import Field
-from senselab_core.kernel.declare import InputsAgree, TaskParams, backend, task
+from senselab_core.kernel.declare import TaskParams, backend, task
 from senselab_core.kernel.results import Intervals, Metric
 from senselab_core.runtime.config import load_yaml
 from senselab_worker.faults import ContentFault, UnsupportedInput
-from senselab_worker.notes import validation
 
 from senselab.metrics.tasks import _worker
 from senselab.metrics.tasks._boxes import (
     IGNORE,
     SKIPPED,
     TOLERANCE_S,
+    TWO_SIDES,
     Skipped,
     check_frames,
     check_seen,
@@ -24,6 +24,7 @@ from senselab.metrics.tasks._boxes import (
     frames,
     ratio,
     read,
+    serve,
 )
 from senselab.metrics.tasks._boxes import SETTINGS_FILE as FRAMES_FILE
 from senselab.metrics.tasks._detection import EMPTY_VALUE
@@ -89,13 +90,12 @@ class PoseSimilarityParams(TaskParams):
 @task(
     name="metrics.pose_similarity",
     version="1",
-    kind="transform",
-    constraints=(InputsAgree(ports=("reference", "hypothesis"), property="clock_id"),),
     data_sources=(SETTINGS_FILE, FRAMES_FILE, COUNTS_FILE),
     input_forms={
         "reference": "senselab.video.tasks.forms:pointed",
         "hypothesis": "senselab.video.tasks.forms:pointed",
     },
+    **TWO_SIDES,
 )
 class PoseSimilarity:
     """Score the body points of a tool against labeled ones, person by person, by COCO's object keypoint similarity.
@@ -278,20 +278,14 @@ def metric(held: Likeness, params: PoseSimilarityParams) -> Metric:
     return ratio(name, total, people, EMPTY_VALUE)
 
 
-def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `metric@2.0` wire form per item, with the note of the frames and people left out, or its fault."""
-    made: list[Likeness] = []
-
-    def notes(inputs: Mapping[str, Any], given: PoseSimilarityParams) -> list[dict[str, Any]]:
-        held = likenesses(inputs, given)
-        made[:] = [held]
-        said = {
-            "labeled_frames": held.seen + held.skipped,
-            "labeled_frames_not_looked_at": held.skipped,
-            "people_in_them": held.in_skipped,
-            "frames_without_a_label": held.unlabeled,
-            "people_without_a_labeled_point": held.pointless,
-        }
-        return [validation("metrics.pose_similarity", said)]
-
-    return _worker.serve(state, items, params, PoseSimilarityParams, lambda _, given: metric(made.pop(), given), notes)
+def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:  # noqa: ARG001 - no model
+    """Return one `metric@2.0` wire form per item, with its note, or its fault."""
+    return serve(
+        "metrics.pose_similarity",
+        items,
+        params,
+        PoseSimilarityParams,
+        likenesses,
+        metric,
+        lambda held: {"people_in_them": held.in_skipped, "people_without_a_labeled_point": held.pointless},
+    )
