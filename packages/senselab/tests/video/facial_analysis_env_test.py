@@ -598,12 +598,13 @@ def test_each_of_two_faces_in_a_tile_is_measured(real_worker: RealWorkers, tmp_p
         placed = [sorted(side[frame == i].tolist()) for i in range(PAIR_FRAMES)]
         print(task, most, "sides", placed, "counts", columns["n_faces"].tolist())
         assert [int(columns["n_faces"][frame == i][0]) for i in range(PAIR_FRAMES)] == [len(d) for d in drawn]
+        [note] = result["notes"]
+        assert note["backend"] == backend.name and note["counts"]["covered_ns"] == PAIR_FRAMES * NS_PER_S // FPS
         if most is None:
-            assert placed == drawn and "notes" not in result
+            assert placed == drawn and "frames_over_num_faces" not in note["counts"]
         else:
             assert [len(p) for p in placed] == [1] * PAIR_FRAMES
-            counts = {"frames_over_num_faces": PAIR_FRAMES - 2 * ALONE}
-            assert result["notes"] == [{"backend": backend.name, "counts": counts}]
+            assert note["counts"]["frames_over_num_faces"] == PAIR_FRAMES - 2 * ALONE
 
 
 @pytest.mark.env
