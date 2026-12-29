@@ -86,6 +86,7 @@ class Spans:
 
     Spans of one recording are on one clock, whether found on it or on a track derived from it. Spans of two recordings,
     or of a clip and the recording it was cut from, are refused; `signal.place` moves a clip's spans to its recording.
+    Two clips of the same samples whose start is not known count as one clip, and their spans are combined.
     """
 
     inputs = {"spans": list[Intervals]}

@@ -62,7 +62,8 @@ The engine is not to interpret the data or repeat what pydra does.
 ## Status
 
 2.x has no release yet. To try it on your own recordings, install a test build:
-[how to get and install one](docs_site/install.md#a-test-build).
+[how to get and install one](docs_site/install.md#a-test-build). It runs on Linux and macOS; Windows is not tested for
+the first release: use WSL 2 there.
 
 - Phase 1 delivered `senselab-worker`, the subprocess worker runtime (standard library and numpy), and
   `senselab-core`, the kernel (values, identity, formats) and the runtime (result store, data fetch, locks,
