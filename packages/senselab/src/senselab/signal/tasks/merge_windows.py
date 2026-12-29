@@ -77,7 +77,7 @@ class MergeWindows:
     number of windows that hold a piece of the span, divided by the number of windows with a result that cover its
     middle, or by the first number if that is larger. It says how far the windows agree, and is no confidence of a
     model: it is 1 where one window alone covers the span, so it means little where windows do not overlap. A long span
-    can score 1 although windows over it found nothing, so compare the scores of spans of about the length of a window.
+    can score 1 although windows over it found nothing, so compare the scores of spans no longer than a window.
     `max` and `mean` join the `score` of the pieces in its unit, each piece counted once, however long it is; a span
     with a piece without score (NaN) has none, and pieces without the column are refused.
     """

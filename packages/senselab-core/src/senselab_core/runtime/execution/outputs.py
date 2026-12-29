@@ -82,11 +82,17 @@ class InputClocks:
         return self.unbound | own
 
     def as_read(self) -> tuple[tuple[str, ...], ClockFrame]:
-        """Return the clocks the worker sees this value on (a recording on its identity) and their live anchors."""
+        """Return the clocks the worker sees this value on (a recording on its identity) and their live anchors.
+
+        A recording on a clock no anchor binds, such as the envelope of a clip of unknown start, is bound to that clock
+        without a start, unless its givers left the clock unbound.
+        """
         recording, names = self.clocks.recording, self.clocks.names
         if recording is None:
             return names, self.frame.restricted(names)
         live = self.frame.anchors.get(names[0])
+        if live is None and recording != names[0] not in self.unbound:
+            live = TimeAnchor(clock_id=names[0], absolute_start_ns=None)
         return (recording,), ClockFrame() if live is None else ClockFrame.of({recording: live})
 
 

@@ -99,7 +99,7 @@ ABOUT: dict[str, About] = {
             "Spans or instants of one label closer than `gap_s` are merged, so two nearby events may become one.",
             "`agreement` says how far the windows agree, and is no confidence of a model. It is 1 where one window "
             "alone covers an event, so it means little where windows do not overlap. A long event can score 1 "
-            "although windows over it found nothing, so compare the scores of events of about the length of a window.",
+            "although windows over it found nothing, so compare the scores of events no longer than a window.",
             "Without `score`, scores of the pieces are left out.",
             "A window without a result adds nothing to `merged`; read `absent` to tell it from a window where nothing "
             "was found.",
