@@ -2,7 +2,7 @@
 
 import gc
 import importlib
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from types import SimpleNamespace
 from typing import Any
 
@@ -18,6 +18,7 @@ from senselab.audio.tasks.speech_to_text.token_confidence import (
     drop_encoder_attentions,
     loses_the_end,
     merge_confidence_blocks,
+    spelled_confidences,
 )
 from senselab.audio.tasks.speech_to_text.whisper_frontend import MIN_INPUT_NS, cut_off_message
 from senselab_core.kernel.declare import REGISTRY
@@ -223,13 +224,23 @@ def test_negative_and_inverted_timestamps_are_clamped() -> None:
         (["", " he", "llo", " there", ".", ""], ["hello", "there."], [(1, 2), (3, 4)]),
         (["<|0.00|>", " cross", "-", "talk", ",", " no"], ["cross", "-talk,", "no"], [(1,), (2, 3, 4), (5,)]),
         ([" caf", b"\xc3", b"\xa9", " no"], ["café", "no"], [(0, 1, 2), (3,)]),
+        (["", " he", b"\xc3", "", " no"], ["he\N{REPLACEMENT CHARACTER}", "no"], [None, (4,)]),
+        ([" he", b"\xc3", " no", ""], ["he", "\N{REPLACEMENT CHARACTER}", "no"], [(0,), None, None]),
         ([" a", " b", " c"], ["a", "b"], None),
         ([" a", " x"], ["a", "b"], None),
     ],
-    ids=["a-time-is-no-word", "a-hyphen", "a-letter-in-two-tokens", "more-tokens-than-words", "another-text"],
+    ids=[
+        "a-time-is-no-word",
+        "a-hyphen",
+        "a-letter-in-two-tokens",
+        "a-cut-letter",
+        "a-broken-letter",
+        "more-tokens-than-words",
+        "another-text",
+    ],
 )
 def test_a_word_has_the_joint_probability_of_the_tokens_that_spell_it(
-    pieces: list[str | bytes], words: list[str], each: list[tuple[int, ...]] | None
+    pieces: list[str | bytes], words: list[str], each: list[tuple[int, ...] | None] | None
 ) -> None:
     """A token that decodes to no text, such as a time, is of no word; tokens of another text give no confidence."""
     raw = [p if isinstance(p, bytes) else p.encode() for p in pieces]
@@ -244,9 +255,36 @@ def test_a_word_has_the_joint_probability_of_the_tokens_that_spell_it(
         lambda ids: b"".join(raw[k] for k in ids).decode(errors="replace"),
         time_step_ns=WHISPER_FRAME_NS,
     )
-    want = [None] * len(words) if each is None else [numpy.exp(sum(logprobs[k] for k in at)) for at in each]
-    assert [w.confidence for w in t.segments[0].children] == (want if each is None else pytest.approx(want))
+    want = [at and pytest.approx(numpy.exp(sum(logprobs[k] for k in at))) for at in each or [None] * len(words)]
+    assert [w.confidence for w in t.segments[0].children] == want
     assert t.segments[0].confidence == pytest.approx(numpy.exp(-0.75))
+
+
+@pytest.mark.logic
+def test_a_letter_cut_off_is_decoded_no_more_after_the_next_time() -> None:
+    """The work grows with the tokens, not with their square."""
+    raw = [b"\xc3", b"", *[b" a"] * 500]
+    asked: list[int] = []
+
+    def decode(ids: Sequence[int]) -> str:
+        asked.append(len(ids))
+        return b"".join(raw[k] for k in ids).decode(errors="replace")
+
+    found = spelled_confidences(["a"] * 500, range(len(raw)), [0.0] * len(raw), decode)
+    assert found == [1.0] * 500 and max(asked) == 1
+
+
+@pytest.mark.logic
+def test_words_without_a_confidence_are_counted() -> None:
+    """The stub gives words and no scores: the note says of how many; without words there is none."""
+    item = {"id": "a", "inputs": {"audio": _long(5, 3)}}
+    state = hf.State(_Hearing(), 16000, WHISPER_FRAME_NS)
+    for level in ("word", "segment"):
+        [out] = hf.handle(state, [item], {**PARAMS, "timestamps": level})
+        words = [w for s in out["outputs"]["transcript"]["segments"] for w in s.get("children") or []]
+        counts = [n.get("counts", {}) for n in out.get("notes", [])]
+        noted = [c["words_without_confidence"] for c in counts if "words_without_confidence" in c]
+        assert noted == ([len(words)] if words else []) and bool(words) == (level == "word")
 
 
 @pytest.mark.logic

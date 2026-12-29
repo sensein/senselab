@@ -32,8 +32,9 @@ ABOUT: dict[str, About] = {
         outputs={
             "transcript": Output(
                 measures="What was said: the text, divided into segments and, by default, words, each with its start "
-                "and end time. `transformers` and `crisperwhisper` "
-                "add a confidence to each word, the probability that the model gave its text.",
+                "and end time. `transformers` and `crisperwhisper` add a confidence to the words, the probability "
+                "that the model gave the text. It is missing where a word cannot be matched to it; with "
+                "`transformers` the result counts those.",
                 units="Text; each segment and word has a span, `start_ns`/`end_ns`, integer nanoseconds from the "
                 "start of the recording.",
                 resolution="Word times on the model's timestamp grid (20 ms for Whisper models); the grid is "

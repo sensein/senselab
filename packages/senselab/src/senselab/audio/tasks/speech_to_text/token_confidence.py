@@ -1,8 +1,8 @@
 """Per-token ASR confidence: the log-probability of each decoded token, read off the decoder's own logits.
 
-`capture_token_confidence` wraps `pipe.model.generate` for one call and scores its raw logits;
-`word_confidences` turns the scored tokens into one probability per word. `torch` is imported only where logits
-are scored, so importing this module loads no framework.
+`capture_token_confidence` wraps `pipe.model.generate` for one call and scores its raw logits. The scored tokens give
+one probability per word: `word_confidences` divides them at the spaces of their text, `spelled_confidences` by the
+words they spell. `torch` is imported only where logits are scored, so importing this module loads no framework.
 """
 
 from __future__ import annotations
@@ -26,12 +26,15 @@ __all__ = [
     "merge_confidence_blocks",
     "token_confidence_from_logits",
     "special_token_ids",
+    "spelled_confidences",
     "word_confidences",
     "word_prefix",
 ]
 
 _CONTROL_TOKEN = re.compile(r"<\|.*\|>")
 """A control token's text: language, task and timestamp markers, which no word contains."""
+_INCOMPLETE = "\N{REPLACEMENT CHARACTER}"
+"""What a letter is decoded to while some of its tokens are missing."""
 _LOGIT_DIMS = 2
 _BLOCK_KEYS = ("avg_logprob", "tokens", "token_logprob")
 
@@ -155,8 +158,9 @@ def spelled_confidences(
 ) -> list[Optional[float]]:
     """Return the joint probability of the tokens that spell each of `words`; None for each when they spell others.
 
-    Spaces are not compared. Control tokens, `special_token_ids`, and tokens without text belong to no word. A letter
-    that takes several tokens is one with all of them, and a token across two words counts for both.
+    Spaces and incomplete letters are not compared. Control tokens, `special_token_ids`, and tokens without text, such
+    as times, belong to no word and end a letter. A letter that takes several tokens is one with all of them, and a
+    token across two words counts for both. A word with an incomplete letter, or beside one in its tokens, has None.
 
     Args:
         words: The words of one transcript, in order.
@@ -165,29 +169,38 @@ def spelled_confidences(
         decode: The text of token ids; a letter that is not complete is U+FFFD.
         special_token_ids: Ids that belong to no word.
     """
-    parts: list[tuple[str, float]] = []
+    parts: list[tuple[str, Optional[float]]] = []
     held: list[int] = []
-    total = 0.0
+    total, text = 0.0, ""
     for token, logprob in zip(tokens, token_logprob, strict=True):
-        if token in (special_token_ids or ()) or _CONTROL_TOKEN.fullmatch(decode([token]).strip()):
+        alone = decode([token])
+        if token in (special_token_ids or ()) or not alone or _CONTROL_TOKEN.fullmatch(alone.strip()):
+            parts.append((_letters(text), None))
+            held, total, text = [], 0.0, ""
             continue
         held.append(token)
         total += logprob
-        text = decode(held)
-        if "\N{REPLACEMENT CHARACTER}" in text:
-            continue
-        if letters := "".join(text.split()):
-            parts.append((letters, total))
-        held, total = [], 0.0
-    spelled = ["".join(word.split()) for word in words]
+        text = alone if len(held) == 1 else decode(held)
+        if not text.endswith(_INCOMPLETE):
+            parts.append((_letters(text), None if _INCOMPLETE in text else total))
+            held, total, text = [], 0.0, ""
+    parts.append((_letters(text), None))
+    spelled = [_letters(word) for word in words]
     if "".join(text for text, _ in parts) != "".join(spelled):
         return [None] * len(words)
     owner = [k for k, (text, _) in enumerate(parts) for _ in text]
     ends = list(itertools.accumulate(map(len, spelled)))
-    return [
-        min(1.0, math.exp(sum(parts[k][1] for k in sorted(set(owner[end - len(word) : end])))))
-        for word, end in zip(spelled, ends, strict=True)
-    ]
+    found: list[Optional[float]] = []
+    for word, letters, end in zip(words, spelled, ends, strict=True):
+        own = [parts[k][1] for k in sorted(set(owner[end - len(letters) : end]))]
+        known = [p for p in own if p is not None]
+        whole = own and len(known) == len(own) and _INCOMPLETE not in word
+        found.append(min(1.0, math.exp(sum(known))) if whole else None)
+    return found
+
+
+def _letters(text: str) -> str:
+    return "".join(text.split()).replace(_INCOMPLETE, "")
 
 
 def token_confidence_from_logits(

@@ -23,6 +23,7 @@ from senselab_core.kernel.variations import Variation
 from senselab_core.kernel.wire import wire_form
 from senselab_worker.fake import FakeFaults, injected, without_fault
 from senselab_worker.faults import ContentFault, FaultClass, InfrastructureFault, classify
+from senselab_worker.notes import validation
 from senselab_worker.precision import check_module
 from senselab_worker.units import NS_PER_S
 
@@ -55,6 +56,8 @@ from senselab.text.tasks.pii_spans.profile import SLICE_SOURCE
 
 WORKER_MODULE = "senselab.audio.tasks.speech_to_text.huggingface"
 EXPECTED_RATE = 16_000
+WITHOUT_CONFIDENCE = "words_without_confidence"
+"""The count of the words of an item that the captured tokens gave no confidence."""
 MOST_NEW_TOKENS = POSITIONS - 4  # invariant: the longest prompt of the pipeline: start, language, task, no timestamps
 _INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 
@@ -288,6 +291,8 @@ def _transcribe(
             language=given if found is None else found.language,
         )
         notes = [] if found is None else [found.note("transformers")]
+        without = _generates(state) * sum(w.confidence is None for s in read.segments for w in s.children)
+        notes += [validation("transformers", {WITHOUT_CONFIDENCE: without})] if without else []
         notes += doubt_notes("transformers", read, p.samples, state.sampling_rate)
         notes += [cut_off_note("transformers", lost[i])] if tuning.accept_cut_off else []
         results.append({"outputs": {"transcript": wire_form(read)}, **({"notes": notes} if notes else {})})
@@ -344,6 +349,11 @@ def _detected(
     return [heard(windows[end - count : end], least) for end, count in zip(ends, counts, strict=True)]
 
 
+def _generates(state: State) -> bool:
+    """Whether the model decodes by a `generate` whose tokens can be captured; a stub may not."""
+    return callable(getattr(state.pipe.model, "generate", None))
+
+
 def _cut_off(state: State, blocks: Blocks, cut: Sequence[Sequence[tuple[int, int]]]) -> list[list[tuple[int, int]]]:
     """Return the spans in ns of the pieces of each item that lost text at the token limit.
 
@@ -352,7 +362,7 @@ def _cut_off(state: State, blocks: Blocks, cut: Sequence[Sequence[tuple[int, int
     Raises:
         InfrastructureFault: the decodes recorded are not those of the pieces, so none can be called complete.
     """
-    if not callable(getattr(state.pipe.model, "generate", None)):
+    if not _generates(state):
         return [[] for _ in cut]
     if sum(map(len, cut)) != len(blocks.cut_off):
         raise InfrastructureFault(
