@@ -1,6 +1,6 @@
 """The plan runner: a placed plan compiled to a pydra workflow, its jobs run on a warm pool (`PydraRunner`).
 
-The plan is compiled to a pydra workflow (`compiler.compile_plan`). The runner drives pydra's `GraphRunner` from outside
+The plan is compiled to a pydra workflow (`compiler.compiled_plan`), whose `GraphRunner` the runner drives from outside
 (RFC 0002 §3.5) on one thread: each round's ready jobs are formed (`prepare`) and each becomes its pool job, the graph
 runner's job of the same checksum (`PoolSession.job`), carrying references to its inputs and no value; the driver looks
 each up in the session's store (`PortableStore.find`) when it knows the context the job would run in, serves a hit, and
@@ -47,7 +47,7 @@ from senselab_core.runtime.execution.absence import (
 )
 from senselab_core.runtime.execution.absent_origins import propagated
 from senselab_core.runtime.execution.compiler import (
-    compile_plan,
+    compiled_plan,
     graph_node,
     hoisted_paths,
     job_node,
@@ -518,13 +518,14 @@ class _Driver:
         """
         pool = self.session.pool
         self._release_holds()
-        pool.bind(self._report)
         with Submitter(
             worker="debug", store=self.store, telemetry=False, providers=list(self.session.providers)
         ) as submitter:
             graph = GraphRunner(
                 task, self.store, on_error="raise_at_end", lookup_before_dispatch=False, submitter=submitter
             )
+            report = self._report  # one object: the pool forgets only the very callable it was given
+            pool.bind(report)
             try:
                 self._loop(graph)
                 failed = {n: [e for e, r in refs.items() if r.failure is not None] for n, refs in self.results.items()}
@@ -535,7 +536,7 @@ class _Driver:
                     for handle in self.handles:
                         with contextlib.suppress(Exception):
                             pool.cancel(handle)
-                pool.unbind(self._report)
+                pool.unbind(report)
                 graph.close()
         if self.errors:
             raise self.errors[0]
@@ -1164,8 +1165,8 @@ class PydraRunner:
         keys = plan_keys(placed, driver.graph_inputs)
         for node, element in _record_elements(placed):
             driver.log("queued", node, element, key=keys.get((node, element)))
-        with driver.ruled_out:
-            driver.drive(compile_plan(placed, driver.graph_inputs))
+        with driver.ruled_out, compiled_plan(placed, driver.graph_inputs) as task:
+            driver.drive(task)
         return _outcome(placed, driver)
 
 
