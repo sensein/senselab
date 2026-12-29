@@ -102,7 +102,7 @@ def test_semitones_are_of_the_ratio_and_places_stay_in_hertz(run: Run) -> None:
 def test_a_movement_across_a_gap_counts(run: Run) -> None:
     """The pitch before and after unvoiced frames follow one another."""
     row = _only(run, [100.0, 101.0, NAN, NAN, 104.0, 104.0])
-    assert (row["rise"], row["largest_step"], row["measured"]) == (4.0, 3.0, pytest.approx(4 / 6))
+    assert (row["rise"], row["largest_step"], row["measured"]) == (4.0, 3.0, 4 / 6)
 
 
 @pytest.mark.logic
@@ -114,6 +114,7 @@ def test_an_octave_jump_is_movement_unless_a_step_limit_leaves_it_out(run: Run) 
     row = _only(run, values, scale="semitones", max_step=6.0)
     assert (row["rise"], row["fall"], row["largest_step"], row["jumps"]) == (0.0, 0.0, 12.0, 2.0)
     assert _only(run, [0.0, 6.0], max_step=6.0)["jumps"] == 0.0
+    assert numpy.isnan(_only(run, [NAN, NAN], max_step=6.0)["jumps"])
 
 
 @pytest.mark.logic

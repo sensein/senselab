@@ -208,7 +208,8 @@ ABOUT: dict[str, About] = {
             "readings": Output(
                 measures="What the movement rests on: `measured`, the share of the track's times in the span that have "
                 "a reading, and with `max_step` also `jumps`, the number of steps over it.",
-                units="`1` for both: a share from 0 to 1, NaN when the track has no time in the span, and a count.",
+                units="`1` for both: a share from 0 to 1, NaN when the track has no time in the span; and a count, "
+                "NaN in a span without a reading.",
                 resolution="One row per span, as `movement`.",
             ),
         },

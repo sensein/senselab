@@ -146,11 +146,11 @@ def _channel(track: Recording, name: str | None) -> tuple[numpy.ndarray, numpy.n
     return times, values, channel.units
 
 
-def _measured(times: numpy.ndarray, values: numpy.ndarray, params: TrackMovementParams) -> tuple[list[float], int]:
-    """Return the `movement` row of the readings among `values`, NaN when there is none, and their jumps."""
+def _measured(times: numpy.ndarray, values: numpy.ndarray, params: TrackMovementParams) -> tuple[list[float], float]:
+    """Return the `movement` row of the readings among `values` and their jumps, all NaN when there is none."""
     has = ~numpy.isnan(values)
     if not has.any():
-        return [numpy.nan] * 6, 0
+        return [numpy.nan] * 6, numpy.nan
     held = values[has]
     if params.smooth_s is not None:
         held = smoothed(times[has], held, series.seconds_ns(params.smooth_s))
@@ -191,7 +191,7 @@ def _work(inputs: Mapping[str, Any], params: TrackMovementParams) -> dict[str, A
         row, jumps = _measured(times[first:stop], inside, params)
         share = float((~numpy.isnan(inside)).mean()) if inside.size else numpy.nan
         moved.append(row)
-        rest.append([share] if params.max_step is None else [share, float(jumps)])
+        rest.append([share] if params.max_step is None else [share, jumps])
     unit = units if params.scale == "linear" else SEMITONES
     places = dict.fromkeys(("median", "lowest", "highest"), units)
     counts = {"measured": "1"} if params.max_step is None else {"measured": "1", "jumps": "1"}
