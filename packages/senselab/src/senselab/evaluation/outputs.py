@@ -10,6 +10,7 @@ from senselab_core.kernel.embedding_groups import EmbeddingGroups
 from senselab_core.kernel.results import EmbeddingRows, Events, Intervals, Metric, TextSpans, Transcript
 from senselab_core.kernel.signals import BlobStamp, IrregularGroup, PlainText, Recording, RegularGroup
 from senselab_core.kernel.word_agreement import WordAgreement
+from senselab_core.kernel.word_comparison import WordComparison
 from senselab_core.runtime.audio_io import READER
 
 from senselab.evaluation.scoring import kernel_value
@@ -24,6 +25,7 @@ ROWS: Mapping[type[Frozen], tuple[str, ...]] = {
     IrregularGroup: ("timestamps_ns",),
     TextSpans: ("start",),
     WordAgreement: ("agreement",),
+    WordComparison: ("status",),
 }
 """A field with a value for each row, of the types with rows that declare no clock field."""
 

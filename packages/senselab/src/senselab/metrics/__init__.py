@@ -14,6 +14,7 @@ __all__ = [
     "Der",
     "Eer",
     "EventDetection",
+    "ExpectedWords",
     "IntervalDetection",
     "ResampleError",
     "SpanF1",
@@ -22,6 +23,7 @@ __all__ = [
     "der",
     "eer",
     "event_detection",
+    "expected_words",
     "interval_detection",
     "resample_error",
     "span_f1",
@@ -35,6 +37,7 @@ if TYPE_CHECKING:
     Der = _namespace.Der
     Eer = _namespace.Eer
     EventDetection = _namespace.EventDetection
+    ExpectedWords = _namespace.ExpectedWords
     IntervalDetection = _namespace.IntervalDetection
     ResampleError = _namespace.ResampleError
     SpanF1 = _namespace.SpanF1
@@ -43,6 +46,7 @@ if TYPE_CHECKING:
     der = _namespace.der
     eer = _namespace.eer
     event_detection = _namespace.event_detection
+    expected_words = _namespace.expected_words
     interval_detection = _namespace.interval_detection
     resample_error = _namespace.resample_error
     span_f1 = _namespace.span_f1

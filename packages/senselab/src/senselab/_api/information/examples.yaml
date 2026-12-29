@@ -36,6 +36,18 @@ audio.word_consensus: |
   times = {word: span for word, who, span in zip(agreement.word, agreement.recognizer, agreement.span) if who == 1}
   for i in numpy.flatnonzero(agreement.agreement == 1):
       print(words[i].text, times[i], agreement.start_spread_s[i])
+metrics.expected_words: |
+  import senselab as sl
+
+  said = sl.audio.speech_to_text("reading.wav").outputs["transcript"]
+  words = sl.metrics.expected_words(said, "The train to the coast was late again.").outputs["words"]
+  for status, expected, heard, span in zip(words.status, words.expected, words.said, words.span):
+      print(status, expected, heard, span)
+
+  # Your rules, from the counts: the share of the text that was said, and the word error rate.
+  expected_count = len(words.status) - words.status.count("added")
+  share_said = words.status.count("as_expected") / expected_count
+  error_rate = (len(words.status) - words.status.count("as_expected")) / expected_count
 evaluation.compare: |
   import senselab as sl
 

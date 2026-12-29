@@ -30,6 +30,7 @@ from senselab_core.kernel.results import Embedding, EmbeddingRows, Intervals, Te
 from senselab_core.kernel.signals import ChannelInfo, IrregularGroup, PlainText, Recording, RegularGroup
 from senselab_core.kernel.time import Span
 from senselab_core.kernel.wire import from_wire_form, wire_form
+from senselab_core.kernel.word_comparison import WordComparison
 from senselab_core.runtime.audio_io import open_audio
 from senselab_core.testing.synth import tone, write_wav
 from senselab_core.testing.synth_video import synth_video
@@ -146,6 +147,7 @@ NO_GROUP = RegularGroup(channels=HR, sampling_rate=1.0, data=NO_SAMPLE)
 NO_WORD = consensus([Transcript(segments=())], WordConsensusParams())[1]
 NOTHING = [
     NO_WORD,
+    WordComparison(status=(), expected=(), said=(), span=()),
     Transcript(segments=()),
     PlainText(content=""),
     TextSpans(text=PlainText(content="a").identity, length=1, start=NO_ROW, end=NO_ROW, label=[]),
