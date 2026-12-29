@@ -6,7 +6,7 @@ from typing import Any
 
 import numpy
 import pytest
-import senselab._api.packaged  # noqa: F401 - declares the backends
+from senselab._api.packaged import CATALOGUE
 from senselab.languages import english_only, language_of
 from senselab_core.kernel.declare import REGISTRY, BackendSpec, UnsupportedParams
 from senselab_core.kernel.results import Transcript, TranscriptNode
@@ -80,7 +80,7 @@ def test_a_call_that_names_no_language_says_which_was_used(backend: BackendSpec)
     ("task", "channels"),
     [
         (lambda code: sl.audio.TurnTaking(language=code), 2),
-        (lambda code: sl.audio.SpeechToText("drivendata/pasketti-word", language=code), 1),
+        (lambda code: sl.audio.SpeechToText(str(CATALOGUE.entry("drivendata/pasketti-word").ref), language=code), 1),
     ],
     ids=["turn-taking", "pasketti-word"],
 )
