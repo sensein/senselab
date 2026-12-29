@@ -32,7 +32,7 @@ from typing import Any
 
 SEED = 0
 CUT = 0.5
-"""The probability from which `text.decide` counts as having noticed something."""
+"""The probability from which `text.decide` counts as having noticed something, unless `--cut` gives another."""
 REPEATS = 4
 """The pairs of each kind of identifier, number of placeholders, and position."""
 PLACEHOLDERS, POSITIONS = {"none": 0, "one": 1, "several": 3}, {"first": 0, "middle": 1, "last": 3}
@@ -289,10 +289,28 @@ def _load(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
+def _mapped(task: Any, port: str, read: Mapping[str, str]) -> dict[str, dict[str, Any] | None]:  # noqa: ANN401 - a task
+    """Return the outputs of `task` for each text of `read` by its id, None where it failed."""
+    from senselab_core.kernel.signals import PlainText  # noqa: PLC0415 - as below
+    from senselab_core.kernel.wire import from_wire_form  # noqa: PLC0415 - as below
+
+    import senselab as sl  # noqa: PLC0415 - as below
+
+    texts = {key: PlainText(content=text) for key, text in read.items()}
+    inputs = [{"id": key, "inputs": {port: [text] if port == "texts" else text}} for key, text in texts.items()]
+    found: dict[str, dict[str, Any] | None] = {}
+    for record, held in task.map(sl.Dataset.from_records(inputs)):
+        outputs = getattr(held, "outputs", None)
+        if outputs is None:
+            print(record.id, str(held)[:300], flush=True)
+        found[record.id] = outputs and {
+            k: from_wire_form(v) if isinstance(v, Mapping) else v for k, v in outputs.items()
+        }
+    return found
+
+
 def decide(model: str, out: Path) -> None:
     """Save the probability that `text.decide` on `model` gives for each text and way of asking."""
-    from senselab_core.kernel.signals import PlainText  # noqa: PLC0415 - as above
-
     import senselab as sl  # noqa: PLC0415 - the env of a language model has no senselab
 
     held, rows = _load(out / "texts.jsonl"), []
@@ -300,32 +318,28 @@ def decide(model: str, out: Path) -> None:
     with sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept=frozenset({name.split("@")[0]})))):
         for way, (questions, replaced) in DECIDE.items():
             asked = [{"name": k, "type": "noul", "criteria": None, "instructions": q} for k, q in questions.items()]
-            for row in held:
-                text = PlainText(content=neutral(row["text"]) if replaced else row["text"])
-                said = sl.text.decide([text], questions=asked, model=name).outputs["probabilities"]
-                true = [float(p) for o, p in zip(said.option, said.probability, strict=True) if o == "true"]
-                rows.append({"id": row["id"], "way": f"{model}: {way}", "score": max(true)})
+            read = {r["id"]: neutral(r["text"]) if replaced else r["text"] for r in held}
+            for key, given in _mapped(sl.text.Decide(questions=asked, model=name), "texts", read).items():
+                if given is not None:
+                    said = given["probabilities"]
+                    true = [float(p) for o, p in zip(said.option, said.probability, strict=True) if o == "true"]
+                rows.append({"id": key, "way": f"{model}: {way}", "score": None if given is None else max(true)})
             print(model, way, flush=True)
     _save(out, f"decide-{model}", rows)
 
 
 def spans(model: str, out: Path) -> None:
     """Save what `text.pii_spans` on `model` marks in each text."""
-    from senselab_core.kernel.signals import PlainText  # noqa: PLC0415 - as above
-
     import senselab as sl  # noqa: PLC0415 - as above
 
     rows, name = [], SPANS[model]
     accept = frozenset({name.split("@")[0]} if name else ())
     with sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept=accept))):
-        for row in _load(out / "texts.jsonl"):
-            try:
-                made = sl.text.pii_spans(PlainText(content=row["text"]), model=name).outputs["spans"]
-                quotes = [row["text"][a:b] for a, b in zip(made.start, made.end, strict=True)]
-            except Exception as error:  # noqa: BLE001 - a failed text is a result of the comparison
-                print(row["id"], f"{type(error).__name__}: {error}"[:300], flush=True)
-                quotes = None
-            rows.append({"id": row["id"], "way": f"text.pii_spans, {model}", "quotes": quotes})
+        read = {row["id"]: row["text"] for row in _load(out / "texts.jsonl")}
+        for key, given in _mapped(sl.text.PiiSpans(model=name), "text", read).items():
+            made = None if given is None else given["spans"]
+            quotes = made and [read[key][a:b] for a, b in zip(made.start, made.end, strict=True)]
+            rows.append({"id": key, "way": f"text.pii_spans, {model}", "quotes": quotes})
     _save(out, f"spans-{model}", rows)
 
 
@@ -371,7 +385,7 @@ def ask(name: str, out: Path) -> None:
     _save(out, f"ask-{name}", rows)
 
 
-def report(out: Path) -> None:
+def report(out: Path, cut: float) -> None:
     """Print, for each way, the shares found and wrongly flagged with their intervals, and both by condition."""
     from senselab.evaluation import Table, classification_report, compare  # noqa: PLC0415 - as above
 
@@ -383,7 +397,7 @@ def report(out: Path) -> None:
         for answer in _load(path):
             row, score = held[answer["id"]], answer.get("score")
             quotes = answer.get("quotes")
-            said = score >= CUT if score is not None else None if quotes is None else noticed(row, quotes)
+            said = score >= cut if score is not None else None if quotes is None else noticed(row, quotes)
             ways.setdefault(answer["way"], {})[row["id"]] = {**row, "said": said, "score": score}
     records = sl.Dataset.from_records(
         [{"id": p, "sidecar": {}} for p in dict.fromkeys(r["pair"] for r in held.values())]
@@ -433,13 +447,14 @@ def main() -> None:
     parser.add_argument("command", choices=("texts", "decide", "spans", "ask", "report"))
     parser.add_argument("model", nargs="?")
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--cut", type=float, default=CUT, help="the probability from which `report` counts a text")
     parser.add_argument("--plain", action="store_true", help="write the texts without capitals and punctuation")
     given = parser.parse_args()
     if given.command == "texts":
         given.out.mkdir(parents=True, exist_ok=True)
         _save(given.out, "texts", [plain(row) if given.plain else row for row in texts()])
     elif given.command == "report":
-        report(given.out)
+        report(given.out, given.cut)
     else:
         {"decide": decide, "spans": spans, "ask": ask}[given.command](given.model, given.out)
 
