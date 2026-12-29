@@ -7,8 +7,9 @@ windows without a result, each labeled with the cause (`content:too-long`), on t
 each clip beside the recording's audio, then `signal.merge_windows` of the clips' segments and, apart, of their points.
 The run's execution profile places `signal.windows` and `signal.crop` on the `pyav` stack, which cuts a video. The run
 config's `pipelines.localize_events` mapping gives `instruction` and `labels` (required) and may give `point_labels`,
-`fps`, `length_s`, `hop_s`, `gap_s` and `min_duration_s`; the windows and the gap default to
-`video/data/localize_events.yaml`'s.
+`fps`, `length_s`, `hop_s`, `gap_s`, `min_duration_s` and `score`; the windows and the gap default to
+`video/data/localize_events.yaml`'s. With `score: agreement` the segments have a value column `score`, and the points a
+`value`: how far the windows agree, as `signal.merge_windows` says. Without it they have none.
 
 With the default model about one event in three is found within a second of its start; many are missed and some answers
 are made up. A window whose answer could not be read counts as one without events: a run warns with their number, and
@@ -17,9 +18,9 @@ reduce a larger video first (`video.standardize` with `resolution=640`).
 """
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Final, Literal
 
-from senselab_core.kernel.pipeline import NodeRef, Pipeline, Port
+from senselab_core.kernel.pipeline import NodeRef, Pipeline, PipelineError, Port
 from senselab_core.runtime.layers import LoadedProfile
 
 import senselab as sl
@@ -31,9 +32,11 @@ __all__ = ["UnreadWindow", "build", "settings", "unread_windows"]
 
 NAME = "localize_events"
 REQUIRED = ("instruction", "labels")
-OPTIONAL = ("point_labels", "fps", "length_s", "hop_s", "gap_s", "min_duration_s")
+OPTIONAL = ("point_labels", "fps", "length_s", "hop_s", "gap_s", "min_duration_s", "score")
 SETTINGS = (*REQUIRED, *OPTIONAL)
 """The keys of `pipelines.localize_events` that `build` reads."""
+AGREEMENT: Final = "agreement"
+"""The one `score` of `signal.merge_windows` that events without scores can have."""
 EXAMPLE = {
     "pipelines": {
         NAME: {
@@ -64,15 +67,23 @@ def settings(config: LoadedProfile | None) -> dict[str, Any]:
 
 
 def joined(pipeline: Pipeline, found: NodeRef, clips: NodeRef, given: Mapping[str, Any]) -> tuple[Port, Port, Port]:
-    """Join the segments and the points `found` in `clips` as `given` says; return both, and the clips without any."""
+    """Join the segments and the points `found` in `clips` as `given` says; return both, and the clips without any.
+
+    Raises:
+        PipelineError: `score` of `given` joins scores of the pieces, as the model gives none.
+    """
+    asked = given.get("score")
+    if asked not in (None, AGREEMENT):
+        raise PipelineError(f"score={asked!r}: the model gives its events no scores to join; give {AGREEMENT!r}")
+    score: Literal["agreement"] | None = None if asked is None else AGREEMENT
     merged = pipeline.add(
-        sl.signal.MergeWindows(gap_s=given["gap_s"], min_duration_s=given["min_duration_s"]),
+        sl.signal.MergeWindows(gap_s=given["gap_s"], min_duration_s=given["min_duration_s"], score=score),
         id="segments",
         elements=pipeline.gather(found.out.segments),
         windows=clips.out.extents,
     )
     points = pipeline.add(
-        sl.signal.MergeWindows(gap_s=given["gap_s"]),
+        sl.signal.MergeWindows(gap_s=given["gap_s"], score=score),
         id="points",
         elements=pipeline.gather(found.out.points),
         windows=clips.out.extents,

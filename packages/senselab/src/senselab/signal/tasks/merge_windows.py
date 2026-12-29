@@ -43,9 +43,10 @@ class MergeWindowsParams(TaskParams):
     )
     score: Scoring | None = Field(
         default=None,
-        description="The score of a merged span. `agreement`: the share of the windows over its middle that found it. "
-        "`max` or `mean`: the largest or the mean of the `score` of its pieces. None: no score, and those of the "
-        "pieces are left out.",
+        description="The score of a merged span. `agreement`: the number of windows that hold a piece of it, divided "
+        "by the number of windows with a result that cover its middle, at most 1. `max` or `mean`: the largest or the "
+        "mean of the `score` of its pieces, however long each is. None: no score, and those of the pieces are left "
+        "out.",
         examples=["agreement"],
     )
 
@@ -75,9 +76,10 @@ class MergeWindows:
     `merged` has no value columns, unless `score` asks for one, `score` (of events, their `value`). `agreement` is the
     number of windows that hold a piece of the span, divided by the number of windows with a result that cover its
     middle, or by the first number if that is larger. It says how far the windows agree, and is no confidence of a
-    model: it is 1 where one window alone covers the span, so it means little where windows do not overlap. `max` and
-    `mean` join the `score` of the pieces, each piece counted once, in its unit; a span with a piece without score (NaN)
-    has none, and pieces without the column are refused.
+    model: it is 1 where one window alone covers the span, so it means little where windows do not overlap. A long span
+    can score 1 although windows over it found nothing, so compare the scores of spans of about the length of a window.
+    `max` and `mean` join the `score` of the pieces in its unit, each piece counted once, however long it is; a span
+    with a piece without score (NaN) has none, and pieces without the column are refused.
     """
 
     inputs = {"elements": list[Timed], "windows": Intervals}
@@ -115,7 +117,7 @@ def _chained(
 def _agreement(
     start: numpy.ndarray, end: numpy.ndarray, chain: numpy.ndarray, window: numpy.ndarray, windows: numpy.ndarray
 ) -> numpy.ndarray:
-    """Return the share of the windows over the middle of each chain `[start, end]` that hold a piece of it.
+    """Return the number of windows that hold a piece of each chain, over that of those over its middle, at most 1.
 
     `chain` and `window` are the chain and the window of each piece, and `windows` the first and the last instant of
     each window that has a result, both of which it covers.

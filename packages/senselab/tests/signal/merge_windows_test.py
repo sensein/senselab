@@ -228,7 +228,7 @@ def test_agreement_is_1x_score_on_1x_test_inputs(run: Run) -> None:
 
 
 @pytest.mark.logic
-def test_agreement_is_the_share_of_the_windows_at_the_middle_that_found_the_event(run: Run) -> None:
+def test_agreement_is_the_windows_that_found_the_event_over_those_at_its_middle(run: Run) -> None:
     """A window counts once however many pieces it gave, from its first to its last instant."""
     windows = _windows([(0, 30), (10, 40), (20, 50)])
     first = _segments("w0", [("a", 21, 22), ("a", 23, 24), ("b", 5, 6), ("c", 29, 31), ("d", 9, 11)])
@@ -253,6 +253,14 @@ def test_agreement_is_at_most_1_where_the_pieces_lie_beside_the_middle(run: Run)
         score="agreement",
     )
     assert _shares(found) == [("a", 9, 11, 1.0)]
+
+
+@pytest.mark.logic
+def test_a_long_event_can_score_1_although_windows_over_it_found_nothing(run: Run) -> None:
+    """The windows that found it are counted along the whole event, those that cover it at its middle, as in 1.x."""
+    windows = _windows([(0, 30), (15, 45), (30, 60), (45, 75), (60, 90)])
+    elements = [_segments(f"w{i}", [("a", 0, 30)] if i % 2 == 0 else []) for i in range(5)]
+    assert _shares(_merged(run, elements, windows, score="agreement")) == [("a", 0, 90, 1.0)]
 
 
 @pytest.mark.logic

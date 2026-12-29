@@ -10,7 +10,8 @@ a port for it; the model does not get it.
 
 The run config's `pipelines.sweep_events` must hold `instruction` and `labels`, and may give `point_labels`,
 `length_s`, `hop_s`, `fps`, `gap_s` and `min_duration_s`, which default to
-`video/data/localize_events_glimmer.yaml`'s, and `backend_params`, such as `{glimmer: {request: {seed: 1}}}`. The
+`video/data/localize_events_glimmer.yaml`'s, `score`, as `localize_events` takes it (it says little unless
+`hop_s` is below `length_s`), and `backend_params`, such as `{glimmer: {request: {seed: 1}}}`. The
 run's execution profile places `signal.windows` and `signal.crop` on the `pyav` stack, which cuts a video.
 """
 

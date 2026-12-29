@@ -2,12 +2,13 @@
 
 from collections.abc import Mapping
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import canned_events_fixture
 import canned_unread_fixture
 import pytest
-from senselab.pipelines import localize_events
+from senselab.pipelines import localize_events, sweep_events
 from senselab.signal.tasks import channels as channels_worker
 from senselab.signal.tasks import resample as resample_worker
 from senselab.video.tasks.localize_events import vllm as localize_worker
@@ -134,6 +135,39 @@ def test_the_settings_are_the_run_configs_over_the_packaged_window_and_gap() -> 
     given = _nodes(_config(length_s=10.0, hop_s=5.0, gap_s=0.5, fps="5/2", point_labels=["red square"]))
     assert (given["windows"].params["length_s"], given["segments"].params["gap_s"]) == (10.0, 0.5)
     assert given["localize_events"].params["fps"] == "5/2"
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("pipeline", [localize_events, sweep_events])
+def test_the_score_of_the_joined_events_is_off_and_goes_to_both_merges(pipeline: ModuleType) -> None:
+    """`score` changes the two merges alone; the model gives no scores that `max` or `mean` could join."""
+
+    def nodes(**settings: Any) -> dict[str, Any]:  # noqa: ANN401
+        given = {"pipelines": {pipeline.NAME: {**GIVEN, **settings}}}
+        built = pipeline.build(load_profile("run", "default", overrides=given))
+        return {n.id: n.model_dump(mode="json") for n in built.graph().nodes}
+
+    off, on = nodes(), nodes(score="agreement")
+    assert {name for name in off if off[name] != on[name]} == {"segments", "points"}
+    for name in ("segments", "points"):
+        assert (off[name]["params"]["score"], on[name]["params"].pop("score")) == (None, "agreement")
+        off[name]["params"].pop("score")
+        assert off[name] == on[name]
+    for score in ("max", "mean", "min"):
+        with pytest.raises(PipelineError, match=f"score='{score}'.*'agreement'"):
+            nodes(score=score)
+
+
+@pytest.mark.logic
+def test_the_events_of_overlapping_windows_have_their_agreement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Asked for, the segments have a column `score`; the stub finds its event at the start of every window."""
+    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
+    built = localize_events.build(_config(length_s=1.0, hop_s=0.5, gap_s=0.0, fps="5", score="agreement"))
+    segments = run_silent(built, ("segments",), tmp_path, canned_events_fixture.__name__, CANNED)["segments"]
+    assert isinstance(segments, Intervals) and segments.values is not None
+    assert segments.value_names == ("score",) and set(segments.values[:, 0].tolist()) == {1.0}
 
 
 @pytest.mark.logic
