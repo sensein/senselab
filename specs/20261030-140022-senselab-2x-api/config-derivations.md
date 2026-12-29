@@ -2837,7 +2837,7 @@ camera that only shakes, 39 against 29 in 80 clips at 12 a second and 79 against
 
 ### usual_rate_hz
 
-6. Swaps in 1,000 boxes of the third set: 0.5 at 30 a second, 1.2 at 12, 1.9 at 6, 5.3 at 4, 7.8 at 2, and 8.2 at 1. The step
+6. Swaps in 1,000 boxes of the third set: 0.4 at 30 a second, 1.3 at 12, 2.2 at 6, 6.4 at 4, 9.5 at 2, and 9.5 at 1. The step
 is between 6 and 4.
 
 ## packages/senselab/src/senselab/video/data/face_boxes_mediapipe.yaml
@@ -2869,16 +2869,16 @@ labels of pose. The short-range model, which is inside the Face Landmarker, was 
 of full size: 0, 0, 11, 72, and 88, with 541 wrong boxes. On the repository's own pictures with 1, 3, and 7 faces the
 short-range model found none, the full-range one in parts 1, 3, and 5, and YuNet 1, 3, and 5.
 
-Followed by `video.track` (`margin` 0.5) at every frame of the 25 validation videos of DanceTrack (20 a second, CC BY
+Followed by `video.track` (as packaged, `margin` 0.1) at every frame of the 25 validation videos of DanceTrack (20 a second, CC BY
 4.0 labels of bodies, no labels of faces), a face counts for the one body it lies in:
 
 | Detector | boxes on people | swaps | breaks | IDF1 |
 |---|---|---|---|---|
-| full-range, 2 x 2 parts, 0.5 | 40,488 | 403 | 9,039 | 12.0 |
-| YuNet, 0.8 | 50,127 | 175 | 3,978 | 23.5 |
-| YuNet, 0.6 | 91,633 | 367 | 8,486 | 19.6 |
+| full-range, 2 x 2 parts, 0.5 | 40,488 | 461 | 8,471 | 12.5 |
+| YuNet, 0.8 | 50,127 | 193 | 3,874 | 23.8 |
+| YuNet, 0.6 | 91,633 | 428 | 8,059 | 20.6 |
 
-The faces are small and often turned away. No set with labeled faces of children in videos was tried.
+The faces are small and often turned away. With `margin` 0.5 the order was the same: IDF1 12.0, 23.5, and 19.6. No set with labeled faces of children in videos was tried.
 
 ### max_fps
 

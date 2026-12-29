@@ -688,8 +688,8 @@ ABOUT: dict[str, About] = {
             "picture, from 64 pixels high, `mediapipe` found 36 %, `yunet` 63 % at 0.6 and 52 % at 0.8.",
             "For small, distant, or turned-away faces take YuNet: give its line of the table of models as `model=`. "
             "In 25 videos of dancers, whose faces are small and often turned away, `mediapipe` gave the least usable "
-            "tracks in `video.track`: 9,039 new tracks in 40,488 boxes, where `yunet` gave 3,978 in 50,127 at 0.8, "
-            "and 8,486 in 91,633 at 0.6.",
+            "tracks in `video.track`: 8,471 new tracks in 40,488 boxes, where `yunet` gave 3,874 in 50,127 at 0.8, "
+            "and 8,059 in 91,633 at 0.6.",
             "A low `score_threshold` keeps more true faces and more wrong boxes. `signal.select_rows` drops rows by "
             "`face_score` later; a face that was not found cannot be brought back.",
             "In both backends two boxes that share more than 0.3 of the area they cover together (`face_overlap`) are"
