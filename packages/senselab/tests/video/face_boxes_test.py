@@ -63,6 +63,8 @@ def test_every_face_is_a_row_with_its_box_in_the_video() -> None:
     expected = [[2, 0.5, 9, 6, 3, 4], [2, 0.75, 8, 5, 6, 7], nothing, [1, 0.75, 0, 1, 6, 7]]
     numpy.testing.assert_allclose(held, expected)
     assert faces.label.tolist() == ["T0", "T0", "T0", "T1"]
+    [note] = result["notes"]
+    assert note["counts"] == {"held_frames": 0, "late_frames": 0, "passed_over": 0, "covered_ns": 3 * STEP}
     assert (faces.start_ns // STEP).tolist() == [0, 0, 1, 2]
 
 

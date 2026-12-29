@@ -6,7 +6,7 @@ from pydantic import Field
 from senselab_core.kernel.declare import MODEL_RATE, Env, backend
 from senselab_core.kernel.variations import Variation
 
-from senselab.multimodal.backend import FRAMES, VLLM_ENGINE, WINDOWING, worker_sources
+from senselab.multimodal.backend import FRAME_NOTES, FRAMES, VLLM_ENGINE, WINDOWING, worker_sources
 from senselab.multimodal.vllm_settings import LAUNCH_VARIABLES, EngineParams, EngineSettings, engine_settings
 from senselab.video.tasks.localize_events.vllm import EMPTY_OUTPUTS_ALLOWED, MIN_FRAME_PX, QWEN3_OMNI, WORKER_MODULE
 
@@ -44,7 +44,7 @@ class VllmParams(EngineParams):
     launch_variables=LAUNCH_VARIABLES,
     worker=WORKER_MODULE,
     worker_sources=worker_sources(
-        WORKER_MODULE, FRAMES, VLLM_ENGINE, WINDOWING, "senselab.video.tasks.localize_events.reply"
+        WORKER_MODULE, FRAMES, FRAME_NOTES, VLLM_ENGINE, WINDOWING, "senselab.video.tasks.localize_events.reply"
     ),
     data_sources=(SETTINGS_SOURCE,),
 )

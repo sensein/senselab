@@ -145,6 +145,16 @@ def test_an_uneven_video_is_measured_at_the_frames_own_times_and_a_gap_adds_no_r
     video = {"anchor": {"clock_id": "v"}}
     [result] = worker.handle(Uneven(), [{"id": "a", "inputs": {"video": video}}], _params(fps="5"))
     assert result["outputs"]["measures"]["start_ns"].tolist() == [times[i] for i in (0, 2, 3, 4, 6)]
+    [note] = result["notes"]
+    assert note["counts"] == {"held_frames": 7, "late_frames": 0, "passed_over": 0, "covered_ns": 2_490_000_000}
+    assert note["spans_ns"]["held_frames"] == [[600_000_000, 2_000_000_000]]
+
+
+@pytest.mark.logic
+def test_without_a_rate_every_frame_is_measured_and_the_time_covered_is_recorded() -> None:
+    """No instant is asked for, so none is without a frame."""
+    [note] = _run(12)["notes"]
+    assert note["counts"] == {"held_frames": 0, "late_frames": 0, "passed_over": 0, "covered_ns": 12 * STEP}
 
 
 @pytest.mark.logic
