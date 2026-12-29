@@ -8,6 +8,7 @@ of COCO. It prints a table for all people and one for each part of them, and wit
 """
 
 import argparse
+import json
 from pathlib import Path
 
 import numpy
@@ -49,7 +50,9 @@ def main() -> None:
     parser.add_argument("--labels", type=Path, required=True)
     parser.add_argument("--shaken", action="store_true")
     parser.add_argument("--clips", action="store_true", help="the pictures are frames of clips")
+    parser.add_argument("--save", type=Path, help="where to write the comparisons, as JSON")
     args = parser.parse_args()
+    saved = {}
     everyone, labeled = people_of(args.labels, None)
     tools = {}
     for name, path in (one.split("=", 1) for one in args.poses):
@@ -74,7 +77,11 @@ def main() -> None:
         given = {name: {key: poses[key] for key in ids if key in poses} for name, poses in tools.items()}
         dataset = sl.Dataset.from_records([records[key] for key in ids])
         print(f"== {part}: {len(ids)} people")
-        print(compare(given, dataset, oks, {key: truth[key] for key in ids}, group="source"))
+        compared = compare(given, dataset, oks, {key: truth[key] for key in ids}, group="source")
+        print(compared)
+        saved[part] = compared.to_dict()
+    if args.save:
+        args.save.write_text(json.dumps(saved, indent=1) + "\n")
 
 
 if __name__ == "__main__":
