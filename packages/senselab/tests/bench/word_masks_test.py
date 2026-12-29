@@ -169,6 +169,20 @@ def test_the_words_are_placed_in_the_segments_of_the_reference_and_saved_for_the
 
 
 @pytest.mark.usefixtures("one_meeting")
+def test_the_segments_are_saved_for_a_script_that_reads_no_senselab_type(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One file a case: the samples, each segment's start and end, and each word with its segment and its times."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(bench, "fetch", lambda manifest, **asked: {})
+    bench.main(["segments"])
+    with numpy.load("word_masks-M.npz") as saved:
+        assert saved["samples"].shape == (160_000,) and saved["spans"].tolist() == [[0.8, 3.2], [5.8, 7.2]]
+        assert (saved["texts"].tolist(), saved["segment"].tolist()) == (["a", "b", "c"], [0, 0, 1])
+        assert saved["times"].tolist() == [[1.0, 2.0], [2.0, 3.0], [6.0, 7.0]]
+
+
+@pytest.mark.usefixtures("one_meeting")
 def test_a_transcript_with_other_words_is_refused() -> None:
     """The words are compared one by one, so a transcript with another is no answer; a lost hyphen is no other word."""
     assert "| m | table, turns | 3 |" in bench.report([_placed("a-", "b", "c")], {}, 0.3, 1)

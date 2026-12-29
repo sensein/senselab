@@ -46,6 +46,7 @@ from typing import Any, Literal, cast
 import numpy
 import soundfile
 from senselab.audio.tasks.redact import mask
+from senselab.signal.tasks import series
 from senselab_core.kernel.results import Intervals, TextSpans, Transcript, TranscriptNode
 from senselab_core.kernel.signals import Audio, PlainText
 from senselab_core.kernel.time import Span
@@ -72,7 +73,12 @@ LEAST_S = 0.05
 STEP_NS = NS // 100
 """The step of the times in the reference."""
 HEARD_S = 0.005
-NETWORK: Mapping[str, Literal["online", "offline"]] = {"fetch": "online", "place": "offline", "report": "offline"}
+NETWORK: Mapping[str, Literal["online", "offline"]] = {
+    "fetch": "online",
+    "place": "offline",
+    "report": "offline",
+    "segments": "offline",
+}
 MASK_RATE = 1000.0
 """The sampling rate of the silence the masks are placed in; `audio.redact` places them alike at any rate."""
 
@@ -295,6 +301,18 @@ def report(saved: Sequence[Mapping[str, Any]], files: Mapping[str, Path], pad_s:
     return f"{first}\n\nMasks of one word, `pad_s` {pad_s:g}:\n\n{second}"
 
 
+def _save_segments(out: Path, audio: Audio, segments: Segments, *, apart: bool) -> None:
+    """Save the mono samples, the start and end of each segment and each word with its segment, in seconds."""
+    numpy.savez(
+        out,
+        samples=series.samples_of(audio)[0],
+        spans=numpy.array(spans(segments, audio.frames / audio.sampling_rate, apart=apart)),
+        segment=numpy.repeat(numpy.arange(len(segments)), [len(s) for s in segments]),
+        texts=numpy.array([w.text for s in segments for w in s]),
+        times=numpy.array([(w.start, w.end) for s in segments for w in s]),
+    )
+
+
 def main(given: Sequence[str] | None = None) -> None:
     """Run one step."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -307,6 +325,7 @@ def main(given: Sequence[str] | None = None) -> None:
     reporting.add_argument("saved", nargs="+", type=Path)
     reporting.add_argument("--pad", type=float, default=0.3, help="the `pad_s` of the masks, in seconds")
     reporting.add_argument("--processes", type=int, default=os.cpu_count() or 1)
+    steps.add_parser("segments", help="save the sound, the segments and the words for `qwen_aligner_times.py`")
     args = parser.parse_args(given)
     manifest = DataManifest.load(HERE / "manifests" / "ami-word-times.yaml")
     files = fetch(manifest, cache_root=default_cache_root(), verify="full", network=NETWORK[args.step])
@@ -321,6 +340,9 @@ def main(given: Sequence[str] | None = None) -> None:
                 print(json.dumps(row), file=lines, flush=True)
                 print(case, flush=True)
         print(f"The transcripts are saved in {out}.")
+    elif args.step == "segments":
+        for case, _, way, audio, segments in recordings(files):
+            _save_segments(Path(f"word_masks-{case.replace(', ', '-')}.npz"), audio, segments, apart=way == "stream")
     elif args.step == "report":
         saved = [json.loads(line) for path in args.saved for line in path.read_text(encoding="utf-8").splitlines()]
         print(report(saved, files, args.pad, args.processes))
