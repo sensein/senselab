@@ -109,6 +109,7 @@
         "senselab.signal.tasks.changes": "3ca2a54840635a287cb6c3609a475bf35910aa5563116c41a6b8888cfca97795",
         "senselab.signal.tasks.channels": "3600312b1e4ba92a8b1513db8be703bd9835f001c680422d9cd5e7e6e0f6930a",
         "senselab.signal.tasks.columns": "886b6e2286876248998f062c8f43bf1baddac5e7d4ddd4683565d3028b30ab90",
+        "senselab.signal.tasks.concatenate": "e33fe91f1bbbe0e23e85eaf32fe2607dd2e9fd1cf69904dc631280346885e158",
         "senselab.signal.tasks.crop": "0e603553bf3865353d004a1791e675f25fb1c81ae756fa08332cfde228d76270",
         "senselab.signal.tasks.crop_pyav_backend": "f0b0bad92d51e56059940fb4cde7626fd9f302cf0db3e927aedee1f8845e39dc",
         "senselab.signal.tasks.crop_video": "3bfe2f17fab00e1ee3adb00589e40184490a944aab4d33988968c05ce11aa43e",
@@ -120,6 +121,7 @@
         "senselab.signal.tasks.impute": "ec6be7261cf69024a97083bd206c7e518573e6f889b48f342e31329b5baf2382",
         "senselab.signal.tasks.mask_by_label": "e5d8a1e2b19320a5acf55235bb90f3c19fbf28240f66005bdcbfedb5b55bc978",
         "senselab.signal.tasks.merge_windows": "e87a40cf43725e80fd2f97f370d35994c4525623edb0496fe05999715743f89b",
+        "senselab.signal.tasks.pad": "15ca59b364f3b15a4ae5a21e90afe19cb55345dad522107515b16949727f0e5a",
         "senselab.signal.tasks.peaks": "b7d7c5b79823d6c513af85836c223528ea94d30deaa14f9c161c8eb5e8994c71",
         "senselab.signal.tasks.place": "63b663484c59b439de32d86a261a374289c6803bf7b5bee4db03538747955afa",
         "senselab.signal.tasks.qc": "56b3453474cbd8b8c3f9c8f790f110e3c02c5c7045b04cdf09f4a89a8f7b05fd",
@@ -2270,6 +2272,54 @@
                 "senselab_worker.ownership"
             ]
         },
+        "signal.concatenate": {
+            "version": "1",
+            "sources": [
+                "senselab.signal.tasks.concatenate",
+                "senselab.signal.tasks.series",
+                "senselab.signal.tasks.windowing",
+                "senselab_core.kernel.embedding_groups",
+                "senselab_core.kernel.embedding_space",
+                "senselab_core.kernel.media",
+                "senselab_core.kernel.places",
+                "senselab_core.kernel.wire",
+                "senselab_core.kernel.word_agreement",
+                "senselab_core.kernel.word_comparison",
+                "senselab_core.runtime.audio_io",
+                "senselab_core.runtime.stamping",
+                "senselab_worker._raw_digest",
+                "senselab_worker.chunked",
+                "senselab_worker.codec",
+                "senselab_worker.fake",
+                "senselab_worker.files",
+                "senselab_worker.hashing",
+                "senselab_worker.ownership"
+            ]
+        },
+        "signal.concatenate/numpy": {
+            "version": "1",
+            "sources": [
+                "senselab.signal.tasks.concatenate",
+                "senselab.signal.tasks.series",
+                "senselab.signal.tasks.windowing",
+                "senselab_core.kernel.embedding_groups",
+                "senselab_core.kernel.embedding_space",
+                "senselab_core.kernel.media",
+                "senselab_core.kernel.places",
+                "senselab_core.kernel.wire",
+                "senselab_core.kernel.word_agreement",
+                "senselab_core.kernel.word_comparison",
+                "senselab_core.runtime.audio_io",
+                "senselab_core.runtime.stamping",
+                "senselab_worker._raw_digest",
+                "senselab_worker.chunked",
+                "senselab_worker.codec",
+                "senselab_worker.fake",
+                "senselab_worker.files",
+                "senselab_worker.hashing",
+                "senselab_worker.ownership"
+            ]
+        },
         "signal.crop": {
             "version": "4",
             "sources": [
@@ -2712,6 +2762,54 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.notes",
+                "senselab_worker.ownership"
+            ]
+        },
+        "signal.pad": {
+            "version": "1",
+            "sources": [
+                "senselab.signal.tasks.pad",
+                "senselab.signal.tasks.series",
+                "senselab.signal.tasks.windowing",
+                "senselab_core.kernel.embedding_groups",
+                "senselab_core.kernel.embedding_space",
+                "senselab_core.kernel.media",
+                "senselab_core.kernel.places",
+                "senselab_core.kernel.wire",
+                "senselab_core.kernel.word_agreement",
+                "senselab_core.kernel.word_comparison",
+                "senselab_core.runtime.audio_io",
+                "senselab_core.runtime.stamping",
+                "senselab_worker._raw_digest",
+                "senselab_worker.chunked",
+                "senselab_worker.codec",
+                "senselab_worker.fake",
+                "senselab_worker.files",
+                "senselab_worker.hashing",
+                "senselab_worker.ownership"
+            ]
+        },
+        "signal.pad/numpy": {
+            "version": "1",
+            "sources": [
+                "senselab.signal.tasks.pad",
+                "senselab.signal.tasks.series",
+                "senselab.signal.tasks.windowing",
+                "senselab_core.kernel.embedding_groups",
+                "senselab_core.kernel.embedding_space",
+                "senselab_core.kernel.media",
+                "senselab_core.kernel.places",
+                "senselab_core.kernel.wire",
+                "senselab_core.kernel.word_agreement",
+                "senselab_core.kernel.word_comparison",
+                "senselab_core.runtime.audio_io",
+                "senselab_core.runtime.stamping",
+                "senselab_worker._raw_digest",
+                "senselab_worker.chunked",
+                "senselab_worker.codec",
+                "senselab_worker.fake",
+                "senselab_worker.files",
+                "senselab_worker.hashing",
                 "senselab_worker.ownership"
             ]
         },

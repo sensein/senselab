@@ -8,6 +8,7 @@
 
 #### 🚀 Enhancement
 
+- `signal.pad` (2.x) adds zeros at one end of a recording until it lasts `length_s` seconds and says in `added` where they are. `signal.concatenate` joins recordings one after another and says in `extents` which stretch came from which, so a time in the joined sound can be led back to its recording. Time that passed between two recordings is not kept ([#803](https://github.com/sensein/senselab/issues/803)).
 - `signal.activity` (2.x, version 4) also says how long each span takes to its highest value, in the column `rise_s` ([#1123](https://github.com/sensein/senselab/issues/1123)).
 - `signal.select_rows` (2.x) keeps the rows of a result by label or by the value of a column, with a rule you write in the pipeline, and `signal.select_embeddings` keeps the embeddings of the same rows with them. `signal.summarize` (version 4) also groups by the value of a column with `over_column`, such as the number of each person's track ([#885](https://github.com/sensein/senselab/issues/885)).
 - `signal.above_background` (2.x) says how far a track, such as a level, is above the background around it, where the noise changes on the way: the percentile you name in the window you name, read in the spans you give. Its example measures how far each sound stands out, and finds short knocks and clicks in quiet recordings without speech ([#1123](https://github.com/sensein/senselab/issues/1123)).
@@ -55,6 +56,7 @@
 
 #### 🐛 Bug Fix
 
+- Two installs (2.x) that need the same package at once no longer fail after five minutes: the second waits up to an hour for the first, or as long as `UV_LOCK_TIMEOUT` says, and says so after 30 s. When it gives up, the error names the package and the lock ([#1032](https://github.com/sensein/senselab/issues/1032)).
 - `results.outputs` and `results.table` (2.x) give the output of a step that ran once for all recordings too, under the key `"all records"`. Before, they raised a bare `KeyError`. A wrong name raises one that lists the outputs there are ([#975](https://github.com/sensein/senselab/issues/975)).
 - `audio.voice_features` with `praat` (2.x, version 7) names the ratio of the highest to the lowest intensity `range_ratio_intensity`. It was `range_ratio_intensity_db`, but a ratio of two values in dB has no unit. The value is the same ([#846](https://github.com/sensein/senselab/issues/846)).
 - `signal.activity` (2.x, version 3) takes the lowest level for digital silence in a track in `dB` too, as it did in `dBFS` only. Before, silence in such a track set the floor of `relative` ([#1123](https://github.com/sensein/senselab/issues/1123)).
