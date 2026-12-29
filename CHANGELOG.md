@@ -52,6 +52,7 @@
 
 #### 🐛 Bug Fix
 
+- Two installs (2.x) that need the same package at once no longer fail after five minutes: the second waits up to an hour for the first, or as long as `UV_LOCK_TIMEOUT` says, and says so after 30 s. When it gives up, the error names the package and the lock ([#1032](https://github.com/sensein/senselab/issues/1032)).
 - `signal.activity` (2.x, version 3) takes the lowest level for digital silence in a track in `dB` too, as it did in `dBFS` only. Before, silence in such a track set the floor of `relative` ([#1123](https://github.com/sensein/senselab/issues/1123)).
 - `signal.background_level`, `signal.activity`, `signal.above_background`, and `signal.track_movement` (2.x) read a measured track, and refuse the sound itself. Before, it gave a wrong number without an error. The message names `signal.envelope` ([#1205](https://github.com/sensein/senselab/issues/1205)).
 - A loop over the results of a run (2.x) no longer keeps every sound in memory: a value over 64 MB is let go when the next one is read, smaller ones are kept up to 64 MB in all, and what was let go is read again when it is asked for ([#1172](https://github.com/sensein/senselab/issues/1172)).
