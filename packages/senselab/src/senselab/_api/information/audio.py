@@ -49,8 +49,8 @@ ABOUT: dict[str, About] = {
             "disfluencies matter.",
             "Disordered, child or very slow speech is transcribed less accurately.",
             "Whisper models can produce fluent text during silence or noise; check transcripts of quiet stretches.",
-            "`transformers` hears 30 s at once. It cuts a longer recording into pieces that do not overlap, each at "
-            "the quietest place of its last `cut_within_s` seconds (5 when not given). Where nobody pauses in "
+            "`transformers` hears 30 seconds at once. It cuts a longer recording into pieces that do not overlap, each "
+            "at the quietest place of its last `cut_within_s` seconds (5 when not given). Where nobody pauses in "
             "them, a word can be cut in two and heard wrongly. Each piece has one language: where a recording "
             "changes from one language to another inside a piece, one of the two can be missing.",
             "With `transformers` and `crisperwhisper` a recording fails when 30 seconds of it need more text than the "
