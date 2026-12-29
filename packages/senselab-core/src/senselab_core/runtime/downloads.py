@@ -225,7 +225,8 @@ def refuse_missing(planned: "Plan", profile: ExecutionProfile, computed: Callabl
 
 def _refuse_no_access(planned: "Plan", profile: ExecutionProfile, computed: Callable[[], frozenset[str]]) -> None:
     """Raise `NoAccess` as `refuse_missing` says; the Hub is asked only of a model that is not on this computer."""
-    if _hub_closed(profile):
+    unrecorded = any(placed.companions is None for placed in planned.placement.nodes.values())
+    if _hub_closed(profile) or unrecorded:  # the run itself refuses, in its own words, a plan it cannot use
         return
     needed: dict[ModelRef, tuple[str, ...]] = {}
     for used in uses_of(planned):
