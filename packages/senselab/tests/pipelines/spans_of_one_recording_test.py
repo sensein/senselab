@@ -7,7 +7,7 @@ from typing import Any
 import numpy
 import pytest
 import soundfile
-from senselab_core.kernel.declare import InconsistentInputs
+from senselab._api.call import ApiError
 from senselab_core.runtime.execution.results import Output, ResultSet
 
 import senselab as sl
@@ -34,7 +34,8 @@ def _envelope() -> Any:  # noqa: ANN401 - a task call
 
 def _run(pipeline: sl.Pipeline, store: Path, **inputs: str) -> ResultSet:
     with sl.use(store=store):
-        return sl.run(pipeline, sl.Dataset.from_records([{"id": "a", "inputs": inputs}]))
+        results: ResultSet = sl.run(pipeline, sl.Dataset.from_records([{"id": "a", "inputs": inputs}]))
+    return results
 
 
 def _outputs(results: ResultSet) -> Mapping[str, Any]:
@@ -96,17 +97,19 @@ def test_spans_of_clips_combine_once_placed_on_their_recording(tmp_path: Path) -
     file = _recording(tmp_path / "a.wav")
     results = {}
     for placed in (False, True):
-        pipeline = sl.Pipeline("cut")
-        audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
-        halves = pipeline.add(sl.signal.Windows(length_s=1.5), id="halves", series=audio).out.windows
-        cut = pipeline.add(sl.signal.Crop(), series=audio, spans=halves).out
-        inside = pipeline.add(sl.signal.Windows(length_s=0.5), id="inside", series=pipeline.map(cut.clips)).out.windows
-        spans: Any = pipeline.gather(inside)
+        cut = sl.Pipeline("cut")
+        audio = cut.input("audio", "Audio")
+        halves = cut.add(sl.signal.Windows(length_s=1.5), id="halves", series=audio).out.windows
+        clips = cut.add(sl.signal.Crop(), series=audio, spans=halves).out
+        inside = cut.add(sl.signal.Windows(length_s=0.5), id="inside", series=cut.map(clips.clips)).out.windows
+        spans: Any = cut.gather(inside)
         if placed:
-            moved = pipeline.add(sl.signal.Place(), elements=pipeline.gather(inside), spans=cut.extents)
+            moved = cut.add(sl.signal.Place(), elements=cut.gather(inside), spans=clips.extents)
             spans = [halves, moved.out.placed]
-        pipeline.output(union=pipeline.add(sl.signal.Spans(op="union"), spans=spans).out.spans)
-        results[placed] = _run(pipeline, tmp_path / "store", audio=file)
+        cut.output(union=cut.add(sl.signal.Spans(op="union"), spans=spans).out.spans)
+        batch = sl.Pipeline("batch")
+        batch.output(union=batch.add(cut, audio=batch.map(batch.input("audio", "list[Audio]"))).out.union)
+        results[placed] = _run(batch, tmp_path / "store", audio=file)
     refusal = _refusal(results[False])
     assert "input 'spans' of 'signal.spans': the values are on different clocks" in refusal
     assert "`signal.place` moves the times" in refusal
@@ -119,9 +122,12 @@ def test_direct_calls_combine_and_refuse_the_same(tmp_path: Path) -> None:
     file = _recording(tmp_path / "a.wav")
     signal: Any = sl.signal
     with sl.use(store=tmp_path / "store"):
-        whole = signal.windows(file, length_s=3.0)
-        loud = signal.activity(signal.envelope(file, method="rms", smooth_s=0.02, units="dbfs"), on_level=-40.0)
-        assert signal.spans([whole, loud], op="intersect").end_ns.tolist() == loud.end_ns.tolist()
-        clip = signal.crop(file, signal.windows(file, length_s=1.0))["clips"][0]
-        with pytest.raises(InconsistentInputs, match="different clocks"):
-            signal.spans([whole, signal.windows(clip, length_s=0.5)], op="union")
+        whole = signal.windows(file, length_s=3.0).outputs["windows"]
+        envelope = signal.envelope(file, method="rms", smooth_s=0.02, units="dbfs").outputs["envelope"]
+        loud = signal.activity(envelope, on_level=-40.0).outputs["spans"]
+        both = signal.spans([whole, loud], op="intersect").outputs["spans"]
+        assert both.clock_id == whole.clock_id and both.end_ns.tolist() == loud.end_ns.tolist()
+        [clip, *_] = signal.crop(file, signal.windows(file, length_s=1.0).outputs["windows"]).outputs["clips"]
+        inside = signal.windows(clip, length_s=0.5).outputs["windows"]
+        with pytest.raises(ApiError, match="different clocks"):
+            signal.spans([whole, inside], op="union")
