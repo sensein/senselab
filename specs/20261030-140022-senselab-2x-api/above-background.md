@@ -20,6 +20,8 @@ that exist, shown in the example of the page.
   infinite value, so there is no other missing value.
 - **A window without a background** takes a value on the straight line between the nearest ones. A channel with a
   level but no background at all is refused.
+- **A window longer than twice the track is read as twice the track**, which holds all of it around every sample. The
+  step would else grow with the window until one point stood for the whole track.
 - **Uneven steps.** The window is read at 200 points or fewer. With even steps a level that swings 100 times a second,
   as that of a 50 Hz hum, was 17 dB off, as each step met the same point of the swing. One point is read at a place in
   each step that follows the golden ratio, which has no period.
@@ -79,6 +81,7 @@ Knocks: made ones are a decay of 30 ms at 1500 Hz. The number found, and how man
 | a row of pulses, 83 a second | 0 | 0 | 0 |
 | one in quiet, one in noise 26 dB louder | 2 | 0 | 2 |
 | five in 30 s of radio speech | 5 | 5, 4 true | 13, 5 true |
+| conversation, 21 s, without a knock | 0 | 4 | 27 |
 | knocking on wood, 6 s | not labeled | 11 | 9 |
 | Apollo 8 liftoff, 132 s, as it is | not labeled | 21 | 295 |
 
@@ -87,6 +90,9 @@ Knocks: made ones are a decay of 30 ms at 1500 Hz. The number found, and how man
   no knock.
 - On wood, both find the same seven knocks and a click at 4.08 s. 1.x has two more within 20 ms of the start and at
   2.26 s, and misses the knock at 4.64 s; 2.x leaves out the one at 0.76 s, as it reads over 0.1 s long.
+- The time from the start of a span to its highest value tells knocks from speech in part. It is 1.8 to 3.0 ms in the
+  made knocks and 1.8 to 16 ms in those on wood. A limit of 5 ms keeps 2 of the 27 in the conversation, but also 2 of
+  the 9 on wood; 10 ms keeps 6 and 7. In the launch 222 of 295 stay with 5 ms. No tool can apply such a limit yet.
 - No recording has labels, so this says where the two agree and not how well either finds the knocks of a room.
 
 ## Time and memory

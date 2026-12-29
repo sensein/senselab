@@ -82,6 +82,16 @@ def test_a_long_window_is_close_to_the_exact_percentile(run: Run) -> None:
 
 
 @pytest.mark.logic
+@pytest.mark.parametrize("window_s", [100.0, 1000.0, 3600.0])
+def test_a_window_longer_than_the_track_reads_all_of_it(run: Run, window_s: float) -> None:
+    """The background of 10 s that start loud is that of all its samples, however long the window."""
+    level = numpy.random.default_rng(0).normal(-60.0, 1.0, 1000)
+    level[:5] = level[500:520] = -30.0
+    found = _above(run, _track(level, rate=100.0), window_s)[0]
+    assert found == pytest.approx(level - numpy.median(level), abs=0.5)
+
+
+@pytest.mark.logic
 def test_a_brief_sound_stands_out_of_a_background_that_changes(run: Run) -> None:
     """20 dB in a quiet part and in a loud one, where one floor for the whole track gives 20 and 40."""
     level = numpy.repeat([-60.0, -40.0], 100)
@@ -127,6 +137,15 @@ def test_a_track_without_a_background_is_refused(refused: Refused) -> None:
     for within in (_spans(track, (0.2, 0.3)), _spans(track)):
         error = refused(above_background, params, series=track, within=within)
         assert isinstance(error, ContentFault) and "'ch0'" in str(error)
+
+
+@pytest.mark.logic
+def test_spans_missed_by_a_long_window_name_it_as_the_cause(refused: Refused) -> None:
+    """A span of 0.02 s falls between the points read for a window of 100 s."""
+    track = _track(RNG.normal(-60.0, 1.0, 100_000), rate=1000.0)
+    params = {"window_s": 100.0, "percentile": 50.0}
+    error = refused(above_background, params, series=track, within=_spans(track, (10.02, 10.04)))
+    assert isinstance(error, ContentFault) and "window_s" in str(error)
 
 
 @pytest.mark.logic

@@ -4450,7 +4450,7 @@ class signal:
         )(series, within)
 
     class Activity(ConfiguredTask):
-        """The configured, immutable task signal.activity v2 (transform): series -> spans."""
+        """The configured, immutable task signal.activity v3 (transform): series -> spans."""
 
         name = "signal.activity"
 

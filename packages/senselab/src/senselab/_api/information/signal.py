@@ -216,7 +216,8 @@ ABOUT: dict[str, About] = {
         },
         use="How far a sound stands out where the noise changes: give `above` and the spans of the sounds to "
         "`signal.track_movement` and read `highest`, or let `signal.activity` find what is some decibels above it. The "
-        "example measures each sound this way, and finds short knocks and clicks.",
+        "example measures each sound this way. It also finds short knocks and clicks, but only in quiet recordings "
+        "without speech: it found 27 in 21 s of conversation without any knock, and 295 in 132 s of a rocket launch.",
         limits=(
             "`within` says where the background is read. With `signal.windows` over the whole recording a sound that "
             "fills much of the window becomes its own background and seems low. Take the sounds out with "
@@ -234,6 +235,7 @@ ABOUT: dict[str, About] = {
             "The knocks of the example are sounds that stand out and are over within a time limit. How fast they rise "
             "is not asked: bursts of speech, such as a `t`, count too, and with a limit near a quarter of the window "
             "the start of a louder sound can read as a knock. A knock within `min_gap_s` of another sound joins it.",
+            "It subtracts, so a pitch track in Hz gives a difference in Hz, not in semitones.",
             "For one level for the whole recording, take `signal.background_level`.",
         ),
         backends=_NO_MODEL,

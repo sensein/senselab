@@ -17,6 +17,7 @@ from senselab_worker.faults import ContentFault, UnsupportedInput
 from senselab.signal.tasks import series
 from senselab.signal.tasks.envelope import DBFS_UNITS
 from senselab.signal.tasks.floor import FLOOR_DBFS, unmeasured
+from senselab.signal.tasks.summarize import LEVEL_UNITS
 
 WORKER_MODULE = "senselab.signal.tasks.activity"
 RELATIVE_UNITS = "dB"
@@ -75,7 +76,7 @@ class ActivityParams(TaskParams):
         return self
 
 
-@task(name="signal.activity", version="2", kind="transform")
+@task(name="signal.activity", version="3", kind="transform")
 class Activity:
     """The spans where a one-channel regularly sampled track is up, with hysteresis.
 
@@ -83,7 +84,7 @@ class Activity:
     most `min_gap_s` merge, and spans shorter than `min_duration_s` are dropped. With `relative` the levels are
     offsets above the track's `floor_percentile`. Times are integer nanoseconds from the series' first sample, a span
     ending at the first sample after its run. The result is one `Intervals` with a value column `peak`, the track's
-    largest value in the span (dB above the floor for a `dBFS` track read `relative`). A `dBFS` sample at
+    largest value in the span (dB above the floor for a `dBFS` track read `relative`). A `dB` or `dBFS` sample at
     `FLOOR_DBFS` is unmeasured: it is outside every span and out of the floor, and a track with none measurable is
     refused. A track of several channels is refused; take their mean with `signal.channels` first.
     """
@@ -93,7 +94,7 @@ class Activity:
     Params = ActivityParams
 
 
-@series.host_backend("signal.activity", WORKER_MODULE, requirements=("numpy", "scipy"), version="2")
+@series.host_backend("signal.activity", WORKER_MODULE, requirements=("numpy", "scipy"), version="3")
 class Numpy:
     """The hysteresis detector in numpy."""
 
@@ -137,7 +138,7 @@ def _levels(x: numpy.ndarray, units: str, params: ActivityParams) -> numpy.ndarr
         ContentFault: if `relative` and no sample is measurable.
     """
     level = x.astype(numpy.float64)
-    silent = unmeasured(x) if units == DBFS_UNITS else numpy.zeros(x.shape, dtype=bool)
+    silent = unmeasured(x) if units in LEVEL_UNITS else numpy.zeros(x.shape, dtype=bool)
     if params.relative:
         if silent.all():
             raise ContentFault(

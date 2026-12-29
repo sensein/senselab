@@ -106,8 +106,10 @@ def _percentiles(windows: numpy.ndarray, percentile: float) -> numpy.ndarray:
 def grid(frames: int, width: float) -> tuple[numpy.ndarray, numpy.ndarray, int]:
     """Return how a track of `frames` samples is read for windows of `width` samples.
 
-    These are the sample read in each step, the middle of each step in samples, and the steps in half a window.
+    These are the sample read in each step, the middle of each step in samples, and the steps in half a window. A window
+    of twice the track holds all of it around every sample, so a longer one is read as that.
     """
+    width = min(width, 2.0 * frames)
     step = max(1.0, width / WINDOW_POINTS)
     count = max(1, int(frames / step))
     shift = numpy.arange(count) * GOLDEN % 1 if step > 1 else 0.0
@@ -161,7 +163,11 @@ def _work(inputs: Mapping[str, Any], params: AboveBackgroundParams) -> dict[str,
                 part -= numpy.interp(numpy.arange(at, at + part.size), middles[has], background[has])
             row[silent] = FLOOR_DBFS
         elif not silent.all():
-            raise ContentFault(f"no value of channel {channel.name!r} was found inside the spans of `within`")
+            raise ContentFault(
+                f"no value of channel {channel.name!r} was read inside the spans of `within`: they hold none, or are "
+                f"shorter than the steps in which a window_s of {params.window_s} is read; give longer spans or a "
+                "shorter window_s"
+            )
         units = RELATIVE_UNITS if channel.units == DBFS_UNITS else channel.units
         channels.append(ChannelInfo.model_validate({**channel.model_dump(), "units": units}))
     return {"above": series.like_series(source, tuple(channels), rate, above)}
