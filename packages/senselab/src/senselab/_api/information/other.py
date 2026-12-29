@@ -768,9 +768,12 @@ PIPELINES: dict[str, PipelineAbout] = {
             "Some of a masked word can stay audible. In those meetings 2.4 % of the masked words did so in part, and "
             "0.7 % were wholly outside the mask; with segments of 30 s 3.8 and 1.5 %. Of 9,467 words of read English "
             "none did. These numbers are for right transcripts with right segments. A word that the recognizer or the "
-            "identifier misses is not masked at all. A segment can also be given at the wrong time: in that public "
-            "video, words spoken from 49 to 69 s stood in a segment that starts at 68.9 s. Only the wide mask covered "
-            "that stretch, by chance. A person should listen to the result before it is shared.",
+            "identifier misses is not masked at all.",
+            "The recognizer can give a segment the wrong time, and a name in it is then masked at the wrong place and "
+            "stays audible. In three whole meetings 20 % of the words the default recognizer gave were more than 1 s "
+            "outside their segment ([#1182](https://github.com/sensein/senselab/issues/1182)). In the public video, "
+            "words spoken from 49 to 69 s stood in a segment that starts at 68.9 s; the wide mask covered them by "
+            "chance. A person should listen to the result before it is shared.",
             "[A run config](#settings) changes the mask: `expand_to_neighbors: False` masks a word "
             "only at its own times, widened by `pad_s`, which left 10 % of the masked words in those meetings audible "
             "in part. `pad_s`, `fill` (`silence` or `bleep`, with `bleep_hz`) and `align_model` are set there too. "
