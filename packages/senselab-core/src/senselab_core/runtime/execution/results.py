@@ -41,6 +41,7 @@ from senselab_core.runtime.execution.events import Event, LoopEnd, terminal_even
 from senselab_core.runtime.execution.executor import CutFile, EntryAddress, FaultRecord
 from senselab_core.runtime.execution.nodes import joined_ports
 from senselab_core.runtime.execution.outputs import as_stored, served_form
+from senselab_core.runtime.execution.stored_inputs import stored_read
 from senselab_core.runtime.execution.table import Table, rows_of
 from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.store import output_identity
@@ -152,7 +153,8 @@ class OnceJob:
 class CutInput(NamedTuple):
     """An input whose file ends before its header says it does: what is computed from it is of the part that is there.
 
-    `record` is None for an input given to every record; `stated` and `held` are in bytes.
+    For an input that is a stored output, it is the file its job read. `record` is None for an input given to every
+    record; `stated` and `held` are in bytes.
     """
 
     record: str | None
@@ -162,17 +164,17 @@ class CutInput(NamedTuple):
 
 
 def cut_inputs_of(placed: Plan, files: Iterable[CutFile]) -> list[CutInput]:
-    """Return each input of `placed` that `files` are of, in the order of the records."""
+    """Return each input of `placed` that one of `files` is, or that a job made from a cut file, by record."""
     cut: dict[str, dict[CutFile, None]] = {}
     for file in files:
         cut.setdefault(file.input, {})[file] = None
-    shared = placed.sources.get("shared", {})
-    found = {
-        CutInput(None if port in shared else row.id, port, file.stated, file.held): None
-        for row in placed.manifest.rows
-        for port, identity in row.inputs.items()
-        for file in cut.get(identity, ())
-    }
+    shared, rows = placed.sources.get("shared", {}), placed.manifest.rows
+    found: dict[CutInput, None] = {}
+    for row, sources in zip(rows, placed.sources.get("rows", [{}] * len(rows)), strict=True):
+        for port, identity in row.inputs.items():
+            stored = stored_read(sources.get(port))
+            for file in (*cut.get(identity, ()), *(stored.cut if stored else ())):
+                found[CutInput(None if port in shared else row.id, port, file.stated, file.held)] = None
     return list(found)
 
 

@@ -7,7 +7,7 @@ from typing import Any, Literal, Protocol
 
 from senselab_core.kernel.absent import AbsentClass
 from senselab_core.kernel.identity import CallIdentity, ExecutionContext, ModelRef
-from senselab_core.runtime.execution.executor import DecodedStream, EntryAddress, Rounding, Stored
+from senselab_core.runtime.execution.executor import CutFile, DecodedStream, EntryAddress, Rounding, Stored
 from senselab_core.runtime.execution.lineage import (
     READS_FORM,
     AbsentValueRead,
@@ -24,6 +24,7 @@ from senselab_core.runtime.execution.portable import (
     READS,
     ROUNDING,
     DamagedEntry,
+    recorded_cuts,
     recorded_sections,
     records,
     stored_context,
@@ -69,7 +70,7 @@ class EntryNode:
     order, what a port dropped after what it kept. `first_inputs` is None, or, where the entry was served to a job that
     read something else of equal content, what the execution that made it read. `left_out` is each list the job it was
     given to read nothing of, when that job runs for a group. `roundings` is how the sound of each output was rounded,
-    and `decoded` which stream of its container its sound was.
+    `decoded` which stream of its container its sound was, and `cut` each file it read that ends too early.
     """
 
     stored: Stored
@@ -86,6 +87,7 @@ class EntryNode:
     left_out: tuple[LeftOut, ...] = ()
     roundings: tuple[Rounding, ...] = ()
     decoded: tuple[DecodedStream, ...] = ()
+    cut: tuple[CutFile, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -157,6 +159,9 @@ class Lineage:
                     f"   read stream {d.stream} of the file with {d.decoder} {d.version}"
                     + ("; the file has a picture too" if d.picture else "")
                     for d in node.decoded
+                ]
+                lines += [
+                    f"   a file it read ends too early: {c.held:,} of {c.stated:,} bytes are there" for c in node.cut
                 ]
                 lines += [
                     f"   {r.port}: rounded to 24 bits, a sample moved by at most {r.moved:.1e}"
@@ -378,5 +383,6 @@ def _entry(read: ReadContext, named: Stored) -> tuple[EntryNode | UnrecordedNode
         ended=datetime.fromisoformat(job["ended"]),
         roundings=tuple(Rounding.model_validate(r) for r in job.get(ROUNDING, ())),
         decoded=tuple(DecodedStream.model_validate(d) for d in job.get(DECODED, ())),
+        cut=tuple(CutFile.model_validate(c) for c in recorded_cuts(context)),
     )
     return node, reads

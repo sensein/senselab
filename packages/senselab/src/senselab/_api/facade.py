@@ -248,7 +248,7 @@ def _sounds(videos: DatasetProtocol) -> dict[str, StoredInput | str]:
         if isinstance(sound, FaultRecord) and sound.refusal:
             found[record] = sound.message
         elif isinstance(sound, FaultRecord):
-            raise CallFailed(sound)
+            raise CallFailed(sound.model_copy(update={"message": f"{record}: {sound.message}"}))
         elif isinstance(sound, NotRun):
             raise CallFailed(sound.because or FaultRecord.gap_of("NotRun", f"{record}: the job was {sound.kind}"))
         else:

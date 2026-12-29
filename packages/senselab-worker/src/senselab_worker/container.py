@@ -268,7 +268,17 @@ def unknown_streams(source: BinaryIO) -> list[int]:
 
 
 def _frames(opened: Any, index: int) -> Iterator[Any]:  # noqa: ANN401 - an av container and its decoded frames
-    yield from opened.decode(opened.streams[index])
+    """Yield the frames of stream `index` of `opened`.
+
+    Raises:
+        ContentFault: if one does not decode.
+    """
+    try:
+        yield from opened.decode(opened.streams[index])
+    except load_av().error.FFmpegError as exc:
+        if isinstance(exc, MemoryError):
+            raise
+        raise ContentFault(f"stream {index} does not decode to its end: {exc}") from exc
 
 
 Window = Callable[[int | None], tuple[int, int]]
@@ -293,8 +303,8 @@ def decode_audio(source: BinaryIO, index: int, window: Window | None = None) -> 
 
     Raises:
         NotAContainer: if PyAV cannot open it.
-        ContentFault: if a timestamp jumps or overlaps by more than `jitter_ns`, the stream holds no samples, or after a
-            seek it cannot be read from its start again.
+        ContentFault: if the stream does not decode, a timestamp jumps or overlaps by more than `jitter_ns`, the stream
+            holds no samples, or after a seek it cannot be read from its start again.
         ModuleNotFoundError: if `av` is not installed.
     """
     av = load_av()

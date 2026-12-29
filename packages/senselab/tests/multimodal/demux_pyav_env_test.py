@@ -19,6 +19,8 @@ from senselab_core.testing.synth_video import AVI_AUDIO_RATE, avi_audio, synth_v
 from senselab_core.testing.workers import RealWorkers
 from senselab_worker.faults import FaultClass
 
+import senselab as sl
+
 pytestmark = [pytest.mark.env, pytest.mark.model]
 
 PARAMS: dict[str, Any] = {"stream": None, "backend_params": {}}
@@ -87,6 +89,28 @@ out.close()
 print(av.__version__, end="")
 """
 """Make a file with two sound tracks, of 440 and of 880 Hz."""
+FASTSTART = """
+import sys
+from fractions import Fraction
+import av
+import numpy
+
+path, codec, rate = sys.argv[1], sys.argv[2], 16000
+out = av.open(path, "w", options={"movflags": "faststart"} if path.endswith("m4a") else {})
+stream = out.add_stream(codec, rate=rate)
+stream.cctx.bit_rate, stream.cctx.layout = 48000, "mono"
+tone = (numpy.random.default_rng(0).standard_normal(4 * rate) * 0.1).astype(numpy.float32)
+for at in range(0, tone.size - 1023, 1024):
+    frame = av.AudioFrame.from_ndarray(tone[None, at : at + 1024], format="fltp", layout="mono")
+    frame.sample_rate, frame.pts, frame.time_base = rate, at, Fraction(1, rate)
+    out.mux(stream.encode(frame))
+out.mux(stream.encode())
+out.close()
+packets = [p for p in av.open(path).demux() if p.size]
+middle = packets[len(packets) // 2]
+print(middle.pos, middle.size, end="")
+"""
+"""Make a sound file whose index comes first, and say where a packet in its middle is and how long it is."""
 RANGES = """
 import io, json, re, sys
 import av
@@ -333,3 +357,23 @@ def test_the_library_license_the_env_reports(
     )
     assert done.returncode == 0 and "library license:" in done.stdout, done.stderr
     record_property("av_version", done.stdout.strip().replace("\n", " | "))
+
+
+def test_a_damaged_file_is_left_out_and_one_cut_between_packets_is_named(
+    real_worker: RealWorkers, tmp_path: Path
+) -> None:
+    """A folder goes on without a file that does not decode, and the main run names one that ends too early."""
+    python, folder = _python(real_worker), tmp_path / "folder"
+    folder.mkdir()
+    for name, codec in (("good.m4a", "aac"), ("good.wma", "wmav2")):
+        at, size = map(int, _in_env(python, FASTSTART, str(folder / name), codec).split())
+        held = (folder / name).read_bytes()
+        if name == "good.m4a":
+            (folder / "within.m4a").write_bytes(held[: at + size // 2])
+            (folder / "between.m4a").write_bytes(held[:at])
+        (folder / f"garbled{Path(name).suffix}").write_bytes(held[:at] + b"\xff" * size + held[at + size :])
+    with sl.use(execution=real_worker.profile, store=tmp_path / "store"):
+        data = sl.Dataset.files(folder, demux=True)
+        results = sl.run(sl.signal.Resample(target_rate=8000), data, allow_ignored=True)
+    assert [c.record for c in results.cut_inputs] == ["between.m4a"] and not results.failures
+    assert {"garbled.m4a", "garbled.wma", "within.m4a"} == set(data.ignored["unreadable"])

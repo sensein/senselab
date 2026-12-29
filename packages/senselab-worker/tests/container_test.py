@@ -411,3 +411,11 @@ def test_a_jump_inside_the_range_is_a_content_fault_and_one_after_it_is_not_read
             container.decode_audio(io.BytesIO(), 0, lambda _: (5 * BLOCK, 7 * BLOCK))
         _reading(monkeypatch, codec, frames)
         assert container.decode_audio(io.BytesIO(), 0, lambda _: (5 * BLOCK, 6 * BLOCK)).samples.shape == (2, BLOCK)
+
+
+def test_a_stream_that_stops_decoding_is_a_fault_of_the_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The bytes are damaged, not the worker."""
+    broken = fake_av.InvalidDataError("Invalid data found when processing input")
+    install(monkeypatch, Container([Stream(0, "audio", codec="aac", sample_rate=RATE)], [Frame(0), broken]))
+    with pytest.raises(ContentFault, match="stream 0 does not decode to its end: Invalid data"):
+        container.decode_audio(io.BytesIO(), 0)

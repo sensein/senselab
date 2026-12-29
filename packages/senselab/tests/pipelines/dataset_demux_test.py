@@ -11,6 +11,7 @@ from senselab_core.runtime.execution.ancestry import EntryNode, SourceNode
 from senselab_core.runtime.execution.calls import CallFailed
 from senselab_core.runtime.execution.executor import QueueHeld
 from senselab_core.runtime.execution.provenance_check import check_provenance
+from senselab_core.runtime.execution.results import CutInput
 from senselab_core.runtime.planner import IgnoredInputs
 from stubbed_fixture import stubbed
 
@@ -87,7 +88,7 @@ def test_a_file_that_gives_no_sound_stops_the_run_until_it_is_allowed(
 
 
 @pytest.mark.parametrize(
-    ("held", "raised", "said"), [(b"lost", QueueHeld, "lost its library"), (b"odd", CallFailed, "audio")]
+    ("held", "raised", "said"), [(b"lost", QueueHeld, "lost its library"), (b"odd", CallFailed, "x.m4a: .*audio")]
 )
 def test_a_failure_that_is_not_the_files_own_raises(
     folder: Path, held: bytes, raised: type[Exception], said: str
@@ -96,6 +97,16 @@ def test_a_failure_that_is_not_the_files_own_raises(
     (folder / "x.m4a").write_bytes(M4A + held)
     with pytest.raises(raised, match=said):
         sl.Dataset.files(folder, demux=True)
+
+
+def test_a_memo_that_ends_too_early_is_named_by_the_main_run(folder: Path) -> None:
+    """The main run reads a stored sound, and still says which file was cut, as its lineage does."""
+    head = M4A[:28]
+    (folder / "short.m4a").write_bytes(head + (100).to_bytes(4, "big") + b"mdat" + bytes(52))
+    results = sl.signal.Resample(target_rate=16000).map(sl.Dataset.files(folder, demux=True))
+    assert results.run is not None and results.cut_inputs == [CutInput("short.m4a", "series", 128, 88)]
+    assert results.run.results().cut_inputs == results.cut_inputs
+    assert "ends too early: 88 of 128 bytes are there" in str(results.lineage("series", "short.m4a"))
 
 
 def test_where_an_output_is_stored_is_said_of_outputs_per_record(folder: Path) -> None:
