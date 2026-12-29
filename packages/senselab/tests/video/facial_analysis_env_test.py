@@ -627,19 +627,26 @@ def test_the_face_detectors_settings_act(runs: Runs) -> None:
     [backend] = REGISTRY.backends("video.facial_affect")
     given = {**_params("video.facial_affect"), "fps": "1"}
 
-    def found(**settings: float) -> dict[str, numpy.ndarray]:
+    def found(**settings: float) -> Intervals:
         changed = {"settings": packaged_settings().model_dump(mode="json") | settings}
         item = {"id": "a", "inputs": runs.inputs}
         [result] = runs.real_worker("video.facial_affect", backend.name).run(
             [item], {**given, "backend_params": changed}
         )
         assert "outputs" in result, result
-        return _by_tile(_intervals(result["outputs"]["affect"]))["T0"]
+        return _intervals(result["outputs"]["affect"])
+
+    def counted(faces: Intervals) -> numpy.ndarray:
+        """The rows of the first tile in each frame, which are as many as it says there are."""
+        _, first, rows = numpy.unique(faces.start_ns[faces.label == "T0"], return_index=True, return_counts=True)
+        assert _by_tile(faces)["T0"]["n_faces"][first].tolist() == rows.tolist()
+        return rows
 
     usual, wide = found(), found(face_margin=1.5 * packaged_settings().face_margin)
-    assert wide["face_width"] == pytest.approx(1.5 * usual["face_width"], rel=1e-3)
+    widths = [_by_tile(faces)["T0"]["face_width"] for faces in (usual, wide)]
+    assert widths[1] == pytest.approx(1.5 * widths[0], rel=1e-3)
     apart, lower = found(face_overlap=1.0), found(face_overlap=1.0, face_detection_threshold=0.1)
-    assert (usual["n_faces"] < apart["n_faces"]).all() and (apart["n_faces"] < lower["n_faces"]).all()
+    assert (counted(usual) < counted(apart)).all() and (counted(apart) < counted(lower)).all()
 
 
 @pytest.mark.env
