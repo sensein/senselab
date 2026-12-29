@@ -8,10 +8,11 @@ import numpy
 import pytest
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Record
+from senselab_core.kernel.option_probabilities import OptionProbabilities
 from senselab_core.kernel.results import Embedding, Events, Intervals, Metric, TextSpans, Transcript, TranscriptNode
 from senselab_core.kernel.signals import PlainText
 from senselab_core.kernel.time import Span
-from senselab_core.kernel.wire import wire_form
+from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.results import Group, Output, ResultSet
 
@@ -76,10 +77,17 @@ def test_a_table_has_a_row_for_each_interval() -> None:
                 {"text": "you", "start_s": None, "end_s": None, "confidence": None},
             ],
         ),
+        (
+            OptionProbabilities(question=["down", "down"], option=["true", "false"], probability=[0.75, 0.25]),
+            [
+                {"question": "down", "option": "true", "probability": 0.75},
+                {"question": "down", "option": "false", "probability": 0.25},
+            ],
+        ),
         (Metric(name="wer", value=0.25, unit="1", items=4), [{"name": "wer", "value": 0.25, "unit": "1", "items": 4}]),
         (PlainText(content="a room"), [{"content": "a room"}]),
     ],
-    ids=["events", "text-spans", "transcript", "metric", "text"],
+    ids=["events", "text-spans", "transcript", "option-probabilities", "metric", "text"],
 )
 def test_the_rule_holds_for_each_type_with_rows(value: object, rows: list[dict[str, object]]) -> None:
     """An array gives a row for each element, a transcript for each segment, and a single value one row."""
@@ -104,6 +112,15 @@ def test_a_group_and_a_plain_value_have_rows() -> None:
     assert grouped.table("out") == [{"subject": "01", "value": 0.5}]
     listed = ResultSet([(Record(id="a"), Output({"out": [wire_form(TURNS), wire_form(TURNS)]}))])
     assert [(row["item"], row["label"]) for row in listed.table("out")] == [(0, "A"), (0, "B"), (1, "A"), (1, "B")]
+
+
+def test_probabilities_are_held_in_a_data_frame_with_a_row_for_each_record() -> None:
+    """A cell is the output as the run holds it."""
+    pytest.importorskip("pandas")
+    held = OptionProbabilities(question=["down", "down"], option=["true", "false"], probability=[0.75, 0.25])
+    frame = _results(held, FAULT).to_frame()
+    assert list(frame["id"]) == ["r0", "r1"]
+    assert from_wire_form(frame["out"].iloc[0]) == held
 
 
 def test_a_type_without_rows_is_refused() -> None:

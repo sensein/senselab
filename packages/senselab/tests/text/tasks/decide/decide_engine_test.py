@@ -151,7 +151,7 @@ def test_the_stub_answers_each_option_and_refuses_a_text_over_the_limit() -> Non
     """The fake stack keeps the rules of the model."""
     state = clef.load({"stub": True, "device": "cpu"})
     asked = state.model.ask("orders fail", [OUTAGE, TEAM], 100)
-    assert engine.answered([OUTAGE, TEAM], asked)["probabilities"]["option"] == [
+    assert engine.answered([OUTAGE, TEAM], asked)["probabilities"]["option"].tolist() == [
         "true",
         "false",
         "billing",

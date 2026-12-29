@@ -44,8 +44,8 @@ def limits_of(about: "About", backends: Sequence[BackendSpec]) -> list[str]:
     for kind, names in unmeasured.items():
         listed = " and ".join([*filter(None, [", ".join(names[:-1])]), names[-1]])
         lines.append(
-            f"On {kind}, {listed} may not be reproducible: another run may answer the same input differently, which "
-            "was not measured."
+            f"On {kind}, {listed} may not be reproducible: another run may answer the same input differently, by how "
+            "much is not known."
         )
     return [*about.limits, *lines]
 

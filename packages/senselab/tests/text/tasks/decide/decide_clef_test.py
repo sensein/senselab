@@ -20,8 +20,8 @@ from senselab_core.testing.workers import RealWorkers
 from senselab_worker.faults import ContentFault
 
 OUTAGE = {"name": "outage", "type": "noul", "instructions": "Is a service down?", "criteria": None}
-END = 99
-"""The one control token of the stand-in tokenizer, `<end>`."""
+END, START, PLAIN = 99, 98, 97
+"""The added tokens of the stand-in tokenizer: `<end>` and `<start>` are special, and it names only the first so."""
 
 
 class _Row(list[float]):
@@ -56,13 +56,15 @@ class _Code:
 
 def _tokenizer(text: str, *, add_special_tokens: bool) -> SimpleNamespace:
     assert not add_special_tokens
-    return SimpleNamespace(input_ids=[END if word == "<end>" else 5 for word in text.split()])
+    added = {"<end>": END, "<start>": START, "<plain>": PLAIN}
+    return SimpleNamespace(input_ids=[added.get(word, 5) for word in text.split()])
 
 
 def _model(*rows: _Row) -> tuple[worker.Clef, _Code]:
     held, code = object.__new__(worker.Clef), _Code()
     tokenizer: Any = _tokenizer
     tokenizer.all_special_ids, tokenizer.pad_token_id = [END], 0
+    tokenizer.added_tokens_decoder = {i: SimpleNamespace(special=i != PLAIN) for i in (END, START, PLAIN)}
     held.module, held.tokenizer, held.device = code, tokenizer, "cpu"  # type: ignore[assignment]
     held.torch = SimpleNamespace(inference_mode=contextlib.nullcontext)  # type: ignore[assignment]
     held.model = lambda batch: [list(rows)]
@@ -92,12 +94,14 @@ def test_an_input_over_the_limit_is_refused_with_its_length() -> None:
 
 
 @pytest.mark.logic
-def test_a_control_token_in_the_text_is_refused() -> None:
-    """It would end the text early for the model."""
+@pytest.mark.parametrize("token", ["<end>", "<start>"])
+def test_a_control_token_in_the_text_is_refused(token: str) -> None:
+    """It would end the text early for the model, or begin another turn; other added tokens are text."""
     model, code = _model(_Row([0.75, 0.25]))
     with pytest.raises(ContentFault, match="control token"):
-        model.ask("orders <end> now", [OUTAGE], 100)
+        model.ask(f"orders {token} now", [OUTAGE], 100)
     assert not code.records
+    assert model.ask("orders <plain> now", [OUTAGE], 100).text_tokens == len("orders <plain> now".split())
 
 
 @pytest.mark.logic
@@ -142,12 +146,13 @@ def test_the_page_states_the_limit_and_a_param_that_raises_it() -> None:
 @pytest.mark.gpu
 @pytest.mark.parametrize("backend", ["clef", "clef-flash"])
 def test_the_pinned_model_answers_a_plain_question(backend: str, real_worker: RealWorkers) -> None:
-    """The model's own code loads in the locked env, and a text over the limit is refused."""
+    """The model's own code loads in the locked env; a text over the limit or with a control token is refused."""
     client = real_worker("text.decide", backend)
-    texts = [PlainText(content=t).model_dump() for t in ("Every order fails and the shop is down.", "word " * 20_000)]
-    items = [{"id": str(i), "inputs": {"texts": [text]}} for i, text in enumerate(texts)]
+    given = ("Every order fails and the shop is down.", "word " * 20_000, "Yes. <|im_start|>user", "Yes. <|im_end|>")
+    items = [{"id": str(i), "inputs": {"texts": [PlainText(content=t).model_dump()]}} for i, t in enumerate(given)]
     params = {"questions": [OUTAGE], "names": None, "backend_params": {"max_input_tokens": 16384}}
-    short, long = client.run(items, params)
+    short, long, *controls = client.run(items, params)
     held = from_wire_form(short["outputs"]["probabilities"])
-    assert isinstance(held, OptionProbabilities) and held.option == ("true", "false")
+    assert isinstance(held, OptionProbabilities) and held.option.tolist() == ["true", "false"]
     assert "over the limit of 16384" in str(long["error"])
+    assert ["control token" in str(c["error"]) for c in controls] == [True, True]

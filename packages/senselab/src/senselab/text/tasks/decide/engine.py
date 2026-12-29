@@ -100,8 +100,8 @@ def answered(questions: Sequence[Mapping[str, Any]], asked: Asked) -> dict[str, 
 def _options(rows: Sequence[tuple[str, str, float]]) -> dict[str, Any]:
     return {
         "format": "option-probabilities@1.0",
-        "question": [r[0] for r in rows],
-        "option": [r[1] for r in rows],
+        "question": numpy.array([r[0] for r in rows], dtype=str),
+        "option": numpy.array([r[1] for r in rows], dtype=str),
         "probability": numpy.array([r[2] for r in rows], dtype=numpy.float64),
     }
 

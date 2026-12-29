@@ -271,9 +271,9 @@ class audio:
               speech and children who are native speakers of English were not tried, so give `language` when
               you know it.
             - On cuda, `transformers`, `qwen-asr` and `canary-qwen` may not be reproducible: another run may
-              answer the same input differently, which was not measured.
+              answer the same input differently, by how much is not known.
             - On mps, `crisperwhisper` may not be reproducible: another run may answer the same input
-              differently, which was not measured.
+              differently, by how much is not known.
 
         Args:
             audio: The speech to transcribe, one channel.
@@ -7694,8 +7694,8 @@ class text:
             - The rules, word lists and sentence-final marks are for English. A transcript that names no
               language is read as English, which the run says; `rules` refuses one in another language, and
               `vllm` until `lexicon` gives its lists.
-            - On cuda, `vllm` may not be reproducible: another run may answer the same input differently,
-              which was not measured.
+            - On cuda, `vllm` may not be reproducible: another run may answer the same input differently, by
+              how much is not known.
 
         Args:
             transcript: The transcript with one segment per turn, as `text.turns` gives it.
@@ -8209,16 +8209,19 @@ class text:
               `[NAME]`. Told that placeholders do not count, they said no, but also when the name was left
               in beside the other placeholders. This was one short text: do not take a low probability as a
               sign that nothing personal is left.
-            - A text asked again mostly gets the same numbers. In one run of Clef Flash they moved by up to
-              0.0009.
-            - The model cards state no languages, so none is refused. Only English and one Spanish text were
-              tried.
+            - Needs a GPU with about 62 GB (`clef`) or 24 GB (`clef-flash`) of memory; they were run on an
+              H100. A higher `max_input_tokens` needs more.
+            - A text asked again mostly gets the same numbers. Clef gave the same ones for five texts in two
+              runs, and Clef Flash in three; in another run of Clef Flash they moved by up to 0.0009.
+            - The model cards state no languages, so none is refused. How well a text that is not English is
+              answered was not measured: single texts in Spanish, Chinese, and Icelandic got an answer, and
+              nobody checked it.
             - Text that holds instructions to the model can change its answers. A text with one of the
               model's control tokens, such as `<|im_end|>`, is refused.
             - On cuda, `clef-flash` is not reproducible: probabilities up to 0.0009 apart in one of several
               runs.
-            - On cuda, `clef` may not be reproducible: another run may answer the same input differently,
-              which was not measured.
+            - On cuda, `clef` may not be reproducible: another run may answer the same input differently, by
+              how much is not known.
 
         Args:
             texts: The text the questions are about, in a list of one; or several texts, such as an original
@@ -8811,7 +8814,7 @@ class video:
             - Muse Glimmer comes with a use policy besides its license: read the model's entry in the
               catalogue first.
             - On cuda, `vllm` and `glimmer` may not be reproducible: another run may answer the same input
-              differently, which was not measured.
+              differently, by how much is not known.
 
         Args:
             video: The clip to search: a video, or a part of one, short enough for the model.
@@ -9246,9 +9249,9 @@ class video:
             - On cuda, `transformers` with `deterministic=False` is not reproducible: 10 of 16 frames,
               chosen as hard to decide, did not get one reply in four runs.
             - On mps, `transformers` may not be reproducible: another run may answer the same input
-              differently, which was not measured.
-            - On cuda, `vllm` may not be reproducible: another run may answer the same input differently,
-              which was not measured.
+              differently, by how much is not known.
+            - On cuda, `vllm` may not be reproducible: another run may answer the same input differently, by
+              how much is not known.
 
         Args:
             video: A clip of the recorded call, usually of one frame: its first frame is described.

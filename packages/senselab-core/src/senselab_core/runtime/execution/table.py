@@ -9,12 +9,13 @@ import numpy
 
 from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.absent import Absent
+from senselab_core.kernel.option_probabilities import OptionProbabilities
 from senselab_core.kernel.results import Annotation, Events, Intervals, Metric, TextSpans, Transcript
 from senselab_core.kernel.signals import PlainText
 from senselab_core.kernel.time import Span
 from senselab_core.kernel.wire import from_wire_form
 
-TABLED: Final = (Annotation, Events, Intervals, Metric, PlainText, TextSpans, Transcript)
+TABLED: Final = (Annotation, Events, Intervals, Metric, OptionProbabilities, PlainText, TextSpans, Transcript)
 """The types whose values are rows."""
 
 

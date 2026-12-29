@@ -16,7 +16,7 @@ ROWS: dict[str, Any] = {"question": ["a: b", "a: b", "c"], "option": ["x", "y: z
 def test_a_name_may_hold_any_character_and_the_rows_survive_their_wire_form() -> None:
     """The question and the option are columns of their own, so nothing is taken apart."""
     held = OptionProbabilities.model_validate(ROWS)
-    assert (held.question, held.option) == (("a: b", "a: b", "c"), ("x", "y: z", "x"))
+    assert (held.question.tolist(), held.option.tolist()) == (["a: b", "a: b", "c"], ["x", "y: z", "x"])
     assert from_wire_form(wire_form(held)) == held
     none = OptionProbabilities(question=(), option=(), probability=[])
     assert from_wire_form(wire_form(none)) == none
@@ -32,9 +32,10 @@ def test_a_name_may_hold_any_character_and_the_rows_survive_their_wire_form() ->
         {"probability": [0.2, 1.1, 1]},
         {"probability": [-0.1, 0.8, 1]},
         {"option": ["x", "", "x"]},
+        {"option": [0, 1, 2]},
     ],
 )
 def test_rows_that_are_no_probabilities_of_options_are_refused(change: dict[str, Any]) -> None:
-    """Unequal columns, an option twice, an empty name, or a number that is no probability."""
+    """Unequal columns, an option twice, an empty name, a number for a name, or a number that is no probability."""
     with pytest.raises(ValidationError):
         OptionProbabilities.model_validate(ROWS | change)

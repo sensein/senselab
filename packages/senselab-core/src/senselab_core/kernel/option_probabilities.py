@@ -5,7 +5,7 @@ from typing import Annotated
 import numpy
 from pydantic import BeforeValidator, model_validator
 
-from senselab_core.kernel._base import ArrayForm, NonEmptyStr, as_numeric_array, require_finite
+from senselab_core.kernel._base import ArrayForm, LabelArray, as_numeric_array, require_finite
 from senselab_core.kernel.formats import FormatTag, Formatted
 
 
@@ -25,8 +25,8 @@ class OptionProbabilities(Formatted):
 
     format: FormatTag = "option-probabilities@1.0"
 
-    question: tuple[NonEmptyStr, ...]
-    option: tuple[NonEmptyStr, ...]
+    question: LabelArray
+    option: LabelArray
     probability: Annotated[
         numpy.ndarray,
         BeforeValidator(_probabilities),
@@ -37,6 +37,9 @@ class OptionProbabilities(Formatted):
     def _check_rows(self) -> "OptionProbabilities":
         if {len(self.question), len(self.option)} != {len(self.probability)}:
             raise ValueError("the columns differ in length")
-        if len(set(zip(self.question, self.option, strict=True))) != len(self.option):
+        rows = list(zip(self.question.tolist(), self.option.tolist(), strict=True))
+        if not all(isinstance(name, str) and name for row in rows for name in row):
+            raise ValueError("a question and an option are names, not empty and not numbers")
+        if len(set(rows)) != len(rows):
             raise ValueError("an option is listed twice for one question")
         return self

@@ -31,6 +31,12 @@ REVIEWED_COMMITS = {
 _INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 
 
+def control_tokens(tokenizer: Any) -> frozenset[int]:  # noqa: ANN401 - a transformers tokenizer
+    """Return the ids of the special tokens of `tokenizer`: those it names, and every added token marked special."""
+    marked = (i for i, token in tokenizer.added_tokens_decoder.items() if token.special)
+    return frozenset([*tokenizer.all_special_ids, *marked])
+
+
 class Clef:
     """The model and its decision head, loaded by the code of its pinned repository."""
 
@@ -59,7 +65,7 @@ class Clef:
             ContentFault: the text holds a control token of the model, or the input is over `limit` tokens.
         """
         text_tokens = self.tokenizer(self.module.render(state), add_special_tokens=False).input_ids
-        if set(text_tokens) & set(self.tokenizer.all_special_ids):
+        if set(text_tokens) & control_tokens(self.tokenizer):
             raise ContentFault("the text holds a control token of the model, such as <|im_end|>, so it is not asked")
         fields = {
             q["name"]: {"type": q["type"], "instructions": q.get("instructions"), "criteria": q.get("criteria")}

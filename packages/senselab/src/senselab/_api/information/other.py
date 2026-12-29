@@ -498,8 +498,12 @@ ABOUT: dict[str, About] = {
             "placeholders do not count, they said no, but also when the name was left in beside the other "
             "placeholders. This was one short text: do not take a low probability as a sign that nothing personal is "
             "left.",
-            "A text asked again mostly gets the same numbers. In one run of Clef Flash they moved by up to 0.0009.",
-            "The model cards state no languages, so none is refused. Only English and one Spanish text were tried.",
+            "Needs a GPU with about 62 GB (`clef`) or 24 GB (`clef-flash`) of memory; they were run on an H100. A "
+            "higher `max_input_tokens` needs more.",
+            "A text asked again mostly gets the same numbers. Clef gave the same ones for five texts in two runs, and "
+            "Clef Flash in three; in another run of Clef Flash they moved by up to 0.0009.",
+            "The model cards state no languages, so none is refused. How well a text that is not English is answered "
+            "was not measured: single texts in Spanish, Chinese, and Icelandic got an answer, and nobody checked it.",
             "Text that holds instructions to the model can change its answers. A text with one of the model's control "
             "tokens, such as `<|im_end|>`, is refused.",
         ),
