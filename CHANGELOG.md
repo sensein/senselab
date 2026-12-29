@@ -52,6 +52,7 @@
 
 #### 🐛 Bug Fix
 
+- `Dataset.from_records`, `Dataset.from_mapping`, `Dataset.from_frame`, and `Dataset.from_hf` (2.x) refuse an empty source with `NoRecordings`, as `Dataset.files` and `Dataset.layout` do. A filter or a shard may still leave no record: the plan and the printed results then say so, and a step with `over=` runs over no groups, where the plan was refused ([#1070](https://github.com/sensein/senselab/issues/1070)).
 - `signal.activity` (2.x, version 3) takes the lowest level for digital silence in a track in `dB` too, as it did in `dBFS` only. Before, silence in such a track set the floor of `relative` ([#1123](https://github.com/sensein/senselab/issues/1123)).
 - `signal.background_level`, `signal.activity`, `signal.above_background`, and `signal.track_movement` (2.x) read a measured track, and refuse the sound itself. Before, it gave a wrong number without an error. The message names `signal.envelope` ([#1205](https://github.com/sensein/senselab/issues/1205)).
 - A loop over the results of a run (2.x) no longer keeps every sound in memory: a value over 64 MB is let go when the next one is read, smaller ones are kept up to 64 MB in all, and what was let go is read again when it is asked for ([#1172](https://github.com/sensein/senselab/issues/1172)).
