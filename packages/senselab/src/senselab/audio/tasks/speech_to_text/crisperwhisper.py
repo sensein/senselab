@@ -97,9 +97,10 @@ class Decoded:
 
 @dataclass(frozen=True)
 class Edits:
-    """What the library may do to a window's text: cut repeats down to one copy, and decode it again."""
+    """What the library may do to a window's text: cut `copies` repeats and more down to one, and decode it again."""
 
     cut_repeats: bool = True
+    copies: int | None = None
     decode_again: bool = True
 
 
@@ -166,7 +167,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     The transcript holds the language: the call's, or the one the model detects, which a note says too.
     One whose language could not be told is decoded in the likeliest. `params` holds the task's `language` and
     `timestamps` and `backend_params` (`engine`, `max_new_tokens`, `accept_cut_off`, `confidence`,
-    `min_language_probability`, `cut_repeats`, `decode_again`). A note counts what those two changed.
+    `min_language_probability`, `cut_repeats`, `copies_to_cut`, `decode_again`). A note counts what was changed.
 
     Raises:
         ValueError: on an unknown engine or backend param, or an unknown `timestamps` level.
@@ -179,7 +180,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     built = time.perf_counter()
     engine = _engine(state, tuning["engine"])
     engine_build_s = time.perf_counter() - built
-    edits = Edits(tuning["cut_repeats"], tuning["decode_again"])
+    edits = Edits(tuning["cut_repeats"], tuning["copies_to_cut"], tuning["decode_again"])
     faults = injected(params)
     results: list[dict[str, Any]] = []
     for item in items:
@@ -217,6 +218,7 @@ def _backend_params(given: Mapping[str, Any]) -> dict[str, Any]:
     defaults = {
         "accept_cut_off": False,
         "confidence": True,
+        "copies_to_cut": None,
         "cut_repeats": True,
         "decode_again": True,
         "engine": DEFAULT_ENGINE,
@@ -334,7 +336,8 @@ class Library:
         encoder output. With `confidence` false no logits are recorded, nothing is scored and every confidence is none.
 
         Raises:
-            ValueError: the model does not know `language`; the library would decode without one.
+            ValueError: the model does not know `language`, so the library would decode without one; or repeats are cut
+                and the number of copies was not given.
             InfrastructureFault: as `_cut_off`.
         """
         from senselab.audio.tasks.speech_to_text.token_confidence import (  # noqa: PLC0415 - loads in the engine only
@@ -344,6 +347,7 @@ class Library:
         )
         from senselab.audio.tasks.speech_to_text.window_confidence import (  # noqa: PLC0415 - as above
             Capture,
+            RepeatCut,
             Window,
             capture_decodes,
             capture_windows,
@@ -366,12 +370,12 @@ class Library:
             return list(block["token_logprob"])
 
         score_now = score if confidence and not logits_of_decode else None
-        loops = importlib.import_module(LOOPS) if edits.cut_repeats else None
+        cut = None if not edits.cut_repeats else RepeatCut(*_cut_from(edits), max_new_tokens, engine.eot_id)
         started = time.perf_counter()
         with contextlib.ExitStack() as stack, tempfile.TemporaryDirectory(prefix="senselab-crisperwhisper-") as scratch:
             if logits_of_decode:
                 capture = stack.enter_context(capture_decodes(engine.model))
-            windows = stack.enter_context(capture_windows(engine, score_now, loops))
+            windows = stack.enter_context(capture_windows(engine, score_now, cut))
             result = self._decode(samples, language, max_new_tokens, edits, Path(scratch) / "audio.wav")
         decode_s = time.perf_counter() - started - capture.scoring_s
         scoring = time.perf_counter()
@@ -466,6 +470,17 @@ def _cut_off(
     The library does not go on from there: the next window starts at a fixed time.
     """
     return tuple(itertools.compress(spans, (len(ids) >= limit and end not in ids for ids in windows)))
+
+
+def _cut_from(edits: Edits) -> tuple[Any, int]:
+    """Return the library's module of repeats and the number of copies from which `edits` cuts.
+
+    Raises:
+        ValueError: the number was not given.
+    """
+    if edits.copies is None:
+        raise ValueError("cutting repeats needs the backend param copies_to_cut")
+    return importlib.import_module(LOOPS), edits.copies
 
 
 def _changes(windows: Sequence[Any], spans: Sequence[tuple[int, int] | None]) -> Changes:

@@ -47,9 +47,10 @@ SEGMENT = "generate_greedy_with_attention"
 class Window:
     """One decoded window: its encoder input, its prompt, the ids it emits, and its decode's encoder output if seen.
 
-    `repeats_removed` counts the copies of a repeated piece the model first wrote that the ids no longer have, and `decoded_again` says whether the ids are of
-    another decode than the first. Once scored, `token_logprob` holds the log-probability of each id, `encoded` is
-    released, and `reused` says whether the score read the decode's encoder output.
+    `repeats_removed` counts the copies of a repeated piece the model first wrote that the ids no longer have, and
+    `decoded_again` says whether the ids are of another decode than the first. Once scored, `token_logprob` holds the
+    log-probability of each id, `encoded` is released, and `reused` says whether the score read the decode's encoder
+    output.
     """
 
     features: Any
@@ -60,6 +61,23 @@ class Window:
     reused: bool = False
     repeats_removed: int = 0
     decoded_again: bool = False
+
+
+@dataclass(frozen=True)
+class RepeatCut:
+    """When a repeated piece is cut: in a decode of `limit` ids without the id `end`, from `copies` on end.
+
+    `library` is the module of `FIND_LOOP`.
+    """
+
+    library: Any
+    copies: int
+    limit: int
+    end: int | None
+
+    def ended(self, ids: Sequence[int]) -> bool:
+        """Return whether the text of `ids` ended by itself, before the limit."""
+        return len(ids) < self.limit or self.end in ids
 
 
 @dataclass
@@ -89,7 +107,7 @@ class Capture:
 def capture_windows(
     engine: Any,  # noqa: ANN401 - a crisperwhisper engine
     score: Callable[[Window], list[float]] | None = None,
-    loops: Any = None,  # noqa: ANN401 - the library module of `FIND_LOOP`
+    cut: RepeatCut | None = None,
 ) -> Iterator[list[Window]]:
     """Wrap the `DECODES` and `REPLACES` of `engine` (and, with `score`, its `SEGMENT`), recording each window.
 
@@ -97,15 +115,16 @@ def capture_windows(
     `REPLACES` call on the same `features` and prompt replaces that window's ids and keeps its encoder output (coverage
     fallback, early-EOT recovery). With `score`, a window is scored and its encoder output released as soon as a decode
     on other features starts, and the rest at the end of the block; a window replaced after it was scored is scored
-    again, on its mel. With `loops`, the copies a decode loses are counted. Yields the windows in decode order. The
-    wrappers return what the caller would have received and are removed on exit.
+    again, on its mel. With `cut`, a decode loses the repeats it names, whatever the library asks for, and they are
+    counted. Yields the windows in decode order. The wrappers return what the caller would have received and are
+    removed on exit.
     """
-    recorder = _Recorder(score)
+    recorder = _Recorder(score, cut)
     wrappers: dict[str, Callable[[Callable[..., Any]], Callable[..., Any]]] = dict.fromkeys(DECODES, recorder.decode)
     wrappers[REPLACES] = recorder.replacement
     if score is not None and callable(getattr(engine, SEGMENT, None)):
         wrappers[SEGMENT] = recorder.segment
-    counting = _patched(loops, {FIND_LOOP: recorder.loop}) if loops is not None else contextlib.nullcontext()
+    counting = _patched(cut.library, {FIND_LOOP: recorder.loop}) if cut is not None else contextlib.nullcontext()
     with _patched(engine, wrappers), counting:
         yield recorder.windows
         recorder.settle()
@@ -114,8 +133,9 @@ def capture_windows(
 class _Recorder:
     """The state of `capture_windows`: the windows, their index by features and prompt, and those not yet scored."""
 
-    def __init__(self, score: Callable[[Window], list[float]] | None) -> None:
+    def __init__(self, score: Callable[[Window], list[float]] | None, cut: RepeatCut | None = None) -> None:
         self.score = score
+        self.cut = cut
         self.windows: list[Window] = []
         self.index: dict[tuple[int, tuple[int, ...]], int] = {}
         self.segments: list[tuple[Any, list[int]]] = []
@@ -181,14 +201,18 @@ class _Recorder:
         return call
 
     def loop(self, original: Callable[..., Any]) -> Callable[..., Any]:
-        """Keep the first ids of a window's decode and each piece found in them, of which it takes copies out."""
+        """Find what `cut` says in a window's decode, keeping its first ids and each piece found."""
 
         def call(ids: Sequence[int], *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401
-            found = original(ids, *args, **kwargs)
-            if self.pieces is not None:
-                self.wrote = self.wrote or [int(t) for t in ids]
-                if found is not None:
-                    self.pieces.add(tuple(int(t) for t in found[1]))
+            if self.pieces is None or self.cut is None:
+                return original(ids, *args, **kwargs)
+            self.wrote = self.wrote or [int(t) for t in ids]
+            if self.cut.ended(ids):
+                return None
+            longest = self.cut.limit // self.cut.copies
+            found = original(ids, min_ngram=1, max_ngram=longest, reps=self.cut.copies)
+            if found is not None:
+                self.pieces.add(tuple(int(t) for t in found[1]))
             return found
 
         return call

@@ -143,14 +143,14 @@ def test_the_result_counts_what_the_library_changed_and_a_setting_turns_each_cha
             return replace(whole, changes=changes if edits.cut_repeats else {})
 
     state = cw.State(None, "cpu", None, {e: Changing() for e in cw.ENGINES})
-    given: list[dict[str, Any]] = [{}, {"cut_repeats": False}, {"decode_again": False}]
+    given: list[dict[str, Any]] = [{"copies_to_cut": 9}, {"cut_repeats": False}, {"decode_again": False}]
     params = {**PARAMS, "language": "en"}
     changed, kept, _ = (cw.handle(state, [_item("a", _tone())], {**params, "backend_params": g})[0] for g in given)
     [note] = changed["notes"]
     changes = {"counts": {REPEATS_REMOVED: 7}, "spans_ns": {REPEATS_REMOVED: [[0, 5]]}}
     assert note == {"backend": "crisperwhisper", **changes}
     assert "notes" not in kept
-    assert asked == [cw.Edits(), cw.Edits(cut_repeats=False), cw.Edits(decode_again=False)]
+    assert asked == [cw.Edits(copies=9), cw.Edits(cut_repeats=False), cw.Edits(decode_again=False)]
 
 
 @pytest.mark.logic

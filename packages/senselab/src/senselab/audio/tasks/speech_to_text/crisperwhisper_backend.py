@@ -51,11 +51,16 @@ class CrisperWhisperParams(BackendParams):
     cut_repeats: bool = Field(
         default=True,
         description=(
-            "Whether text the model writes many times on end is cut to one copy: 8 copies of one or two tokens, 4 of "
-            "three, 3 of four or five. What follows it in the window of 30 s is then written anew. False keeps every "
-            "repeat, those a speaker said and those the model made up. The model can then write a short syllable on "
-            "and on until `max_new_tokens`, and the recording fails. The run counts the copies removed, and where."
+            "Whether a text that reaches `max_new_tokens` by repeating one piece is cut to one copy of it, and what "
+            "follows in the window of 30 s written anew. A text that ends by itself is never cut. False refuses such "
+            "a recording, as any that reaches the limit. The run counts the copies removed, and where. After a cut the "
+            "model can write parts of words that nobody said."
         ),
+    )
+    copies_to_cut: int = Field(
+        default=SETTINGS["copies_to_cut"],
+        ge=2,
+        description="How many copies of a piece on end start the cut of `cut_repeats`.",
     )
     decode_again: bool = Field(
         default=True,
