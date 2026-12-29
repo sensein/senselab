@@ -17,7 +17,8 @@ from typing import Any
 
 import numpy
 import pytest
-import senselab.video.tasks.face_embeddings.sface_backend  # noqa: F401 - declares the backend
+import senselab.video.tasks.face_boxes.yunet_backend  # noqa: F401 - declares the backend
+import senselab.video.tasks.face_embeddings.sface_backend  # noqa: F401 - as above
 from facial_analysis_env_test import MARK_1X, ONE_X_MODULE, ROOT, VARIABLE, _given_to, _in_env, _params, _python
 from senselab.video.tasks.face_embeddings.settings import packaged_settings
 from senselab.video.tile_rows import BOX, rows_wire
@@ -350,6 +351,18 @@ def test_a_face_is_there_once_on_both_sides_of_the_border(
 
 
 @pytest.mark.env
+@pytest.mark.parametrize("size", [(960, 1280), (1280, 960)], ids=["upright", "wide"])
+def test_no_height_around_the_border_loses_a_face(
+    size: tuple[int, int], real_worker: RealWorkers, draw: Callable[..., Path]
+) -> None:
+    """One face alone, from 440 to 560 pixels high, is there once in every frame."""
+    heights = range(440, 561, 5)
+    path = draw(size, [f"{height}:{size[0] // 2}:{size[1] // 2}" for height in heights])
+    faces, _ = _found(real_worker, path, len(heights), [(0, 0, *size)])
+    assert _columns(faces)["n_faces"].tolist() == [1] * len(heights)
+
+
+@pytest.mark.env
 def test_a_small_face_beside_or_inside_a_close_one_is_found(
     real_worker: RealWorkers, draw: Callable[..., Path]
 ) -> None:
@@ -457,6 +470,21 @@ def test_the_task_runs_once_its_two_models_are_accepted(
     with sl.use(execution=site_profile(), config=config):
         found = sl.video.face_embeddings(video, whole).outputs["embeddings"]
     assert isinstance(found, EmbeddingRows) and found.missing == (None,) and found.vectors.shape == (1, 128)
+
+
+@pytest.mark.env
+def test_the_face_boxes_are_the_faces_that_are_embedded(real_worker: RealWorkers, draw: Callable[..., Path]) -> None:
+    """`video.face_boxes` gives the same rows on the call, with the detector alone."""
+    path = draw(CALL, _call())
+    faces, _ = _found(real_worker, path, LONG, TILES)
+    given = {**_params("video.face_boxes"), "fps": str(FPS)}
+    given["backend_params"] = {"settings": packaged_settings().model_dump(mode="json")}
+    [result] = real_worker("video.face_boxes", "yunet").run([{"id": "a", "inputs": _inputs(path, LONG, TILES)}], given)
+    boxes = from_wire_form(result["outputs"]["faces"])
+    assert isinstance(boxes, Intervals) and boxes.value_names == faces.value_names
+    numpy.testing.assert_array_equal(boxes.values, faces.values)
+    numpy.testing.assert_array_equal(boxes.label, faces.label)
+    numpy.testing.assert_array_equal(boxes.start_ns, faces.start_ns)
 
 
 @pytest.mark.usecase

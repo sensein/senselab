@@ -88,6 +88,8 @@ import senselab.video.tasks.face_landmarks.mediapipe_backend
 import senselab.video.tasks.gaze
 import senselab.video.tasks.face_embeddings.api
 import senselab.video.tasks.face_embeddings.sface_backend
+import senselab.video.tasks.face_boxes.api
+import senselab.video.tasks.face_boxes.yunet_backend
 import senselab.video.tasks.facial_affect.api
 import senselab.video.tasks.facial_affect.pyfeat_backend
 import senselab.labels.tasks.membership
@@ -4478,7 +4480,7 @@ class signal:
         )(series, within)
 
     class Activity(ConfiguredTask):
-        """The configured, immutable task signal.activity v3 (transform): series -> spans."""
+        """The configured, immutable task signal.activity v4 (transform): series -> spans."""
 
         name = "signal.activity"
 
@@ -7657,6 +7659,99 @@ class video:
             backend_params=backend_params,
         )(video, tiles)
 
+    class FaceBoxes(ConfiguredTask):
+        """The configured, immutable task video.face_boxes v1 (transform): video, tiles -> faces."""
+
+        name = "video.face_boxes"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            fps: int | float | str | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "fps": fps,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            fps: int | float | str | None = UNSET,
+        ) -> "video.FaceBoxes":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "fps": fps,
+                },
+            )
+
+        def call(
+            self,
+            video: Video | str | PathLike[str],
+            tiles: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "video": video,
+                    "tiles": tiles,
+                },
+            )
+
+        def __call__(
+            self,
+            video: Video | str | PathLike[str],
+            tiles: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "video": video,
+                    "tiles": tiles,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("video.face_boxes")
+    def face_boxes(
+        video: Video | str | PathLike[str],
+        tiles: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        fps: int | float | str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `video.FaceBoxes` on the inputs: exactly `video.FaceBoxes(model, **params)(...)`.
+
+        Find every face in each tile of a video, frame by frame: how many there are, where, and the detector's score.
+        """
+        return _video_FaceBoxes(
+            model,
+            fps=fps,
+            backend_params=backend_params,
+        )(video, tiles)
+
     class FacialAffect(ConfiguredTask):
         """The configured, immutable task video.facial_affect v3 (transform): video, tiles -> affect."""
 
@@ -7818,6 +7913,7 @@ _text_Turns = text.Turns
 _text_Valence = text.Valence
 _video_DescribeScene = video.DescribeScene
 _video_Embeddings = video.Embeddings
+_video_FaceBoxes = video.FaceBoxes
 _video_FaceEmbeddings = video.FaceEmbeddings
 _video_FaceLandmarks = video.FaceLandmarks
 _video_FacialAffect = video.FacialAffect

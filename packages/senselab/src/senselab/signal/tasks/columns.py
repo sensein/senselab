@@ -12,6 +12,8 @@ from senselab.signal.tasks.floor import unmeasured
 
 LEVEL_UNITS = frozenset({"dB", "dBFS"})
 """The units in which `FLOOR_DBFS` is no reading."""
+RELATIVE_UNITS = "dB"
+"""The unit of a `dBFS` level less another."""
 Op = Literal[">", ">=", "<", "<=", "=="]
 COMPARISONS: Mapping[Op, Callable[[Any, float], Any]] = {
     ">": operator.gt,

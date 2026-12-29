@@ -927,6 +927,17 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
   and units. `signal.envelope` returns it. Its identity is that of a `Recording` of the same group.
 - `Audio` holds only channels in units of full scale (`FS`). `audio@3.0` keeps its layout.
 
+## Amendment 2026-12-29: the cache has a result store for each identity
+
+- The default result store is `<cache root>/2x/results-<n>`, where `n` is the number of `senselab-identity@<n>`. It was
+  `2x/results` for every identity, so each raise stopped all who had not chosen a store.
+- While the folder of the current identity does not exist, a warning names the folders of others. Nothing deletes them.
+- `resume` and the `run` command take up a run of an older default store in the current one; all its jobs are computed
+  again. The results of such a run are read from the store it names, which is refused.
+- A store the user names, with `sl.use(store=...)`, in a call, or of a session, is refused with `StoreIdentityMismatch`,
+  as before. `SENSELAB_CACHE` names the cache root, in which senselab chooses the folder, so it is not such a case.
+- The number makes no order: two versions on one machine each keep their folder, whichever is newer.
+
 ## Amendment 2026-12-29: stored sound has 24 bits below its peak (#1108)
 
 - `audio@3.0` → `audio@5.0`: every `Audio` a job gives is rounded in `as_stored`, before its identity is taken, so the
@@ -938,5 +949,5 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
   clock, the ends of a `TimeMap` too, is moved to that name. A clock named by an input recording stays.
 - `senselab-vocab@3.3` adds `senselab:rounding`: for each output port with sound, the exponents and the most a sample
   moved. The stored entry holds it under `rounding`; a reuse of the entry repeats it, and a lineage shows it.
-- The tag is in the content identity of a sound, so `senselab-identity@9` → `@10`: a results root from before is refused
-  (`StoreIdentityMismatch`).
+- The tag is in the content identity of a sound, so `senselab-identity@9` → `@10`: the cache starts a new result
+  store, and a store the user named before is refused.

@@ -260,6 +260,36 @@ def test_a_face_in_front_that_the_copy_puts_below_the_border_stays(parent: int, 
 
 
 @logic
+@pytest.mark.parametrize("height", range(150, 171, 2))
+def test_a_face_that_only_the_copy_shows_is_there_once(height: int) -> None:
+    """On both sides of `close_height`, alone and beside a face that the tile shows."""
+    alone, beside = _face(30, 20, 120, height), _face(460, 100, 100, 130)
+    assert _joined([], [alone]) == [(90, 3 * height, 3)]
+    assert sorted(_joined([beside], [alone])) == [(90, 3 * height, 3), (460, 130, 1)]
+
+
+@logic
+def test_a_low_box_that_only_the_copy_shows_is_no_face() -> None:
+    """The tile shows a face of that height, so one it does not show is an error of the copy."""
+    assert _joined([], [_face(30, 20, 20, 25)]) == []
+
+
+@logic
+def test_two_faces_of_the_copy_that_overlap_a_little_stay() -> None:
+    """The detector took them for two: a face not close is kept beside a close one that touches it."""
+    close, other = _face(20, 20, 110, 200), _face(115, 60, 80, 140)
+    assert sorted(_joined([], [close, other])) == [(60, 600, 3), (345, 420, 3)]
+
+
+@logic
+def test_a_wrong_box_of_the_tile_is_not_a_second_face_of_the_copys() -> None:
+    """The face of the copy, 470 high, has a box in the tile that is too low, and overlaps it by less than the limit."""
+    face, low = _face(30, 20, 125, 470 / 3), _face(110, 80, 260, 140)
+    assert worker.overlap(low, worker.Face(face.placed * 3, face.score, 3)) < SETTINGS["face_overlap"]
+    assert _joined([low], [face]) == [(110, 140, 1)]
+
+
+@logic
 def test_a_high_box_mostly_outside_a_close_face_stays() -> None:
     """Two close faces side by side are two, also when the copy misses one of them."""
     left, right = _face(0, 100, 480, 600), _face(300, 100, 480, 600)

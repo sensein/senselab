@@ -1,6 +1,8 @@
 """A store chosen with `sl.use` holds everything a plan, a run and a call write about their data."""
 
 import contextlib
+import json
+import logging
 import os
 import shutil
 import subprocess
@@ -20,7 +22,8 @@ from senselab_core import cli
 from senselab_core.kernel.dataset import Dataset
 from senselab_core.runtime.call import Packaged, use_packaged
 from senselab_core.runtime.execution.events import runs_root
-from senselab_core.runtime.execution.run import Run, results_root
+from senselab_core.runtime.execution.portable import StoreIdentityMismatch
+from senselab_core.runtime.execution.run import MANIFEST_FILE, RESULTS_DIR, Run, results_root
 from senselab_core.runtime.execution.warm import PoolSession, close_default_sessions
 from senselab_core.runtime.planner import NoRun
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -241,3 +244,48 @@ def test_a_store_given_as_a_relative_path_stays_the_same_folder(chosen: Path, mo
         monkeypatch.chdir(chosen.parent / "home")
         _echo_namespace()["Echo"](salt="s")({"v": MARK})
     assert _holding(chosen.parent) == {"chosen"}
+
+
+def _of_another_senselab(store: Path, moved: Path) -> None:
+    """Move `store` to `moved` and name another identity in its header, as another senselab wrote it."""
+    store.rename(moved)
+    header = moved / "pydra-store.json"
+    document = json.loads(header.read_text("utf-8"))
+    document["identity"]["name"] = "senselab-identity@1"
+    header.chmod(0o644)
+    header.write_text(json.dumps(document), "utf-8")
+
+
+@pytest.mark.parametrize("other", [RESULTS_DIR, f"{RESULTS_DIR}-1", f"{RESULTS_DIR}-999"])
+def test_results_of_another_senselab_in_the_cache_stop_nothing(
+    chosen: Path, caplog: pytest.LogCaptureFixture, other: str
+) -> None:
+    """Each has a folder: one line names the other one, which stays as it is, and a run in it resumes in ours."""
+    echo = _echo_namespace()["Echo"](salt="s")
+    planned = sl.plan(echo, _records())
+    before = planned.run()
+    assert before.wait(60).done
+    old = chosen.parent / "cache" / other
+    close_default_sessions()
+    _of_another_senselab(results_root(), old)
+    manifest = before.run_dir / MANIFEST_FILE
+    manifest.write_text(json.dumps({**json.loads(manifest.read_text("utf-8")), "store": str(old)}), "utf-8")
+    held = sorted(old.rglob("*"))
+    caplog.set_level(logging.WARNING, "senselab")
+
+    assert not sl.resume(planned.hash).failures
+    assert not echo.map(_records()).failures
+    [said] = [r.getMessage() for r in caplog.records if str(old) in r.getMessage()]
+    assert "can be removed if none uses them" in said and str(results_root()) in said
+    assert sorted(old.rglob("*")) == held and results_root().is_dir() and results_root() != old
+
+
+def test_a_chosen_store_of_another_senselab_is_refused(chosen: Path) -> None:
+    """The folder is the user's: it is neither used nor left for another one."""
+    echo = _echo_namespace()["Echo"](salt="s")
+    with sl.use(store=chosen):
+        echo({"v": MARK})
+        close_default_sessions()
+        _of_another_senselab(chosen, chosen.parent / "old")
+        with sl.use(store=chosen.parent / "old"), pytest.raises(StoreIdentityMismatch, match="choose another folder"):
+            echo({"v": MARK})
