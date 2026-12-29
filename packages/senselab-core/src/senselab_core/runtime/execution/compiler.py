@@ -1,7 +1,7 @@
 """A placed plan compiled to a pydra workflow (`compile_plan`).
 
 The workflow is a `records` node split over the manifest's rows, one node per graph node (a `map` edge reads the row,
-so every mapped node shares the one record axis, and a node is split over its stateful upstreams paired by state key),
+so every mapped node shares the one record axis, and a node reads its stateful upstreams paired by state key, `paired`),
 and, for each node a `gather` edge reads, a copy of it combined over its last split. Each task node is a compiled node
 (`nodes`) and each pipeline node a nested workflow of them (`nodes.pipeline_class`), so pydra computes every job's
 checksum from its record. An inner node split less than its pipeline (`hoisted_nodes`) runs beside it at the root. A
@@ -118,14 +118,14 @@ def compile_plan(placed: Plan, refs: InputRefs) -> Any:  # noqa: ANN401 - a pydr
 
     A `map` edge from a graph input reads the `records` node's `input_<port>` output; a broadcast graph input is the
     one identity every row holds; a `map` edge from a node's list port is a split over that node's `elements_<port>`
-    output; a node names every stateful upstream in one scalar splitter, beside its element field when it has one
-    (`_wired`); a `gather` edge reads a copy of its source combined over its last split (`_combined_over`). A pipeline
-    node is a nested workflow taking its scope (`GraphScope` with its path) and its ports' references, whose outputs
-    are its inner nodes' (`_Level`); an inner node split less than its pipeline is added beside it, and the pipeline
-    reads its outputs as inputs paired by state key. A route's branch nodes are added at the root at their paths, case
-    `k`'s with `when=` its gate and `unless=` the earlier gates, `otherwise`'s with `unless=` every gate; each route
-    output is `select(n)` over the gates and the branches' outputs (`merged_name`). Each
-    task node carries its resource class as a routing tag.
+    output; a node reads every stateful upstream paired by state key, beside its element field when it has one
+    (`_wired`, `paired`); a `gather` edge reads a copy of its source combined over its last split (`_combined_over`).
+    A pipeline node is a nested workflow taking its scope (`GraphScope` with its path) and its ports' references,
+    whose outputs are its inner nodes' (`_Level`); an inner node split less than its pipeline is added beside it, and
+    the pipeline reads its outputs as inputs paired by state key. A route's branch nodes are added at the root at
+    their paths, case `k`'s with `when=` its gate and `unless=` the earlier gates, `otherwise`'s with `unless=` every
+    gate; each route output is `select(n)` over the gates and the branches' outputs (`merged_name`). Each task node
+    carries its resource class as a routing tag.
 
     Raises:
         ValueError: the graph has a nested fan-out (`fan_out_issues`).
@@ -589,7 +589,7 @@ class _Level:
 
         A stateful upstream is the records, a split node, a gather copy still split, or an `over` node's grouped copy
         of a per-record source. The splitter is the scalar `(_u, ..., field)`, `field` the element field of a `map`
-        from a node's list port; with no element field it is `(_u, ...)` over two or more. pydra pairs them by state
+        from a node's list port; with no element field it is that of `paired`. pydra pairs them by state
         key and adds no axis. A port fed by `collect` edges is one list of its sources' outputs in position order. A
         pipeline's own input is its workflow's input, read whole, as is a hoisted node's output it holds; a pipeline at
         the root is also given each hoisted node's output its nodes read (`HOISTED_READ`). `gated` are the stateful

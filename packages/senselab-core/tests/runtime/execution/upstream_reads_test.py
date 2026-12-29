@@ -27,7 +27,7 @@ from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import compiler, fragments, reads, runner
 from senselab_core.runtime.execution.events import EventLog
 from senselab_core.runtime.execution.executor import EntryAddress, JobRef, ResultRef
-from senselab_core.runtime.execution.nodes import input_refs, port_input
+from senselab_core.runtime.execution.nodes import RECORD_FIELD, RECORDS, input_refs, port_input
 from senselab_core.runtime.execution.portable import read_outputs
 from senselab_core.runtime.execution.run import bind_sources
 from senselab_core.runtime.planner import NotRunYet, Plan, plan
@@ -357,8 +357,8 @@ def test_every_node_names_all_its_stateful_upstreams(edges: list[tuple[str, str,
 @pytest.mark.parametrize(
     "document", [TWO_CASES, ONE_CASE, CLASSIFIED], ids=["two-cases", "one-case", "classifier-gate"]
 )
-def test_every_routed_node_names_all_its_stateful_upstreams_and_gates(document: dict[str, Any]) -> None:
-    """A route's branch nodes and selects pair their stateful reads and gates in one scalar splitter naming them all."""
+def test_every_routed_node_pairs_all_its_stateful_upstreams_and_gates(document: dict[str, Any]) -> None:
+    """A route's branch nodes and selects read their stateful reads and gates at one record's key (`_check_named`)."""
     _check_named(route_plan(document, [("yes", "no"), ("no", "yes")]))
 
 
@@ -382,7 +382,10 @@ def test_every_node_beside_a_loop_names_all_its_stateful_upstreams(max_rounds: i
 
 
 def _check_named(placed: Plan) -> None:
-    """Assert each compiled node of `placed` names every stateful node it reads or is gated on, two or more paired."""
+    """Assert each compiled node of `placed` pairs every stateful node it reads or is gated on, two or more.
+
+    Its splitter names them all, or one of them where pydra's state of the node holds the one record axis.
+    """
     constructed = Workflow.construct(compiler.compile_plan(placed, input_refs(placed, bind_sources(placed))))
     axes = node_splits(leaf_graph(placed.logical.graph)) | node_splits(placed.logical.graph)
     checked = 0
@@ -394,6 +397,8 @@ def _check_named(placed: Plan) -> None:
         if len(stateful) < 2:
             continue
         checked += 1
-        assert isinstance(node._task._splitter, tuple), node.name
-        assert _named(node) == stateful, node.name
+        if isinstance(node._task._splitter, str):
+            assert _named(node) < stateful and node.state.splitter_rpn_final == [f"{RECORDS}.{RECORD_FIELD}"], node.name
+        else:
+            assert _named(node) == stateful, node.name
     assert checked
