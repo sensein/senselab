@@ -46,7 +46,8 @@ def _clip(path: Path, frames: int) -> dict[str, Any]:
 def _inputs(backend: BackendSpec, clip: dict[str, Any]) -> dict[str, Any]:
     """Return the inputs of an item of `clip`, those beside it as the contract tests make them where they fit it."""
     sound = Audio.from_array(numpy.zeros((1, AUDIO_RATE), numpy.float32), AUDIO_RATE)
-    fit = {"spans": _spans(200_000_000, clip["anchor"]["clock_id"]), "audio": wire_form(sound)}
+    start = _spans(200_000_000, clip["anchor"]["clock_id"])
+    fit = {"spans": start, "tiles": start, "audio": wire_form(sound)}
     ports = backend.inputs_for(REGISTRY.spec(backend.task))
     held = {"Video": clip, "list[Video]": [clip]}
     return {p: held.get(k) or fit.get(p) or WIRE_INPUTS[k]("one", p) for p, k in ports.items()}
