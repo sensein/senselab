@@ -4,6 +4,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 import canned_cut_off_fixture as canned
+import stub_crop_fixture
 from canned_cut_off_fixture import load, state_bytes  # noqa: F401 - the worker's entry points
 from senselab.audio.tasks.speaker_diarization import pyannote
 from senselab.audio.tasks.speech_to_text import huggingface as hf
@@ -28,7 +29,7 @@ class NoVoice(pyannote.StubModel):
 def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Recognize nothing; do every other step as `canned_cut_off_fixture` does."""
     if "num_speakers" in params:
-        heard = canned.stub_crop_fixture.wired(items)
+        heard = stub_crop_fixture.wired(items)
         return pyannote.handle(pyannote.State(NoVoice()), heard, {**params, "backend_params": {}})
     if set(items[0]["inputs"]) == {"audio"}:
         return hf.handle(hf.State(Silent(), canned.RATE, 20_000_000), items, {**params, "backend_params": {}})

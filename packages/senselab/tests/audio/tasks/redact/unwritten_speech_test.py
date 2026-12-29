@@ -36,7 +36,8 @@ def _found(turns: Intervals, transcript: Transcript, margin_s: float = 0.0) -> l
     if "error" in result:
         raise result["error"]
     out = from_wire_form(result["outputs"]["unwritten"])
-    assert out.values is not None and (out.value_names, out.value_units) == (("duration_s",), ("s",))
+    assert isinstance(out, Intervals) and out.values is not None
+    assert (out.value_names, out.value_units) == (("duration_s",), ("s",))
     assert out.values[:, 0] == pytest.approx((out.end_ns - out.start_ns) / 1e9)
     return [(a / MS, b / MS, str(w)) for a, b, w in zip(out.start_ns, out.end_ns, out.label, strict=True)]
 

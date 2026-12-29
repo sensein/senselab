@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from senselab.audio.tasks.redact import mask_spans
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
+from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
@@ -34,9 +35,10 @@ def _masked(*spans: Intervals, channels: int = 1, **params: Any) -> tuple[numpy.
     [result] = mask_spans.handle(None, [item], {"pad_s": 0.0, "fill": "silence", **params})
     if "error" in result:
         raise result["error"]
-    out = {port: from_wire_form(v) for port, v in result["outputs"].items()}
-    rows = zip(out["masked"].start_ns, out["masked"].end_ns, out["masked"].label, strict=True)
-    return fx.samples(audio), fx.samples(out["audio"]), [(a / MS, b / MS, str(x)) for a, b, x in rows]
+    sound, masked = (from_wire_form(result["outputs"][port]) for port in ("audio", "masked"))
+    assert isinstance(sound, Audio) and isinstance(masked, Intervals)
+    rows = zip(masked.start_ns, masked.end_ns, masked.label, strict=True)
+    return fx.samples(audio), fx.samples(sound), [(a / MS, b / MS, str(x)) for a, b, x in rows]
 
 
 @pytest.mark.logic
