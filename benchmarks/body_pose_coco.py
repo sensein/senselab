@@ -1,9 +1,11 @@
-"""Compare the backends of `video.body_pose` with the labeled people of COCO val2017, from their labeled boxes.
+r"""Compare the backends of `video.body_pose` with the labeled people of COCO val2017, from their labeled boxes.
 
-    python benchmarks/body_pose_coco.py mediapipe --commit SHA --images val2017.zip --labels wholebody_val.json
+    python benchmarks/body_pose_coco.py mediapipe --commit SHA --images val2017.zip --labels wholebody_val.json \
+        --set box_scale=1.25 --set looks=2
 
 Runs in the env `body-pose` with `packages/senselab/src` and `packages/senselab-worker/src` on the path. The labels are
-those of COCO-WholeBody, which are for research and non-commercial use only. It prints numbers and keeps nothing:
+those of COCO-WholeBody, which are for research and non-commercial use only. `--set` gives every setting of
+the backend; the packaged ones are in `video/data/body_pose.yaml`. It prints numbers, and keeps the poses with `--keep`:
 
 - OKS, COCO's likeness of two poses, of the 17 points of the body, 0 to 1, over all people and by group. The size is
   the root of the labeled area, `overlap` the largest overlap of the box with another person's, as intersection over
@@ -29,7 +31,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy
-import yaml
 
 SPREAD = numpy.array([26, 25, 25, 35, 35, 79, 79, 72, 72, 62, 62, 107, 107, 87, 87, 89, 89]) / 1000
 """COCO's constant of each of the 17 points of the body."""
@@ -182,16 +183,14 @@ def main() -> None:
     parser.add_argument("--commit", required=True, help="the 40-hex commit of the backend's model")
     parser.add_argument("--images", type=Path, required=True)
     parser.add_argument("--labels", type=Path, required=True)
-    parser.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="a setting of the backend")
+    parser.add_argument("--set", action="append", required=True, metavar="KEY=VALUE", help="a setting")
     parser.add_argument(
         "--half", type=int, choices=[0, 1], help="the pictures with an even (0) or odd (1) number alone"
     )
     parser.add_argument("--processes", type=int, default=1)
     parser.add_argument("--keep", type=Path, help="a file for the poses, which `body_pose_compare.py` reads")
     args = parser.parse_args()
-    data = Path(importlib.import_module("senselab.video.tasks.body_pose").__file__ or "").parents[2] / "data"
-    settings = yaml.safe_load((data / "body_pose.yaml").read_text())[args.backend]
-    settings.update({key: type(settings[key])(value) for key, value in (one.split("=") for one in args.set)})
+    settings = {key: json.loads(value) for key, value in (one.split("=") for one in args.set)}
     Held["commit"] = args.commit
     everyone, labeled = people_of(args.labels, args.half)
     given = (args.backend, settings, args.images)
