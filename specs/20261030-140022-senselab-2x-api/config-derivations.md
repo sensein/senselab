@@ -2595,6 +2595,25 @@ heights of the two curves the network gives a point, which is no probability.
 Threads: ONNX Runtime starts one for each processor of the computer. In a job that may use fewer, those threads
 wait for each other and a person took several seconds; the worker starts as many as it may use.
 
+### turned pictures
+
+What the page says of them. OKS with the picture and its box turned counterclockwise, 95 % intervals over pictures or,
+for the drawn infants, over clips. "Upright" is 500 people of COCO val2017 by chance, one of a picture, whose trunk is
+within 45 degrees of upright; "lying" is the 158 others, one of a picture; "drawn infants" is 600 frames of the 12 clips
+of MINI-RGBD, on their backs with the head up.
+
+| Backend | People | 0 | 90 | 180 | 270 |
+| --- | --- | --- | --- | --- | --- |
+| `mediapipe` | upright | 0.704 (0.681-0.728) | 0.158 (0.146-0.171) | 0.114 (0.103-0.126) | 0.192 (0.175-0.207) |
+| `rtmw` | upright | 0.919 (0.909-0.928) | 0.899 (0.887-0.909) | 0.774 (0.752-0.795) | 0.900 (0.889-0.911) |
+| `mediapipe` | lying | 0.520 (0.479-0.562) | 0.338 (0.296-0.384) | 0.254 (0.224-0.289) | 0.450 (0.404-0.495) |
+| `rtmw` | lying | 0.882 (0.860-0.902) | 0.862 (0.834-0.886) | 0.791 (0.753-0.827) | 0.863 (0.836-0.888) |
+| `mediapipe` | drawn infants | 0.936 (0.909-0.954) | 0.220 (0.184-0.256) | 0.112 (0.065-0.172) | 0.217 (0.190-0.246) |
+| `rtmw` | drawn infants | 0.963 (0.954-0.970) | 0.964 (0.955-0.970) | 0.962 (0.950-0.970) | 0.959 (0.946-0.969) |
+
+The median score of `mediapipe` on the upright people stayed at 0.96 or more; on the drawn infants it fell from 0.99 to
+0.16 to 0.50.
+
 ## packages/senselab/src/senselab/video/data/face_landmarks.yaml
 
 Inherited from 1.x and unfitted, but for the meaning of the rate.

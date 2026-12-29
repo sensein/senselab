@@ -807,10 +807,12 @@ ABOUT: dict[str, About] = {
         },
         use="Following how a person moves, sits, or holds the arms, as series over time.",
         limits=(
-            "`mediapipe` is for upright bodies. In a person who lies, hangs, or is held across the picture, or in a "
-            "video that is turned without saying so, its points are often wrong while its scores stay high: on one "
-            "photograph turned by 90, 180, and 270 degrees they were off by 33 to 40 % of the body's height, with "
-            "0.99 as the score of the nose. Use `rtmw` for such people: there it was off by 1 to 2 %.",
+            "`mediapipe` needs the head up in the picture. Where the body lies across it or is upside down, or the "
+            "video is turned without saying so, its points are wrong while its scores stay high: for 500 upright "
+            "people of COCO the likeness to the labels, OKS, fell from 0.70 to 0.16, 0.11, and 0.19 when the picture "
+            "was turned by 90, 180, and 270 degrees, with middle scores of 0.96 or more. Lying is no trouble "
+            "in itself: drawn infants on their backs with the head up gave 0.94. Use `rtmw` for the others: it fell "
+            "least, from 0.92 to 0.90, 0.77, and 0.90, so upside down it is worse too.",
             "Every box gets a pose, also a box with nobody in it. Boxes that a finder got wrong give wrong poses.",
             "Several people: where they overlap, a point can be on the other person. With the boxes of labeled public "
             "pictures (COCO val2017), the pose was more like another labeled person's for 14 % of the people whose "
@@ -821,8 +823,9 @@ ABOUT: dict[str, About] = {
             "others 1.00.",
             "Small people are measured less well. On COCO's scale from 0 to 1, `mediapipe` reached 0.52 for everybody "
             "and 0.38 for people under 100 pixels high, and `rtmw` 0.87 and 0.83.",
-            "Not tested on children or infants, whose proportions differ, nor on people with a movement disorder, in a "
-            "wheelchair, or with a prosthesis.",
+            "Hardly tested on young children: 12 babies and toddlers and 79 older children of COCO were measured about "
+            "as well as adults of like size. Not tested on people with a movement disorder, in a wheelchair, or with a "
+            "prosthesis.",
             "The scores of `rtmw` are no probabilities, and those of neither backend are fitted to how often a point "
             "is right.",
             "The meters of `mediapipe` are the model's guess from one picture, not a measurement, and were not tested.",
@@ -830,8 +833,8 @@ ABOUT: dict[str, About] = {
             "a speed from them.",
         ),
         backends={
-            "mediapipe": "33 points of an upright body, also in meters, by the network of Google's Pose Landmarker. "
-            "Wrong, with high scores, for people who lie or a picture that is turned: use `rtmw` for them.",
+            "mediapipe": "33 points of the body, also in meters, by the network of Google's Pose Landmarker. Wrong, "
+            "with high scores, where the head is not up in the picture: use `rtmw` there.",
             "rtmw": "133 points of body, feet, face, and hands, and closer to the labels than `mediapipe`. Refused "
             "until you allow it: labels it was trained on are for research and non-commercial use only.",
         },
