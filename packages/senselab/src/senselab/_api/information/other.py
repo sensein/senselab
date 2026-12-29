@@ -133,6 +133,41 @@ ABOUT: dict[str, About] = {
         limits=("Keeps the top `top_k` labels whatever their scores; filter low scores yourself.",),
         backends={"numpy": "The only backend: no model."},
     ),
+    "labels.check_rules": About(
+        questions=("recording-quality",),
+        outputs={
+            "answer": Output(
+                measures="True when any rule fires, False when none does.",
+                units="A boolean.",
+                resolution="One value per call.",
+            ),
+            "evidence": Output(
+                measures="Which rules fired, and what each read. A row's label is the whole rule, such as "
+                "`loud: mean of frames.level > 0.5 [dB]`; `value` is what it read, `threshold` what that was compared "
+                "with, `fired` and `missing` are 1 or 0, and `missing_count` is how many readings were left out.",
+                units="`value` and `threshold` in the unit in brackets in the row's label, `s` for durations and none "
+                "for a `count`; the others have none.",
+                resolution="One row per rule, on no recording's clock.",
+            ),
+        },
+        use="Deciding whether a pipeline takes a step, such as asking a person to look at a recording: `answer` can be "
+        "the gate of a `route`. The rules stand in one place, where you read and change them.",
+        limits=(
+            "A `Metric`, such as `metrics.wer` gives, is not taken: write its value as one row of an `Intervals`.",
+            "A missing measure, an empty one, or a column in which nothing was measured has no value, and `if_missing` "
+            "says whether the rule fires. The exception is `count` over a measure that is there, which reads 0.",
+            "In a dB column a reading without power, as in digital silence, is left out of every statistic, `min` too. "
+            "`missing_count` says how many were, so a recording that is mostly silent is judged on the rest.",
+            "A rule in another unit than its column is refused. Two measures that share a column name and a unit, "
+            "given in another order than `names`, are not noticed.",
+            "Readings are finite or missing: an `Intervals` holds no infinite value.",
+            "A column that a measure does not carry is an error, also in a measure with no rows; so is a rule on the "
+            "spans of a measure without times, such as a single value.",
+            "Comparisons are exact, with no tolerance.",
+        ),
+        backends={"numpy": "The only backend: no model."},
+        example=CODE_EXAMPLES["labels.check_rules"],
+    ),
     "metrics.wer": About(
         questions=("evaluating-models", "what-was-said"),
         outputs=_metric(
@@ -145,6 +180,55 @@ ABOUT: dict[str, About] = {
             'language is read as English, which the run says. Use `normalise="none"` for other languages.',
         ),
         backends={"numpy-wer": _METRIC_ONLY},
+    ),
+    "metrics.expected_words": About(
+        questions=("what-was-said", "evaluating-models"),
+        outputs={
+            "words": Output(
+                measures="What was said of each expected word (`status`): it was said `as_expected`, `replaced` by "
+                "another word, or `left_out`. A said word that stands for no expected one is `added`. `expected` and "
+                "`said` are the two words, and `span` is when the word was said.",
+                units="Words as written. `span` has `start_ns` and `end_ns` in integer nanoseconds, on the clock of "
+                "the transcript, and is None for a word left out and for one without a time in the transcript.",
+                resolution="One row per expected word and one per added word, in the order of the texts.",
+            )
+        },
+        use="Checking a reading passage or a sentence to repeat, word by word: which words to listen to, and where in "
+        "the recording they are. The counts of `status` give the share of the text that was said and the word error "
+        "rate, as in the example.",
+        limits=(
+            "The table compares the transcript, not the speech: a mistake of the recognizer looks like one of the "
+            "reader, and a recognizer that tidies speech hides repetitions.",
+            "The words of all speakers count, an examiner's too, so give the transcript of one speaker.",
+            "Only the words are compared. Their times decide nothing, so a pause does not change which word counts.",
+            "The words are matched with the fewest edits (words replaced, left out, or added), and of these matches "
+            "with the most words as expected. If the whole text was said in order, every word is `as_expected`, each "
+            "the first time it can be, and all else is `added`: of `I went, I went home` for `I went home` the first "
+            "`I went` counts. Of one word said several times in a row the first counts. Of two words that changed "
+            "places the one said first is `as_expected`, and the other is both `left_out` and `added`.",
+            "A text read twice therefore shows the first reading, and the second as `added`. If the second reading has "
+            "no mistake, a word that was wrong in the first is taken from the next place it is said, and the words "
+            "after it from there on; the wrong word is then `added`, not `replaced`. With mistakes in both, the words "
+            "shown can come from either. To judge each reading, cut the recording between them.",
+            "Of a text read in part the rest is `left_out`. Whether enough was read is your rule, from the counts.",
+            "Fillers such as `um`, words broken off, and what a recognizer writes in brackets are words like any "
+            "other: most are `added`, but one said where an expected word is missing stands as its replacement. "
+            "Of several words said at one place the first is shown as the replacement: of `the um dog sat` for `the "
+            "cat sat`, `cat` is `replaced` by `um`, with its time, and `dog` is `added`.",
+            "A number written `20` and `twenty`, or two spellings of a word, are different words, and so are `cowshed` "
+            "and `cow shed`, `dont` and `don't`, and `cafe` and `café`. Case and punctuation do not count.",
+            "Signs are ignored: `-5` and `5%` are the word `5`, so of `5 percent off`, said as `5% off`, `percent` is "
+            "`left_out`.",
+            "In scripts written without spaces each letter is a word, with the time of the transcript's word it is "
+            "part of. So are the parts of a compound such as `ice-cream`.",
+            "The rate from the counts can differ from that of `metrics.wer`, which always takes `cowshed` and `cow "
+            "shed` as equal. By default it also rewrites English numbers and spellings and leaves out fillers; with "
+            '`normalise="none"` it counts a difference in case or punctuation as an error.',
+            "An hour of speech, 9,000 words, takes about 5 seconds and 0.1 GB of memory; both grow with the "
+            "square of the length.",
+        ),
+        backends={"numpy": "The only backend: an alignment of the words, no model."},
+        example=CODE_EXAMPLES["metrics.expected_words"],
     ),
     "metrics.asr_agreement": About(
         questions=("what-was-said", "evaluating-models"),
@@ -660,12 +744,20 @@ PIPELINES: dict[str, PipelineAbout] = {
         steps="Takes the soundtrack of each video, transcribes it, places every word in time, finds the words "
         "that identify a person, and silences them. Needs a GPU for the identifier model.",
         limits=(
-            "A recording whose language could not be told is refused. The language is a setting of the whole run, "
-            "`pipelines.speech_pii.language` in the run config: run the refused recordings alone, with that set. About "
-            "one in four single short sentences of children was refused when this was measured; set it from the start "
-            "when all recordings are in one language you know.",
+            "When the recognizer hears nothing, nothing is searched or masked, and the sound comes back as it was: a "
+            "recognizer that misses speech leaves it unmasked. The run then has an `unplaced` event of the alignment "
+            "step: `no word to place`.",
+            "An `align_model` that writes the words it hears in place of the recognizer's, such as "
+            "`pasketti-phonetic`, is refused before the run: names would not be found in them.",
+            "A recording with words whose language could not be told is refused. The language is a setting of the "
+            "whole run, `pipelines.speech_pii.language` in the run config: run the refused recordings alone, with that "
+            "set. About one in four single short sentences of children was refused when this was measured; set it from "
+            "the start when all recordings are in one language you know.",
             "A recording whose transcript was cut off at the model's limit is refused, as words in the missing part "
             "would not be masked. No setting accepts it: shorten the audio.",
+            "Words are masked at their own times, widened by `pad_s`, so a part of a name can stay audible. To mask "
+            "from the word before to the word after, give the pipeline's `audio`, `spans` and `transcript` to "
+            "`audio.redact` with `expand_to_neighbors`.",
         ),
     ),
     "localize_events": PipelineAbout(

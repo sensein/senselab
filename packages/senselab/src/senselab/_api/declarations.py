@@ -1,4 +1,4 @@
-"""The tasks shared by their backends, and the modules whose import declares the tasks and backends of the API."""
+"""The tasks shared by their backends."""
 
 from typing import Annotated, Literal
 
@@ -9,109 +9,6 @@ from senselab_core.kernel.results import Annotation, Embedding, Intervals, Layer
 from senselab_core.kernel.signals import Audio, Text
 
 from senselab.text.tasks.pii_spans.profile import SLICE_SOURCE, PiiProfile, packaged_profile
-
-DECLARATION_MODULES: tuple[str, ...] = (
-    "senselab._api.declarations",
-    "senselab.signal.tasks.resample",
-    "senselab.signal.tasks.channels",
-    "senselab.signal.tasks.mask_by_label",
-    "senselab.signal.tasks.filter",
-    "senselab.signal.tasks.group_embeddings",
-    "senselab.signal.tasks.rescale",
-    "senselab.signal.tasks.crop",
-    "senselab.signal.tasks.crop_pyav_backend",
-    "senselab.signal.tasks.place",
-    "senselab.signal.tasks.merge_windows",
-    "senselab.signal.tasks.envelope",
-    "senselab.signal.tasks.windows",
-    "senselab.signal.tasks.windows_pyav_backend",
-    "senselab.signal.tasks.spectrum",
-    "senselab.signal.tasks.activity",
-    "senselab.signal.tasks.spans",
-    "senselab.signal.tasks.qc",
-    "senselab.signal.tasks.summarize",
-    "senselab.signal.tasks.changes",
-    "senselab.signal.tasks.synchronize",
-    "senselab.signal.tasks.impute",
-    "senselab.signal.tasks.regularize",
-    "senselab.signal.tasks.peaks",
-    "senselab.metrics.tasks.wer",
-    "senselab.metrics.tasks.der",
-    "senselab.metrics.tasks.eer",
-    "senselab.metrics.tasks.span_f1",
-    "senselab.metrics.tasks.interval_detection",
-    "senselab.metrics.tasks.event_detection",
-    "senselab.metrics.tasks.resample_error",
-    "senselab.metrics.tasks.asr_agreement",
-    "senselab.audio.tasks.speech_to_text.huggingface",
-    "senselab.audio.tasks.speech_to_text.crisperwhisper_backend",
-    "senselab.audio.tasks.speech_to_text.qwen_asr_backend",
-    "senselab.audio.tasks.forced_alignment.qwen_aligner_backend",
-    "senselab.audio.tasks.forced_alignment.mms_backend",
-    "senselab.audio.tasks.forced_alignment.pasketti_phonetic_backend",
-    "senselab.audio.tasks.speech_to_text.canary_qwen_backend",
-    "senselab.audio.tasks.speaker_diarization.pyannote_backend",
-    "senselab.audio.tasks.speaker_diarization.sortformer_backend",
-    "senselab.audio.tasks.embeddings.speechbrain_backend",
-    "senselab.audio.tasks.voice_features.declaration",
-    "senselab.audio.tasks.voice_features.praat_backend",
-    "senselab.audio.tasks.voice_features.opensmile_backend",
-    "senselab.audio.tasks.embeddings.transformers_backend",
-    "senselab.audio.tasks.classify.transformers_backend",
-    "senselab.audio.tasks.classify.yamnet_backend",
-    "senselab.audio.tasks.enhancement.speechbrain_backend",
-    "senselab.audio.tasks.scene_quality.brouhaha_backend",
-    "senselab.audio.tasks.word_consensus.consensus",
-    "senselab.audio.tasks.redact.mask",
-    "senselab.audio.tasks.turn_taking.backchannels",
-    "senselab.audio.tasks.turn_taking.maai_backend",
-    "senselab.audio.tasks.turn_taking.events",
-    "senselab.multimodal.tasks.demux.declaration",
-    "senselab.multimodal.tasks.demux.pyav_backend",
-    "senselab.video.tasks.standardize.api",
-    "senselab.video.tasks.standardize.ffmpeg_backend",
-    "senselab.video.tasks.embeddings.api",
-    "senselab.video.tasks.embeddings.transformers_backend",
-    "senselab.video.tasks.localize_events.api",
-    "senselab.video.tasks.localize_events.vllm_backend",
-    "senselab.video.tasks.localize_events.glimmer_backend",
-    "senselab.video.tasks.sample_frames.api",
-    "senselab.video.tasks.sample_frames.pyav_backend",
-    "senselab.video.tasks.frame_metrics.api",
-    "senselab.video.tasks.frame_metrics.pyav_backend",
-    "senselab.video.tasks.describe_scene.api",
-    "senselab.video.tasks.describe_scene.transformers_backend",
-    "senselab.video.tasks.describe_scene.vllm_backend",
-    "senselab.video.tasks.tiles.api",
-    "senselab.video.tasks.tiles.opencv_backend",
-    "senselab.video.tasks.face_landmarks.api",
-    "senselab.video.tasks.face_landmarks.mediapipe_backend",
-    "senselab.video.tasks.gaze",
-    "senselab.video.tasks.face_embeddings.api",
-    "senselab.video.tasks.face_embeddings.sface_backend",
-    "senselab.video.tasks.facial_affect.api",
-    "senselab.video.tasks.facial_affect.pyfeat_backend",
-    "senselab.labels.tasks.membership",
-    "senselab.labels.tasks.floor_transfers",
-    "senselab.labels.tasks.overlaps",
-    "senselab.labels.tasks.entrainment",
-    "senselab.audio.tasks.speaker_enrollment.centroid",
-    "senselab.audio.tasks.speaker_similarity.similarity",
-    "senselab.audio.tasks.embedding_centring.mean",
-    "senselab.audio.tasks.embedding_centring.centre",
-    "senselab.text.tasks.pii_spans.vllm_backend",
-    "senselab.text.tasks.pii_spans.transformers_backend",
-    "senselab.text.tasks.conversation.turns",
-    "senselab.text.tasks.conversation.dialogue_acts",
-    "senselab.text.tasks.conversation.dialogue_acts_rules",
-    "senselab.text.tasks.conversation.dialogue_acts_vllm_backend",
-    "senselab.text.tasks.conversation.disfluencies",
-    "senselab.text.tasks.conversation.turn_markers",
-    "senselab.text.tasks.classify.api",
-    "senselab.text.tasks.classify.transformers_backend",
-    "senselab.text.tasks.valence",
-)
-"""Importable modules whose classes are decorated as tasks and backends, in declaration order."""
 
 _PROFILE = (SLICE_SOURCE,)
 """The packaged file every task declared here reads: importing this module imports the pii_spans profile."""
@@ -141,7 +38,7 @@ class SpeechToText:
 class AlignParams(TaskParams):
     """Params of `audio.align`: `language`, an ISO 639-1 code; none is the transcript's.
 
-    When neither names one, English is assumed, which the run says. A recording whose transcript is in another language
+    When neither names one, English is assumed, which the run says. A transcript with words that is in another language
     than the one given, undetermined, or in one the backend does not take, is refused.
     """
 
@@ -159,7 +56,8 @@ class Align:
     """Place the words of a `Transcript` on its audio: each segment divides into words with spans on the model's grid.
 
     A segment is placed within its own span, read as time from the start of the audio and clipped to it, or within all
-    the audio when it has none; the output is on the audio's clock.
+    the audio when it has none; the output is on the audio's clock. A transcript without words gives an empty one and a
+    note. `pasketti-phonetic` listens inside segments, so with no segment it hears nothing, even when there is speech.
     """
 
     inputs = {"audio": Audio, "transcript": Transcript}

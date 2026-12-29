@@ -103,13 +103,26 @@ def test_the_median_smoothed_envelope_is_not_pulled_down_where_it_falls_at_the_s
 def test_rms_after_digital_silence_is_finite_and_zero_where_the_window_holds_only_silence(
     seed: int, window_s: float
 ) -> None:
-    """Sound then zeros: the running mean square cancels to a hair below zero, which is clamped, never NaN."""
+    """Sound then zeros: a window of zeros holds nothing of the sound before it."""
     rate = 16000.0
     x = numpy.zeros((1, 6000))
     x[0, :3000] = numpy.random.default_rng(seed).standard_normal(3000) * 0.9
     out = env.envelope(x, rate, "rms", window_s, "linear")
     assert numpy.all(numpy.isfinite(out)) and numpy.all(out >= 0)
-    assert numpy.all(out[0, 3000 + round(window_s * rate) :] < 1e-6)
+    assert numpy.all(out[0, 3000 + round(window_s * rate) :] == 0.0)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("window", [1, 4, 5, 300])
+def test_rms_is_over_the_samples_of_each_window_alone(window: int) -> None:
+    """Sound 1e-7 of the sound before it reads its own level; the ends are reflected, over a window longer than all."""
+    rng = numpy.random.default_rng(window)
+    x = numpy.concatenate((rng.standard_normal(100), 1e-7 * rng.standard_normal(100)))
+    beyond = numpy.pad(x, window, mode="symmetric")
+    first = window - window // 2
+    expected = [math.sqrt(numpy.mean(beyond[first + i : first + i + window] ** 2)) for i in range(x.size)]
+    out = env.envelope(x[None], 1.0, "rms", float(window), "linear")
+    numpy.testing.assert_allclose(out[0], expected, rtol=1e-12)
 
 
 @pytest.mark.logic

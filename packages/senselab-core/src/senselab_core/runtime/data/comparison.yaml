@@ -2,7 +2,8 @@ format: comparison@1.1
 # How each field of a kernel type's wire form compares, by the type's `<name>@<major>`. A field is `exact` (equal
 # values), `{close: <threshold>}` (numpy `isclose` within the run config's threshold of that name) or
 # `{close: frames, frames: <n>}` (within `n` steps of the value's own `time_step_ns`, its model's frame grid). Field
-# patterns are index-free paths below the type's own `format` leaf, `*` matching any characters; the first match wins.
+# patterns are index-free paths below the type's own `format` leaf, a list's items at `span[*]`, `*` matching any
+# characters; the first match wins.
 # `optional` marks the parent of an optional nested value (`span: Span | None`): absent it is one `[None]` leaf that
 # agrees with itself and differs from the value's leaves. `match_labels` names the label, start and end columns
 # compared under the optimal one-to-one label map. An `ignored` field is provenance and is never judged. `holds` is
@@ -83,7 +84,6 @@ types:
       lowest_similarity: {close: score}
       may_be_one*similarity: {close: score}
       may_be_one*: exact
-      may_be_one_count: exact
   events@2:
     holds: time_ns
     fields:
@@ -226,7 +226,18 @@ types:
       text*: exact
       agrees*: exact
       confidence: {close: probability}
-      span.*.start_ns: {close: time_ns}
-      span.*.end_ns: {close: time_ns}
-      span.*.clock_id: exact
+      span*.start_ns: {close: time_ns}
+      span*.end_ns: {close: time_ns}
+      span*.clock_id: exact
+      span*: optional
+  word-comparison@1:
+    holds: status*
+    fields:
+      format: exact
+      status*: exact
+      expected*: exact
+      said*: exact
+      span*.start_ns: {close: time_ns}
+      span*.end_ns: {close: time_ns}
+      span*.clock_id: exact
       span*: optional

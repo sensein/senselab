@@ -58,9 +58,8 @@ def test_every_tool_has_a_source_for_each_input_and_can_be_configured(tool: Tool
             made = tools.spec(producers[source]["task"]).outputs[producers[source]["output"]]
             read = tools.types_of(tool)[port]
             one = read.removeprefix("list[").rstrip("]")
-            assert made.removeprefix("list[").rstrip("]") in {"Embedded": ("Embedding", "EmbeddingRows")}.get(
-                one, (one,)
-            )
+            taken = {"Embedded": ("Embedding", "EmbeddingRows"), "Text": ("PlainText", "Transcript")}.get(one, (one,))
+            assert made.removeprefix("list[").rstrip("]") in taken
         else:
             assert source in (tools.RECORDING, tools.MADE)
     for name in tools.needed(ROOT, tool):
@@ -155,6 +154,7 @@ def test_every_task_tried_on_sound_is_said_to_be_for_children_or_not() -> None:
     held = tools.settings(ROOT)
     tried = {t.task for t in TOOLS if tools.kind_of(ROOT, t) == "audio"}
     allowed, kept = set(held["for_children"]), set(held["not_for_children"])
+    assert all(held[name] == sorted(held[name]) for name in ("for_children", "not_for_children"))
     assert not allowed & kept and tried <= allowed | kept and kept <= tried
     for task in allowed:
         spec = tools.spec(task)

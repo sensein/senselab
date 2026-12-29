@@ -36,6 +36,18 @@ audio.word_consensus: |
   times = {word: span for word, who, span in zip(agreement.word, agreement.recognizer, agreement.span) if who == 1}
   for i in numpy.flatnonzero(agreement.agreement == 1):
       print(words[i].text, times[i], agreement.start_spread_s[i])
+metrics.expected_words: |
+  import senselab as sl
+
+  said = sl.audio.speech_to_text("reading.wav").outputs["transcript"]
+  words = sl.metrics.expected_words(said, "The train to the coast was late again.").outputs["words"]
+  for status, expected, heard, span in zip(words.status, words.expected, words.said, words.span):
+      print(status, expected, heard, span)
+
+  # Your rules, from the counts: the share of the text that was said, and the word error rate.
+  expected_count = len(words.status) - words.status.count("added")
+  share_said = words.status.count("as_expected") / expected_count
+  error_rate = (len(words.status) - words.status.count("as_expected")) / expected_count
 evaluation.compare: |
   import senselab as sl
 
@@ -82,6 +94,31 @@ packaged_pipeline: |
   dataset = sl.Dataset.from_records([{"id": p.stem, "inputs": {"$port": str(p)}} for p in files])
   results = sl.run(batch, dataset)
   $first = results.outputs("$first")  # by record id; a fault stands in for a record that failed
+signal.background_level: |
+  import senselab as sl
+
+  level = sl.signal.envelope("rec.wav", method="rms", smooth_s=0.05, units="dbfs").outputs["envelope"]
+  background = sl.signal.background_level(level, window_s=0.5).outputs["background"]
+  print(background)
+
+  # Outside speech only: the background of each pause, and the lowest of them in each channel.
+  one = sl.Pipeline("background_of_pauses")
+  audio = one.input("audio", "Audio")
+  level = one.add(sl.signal.Envelope(method="rms", smooth_s=0.05, units="dbfs"), series=audio)
+  whole = one.add(sl.signal.Windows(length_s=86400.0), series=audio)  # longer than a recording: one window
+  turns = one.add(sl.audio.Diarize(), audio=audio)
+  pauses = one.add(sl.signal.Spans(op="subtract"), spans=[whole.out.windows, turns.out.turns])
+  cut = one.add(sl.signal.Crop(), series=level.out.envelope, spans=pauses.out.spans)
+  found = one.add(sl.signal.BackgroundLevel(window_s=0.5), series=one.map(cut.out.clips))
+  placed = one.add(sl.signal.Place(), elements=one.gather(found.out.background), spans=cut.out.extents)
+  lowest = one.add(sl.signal.Summarize(stats=["min", "count"], over="label"), measures=placed.out.placed)
+  one.output(by_pause=placed.out.placed, lowest=lowest.out.summary)
+
+  batch = sl.Pipeline("background_of_recordings")
+  each = batch.add(one, audio=batch.map(batch.input("audio", "list[Audio]")))
+  batch.output(by_pause=each.out.by_pause, lowest=each.out.lowest)
+  results = sl.run(batch, sl.Dataset.from_records([{"id": "rec", "inputs": {"audio": "rec.wav"}}]))
+  print(results.outputs("lowest")["rec"])  # a count of 0: no pause was long enough, and its min is no level
 signal.group_embeddings: |
   import numpy
   import senselab as sl
@@ -209,6 +246,41 @@ signal.group_embeddings: |
           task = sl.signal.GroupEmbeddings(band=choice.band)  # try it on recordings you kept back
   except ValueError as refused:
       print(refused)  # such as too few people
+labels.check_rules: |
+  import senselab as sl
+
+  pipeline = sl.Pipeline("needs_a_person")
+  audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
+  quality = pipeline.add(sl.signal.Qc(measures=("clipped_fraction",), window_s=1.0), series=audio)
+  turns = pipeline.add(sl.audio.Diarize(), audio=audio)
+
+  # The thresholds are made up: choose yours on recordings you have listened to.
+  rules = (
+      {
+          "reason": "clipped",
+          "measure": "quality",
+          "column": "ch0.clipped_fraction",
+          "statistic": "max",
+          "op": ">",
+          "value": 0.01,
+          "unit": "1",
+          "if_missing": True,
+      },
+      {
+          "reason": "no-speech",
+          "measure": "turns",
+          "column": None,  # the turns themselves, not a value they carry
+          "statistic": "count",
+          "op": "==",
+          "value": 0,
+          "if_missing": True,
+      },
+  )
+  check = sl.labels.CheckRules(names=("quality", "turns"), rules=rules)
+  checked = pipeline.add(check, measures=[quality.out.measures, turns.out.turns])
+  pipeline.output(answer=checked.out.answer, evidence=checked.out.evidence)
+  results = sl.run(pipeline, sl.Dataset.from_records([{"id": "rec", "inputs": {"audio": "rec.wav"}}]))
+  print(results.table("evidence"))
 signal.detect_peaks: |
   import numpy
   from senselab_core.kernel.dataset_profile import DatasetProfile

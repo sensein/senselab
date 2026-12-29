@@ -21,7 +21,7 @@ from senselab_core.runtime.envs import (
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.runtime.profiles import ExecutionProfile
 
-from senselab._api.declarations import DECLARATION_MODULES
+from senselab._api.modules import DECLARATION_MODULES
 
 _DATA = resources.files("senselab").joinpath("data")
 CATALOGUE = Catalogue.load(_DATA.joinpath("catalogue.yaml").read_text("utf-8"))

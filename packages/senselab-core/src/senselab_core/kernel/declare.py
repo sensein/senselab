@@ -651,6 +651,7 @@ class BackendSpec(Frozen):
     float32 work may run in TF32 (`senselab_worker.precision`); its worker is given the dtype and passes it to its
     library. `recorded_precision` whether it also runs quantized checkpoints, whose precision is what the catalogue
     records of the model, `precision` being the dtype they compute in.
+    `replaces_text` whether, given a transcript, it writes the words it hears in place of the given ones.
     `embedding_purpose`: see `embedding_purposes`. `companions` are the models it loads that a call does not name
     (`Companion`).
     """
@@ -686,6 +687,7 @@ class BackendSpec(Frozen):
     device_memory_bytes: int | None = Field(default=None, gt=0)
     precision: StrMap = FrozenMapping({})
     recorded_precision: bool = False
+    replaces_text: bool = False
     embedding_purpose: EmbeddingPurpose = "not-known"
     companions: tuple[Companion, ...] = ()
 

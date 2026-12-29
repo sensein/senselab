@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 import yaml
 from packaging.version import Version
+from release_fixture import _git
 
 pytest_plugins = ["release_fixture"]
 
@@ -455,17 +456,20 @@ def test_versions_are_pinned_equal(
 
 @pytest.mark.env
 @pytest.mark.network
-def test_two_release_tags_on_one_commit_build_the_older_version(
-    tagged_workspace: Callable[..., Path], tmp_path: Path
+@pytest.mark.parametrize("annotated", [(), ("v2.0.0.dev5",), ("v2.0.0a1",), ("v2.0.0.dev5", "v2.0.0a1")])
+def test_the_highest_tag_of_a_commit_is_its_version(
+    annotated: tuple[str, ...], tagged_workspace: Callable[..., Path], tmp_path: Path
 ) -> None:
-    """With 2.0.0 and 2.1.0rc1 on one commit the build is 2.0.0, so a release for the rc is refused by its tag."""
-    root = tagged_workspace(["v2.0.0", "v2.1.0rc1"])
-    (wheel,) = [
-        p for p in build(root, tmp_path / "out", "--wheel", "--package", "senselab-worker") if p.suffix == ".whl"
-    ]
-    gate.check_versions([wheel], FLOOR, tag="v2.0.0", prerelease=False)
-    with pytest.raises(gate.GateError, match="2.1.0rc1"):
-        gate.check_versions([wheel], FLOOR, tag="v2.1.0rc1", prerelease=True)
+    """A test build that is released has two tags, lightweight or annotated; the release's counts, there and after."""
+    root = tagged_workspace([tag for tag in ("v2.0.0.dev5", "v2.0.0a1") if tag not in annotated])
+    for tag in annotated:
+        _git(root, "tag", "-a", "-m", tag, tag)
+    versions = []
+    for out in (tmp_path / "tag", tmp_path / "after"):
+        files = build(root, out, "--wheel", "--package", "senselab-worker")
+        versions += [gate.parse_name(p)[2] for p in files if p.suffix == ".whl"]
+        _git(root, "commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", "after")
+    assert versions[0] == "2.0.0a1" and versions[1].startswith("2.0.0a1+1.g")
 
 
 @pytest.mark.env
@@ -522,54 +526,17 @@ def test_one_tag_versions_and_pins_the_three_distributions(
     gate.check_contents(files, root)
 
 
-def _git(root: Path, *args: str) -> None:
-    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=root, check=True)
-
-
-@pytest.mark.logic
-def test_every_merge_has_a_higher_number_and_a_rerun_the_same(tmp_path: Path) -> None:
-    """N is the number of commits of the checkout, so it grows along a branch, a merge that adds many included."""
-    _git(tmp_path, "init", "-q", "-b", "main")
-    found = []
-    for i in range(3):
-        _git(tmp_path, "commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", f"base {i}")
-        _git(tmp_path, "checkout", "-q", "-b", f"work{i}")
-        _git(tmp_path, "commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", f"work {i}")
-        _git(tmp_path, "checkout", "-q", "main")
-        _git(tmp_path, "merge", "-q", "--no-ff", "--no-gpg-sign", "-m", f"merge {i}", f"work{i}")
-        found.append(gate.pypi_version(tmp_path))
-    assert found == ["2.0.0.dev3", "2.0.0.dev6", "2.0.0.dev9"] and gate.pypi_version(tmp_path) == found[-1]
-    _git(tmp_path, "tag", "v2.0.0.dev1")
-    assert gate.pypi_version(tmp_path) == found[-1]
-
-
-@pytest.mark.logic
-def test_a_number_that_would_not_grow_is_refused(tmp_path: Path) -> None:
-    """A shallow clone lacks the commits to count, and after ``v2.0.0a1`` no ``2.0.0.devN`` is the newest build."""
-    origin, shallow = tmp_path / "origin", tmp_path / "shallow"
-    origin.mkdir()
-    _git(origin, "init", "-q")
-    for i in range(2):
-        _git(origin, "commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", f"c{i}")
-    _git(tmp_path, "clone", "-q", "--depth", "1", origin.as_uri(), str(shallow))
-    with pytest.raises(gate.GateError, match="shallow"):
-        gate.pypi_version(shallow)
-    _git(origin, "tag", "v2.0.0a1")
-    with pytest.raises(gate.GateError, match="v2.0.0a1"):
-        gate.pypi_version(origin)
-
-
 @pytest.mark.env
 @pytest.mark.network
-def test_a_build_for_pypi_has_its_number_and_repeats_to_the_byte(
+def test_a_build_with_a_given_version_has_it_and_repeats_to_the_byte(
     tagged_workspace: Callable[..., Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """All six files carry ``2.0.0.devN`` and pin it, and a second build of the commit writes the same files."""
+    """All six files carry the version and pin it, whatever the tags say; a second build writes the same files."""
     monkeypatch.setattr(gate, "check_installs", lambda files: pytest.fail("installed a dependency"))
-    root = tagged_workspace(["1.4.0-alpha.14"], 2)
+    root = tagged_workspace(["1.4.0-alpha.14", "v2.0.0.dev2"], 2)
     built = []
     for out in (tmp_path / "first", tmp_path / "second"):
-        assert gate.main(out, build=True, dev=True, pypi=True, installs=False, root=root) == 0
+        assert gate.main(out, build=True, dev=True, version="2.0.0.dev3", installs=False, root=root) == 0
         files = gate.dist_files(out)
         assert {gate.parse_name(p)[2] for p in files} == {"2.0.0.dev3"}
         built.append({p.name: p.read_bytes() for p in files})

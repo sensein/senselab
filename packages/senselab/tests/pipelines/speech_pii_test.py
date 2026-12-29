@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import canned_cut_off_fixture
+import canned_silent_fixture
 import numpy
 import pytest
 from senselab._api.packaged import CATALOGUE
@@ -164,7 +165,7 @@ def test_words_are_placed_by_alignment_of_the_asr_segments_before_redaction() ->
     aligner = speech_pii.packaged_settings()["align_model"]
     assert str(nodes["align"].model) == f"{aligner}@{CATALOGUE.entry(aligner).revision}"
     redact = nodes["redact"]
-    assert redact.params == {"pad_s": 0.0, "fill": "silence", "bleep_hz": None}
+    assert redact.params == {"pad_s": 0.0, "fill": "silence", "bleep_hz": None, "expand_to_neighbors": False}
 
 
 @pytest.mark.logic
@@ -178,7 +179,12 @@ def test_a_run_config_names_the_models_the_language_the_family_and_the_mask() ->
     )
     assert nodes["asr"].params["language"] == "en" and nodes["align"].params["language"] == "en"
     assert nodes["pii"].params["family"] == "story-recall"
-    assert nodes["redact"].params == {"pad_s": 0.25, "fill": "bleep", "bleep_hz": 1000.0}
+    assert nodes["redact"].params == {
+        "pad_s": 0.25,
+        "fill": "bleep",
+        "bleep_hz": 1000.0,
+        "expand_to_neighbors": False,
+    }
     assert str(nodes["asr"].model) == f"{default.id}@{default.revision}"
 
 
@@ -211,6 +217,16 @@ def test_a_malformed_section_is_refused(section: Any, match: str) -> None:  # no
     config = load_profile("run", "default", overrides={"pipelines": {speech_pii.NAME: section}})
     with pytest.raises(PipelineError, match=match):
         speech_pii.build(config)
+
+
+@pytest.mark.logic
+def test_an_aligner_that_writes_other_words_than_the_recognizers_is_refused_before_the_run() -> None:
+    """A name would not be found in the phones; the message names the aligner and what to choose instead."""
+    with pytest.raises(PipelineError) as refused:
+        speech_pii.build(_config(align_model="drivendata/pasketti-phonetic"))
+    message = str(refused.value)
+    assert "drivendata/pasketti-phonetic writes the words it hears" in message
+    assert speech_pii.packaged_settings()["align_model"] in message and "facebook/mms-1b-all" in message
 
 
 @pytest.mark.logic
@@ -590,20 +606,44 @@ def test_a_video_with_no_audio_stream_gives_absent_outputs() -> None:
     assert fed <= {target.partition(".")[0] for target in modes}
 
 
-@pytest.mark.logic
-def test_a_transcript_that_was_cut_off_is_not_masked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Of two videos, the one whose transcript lost its end fails at the recognizer and gives no audio."""
-    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
-    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(p for p in sys.path if p))
+def _canned() -> dict[str, dict[str, Any]]:
+    """Return what the canned worker declares per task: each model step as its real backend does."""
     canned: dict[str, dict[str, Any]] = {n.task: {} for n in _nodes().values()}
     for task, name in MODEL_STEPS.items():
         [real] = [b for b in REGISTRY.backends(task) if b.name == name]
         kept = {k: getattr(real, k) for k in ("name", "stack", "models", "recorded_precision")}
         canned[task] = {**kept, "precision": {"cpu": "bfloat16"}}
+    return canned
+
+
+@pytest.mark.logic
+def test_a_recording_without_speech_gives_an_empty_transcript_no_spans_and_the_sound_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The recognizer hears nothing: nothing is found or masked, and an event of the run says so."""
+    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(p for p in sys.path if p))
+    built, ports = speech_pii.build(_config()), ("audio", "masked", "spans", "transcript")
+    with silent_recording(built, ports, tmp_path, canned_silent_fixture.__name__, _canned()) as (pipeline, records):
+        results = sl.run(pipeline, records)
+        assert results.run is not None and not results.failures, results.failures
+        [note] = [e.unplaced for e in results.run.events() if e.kind == "unplaced"]
+    assert note is not None and note.message == "no word to place: the transcript has no words"
+    found: dict[str, Any] = {port: from_wire_form(cast(dict[str, Any], results.outputs(port)["a"])) for port in ports}
+    assert found["transcript"].segments == () and not len(found["spans"].start) and not len(found["masked"].start_ns)
+    size = (tmp_path / "recording.avi").stat().st_size
+    assert numpy.array_equal(numpy.asarray(series.samples_of(found["audio"]))[0], canned_cut_off_fixture.tone(size))
+
+
+@pytest.mark.logic
+def test_a_transcript_that_was_cut_off_is_not_masked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Of two videos, the one whose transcript lost its end fails at the recognizer and gives no audio."""
+    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(p for p in sys.path if p))
     videos = {name: synth_video(tmp_path / f"{name}.avi", frames=n) for name, n in (("whole", 50), ("cut", 100))}
     records = sl.Dataset.from_records([{"id": k, "inputs": {"video": str(v.source)}} for k, v in videos.items()])
     built = speech_pii.build(_config())
-    with silent_recording(built, ("audio",), tmp_path, canned_cut_off_fixture.__name__, canned) as (pipeline, _):
+    with silent_recording(built, ("audio",), tmp_path, canned_cut_off_fixture.__name__, _canned()) as (pipeline, _):
         results = sl.run(pipeline, records)
         assert results.run is not None
         ended = {(e.node, e.kind) for e in results.run.events() if e.kind in ("failed", "blocked")}

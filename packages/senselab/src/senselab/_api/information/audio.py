@@ -135,8 +135,12 @@ ABOUT: dict[str, About] = {
             "The transcript must match what was said; words that were not spoken are placed anyway.",
             "Each segment is placed within its own span, so a wrong segment span gives wrong word times.",
             "With no `language` the transcript's is used, and English, which the run says, when it names none. A "
-            "transcript whose language is `und` is refused until `language` is given, and one in a language the "
-            "backend does not take always is.",
+            "transcript with words whose language is `und` is refused until `language` is given, and one with words "
+            "in a language the backend does not take always is.",
+            "A transcript without words (no segment or, for `qwen-aligner` and `mms`, only segments without a word) "
+            "gives an empty transcript, whatever its language, and a note that says so.",
+            "`pasketti-phonetic` listens inside segments: with no segment at all it hears nothing, even when there is "
+            "speech.",
             "Words of `mms` start late and end early. In read English the start is 60 ms late at the median and more "
             "than 180 ms in 1 % of words; the end is 40 ms early, and more than 210 ms in 1 %. Before a pause of half "
             "a second or more the end is 90 ms early at the median, more than 180 ms in 5 % and 220 ms in 1 %. Leave "
@@ -154,7 +158,8 @@ ABOUT: dict[str, About] = {
             "With several people speaking at once into a distant microphone, about one word in six of `mms` starts "
             "more than 0.2 seconds off. Speech that the transcript leaves out also moves the words around it.",
             "In very quiet recordings the word times of `mms` still depend a little on the level.",
-            "`pasketti-phonetic` returns the phones it hears, not the given text.",
+            "`pasketti-phonetic` returns the phones it hears, not the given text: a search for names does not find "
+            "them there, so `speech_pii` refuses it.",
         ),
         backends={
             "qwen-aligner": "Qwen3 forced aligner: many languages, segments up to 180 s.",
@@ -383,7 +388,8 @@ ABOUT: dict[str, About] = {
             "audio": Output(
                 measures="The recording with the identifying words silenced or replaced by a tone.",
                 units="Audio samples, at the input's sampling rate.",
-                resolution="Masks start and end at the word times of the transcript, widened by `pad_s`.",
+                resolution="Masks start and end at the word times of the transcript, widened by `pad_s`; with "
+                "`expand_to_neighbors`, from the end of the word before to the start of the word after in time.",
             ),
             "masked": Output(
                 measures="Where the audio was masked, labeled by the category of what was removed.",
@@ -396,14 +402,23 @@ ABOUT: dict[str, About] = {
             "It removes only what the spans name, at the precision of the transcript's word times; align the "
             "transcript first for word-precise masks.",
             "The times of an aligned word can miss its first and last sounds, which then stay audible unless `pad_s` "
-            "covers them. With `mms`, 0.3 covers 99.6 % of words of read English, but only 84 to 86 % in meetings, "
-            "less when people talk at once.",
-            "The safest mask runs from the word before to the word after, with `pad_s` at 0.3 or more; it hides those "
-            "words too. You make these spans yourself, with `TextSpans.over`. Take the words that come before and "
-            "after in time, whoever speaks them. The first and last word of a recording have no such neighbor, and no "
-            "span reaches past them: redact them in a second run on the output, with a `pad_s` that reaches the "
-            "recording's start or end. With `mms` this covers every word measured in read English and 94 to 99.7 % "
-            "in meetings, so listen to the result before you share it.",
+            "covers them. With `mms`, 0.3 covers 99.7 % of words of read English to within 5 ms, but only 85 to 86 % "
+            "in meetings, and 79 to 85 % when people talk at once.",
+            "With `expand_to_neighbors`, a mask runs from the end of the word before to the start of the word after, "
+            "in time and whoever speaks, widened by `pad_s`. The first and the last word are masked to the start and "
+            "the end of the recording. It leaves less of a name audible than `pad_s` alone, but it is no guarantee. "
+            "With word times of `mms` and `pad_s` at 0.3, more than 5 ms of a word stayed outside the mask for none of "
+            "9,467 words of read English. In meetings it was 0.6 % of words at a headset and 2.1 % at a table "
+            "microphone, and when people talked at once 0.7 and 9.2 %.",
+            "Where the time of the word or of one near it is wrong, a whole word can stay audible: at the table "
+            "microphone, when people talked at once, 82 of 2,252 words were wholly outside the mask, the longest of "
+            "3.5 s. Listen to the result before you share it. A transcript with the words of several people was not "
+            "measured.",
+            "For more safety, let the span take in the words before and after too, with `expand_to_neighbors` on. In "
+            "the same meetings this left 0 and 0.4 %, and when people talked at once 0.1 and 3.6 %; it hides those "
+            "words too.",
+            "It also masks the silence beside a word, however long, and speech there that has no word times. A "
+            "transcript without word times is masked whole, so align it first.",
             "The voice itself still identifies the speaker.",
         ),
         backends={"numpy": "The only backend: no model."},

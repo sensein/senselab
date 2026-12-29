@@ -16,7 +16,7 @@ from senselab_worker.faults import ContentFault, UnsupportedInput
 
 from senselab.signal.tasks import series
 from senselab.signal.tasks.envelope import DBFS_UNITS
-from senselab.signal.tasks.floor import FLOOR_DBFS
+from senselab.signal.tasks.floor import FLOOR_DBFS, unmeasured
 
 WORKER_MODULE = "senselab.signal.tasks.activity"
 RELATIVE_UNITS = "dB"
@@ -75,7 +75,7 @@ class ActivityParams(TaskParams):
         return self
 
 
-@task(name="signal.activity", version="1", kind="transform")
+@task(name="signal.activity", version="2", kind="transform")
 class Activity:
     """The spans where a one-channel regularly sampled track is up, with hysteresis.
 
@@ -93,7 +93,7 @@ class Activity:
     Params = ActivityParams
 
 
-@series.host_backend("signal.activity", WORKER_MODULE, requirements=("numpy", "scipy"))
+@series.host_backend("signal.activity", WORKER_MODULE, requirements=("numpy", "scipy"), version="2")
 class Numpy:
     """The hysteresis detector in numpy."""
 
@@ -137,14 +137,14 @@ def _levels(x: numpy.ndarray, units: str, params: ActivityParams) -> numpy.ndarr
         ContentFault: if `relative` and no sample is measurable.
     """
     level = x.astype(numpy.float64)
-    unmeasured = (x == numpy.float32(FLOOR_DBFS)) if units == DBFS_UNITS else numpy.zeros(x.shape, dtype=bool)
+    silent = unmeasured(x) if units == DBFS_UNITS else numpy.zeros(x.shape, dtype=bool)
     if params.relative:
-        if unmeasured.all():
+        if silent.all():
             raise ContentFault(
                 f"no sample of the track is measurable (all read FLOOR_DBFS {FLOOR_DBFS:.2f}); it has no floor"
             )
-        level -= float(numpy.percentile(level[~unmeasured], float(params.floor_percentile or 0.0)))
-    level[unmeasured] = -numpy.inf
+        level -= float(numpy.percentile(level[~silent], float(params.floor_percentile or 0.0)))
+    level[silent] = -numpy.inf
     return level
 
 

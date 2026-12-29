@@ -101,6 +101,8 @@ The engine is not to interpret the data or repeat what pydra does.
   `audio.embedding_centre` centre them; all run on the host and rerun no model.
   `audio.word_consensus` makes one transcript of several recognizers' and says for each word how many read it and how
   far apart they place it, by an alignment on the host.
+  `metrics.expected_words` compares a transcript with an expected text, such as a reading passage: which words were
+  said as expected, replaced, left out, or added, and when.
   `signal.group_embeddings` sorts embeddings into groups, such as one per person, and says which are unsure. For a
   dialogue of two, `signal.mask_by_label`
   gives each speaker a channel by masking the mix with their turns (any number of speakers), `audio.backchannels` finds the short units said inside
@@ -108,7 +110,8 @@ The engine is not to interpret the data or repeat what pydra does.
   `audio.turn_taking_events` reads the shifts, pauses and backchannel opportunities off it. `text.turns` divides a transcript of timed words into the turns,
   inter-pausal units and backchannels of its speakers; `text.dialogue_acts` (rules on the host, or a served language
   model), `text.disfluencies` and `text.turn_markers` measure those turns, `labels.floor_transfers` and
-  `labels.overlaps` their timing, and `labels.entrainment` how measurements of them move together. Four pipelines
+  `labels.overlaps` their timing, and `labels.entrainment` how measurements of them move together.
+  `labels.check_rules` applies written rules to measures and answers yes or no, with a row of evidence for each rule. Four pipelines
   are packaged: `voice_activity`, `speech_pii`, `localize_events` and `sweep_events`; the pipelines of 1.x are not ported yet.
 - The docs site is organized by the questions a recording answers. Install notes, a quick start that CI runs
   (`docs_site/quickstart.py`), concepts and the 1.x mapping (`docs_site/from_1x.yaml`) are in `docs_site/`; the
@@ -119,8 +122,10 @@ The engine is not to interpret the data or repeat what pydra does.
 - `scripts/release_gate.py dist --build --dev` builds the wheel and sdist of each of the three distributions and checks
   them: one version, exact pins, the tracked files and no other, and that each installs. The version is that of the last
   `v2.*` tag (`hatch_version.py`). CI also installs the wheels outside the checkout and runs them (`2x-build.yaml`).
-- `2x-publish.yaml` uploads each merge into `2x/phase-4` that changes the packages to PyPI, as `2.0.0.devN`, once the tests
-  and the install check of that commit have passed. It is off until the repository variable `PUBLISH_TEST_BUILDS` is `true`.
+- `2x-publish.yaml` uploads a merge into `2x/phase-4` that changed the packages to PyPI, once the tests and the install check
+  of that commit have passed: as `2.0.0.dev1`, `2.0.0.dev2`, and so on, with a tag of that name on the commit. Nobody
+  approves it, so whoever can merge there can publish. The label `skip-release` on the pull request, set before the
+  merge, keeps the change off PyPI until the next merge without the label, even one that changes only documents. All of this is off until the repository variable `PUBLISH_TEST_BUILDS` is `true`.
 - senselab turns off every usage report of the libraries it runs that we know of; `docs_site/network.md` says which, what is
   downloaded and when, and how this is checked.
 - `senselab.evaluation` judges predictions made anywhere. `Table.of` names the columns of a data frame, a mapping or a
@@ -128,6 +133,9 @@ The engine is not to interpret the data or repeat what pydra does.
   recall per label) with notes on how to read them, and refuses a table whose own split has a person on two sides, or
   ids on two sides that differ only in case, spacing or idle zeros (`01`, `1.0`). Its values have no intervals
   yet.
+- `sl.evaluation.detection_report` scores the detected events of a whole dataset against the true ones: mean average
+  precision, matches by overlap and by time, which recordings each label is found in and how often, and which labels
+  are confused. Beside each score is what shuffled detections and whole recordings get. It has no confidence intervals yet.
 - `sl.evaluation.compare` runs several tools on your own recordings (packaged tasks, Python functions, or
   outputs you already have), scores them by a `metrics.*` task or a function, and reports each tool's value with an
   interval over people, the differences between tools, the recordings they disagree on, and every failure.
