@@ -20,6 +20,7 @@ import senselab.signal.tasks.envelope
 import senselab.signal.tasks.windows
 import senselab.signal.tasks.windows_pyav_backend
 import senselab.signal.tasks.spectrum
+import senselab.signal.tasks.above_background
 import senselab.signal.tasks.activity
 import senselab.signal.tasks.background_level
 import senselab.signal.tasks.track_movement
@@ -4349,8 +4350,108 @@ class signal:
             backend_params=backend_params,
         )(series, spans)
 
+    class AboveBackground(ConfiguredTask):
+        """The configured, immutable task signal.above_background v1 (transform): series, within -> above."""
+
+        name = "signal.above_background"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            window_s: float,
+            percentile: float,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "window_s": window_s,
+                    "percentile": percentile,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            window_s: float = UNSET,
+            percentile: float = UNSET,
+        ) -> "signal.AboveBackground":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "window_s": window_s,
+                    "percentile": percentile,
+                },
+            )
+
+        def call(
+            self,
+            series: RegularSeries | str | PathLike[str],
+            within: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                    "within": within,
+                },
+            )
+
+        @with_example("signal.above_background")
+        def __call__(
+            self,
+            series: RegularSeries | str | PathLike[str],
+            within: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                    "within": within,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @with_example("signal.above_background")
+    def above_background(
+        series: RegularSeries | str | PathLike[str],
+        within: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        window_s: float,
+        percentile: float,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `signal.AboveBackground` on the inputs: exactly `signal.AboveBackground(model, **params)(...)`.
+
+        A track less its own running background: at each sample, the `percentile` of the track in the window around it.
+        """
+        return _signal_AboveBackground(
+            model,
+            window_s=window_s,
+            percentile=percentile,
+            backend_params=backend_params,
+        )(series, within)
+
     class Activity(ConfiguredTask):
-        """The configured, immutable task signal.activity v2 (transform): series -> spans."""
+        """The configured, immutable task signal.activity v3 (transform): series -> spans."""
 
         name = "signal.activity"
 
@@ -7662,6 +7763,7 @@ _metrics_ResampleError = metrics.ResampleError
 _metrics_SpanF1 = metrics.SpanF1
 _metrics_Wer = metrics.Wer
 _multimodal_Demux = multimodal.Demux
+_signal_AboveBackground = signal.AboveBackground
 _signal_Activity = signal.Activity
 _signal_BackgroundLevel = signal.BackgroundLevel
 _signal_Changes = signal.Changes

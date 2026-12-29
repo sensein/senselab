@@ -159,6 +159,44 @@ signal.select_embeddings: |
   groups = sl.signal.group_embeddings([large["embeddings"]], band=(0.4, 0.6)).outputs["groups"]
   for row, person in zip(groups.row, groups.label, strict=True):
       print(large["rows"].start_ns[row] / 1e9, "s:", person or "not clear")
+signal.above_background: |
+  import senselab as sl
+
+  one = sl.Pipeline("what_stands_out")
+  audio = one.input("audio", "Audio")  # one channel at 16 kHz
+  whole = one.add(sl.signal.Windows(length_s=86400.0), series=audio)  # longer than a recording: one window
+
+  # Sounds that fill less than half of the 4 s around them, and how far each is above the background between them.
+  voice = one.add(sl.signal.Filter(kind="bandpass", cutoff_hz=[150.0, 7500.0]), series=audio)
+  level = one.add(sl.signal.Envelope(method="rms", smooth_s=0.04, units="dbfs"), series=voice.out.filtered)
+  first = one.add(
+      sl.signal.AboveBackground(window_s=4.0, percentile=50.0), series=level.out.envelope, within=whole.out.windows
+  )
+  sounds = one.add(sl.signal.Activity(on_level=10.0), series=first.out.above)
+  between = one.add(sl.signal.Spans(op="subtract"), spans=[whole.out.windows, sounds.out.spans])
+  above = one.add(
+      sl.signal.AboveBackground(window_s=4.0, percentile=20.0), series=level.out.envelope, within=between.out.spans
+  )
+  heights = one.add(sl.signal.TrackMovement(), track=above.out.above, spans=sounds.out.spans)
+
+  # Knocks and clicks: 15 dB above the half second around them, and over in less than 0.1 s. For quiet recordings
+  # without speech only: it finds 27 such bursts in 21 s of conversation, and 295 in 132 s of a rocket launch.
+  high = one.add(sl.signal.Filter(kind="highpass", cutoff_hz=[1000.0]), series=audio)
+  fast = one.add(sl.signal.Envelope(method="rms", smooth_s=0.002, units="dbfs"), series=high.out.filtered)
+  sharp = one.add(
+      sl.signal.AboveBackground(window_s=0.5, percentile=50.0), series=fast.out.envelope, within=whole.out.windows
+  )
+  bursts = one.add(sl.signal.Activity(on_level=15.0, off_level=6.0, min_gap_s=0.03), series=sharp.out.above)
+  longer = one.add(sl.signal.Spans(op="min_duration", duration_s=0.1), spans=[bursts.out.spans])
+  knocks = one.add(sl.signal.Spans(op="subtract"), spans=[bursts.out.spans, longer.out.spans])
+  one.output(heights=heights.out.movement, knocks=knocks.out.spans)
+
+  batch = sl.Pipeline("what_stands_out_in_recordings")
+  each = batch.add(one, audio=batch.map(batch.input("audio", "list[Audio]")))
+  batch.output(heights=each.out.heights, knocks=each.out.knocks)
+  results = sl.run(batch, sl.Dataset.from_records([{"id": "rec", "inputs": {"audio": "rec.wav"}}]))
+  print(results.outputs("heights")["rec"])  # `highest` is the height in dB
+  print(results.outputs("knocks")["rec"])
 signal.track_movement: |
   import senselab as sl
 

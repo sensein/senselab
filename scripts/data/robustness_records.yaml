@@ -25,6 +25,7 @@ for_children:
 - metrics.expected_words
 - metrics.resample_error
 - metrics.wer
+- signal.above_background
 - signal.activity
 - signal.background_level
 - signal.channels
@@ -190,6 +191,7 @@ ports:
   signal.synchronize.other: recording
   signal.impute.gaps: gaps
   signal.select_embeddings.rows: made
+  signal.above_background.within: windows
   signal.track_movement.track: pitch_track
   signal.track_movement.spans: windows
   metrics.wer.hypothesis: other_transcript

@@ -1,0 +1,3 @@
+# What signal.above_background reads.
+# Points the percentile of a window is taken over, or every sample when the window has fewer.
+window_points: 200
