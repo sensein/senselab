@@ -231,6 +231,29 @@ def test_vtc_builds_from_every_name_of_its_checkpoint() -> None:
 
 
 @pytest.mark.logic
+def test_vtc_notes_where_whole_windows_have_no_sound() -> None:
+    """Digital silence as long as a window is noted with its place; a shorter one, and faint sound, are not."""
+    samples = numpy.full(30 * RATE, 1e-6, dtype=numpy.float32)
+    samples[5 * RATE : 16 * RATE] = 0
+    samples[20 * RATE : 29 * RATE] = 0
+    muted, faint = (Audio.from_array(x[None], RATE) for x in (samples, samples[16 * RATE : 20 * RATE]))
+    found, none = _run(vtc, [_item("muted", muted), _item("faint", faint)], window_step_s=1.0)
+    assert found["notes"] == [
+        {"backend": "vtc", "counts": {vtc.NO_SOUND: 1}, "spans_ns": {vtc.NO_SOUND: [[5 * 10**9, 16 * 10**9]]}}
+    ]
+    assert "notes" not in none
+
+
+@pytest.mark.logic
+def test_vtc_notes_an_end_without_sound() -> None:
+    """The windows that start in it hold zeros alone, however short it is."""
+    samples = numpy.ones(13 * RATE, dtype=numpy.float32)
+    samples[9 * RATE :] = 0
+    [found] = _run(vtc, [_item("a", Audio.from_array(samples[None], RATE))])
+    assert found["notes"][0]["spans_ns"] == {vtc.NO_SOUND: [[10 * 10**9, 13 * 10**9]]}
+
+
+@pytest.mark.logic
 @WORKERS
 def test_the_stub_gives_spans_and_roles_within_the_audio(worker: Any) -> None:  # noqa: ANN401
     """Rows are ordered and inside the recording, and the only roles are child and adult."""

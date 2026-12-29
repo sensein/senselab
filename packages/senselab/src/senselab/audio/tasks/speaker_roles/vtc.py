@@ -11,6 +11,7 @@ from typing import Any
 import numpy
 from pydantic import Field
 from senselab_core.kernel.declare import BackendParams
+from senselab_worker.notes import validation
 from senselab_worker.precision import check_module
 from senselab_worker.units import NS_PER_S
 
@@ -23,6 +24,7 @@ from senselab.audio.tasks.speaker_roles.windows import (
     answers,
     averaged,
     step_frames,
+    without_sound,
 )
 from senselab.transformers_classifier import State, load_classifier, parameter_bytes
 
@@ -32,6 +34,8 @@ CHECKPOINT = "model/best.ckpt"
 LABELS = ("KCHI", "OCH", "MAL", "FEM")
 """The model's voice types: the child who wears the recorder, another child, a man, and a woman."""
 MEMBERS = {CHILD: ("KCHI", "OCH"), ADULT: ("MAL", "FEM")}
+NO_SOUND = "stretches_without_sound"
+"""The count, in a note of the item, of the stretches of digital silence that filled a window."""
 _DEFAULT = SETTINGS["vtc"]
 
 
@@ -150,6 +154,7 @@ def state_bytes(state: State) -> int:
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"spans", "roles"}}` of `intervals@3.0` wire forms per item, or its typed fault.
 
+    An item with windows of digital silence has a note that says where they are, as the model hears a woman in them.
     `params` holds `backend_params` (`VtcParams`).
 
     Raises:
@@ -165,4 +170,8 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         active = {label: tidy(scores[label] >= cutoffs[label], STEP_NS, gap, span) for label in LABELS}
         return outputs(active, scores, MEMBERS, lambda s: s.max(axis=0), clock_id, STEP_NS, duration_ns)
 
-    return answers(items, params, "vtc", heard)
+    def notes(samples: numpy.ndarray) -> list[dict[str, Any]]:
+        spans = without_sound(samples, step_frames(given.window_step_s))
+        return [validation("vtc", {NO_SOUND: len(spans)}, {NO_SOUND: spans})] if spans else []
+
+    return answers(items, params, "vtc", heard, notes)

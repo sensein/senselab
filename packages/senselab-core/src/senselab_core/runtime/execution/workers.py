@@ -15,6 +15,7 @@ from senselab_core.kernel.declare import BackendSpec
 from senselab_core.kernel.identity import Attestation, ResolvedModel
 from senselab_core.runtime.call import packaged
 from senselab_core.runtime.envs import EnvHandle
+from senselab_core.runtime.execution.executor import stored_message
 from senselab_core.runtime.host_worker import HostWorker, Tally
 from senselab_core.runtime.locks import LeaseLost, LeaseTimeout
 from senselab_core.runtime.precision import NO_MODEL, declared_precision
@@ -192,8 +193,29 @@ def host_model_key(backend: BackendSpec, env: EnvHandle, model: ResolvedModel | 
     return (f"{backend.name}:{backend.worker}@{backend.version}", identity, device, dtype)
 
 
-def loaded(start: Callable[[], Started]) -> Started:
-    """Return the worker `start` starts and loads.
+START_CHARS = 2000
+"""The most characters of a `WorkerLoadFailed`'s message, all of which the pool's record of a fault keeps."""
+_LEFT_OUT = "\n[...]\n"
+
+
+def _start_error(exc: BaseException, backend: BackendSpec | None) -> str:
+    """Return why `backend`'s worker did not start: `exc`, then the output its notes, or those of its cause, hold.
+
+    It is rendered (`stored_message`) before its middle is left out, as half a path is not known for one.
+    """
+    named = f"backend {backend.name!r} of {backend.task!r} in env {backend.env.name!r}: " if backend else ""
+    link: BaseException | None = exc
+    while link is not None and not getattr(link, "__notes__", ()):
+        link = link.__cause__
+    text = stored_message("\n".join([f"{named}{type(exc).__name__}: {exc}", *getattr(link, "__notes__", ())]))
+    if len(text) <= START_CHARS:
+        return text
+    half = (START_CHARS - len(_LEFT_OUT)) // 2
+    return text[:half] + _LEFT_OUT + text[-half:]
+
+
+def loaded(start: Callable[[], Started], backend: BackendSpec | None = None) -> Started:
+    """Return the worker `start` starts and loads; an error names `backend` and its env.
 
     Raises:
         LeaseTimeout, LeaseLost: a start lease is busy, cannot be taken over, or was taken over, as raised.
@@ -204,10 +226,7 @@ def loaded(start: Callable[[], Started]) -> Started:
     except (LeaseTimeout, LeaseLost):
         raise
     except Exception as exc:
-        failed = WorkerLoadFailed(f"{type(exc).__name__}: {exc}")
-        for note in getattr(exc, "__notes__", ()):
-            failed.add_note(note)
-        raise failed from exc
+        raise WorkerLoadFailed(_start_error(exc, backend)) from exc
 
 
 def size_of_state(module: str, holds_model: bool) -> Callable[[object], int]:

@@ -28,6 +28,7 @@ from senselab_worker.units import NS_PER_S
 
 from senselab._api.declarations import SpeechToTextParams
 from senselab.audio.tasks.item_audio import mono_item_samples
+from senselab.audio.tasks.segment_times import TIMES_FILE, doubt_notes
 from senselab.audio.tasks.speech_to_text.heard_language import Heard, Window, detections, heard, whisper_code
 from senselab.audio.tasks.speech_to_text.pieces import PIECES, PIECES_FILE, CutWithin, pieces
 from senselab.audio.tasks.speech_to_text.settings import SETTINGS, SETTINGS_FILE, AcceptCutOff, LanguageProbability
@@ -90,7 +91,7 @@ class TransformersParams(BackendParams):
     env=Env.host(),
     requirements=("transformers>=5.8", "torch>=2.4", "numpy"),
     params=TransformersParams,
-    data_sources=(SLICE_SOURCE, SETTINGS_FILE, PIECES_FILE),
+    data_sources=(SLICE_SOURCE, SETTINGS_FILE, PIECES_FILE, TIMES_FILE),
 )
 class Transformers:
     """The transformers ASR pipeline over the pinned catalogue model it is called with, one model per process."""
@@ -287,6 +288,7 @@ def _transcribe(
             language=given if found is None else found.language,
         )
         notes = [] if found is None else [found.note("transformers")]
+        notes += doubt_notes("transformers", read, p.samples, state.sampling_rate)
         notes += [cut_off_note("transformers", lost[i])] if tuning.accept_cut_off else []
         results.append({"outputs": {"transcript": wire_form(read)}, **({"notes": notes} if notes else {})})
     return results
