@@ -8,10 +8,11 @@ import pytest
 from planted_objects_fixture import MIRROR_INDEX, identity_leaks
 from senselab_core.kernel.declare import Env
 from senselab_core.kernel.identity import ExecutionContext
-from senselab_core.runtime.envs import EnvHandle, Uv, ensure_env, torch_build
+from senselab_core.runtime.envs import EnvHandle, ensure_env, torch_build
 from senselab_core.runtime.measures import MeasureEnv, MeasureRoots, MeasureUnit, Provenance, env_entry
 from senselab_core.runtime.profiles import Envs
 from senselab_core.runtime.storage import StorePolicy
+from senselab_core.runtime.uv import Uv
 from senselab_core.testing.calibration_samples import UNIT, observation
 from senselab_core.testing.leases import packaged_lease
 

@@ -14,7 +14,8 @@ _CHILD = """
 import hashlib, json, sys
 from pathlib import Path
 from senselab_core.kernel.declare import Env
-from senselab_core.runtime.envs import Uv, ensure_env
+from senselab_core.runtime.envs import ensure_env
+from senselab_core.runtime.uv import Uv
 from senselab_core.runtime.fetch import DataManifest, fetch
 from senselab_core.runtime.network import Offline
 from senselab_core.runtime.profiles import ExecutionProfile
