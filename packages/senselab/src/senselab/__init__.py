@@ -17,6 +17,7 @@ from senselab._api.facade import (
     unregister_identity_policy,
     use,
 )
+from senselab._api.safe_summary import safe_summary
 from senselab._api.sound_files import write_audios
 
 __all__ = [
@@ -37,6 +38,7 @@ __all__ = [
     "register_identity_policy",
     "resume",
     "run",
+    "safe_summary",
     "signal",
     "tasks",
     "text",

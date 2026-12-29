@@ -934,6 +934,15 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
   and units. `signal.envelope` returns it. Its identity is that of a `Recording` of the same group.
 - `Audio` holds only channels in units of full scale (`FS`). `audio@3.0` keeps its layout.
 
+## Amendment 2026-12-29: the code of a fault (#911)
+
+- `run-event@11.3` adds `raised` to the record of a failure: `error`, the class of the exception as
+  `<distribution>/<module>.<class>`, and `at`, up to four places its traceback ends in as
+  `<distribution>/<module>:<function>:<line>`, innermost first. Code of no installed distribution is `own`. A record without
+  it is written as before.
+- A worker's error object has the same as `raised`, and an older reader ignores it. The pool keeps only the text of a
+  fault, so it passes through the pool as the last line of the message and is taken off again.
+
 ## Amendment 2026-12-29: the cache has a result store for each identity
 
 - The default result store is `<cache root>/2x/results-<n>`, where `n` is the number of `senselab-identity@<n>`. It was
