@@ -735,6 +735,8 @@ ABOUT: dict[str, About] = {
             "Not calibrated to a person or a camera, and no constant is fitted: compare `toward_camera` within one "
             "tile only.",
             _CAMERAS,
+            "Each tile is another camera. With a target, faces of more than one tile are refused; without one, the "
+            "result's record says how many tiles had a face (`tiles_with_a_face`).",
             "The target applies to every row: run the task once per person, and keep the rows of that person's face, "
             "chosen by its tile and its box, as in the example. A tile can show several faces. It runs no model.",
             "Do not compare people in different places by `toward_camera`: it depends on where the person sits. To "
