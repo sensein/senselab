@@ -58,6 +58,20 @@ record's own steps, so it is as fast in a large run: about 0.1 s in a run of 10,
 all recordings it reads all of them, about 20 s for 1,000. `senselab status <plan hash> --check-provenance` checks the
 whole run, about 7 minutes for 10,000 recordings with two steps each. (Measured on one laptop.)
 
+In a notebook, `result.lineage()` goes back through the calls whose outputs you handed on:
+
+```python
+import senselab as sl
+
+slower = sl.signal.resample("a.wav", target_rate=8000)
+quiet = sl.signal.filter(slower.outputs["series"], kind="lowpass", cutoff_hz=(1000.0,))
+print(quiet.lineage())  # the filter, then the resampling, then the values given to that call
+```
+
+It names an earlier result only when you hand on the very object that a call gave, unchanged, and both calls use one
+store. For a copy, a part, a changed value, a list, plain text, a number, or a value from `sl.run` or a file, it says "no
+earlier result is known for it". The stored result is the same either way.
+
 Another process can resume a run only if its inputs can be read again. Files can. A value held in memory, such as an
 earlier run's output, cannot, so give it as JSON: `json_form(value)`, from `senselab_core.kernel.wire`, writes a value or
 a run's output so that it reads back as the same value and finds the same stored results. Each array is written with

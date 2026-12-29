@@ -15,7 +15,7 @@ from senselab_core.kernel.graph import Graph
 from senselab_core.kernel.wire import wire_form
 from senselab_core.runtime.call import RunConfig, TaskCall
 from senselab_core.runtime.datasets import from_mapping
-from senselab_core.runtime.execution.ancestry import AbsentNode, EntryNode, Lineage, SourceNode, ancestry
+from senselab_core.runtime.execution.ancestry import NOT_KNOWN, AbsentNode, EntryNode, Lineage, SourceNode, ancestry
 from senselab_core.runtime.execution.calls import call
 from senselab_core.runtime.execution.executor import Stored
 from senselab_core.runtime.execution.portable import LINEAGE, StoredContexts, read_context, recorded_sections
@@ -295,7 +295,7 @@ def test_each_member_of_a_list_given_to_a_call_is_named_in_order(tmp_path: Path,
     with served(tmp_path / "pool", POOL_PROFILE) as (session, _):
         for _ in range(2):
             found = call(asked, profile=POOL_PROFILE, session=session).lineage()
-            assert _members(found) == _given(flags, "a value given to the call")
+            assert _members(found) == _given(flags, NOT_KNOWN)
             assert found.complete and not found.reused
     lines = [line.strip() for line in str(found).splitlines()[1:]]
     assert [line.partition(":")[0] for line in lines] == [f"flags[{i}]" for i in range(len(flags))]
