@@ -9,9 +9,9 @@ import pytest
 from senselab.evaluation import Difference, Resampling, Table, classification_report, compare_classifiers
 from senselab.evaluation._ranking import placements, weighted_metrics
 from senselab.evaluation.resampling import group_draws
-from sklearn.metrics import average_precision_score, balanced_accuracy_score, f1_score, roc_auc_score
 
 pytestmark = pytest.mark.logic
+sklearn_metrics = pytest.importorskip("sklearn.metrics")
 
 NAMES = {"item": "item", "group": "group", "label": "label"}
 FEW = Resampling(min_groups=2, min_differing=0, draws=200)
@@ -62,10 +62,10 @@ def _check_the_report_against_645(draws: int) -> None:
         y,
         g,
         {
-            "balanced_accuracy": lambda r: balanced_accuracy_score(y[r], p[r]),
-            "f1_positive": lambda r: f1_score(y[r], p[r]),
-            "auroc": lambda r: roc_auc_score(y[r], s[r]),
-            "pr_auc": lambda r: average_precision_score(y[r], s[r]),
+            "balanced_accuracy": lambda r: sklearn_metrics.balanced_accuracy_score(y[r], p[r]),
+            "f1_positive": lambda r: sklearn_metrics.f1_score(y[r], p[r]),
+            "auroc": lambda r: sklearn_metrics.roc_auc_score(y[r], s[r]),
+            "pr_auc": lambda r: sklearn_metrics.average_precision_score(y[r], s[r]),
         },
         how,
     )
@@ -101,9 +101,12 @@ def test_a_difference_draws_the_same_groups_for_both() -> None:
         g,
         {
             "balanced_accuracy": lambda r: (
-                balanced_accuracy_score(y[r], good[r]) - balanced_accuracy_score(y[r], poor[r])
+                sklearn_metrics.balanced_accuracy_score(y[r], good[r])
+                - sklearn_metrics.balanced_accuracy_score(y[r], poor[r])
             ),
-            "auroc": lambda r: roc_auc_score(y[r], s[r]) - roc_auc_score(y[r], noisy[r]),
+            "auroc": lambda r: (
+                sklearn_metrics.roc_auc_score(y[r], s[r]) - sklearn_metrics.roc_auc_score(y[r], noisy[r])
+            ),
         },
         how,
     )
@@ -113,7 +116,7 @@ def test_a_difference_draws_the_same_groups_for_both() -> None:
         fewer = min((held <= 1e-9).sum(), (held >= -1e-9).sum())
         assert row.p_value == pytest.approx(min(1, 2 * (fewer + 1) / (len(held) + 1)))
         assert row.value == pytest.approx(row.first - row.second)  # type: ignore[operator]
-    assert found.metrics["balanced_accuracy"].first == pytest.approx(balanced_accuracy_score(y, good))
+    assert found.metrics["balanced_accuracy"].first == pytest.approx(sklearn_metrics.balanced_accuracy_score(y, good))
     assert (found.rows, found.groups, found.settings["seed"], found.settings["draws"]) == (len(y), 30, 7, 300)
 
 
@@ -245,7 +248,7 @@ def test_with_a_score_per_label_each_draw_averages_the_labels() -> None:
     drawn = []
     for picked in numpy.concatenate(list(group_draws(20, how))):
         rows = numpy.concatenate([numpy.arange(6 * i, 6 * i + 6) for i in picked])
-        drawn.append(numpy.mean([roc_auc_score(y[rows] == int(k), s[rows]) for k, s in scores.items()]))
+        drawn.append(numpy.mean([sklearn_metrics.roc_auc_score(y[rows] == int(k), s[rows]) for k, s in scores.items()]))
     auroc = found.metrics["auroc"]
     assert (auroc.low, auroc.high) == pytest.approx(tuple(numpy.percentile(drawn, [2.5, 97.5])), abs=1e-12)
 
@@ -315,10 +318,12 @@ def test_weighted_ranking_metrics_are_those_of_scikit_learn() -> None:
         weights = rng.integers(0, 3, size=(5, 60))
         auroc, average = weighted_metrics(score, side, weights)
         for row, a, p in zip(weights, auroc, average, strict=True):
-            assert a == pytest.approx(roc_auc_score(side, score, sample_weight=row), abs=1e-12)
-            assert p == pytest.approx(average_precision_score(side, score, sample_weight=row), abs=1e-12)
+            assert a == pytest.approx(sklearn_metrics.roc_auc_score(side, score, sample_weight=row), abs=1e-12)
+            assert p == pytest.approx(
+                sklearn_metrics.average_precision_score(side, score, sample_weight=row), abs=1e-12
+            )
         placed = placements(score, side)
-        assert placed[side].mean() == pytest.approx(roc_auc_score(side, score), abs=1e-12)
-        assert placed[~side].mean() == pytest.approx(roc_auc_score(side, score), abs=1e-12)
+        assert placed[side].mean() == pytest.approx(sklearn_metrics.roc_auc_score(side, score), abs=1e-12)
+        assert placed[~side].mean() == pytest.approx(sklearn_metrics.roc_auc_score(side, score), abs=1e-12)
     lost = weighted_metrics(score, side, (side * 1.0)[None])
     assert numpy.isnan(lost[0]).all() and numpy.isnan(lost[1]).all()
