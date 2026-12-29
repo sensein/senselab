@@ -72,7 +72,7 @@ _FORMATTED: tuple[type[Formatted], ...] = (
 )
 _SIGNALS: dict[str, type[Frozen]] = {
     "recording@3.0": Recording,
-    "audio@3.0": Audio,
+    "audio@5.0": Audio,
     "accelerometry@1.0": Accelerometry,
     "regular-group@3.0": RegularGroup,
     "regular-recording@1.0": RegularRecording,
@@ -87,6 +87,7 @@ RETIRED_WIRE_FORMATS = frozenset(
         "regular-group@1",
         "recording@2",
         "audio@2",
+        "audio@3",
         "regular-group@2",
         "metric@1",
         "embedding-groups@1",

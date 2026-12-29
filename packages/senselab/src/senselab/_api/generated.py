@@ -8594,8 +8594,7 @@ class video:
             - Do not use the `glimmer` backend for event counts or times without checking them. It was
               tested on those 24 videos only (17 to 29 seconds, one label each, some of them from the train
               split), not on long recordings, clinic or lab video, or `points`.
-            - Each clip must fit the model; a long video is windowed and cropped first (the
-              `localize_events` pipeline does this).
+            - Each clip must fit the model; the `localize_events` pipeline cuts a long video to fit.
             - Needs a GPU served by vLLM.
             - With the default model, in 54 public landscape clips at 640x360, 49 of 140 starts were within
               a second (23 to 24 by chance), 54 events had no answer, and 24 of 98 answers were made up:
@@ -8614,12 +8613,11 @@ class video:
               too early, by a few seconds; the packaged rate and window length were not measured for this.
             - The `glimmer` backend hears no sound and is slow. In `sweep_events` it is asked about one
               window at a time: 49 GPU seconds for a window of 14 seconds, about 3.5 GPU minutes for a
-              minute of video, and up to two minutes to start. The default backend takes 6 GPU seconds for a
-              minute of video.
+              minute of video (default backend: 6 seconds), and up to two minutes to start.
             - The same video can give clearly different events with another `seed`: only 12 of the 24 videos
               got the same answers in all four runs. 26 of the 59 starts were found in every run, 18 in some
-              and 15 in none, and 9 of the 25 places where an event was made up came back in every run. So a
-              second run finds a few more events, but an event that both runs give can still be made up.
+              and 15 in none, and 9 of the 25 places where an event was made up came back in every run. A
+              second run finds a few more, and what both give can still be made up.
             - The `glimmer` backend needs a GPU with about 79 GB of memory, such as an H100, and an NVIDIA
               driver for CUDA 13 (580 or later; tested with 620 only). A smaller GPU is refused. It uses a
               development build of vLLM; if its environment can no longer be built, see

@@ -112,7 +112,7 @@ def _audio(events: list[tuple[float, float]], end_s: float, rate: int) -> dict[s
     t = numpy.arange(round(end_s * rate)) / rate
     beep = 0.3 * numpy.sin(2 * numpy.pi * 880 * t) * sum(((t >= a) & (t < b)) for a, b in events)
     return {
-        "format": "audio@3.0",
+        "format": "audio@5.0",
         "groups": {"audio": {"sampling_rate": float(rate), "data": beep.astype(numpy.float32)[None, :]}},
         "anchor": {"clock_id": "audio-clock", "absolute_start_ns": None},
     }

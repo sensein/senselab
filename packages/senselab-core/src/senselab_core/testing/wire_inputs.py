@@ -80,7 +80,7 @@ def wire_audio_of(samples: numpy.ndarray) -> dict[str, Any]:
     fields = {"npy": npy_digest("npy@1", data), "sampling_rate": float(AUDIO_RATE), "channels": group["channels"]}
     identity = "content:" + identity_digest("audio@4", fields)
     return {
-        "format": "audio@3.0",
+        "format": "audio@5.0",
         "groups": {"audio": group},
         "anchor": {"clock_id": identity, "absolute_start_ns": None},
         "identity": identity,

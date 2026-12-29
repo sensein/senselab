@@ -26,7 +26,7 @@ from senselab_core.runtime.site_placement import PlacementAnswer, PlacementReque
 
 import senselab
 from senselab import evaluation
-from senselab._api import facade
+from senselab._api import facade, safe_summary
 from senselab._api.packaged import CATALOGUE
 from senselab._api.sound_files import write_audios
 from senselab.evaluation.conditions import Kind
@@ -400,6 +400,13 @@ compile nothing.
 
 {_api.entry("senselab.run", facade.run)}
 {_api.entry("senselab.use", facade.use)}
+## Telling what failed
+
+{_api.entry("senselab.safe_summary", safe_summary.safe_summary)}
+{_api.doc(safe_summary.SafeSummary)}
+{_api.doc(safe_summary.SafeStep)}
+{_api.doc(safe_summary.SafeFault)}
+
 ## Writing sound to files
 
 {_api.entry("senselab.write_audio", sound_files.write_audio)}
