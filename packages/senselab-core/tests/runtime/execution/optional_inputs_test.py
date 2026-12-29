@@ -10,7 +10,7 @@ from senselab_core.kernel import prov
 from senselab_core.kernel.declare import Registry
 from senselab_core.kernel.graph import Edge, Graph, PipelineNode, TaskNode
 from senselab_core.runtime.call import TaskCall, packaged
-from senselab_core.runtime.datasets import from_mapping
+from senselab_core.runtime.datasets import RecordSet, from_mapping
 from senselab_core.runtime.execution.calls import call
 from senselab_core.runtime.execution.results import Output
 from senselab_core.runtime.manifests import RecordBinding
@@ -146,6 +146,14 @@ def test_a_plan_counts_the_records_that_give_the_input(caplog: pytest.LogCapture
     placed = _mapped(NOTES)
     assert placed.not_given == {"note": ("r1",)}
     assert line in placed.explain().splitlines() and line in caplog.text
+
+
+@pytest.mark.contract
+def test_a_plan_over_no_records_counts_no_input() -> None:
+    """The plan says that there are no records, and not that none of them gives the input."""
+    graph = one_node_graph(TaskCall.model_validate({"task": NOTED.name, "inputs": {}}), packaged().registry)
+    said = plan(graph, RecordSet([]), execution=POOL_PROFILE).explain()
+    assert "records: none" in said and "optional input" not in said
 
 
 @pytest.mark.contract

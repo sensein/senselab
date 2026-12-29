@@ -3,7 +3,7 @@
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import IgnoredReason
@@ -288,6 +288,9 @@ def ignored_lines(ignored: Mapping[IgnoredReason, Sequence[str]]) -> list[str]:
     ]
 
 
+NO_RECORDS: Final = "records: none, so a step that runs once for each record or group has nothing to run"
+"""The line of a plan over no records."""
+
 logger = logging.getLogger("senselab")
 
 NAMED_RECORDS = 5
@@ -297,7 +300,7 @@ NAMED_RECORDS = 5
 def not_given_lines(not_given: Mapping[str, Sequence[str]], records: int) -> list[str]:
     """Return the line of each optional input: for how many of the plan's `records` it is given, and which lack it."""
     lines = []
-    for name, lacking in not_given.items():
+    for name, lacking in not_given.items() if records else ():
         line = f"optional input {name!r}: given for {records - len(lacking)} of {records} records"
         if 0 < len(lacking) <= NAMED_RECORDS:
             line += f"; not for {', '.join(lacking)}"
@@ -325,19 +328,21 @@ def explain(  # noqa: PLR0913 - the plan and its placement, then keyword-only li
     ignored: Mapping[IgnoredReason, Sequence[str]] | None = None,
     refused: str = "",
     missing: str = "",
+    empty: bool = False,
     not_given: Sequence[str] = (),
 ) -> str:
     """Return the plan hash and envs to build, then per node in graph order its placement, licenses and sizing.
 
     A node in `absent` (`Plan.absent`) is named absent at plan time, with its cause, after its own line. `sizing`
-    gives each node's lines after those (`node_sizing`); `footer` closes the text (`waits`). `ignored` (`Plan.ignored`)
-    is listed after the envs, then `not_given` (`not_given_lines`), `refused` (`Plan.refusal_text`) and `missing`
-    (`Plan.missing_text`).
+    gives each node's lines after those (`node_sizing`); `footer` closes the text (`waits`). After the envs come a line
+    that there are no records when the plan is `empty`, `ignored` (`Plan.ignored`), `not_given` (`not_given_lines`),
+    `refused` (`Plan.refusal_text`) and `missing` (`Plan.missing_text`).
     """
     builds = ", ".join(placement.env_builds) or "none"
     lines = [
         f"plan {plan_hash} under profile {placement.profile_digest[:12]}",
         f"envs to build: {builds}",
+        *([NO_RECORDS] if empty else []),
         *ignored_lines(ignored or {}),
         *not_given,
         *(["will be refused when run, by its license policy:", refused] if refused else []),

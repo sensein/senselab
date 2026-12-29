@@ -530,7 +530,8 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
     spec = None if call is None else registry.spec(call.task)
     graph = one_node_graph(target, registry) if isinstance(target, TaskCall) else target
     issues = validate(graph, registry) + output_issues(graph)
-    issues += [] if dataset is None else grouping_issues(graph, dataset.entities())
+    if dataset is not None and next(iter(dataset.records()), None) is not None:  # no record, no entity to check
+        issues += grouping_issues(graph, dataset.entities())
     if issues:
         raise InvalidGraph(issues)
     check_runnable(graph)
@@ -762,6 +763,7 @@ class Plan:
             *(self.hash, self.logical, self.placement),
             absent=self.absent,
             ignored=self.ignored,
+            empty=not self.manifest.rows,
             not_given=not_given_lines(self.not_given, len(self.manifest.rows)),
             refused=self.refusal_text,
         )

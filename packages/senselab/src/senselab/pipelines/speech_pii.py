@@ -5,12 +5,12 @@
 video's clock): `multimodal.demux`; a mono copy (`signal.channels`) resampled to the ASR model's rate
 (`signal.resample`); `audio.speech_to_text` at segment level; `audio.align`, which places the words of its segments;
 `text.pii_spans` over the aligned transcript; `audio.redact` of the demuxed audio by those spans. The run config's
-`pipelines.speech_pii` mapping may give `pad_s`, `expand_to_neighbors`, `fill`, `bleep_hz` (with `fill` `bleep`),
-`language`, `family`, `asr_model` and `align_model`. `data/pipelines/speech_pii.yaml` has the defaults of the mask and
-of the aligner, and the catalogue that of the ASR model. With no `language` the words are aligned in the one the ASR
-model detects, and a recording with words whose language could not be told, or that is in more than one, fails until
-`language` is given. When the ASR model hears nothing, the sound comes back unmasked and `align` notes that it had no
-word to place. The execution profile picks each node's backend, `text.pii_spans` included.
+`pipelines.speech_pii` mapping may give `pad_s`, `expand_to_neighbors`, `mask_doubtful_times`, `fill`, `bleep_hz` (with
+`fill` `bleep`), `language`, `family`, `asr_model` and `align_model`. `data/pipelines/speech_pii.yaml` has the defaults
+of the mask and of the aligner, and the catalogue that of the ASR model. With no `language` the words are aligned in
+the one the ASR model detects, and a recording with words whose language could not be told, or that is in more than
+one, fails until `language` is given. When the ASR model hears nothing, the sound comes back unmasked and `align` notes
+that it had no word to place. The execution profile picks each node's backend, `text.pii_spans` included.
 """
 
 from importlib import resources
@@ -30,6 +30,7 @@ NAME = "speech_pii"
 SETTINGS = (
     "pad_s",
     "expand_to_neighbors",
+    "mask_doubtful_times",
     "fill",
     "bleep_hz",
     "language",
@@ -120,6 +121,7 @@ def build(config: Config = None) -> Pipeline:
             fill=given["fill"],
             bleep_hz=given.get("bleep_hz"),
             expand_to_neighbors=given["expand_to_neighbors"],
+            mask_doubtful_times=given["mask_doubtful_times"],
         )
     except ApiError as err:
         raise PipelineError(f"pipelines.{NAME}: {err}") from err

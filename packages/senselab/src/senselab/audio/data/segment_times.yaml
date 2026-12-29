@@ -1,0 +1,10 @@
+# When the times of a transcript's segments cannot be right (`segment_times.py`).
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+# Letters and digits a second above which a segment is too short for its text.
+most_letters_per_s: 30
+# Seconds outside every segment above which a stretch is looked at for speech.
+longest_gap_s: 5
+# Least share of such a stretch at least as loud as the median of what is in segments, for it to count as speech.
+least_loud_share: 0.2
+# Seconds over which loudness is taken.
+frame_s: 0.1
