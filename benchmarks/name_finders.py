@@ -78,7 +78,8 @@ ROLE_WORDS = frozenset(
     "project manager user interface designer industrial marketing expert specialist coach coaches experimenter "
     "director boss researcher engineer executive mister missus mr mrs ms dr uid id ui pm me the our "
     "market design designers experts exper supervisor leader developer graphical interf technical product "
-    "program ma secretary admin administrator professor assistant".split()
+    "program ma secretary admin administrator professor assistant research programme manag pms uri interaction "
+    "mom moms".split()
 )
 _NITE = "{http://nite.sourceforge.net/}"
 
