@@ -71,7 +71,7 @@ def test_each_row_is_kept_with_the_pose_of_its_own_frame(video: dict[str, Any]) 
 @logic
 def test_what_was_not_measured_is_counted_and_has_no_pose(video: dict[str, Any]) -> None:
     """A row of three frames is read in its first; one with no frame, and one with no box, are NaN."""
-    boxes = [[1, 1, 4, 4], [1, 1, 4, 4], [NAN] * 4]
+    boxes: list[list[float]] = [[1, 1, 4, 4], [1, 1, 4, 4], [NAN] * 4]
     rows = _rows(video, [(1, 4), (2.2, 2.6), (0, 1)], boxes)
     wire, counts = posed(StubFrames(), video, rows, None, ADDED, _measure)
     values = numpy.asarray(wire["values"], dtype=float)
@@ -211,6 +211,7 @@ def test_rtmw_is_refused_until_its_terms_are_accepted(tmp_path: Path) -> None:
     """It was trained on labels for non-commercial use."""
     clip = synth_video(tmp_path / "one.avi", frames=2)
     rows = from_wire_form(_rows(dict(wire_form(clip)), [(0, 1)], [[1, 1, 4, 4]]))
+    assert isinstance(rows, Intervals)
     with sl.use(config=sl.RunConfig()), pytest.raises(ApiError) as refused:
         sl.video.body_pose(clip, rows, model=f"{rtmw.MODEL_ID}@{'0' * 40}")
     assert refused.value.envelope.code == "license_refused"

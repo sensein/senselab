@@ -166,8 +166,10 @@ def test_the_task_runs_by_the_public_call(
 ) -> None:
     """`mediapipe` as it is, `rtmw` once its model is accepted; the poses are series for the `signal.*` tasks."""
     [entry] = [held for held in packaged().catalogue.entries if held.backends == (name,) and TASK in held.tasks]
-    config = sl.RunConfig(licenses=sl.LicensePolicy(accept={entry.id} if name == "rtmw" else set()))
+    config = sl.RunConfig(licenses=sl.LicensePolicy(accept=frozenset({entry.id} if name == "rtmw" else ())))
     with sl.use(execution=site_profile(), config=config):
         poses = sl.video.body_pose(*people, model=f"{entry.id}@{entry.revision}").outputs["poses"]
+        assert isinstance(poses, Intervals)
         mine = sl.signal.select_rows(poses, column="x", op="==", value=float(PERSON[0]), unit="px").outputs["rows"]
+    assert isinstance(mine, Intervals)
     assert mine.label.tolist() == ["person"] * 3 and "left_wrist_y" in mine.value_names
