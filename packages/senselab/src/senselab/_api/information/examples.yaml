@@ -119,6 +119,44 @@ signal.background_level: |
   batch.output(by_pause=each.out.by_pause, lowest=each.out.lowest)
   results = sl.run(batch, sl.Dataset.from_records([{"id": "rec", "inputs": {"audio": "rec.wav"}}]))
   print(results.outputs("lowest")["rec"])  # a count of 0: no pause was long enough, and min is NaN
+signal.above_background: |
+  import senselab as sl
+
+  one = sl.Pipeline("what_stands_out")
+  audio = one.input("audio", "Audio")  # one channel at 16 kHz
+  whole = one.add(sl.signal.Windows(length_s=86400.0), series=audio)  # longer than a recording: one window
+
+  # Sounds that fill less than half of the 4 s around them, and how far each is above the background between them.
+  voice = one.add(sl.signal.Filter(kind="bandpass", cutoff_hz=[150.0, 7500.0]), series=audio)
+  level = one.add(sl.signal.Envelope(method="rms", smooth_s=0.04, units="dbfs"), series=voice.out.filtered)
+  first = one.add(
+      sl.signal.AboveBackground(window_s=4.0, percentile=50.0), series=level.out.envelope, within=whole.out.windows
+  )
+  sounds = one.add(sl.signal.Activity(on_level=10.0), series=first.out.above)
+  between = one.add(sl.signal.Spans(op="subtract"), spans=[whole.out.windows, sounds.out.spans])
+  above = one.add(
+      sl.signal.AboveBackground(window_s=4.0, percentile=20.0), series=level.out.envelope, within=between.out.spans
+  )
+  heights = one.add(sl.signal.TrackMovement(), track=above.out.above, spans=sounds.out.spans)
+
+  # Knocks and clicks: 15 dB above the half second around them, and over in less than 0.1 s. For quiet recordings
+  # without speech only: it finds 27 such bursts in 21 s of conversation, and 295 in 132 s of a rocket launch.
+  high = one.add(sl.signal.Filter(kind="highpass", cutoff_hz=[1000.0]), series=audio)
+  fast = one.add(sl.signal.Envelope(method="rms", smooth_s=0.002, units="dbfs"), series=high.out.filtered)
+  sharp = one.add(
+      sl.signal.AboveBackground(window_s=0.5, percentile=50.0), series=fast.out.envelope, within=whole.out.windows
+  )
+  bursts = one.add(sl.signal.Activity(on_level=15.0, off_level=6.0, min_gap_s=0.03), series=sharp.out.above)
+  longer = one.add(sl.signal.Spans(op="min_duration", duration_s=0.1), spans=[bursts.out.spans])
+  knocks = one.add(sl.signal.Spans(op="subtract"), spans=[bursts.out.spans, longer.out.spans])
+  one.output(heights=heights.out.movement, knocks=knocks.out.spans)
+
+  batch = sl.Pipeline("what_stands_out_in_recordings")
+  each = batch.add(one, audio=batch.map(batch.input("audio", "list[Audio]")))
+  batch.output(heights=each.out.heights, knocks=each.out.knocks)
+  results = sl.run(batch, sl.Dataset.from_records([{"id": "rec", "inputs": {"audio": "rec.wav"}}]))
+  print(results.outputs("heights")["rec"])  # `highest` is the height in dB
+  print(results.outputs("knocks")["rec"])
 signal.track_movement: |
   import senselab as sl
 
@@ -399,12 +437,20 @@ video.gaze: |
 
   import senselab as sl
 
-  # `faces` is the output of `sl.video.face_landmarks`. T0 is the tile of one person's camera.
+  # `faces` is the output of `sl.video.face_landmarks`. A tile can show several faces, a row for each: take one person's.
+  # Here it is the face whose middle stays in this part of tile T0: left, top, right, and bottom, in pixels of the video.
+  # Look at your video and set it so that no other face comes there.
+  place = (0, 0, 640, 720)
   gaze = sl.video.gaze(faces).outputs["gaze"]
-  mine = gaze.label == "T0"
+  measure = {name: gaze.values[:, k] for k, name in enumerate(gaze.value_names)}
+  x = measure["face_x"] + measure["face_width"] / 2
+  y = measure["face_y"] + measure["face_height"] / 2
+  mine = (gaze.label == "T0") & (x >= place[0]) & (y >= place[1]) & (x < place[2]) & (y < place[3])
+  if len(numpy.unique(gaze.start_ns[mine])) < mine.sum():
+      raise ValueError("two faces are in this place in one frame: choose a smaller one")
 
   # A stretch in which this person is known to look at the camera: here the first 10 seconds.
-  # It must have the same label as the rows that are scored: another tile is another camera and another place.
+  # It must be of the same face as the rows that are scored: another tile is another camera and another place.
   stretch = mine & (gaze.start_ns < 10 * 1_000_000_000)
   looks = gaze.values[stretch, :2]  # gaze_pitch, gaze_yaw
   looks = looks[~numpy.isnan(looks).any(axis=1)]

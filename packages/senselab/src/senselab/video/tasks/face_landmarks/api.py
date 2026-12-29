@@ -29,11 +29,12 @@ class FaceLandmarks:
     rows with those of `video.facial_affect` by tile and time alone can mix two people: each task has the boxes of its
     own model, and this one misses small faces that the other finds, as said below.
 
-    Every face the model finds is measured, and nothing is smoothed over time. The backend's `num_faces` sets a limit,
-    and 1 is a mode of its own: the model then stays on the face it found first while that one is seen, even beside a
-    larger one, takes another afterwards without a sign but its box, and smooths its measures over time. It assumes that
-    a tile has one person. When a tile had more faces than such a limit let through, the result's record says in how
-    many frames (`frames_over_num_faces`, under `senselab:validation`).
+    Every face the model finds is measured, and nothing is smoothed over time. The backend's `num_faces` sets a limit.
+    The model then follows the faces it found first and looks for no other while it has that many, even beside larger
+    ones; it takes others afterwards without a sign but their boxes, and a frame in which it loses them can have no face
+    measured although `n_faces` counts some. With 1 it also smooths the measures over time, which assumes that a tile
+    has one person. When a tile had more faces than the limit, the result's record says in how many frames
+    (`frames_over_num_faces`, under `senselab:validation`).
 
     The columns are `face_present`; `n_faces`, the number of faces the model could find in the tile, measured or not, so
     that 1 does not mean that one person is in view, and a row with `face_present` 0 can have some; `motion_energy` (the

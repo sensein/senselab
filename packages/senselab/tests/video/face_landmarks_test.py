@@ -191,15 +191,15 @@ def test_every_face_is_a_row_in_the_models_order() -> None:
 
 @logic
 def test_a_limit_is_the_models_and_the_frames_over_it_are_noted() -> None:
-    """A face missed under the limit is not the limit's doing; without a limit there is no note."""
+    """A frame with more faces than the limit counts, with none measured too; without a limit there is no note."""
     rows = [(tile, (0, 4 * STEP), (0, 0, 16, 16)) for tile in ("T0", "T1")]
     item, limited = _item("a", rows), {"backend_params": {"settings": SETTINGS | {"num_faces": 2}}}
-    found, counted = [2, 2, 2, 1], [3, 4, 2, 3]
+    found, counted = [2, 0, 2, 1], [3, 4, 2, 3]
     model = _Model(found, counted)
     [over] = _run([item], model, **limited)
-    assert over["notes"] == [{"backend": "mediapipe", "counts": {"frames_over_num_faces": 2}}]
+    assert over["notes"] == [{"backend": "mediapipe", "counts": {"frames_over_num_faces": 3}}]
     assert model.most == [2, 2] and SETTINGS["num_faces"] is None
-    assert "notes" not in _run([item], _Model([2, 1, 0, 1], [2, 3, 1, 1]), **limited)[0]
+    assert "notes" not in _run([item], _Model([2, 1, 0, 1], [2, 2, 1, 1]), **limited)[0]
     assert "notes" not in _run([item], _Model(found, counted))[0]
 
 

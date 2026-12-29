@@ -2478,8 +2478,11 @@ drawn several times in a tile, 12 frames, each moved by a pixel):
 | 640 x 640 | 4 | 2, 4, 896 | 2, 4, 4 | 13, 24, 25 ms |
 | 640 x 640 | 9 | 2, 9, 896 | 2, 9, 9 | 13, 50, 56 ms |
 
-With one face looked for, the model smooths its values over time and stays on that face; with more, they are those of a
-new model at each frame (within 4e-5). On one video of one face the change from 1 to 2 moved the yaw by up to 1.3 degrees
+With a limit, the model follows the faces it has and runs its detector only when it has fewer than the limit; without one
+it always runs. So with a full limit it looks for no other face, and when it loses those it follows a frame can have none:
+with three moving faces and a limit of 2, no face was measured in 5 of 10 frames, and without a limit 2 or 3 in each. With one
+face looked for, the model also smooths its values over time; with more, they are those of a new model at each frame (within
+4e-5). On one video of one face the change from 1 to 2 moved the yaw by up to 1.3 degrees
 and one blendshape by 0.39. 1.x looks for one: `num_faces: 1` equals it.
 
 `n_faces` comes from the face detector inside the pinned model file, run on its own at `min_face_detection_confidence`: with
@@ -3748,6 +3751,12 @@ ms pause, longer than `min_pause_s`, a tenth of the span plus half the first tur
 ends inside the span and still differs between items. The other speaker's unit at 20 to 80 ms lies inside the first turn
 at its shortest, so there is a backchannel. All are constructed, none is fitted.
 
+## benchmarks/word_masks.py (#1117)
+
+ES2004a, IS1009a and TS3003a are the first scenario meeting of three series of the AMI corpus, one from each of its rooms, 7,118 words that overlap in time in 23 %. `LONGEST_S` 10 s and `PAUSE_S` 1.5 s of `stream` give segments of the length a recognizer gives; 30 s and 1 s of `turns` are a long turn and a pause within one. `EDGE_S` 0.2 s stands for a segment that starts a little early; `LEAST_S` keeps a segment from being shorter than its last word's start. `HEARD_S` 5 ms is half a step of the reference, whose times are in 10 ms; the mask is rounded to 1 ms, at `MASK_RATE`.
+
+`benchmarks/qwen_aligner_times.py` gives the classes of "Words of no length of `qwen-aligner`". `REACH_S` is the `pad_s` of `speech_pii` and `MARGIN_S` the `MARGIN_SAMPLES` of `audio.align`.
+
 ## benchmarks/event_times.py and event_times.yaml (#883)
 
 **The videos.** Perception Test, chosen by a rule before any answer of a tool existed, so that no video is picked for its answer: events of one kind, 2 to 8 of them, at least 0.5 s long and 1 s apart; 12 to 30 s of video; no
@@ -4505,3 +4514,11 @@ Ten seconds of one hour of stereo at 48 kHz in MP4, each read twice in a process
 | FLAC | from 3590 s | 5.4 s, 4.1 GB | 0.02 s, 62 MB | 106 of 37,500 |
 
 The whole hour takes as long and as much memory as before.
+
+## packages/senselab/src/senselab/signal/data/above_background.yaml
+
+### window_points
+
+200 points. The percentile of a window is taken over so many of its samples, as sorting every sample of a window at every
+sample would take hours for an hour of sound. `above-background.md` has the error for 50, 100, 200, and 400 points. Time
+grows with the square of the number: an hour at 16 kHz with a window of 0.5 s takes 8 s of processor time with 200.
