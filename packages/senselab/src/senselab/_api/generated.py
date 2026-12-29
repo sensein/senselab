@@ -266,6 +266,10 @@ class audio:
               sentences joined to 1 to 2 minutes it was left open in 1 of 104 and never wrong. Disordered
               speech and children who are native speakers of English were not tried, so give `language` when
               you know it.
+            - On cuda, `transformers`, `qwen-asr` and `canary-qwen` may not be reproducible: another run may
+              answer the same input differently, which was not measured.
+            - On mps, `crisperwhisper` may not be reproducible: another run may answer the same input
+              differently, which was not measured.
 
         Args:
             audio: The speech to transcribe, one channel.
@@ -7682,6 +7686,8 @@ class text:
             - The rules, word lists and sentence-final marks are for English. A transcript that names no
               language is read as English, which the run says; `rules` refuses one in another language, and
               `vllm` until `lexicon` gives its lists.
+            - On cuda, `vllm` may not be reproducible: another run may answer the same input differently,
+              which was not measured.
 
         Args:
             transcript: The transcript with one segment per turn, as `text.turns` gives it.
@@ -8626,8 +8632,7 @@ class video:
             - Do not use the `glimmer` backend for event counts or times without checking them. It was
               tested on those 24 videos only (17 to 29 seconds, one label each, some of them from the train
               split), not on long recordings, clinic or lab video, or `points`.
-            - Each clip must fit the model; a long video is windowed and cropped first (the
-              `localize_events` pipeline does this).
+            - Each clip must fit the model; the `localize_events` pipeline cuts a long video to fit.
             - Needs a GPU served by vLLM.
             - With the default model, in 54 public landscape clips at 640x360, 49 of 140 starts were within
               a second (23 to 24 by chance), 54 events had no answer, and 24 of 98 answers were made up:
@@ -8646,18 +8651,19 @@ class video:
               too early, by a few seconds; the packaged rate and window length were not measured for this.
             - The `glimmer` backend hears no sound and is slow. In `sweep_events` it is asked about one
               window at a time: 49 GPU seconds for a window of 14 seconds, about 3.5 GPU minutes for a
-              minute of video, and up to two minutes to start. The default backend takes 6 GPU seconds for a
-              minute of video.
+              minute of video (default backend: 6 seconds), and up to two minutes to start.
             - The same video can give clearly different events with another `seed`: only 12 of the 24 videos
               got the same answers in all four runs. 26 of the 59 starts were found in every run, 18 in some
-              and 15 in none, and 9 of the 25 places where an event was made up came back in every run. So a
-              second run finds a few more events, but an event that both runs give can still be made up.
+              and 15 in none, and 9 of the 25 places where an event was made up came back in every run. A
+              second run finds a few more, and what both give can still be made up.
             - The `glimmer` backend needs a GPU with about 79 GB of memory, such as an H100, and an NVIDIA
               driver for CUDA 13 (580 or later; tested with 620 only). A smaller GPU is refused. It uses a
               development build of vLLM; if its environment can no longer be built, see
               [#995](https://github.com/sensein/senselab/issues/995).
             - Muse Glimmer comes with a use policy besides its license: read the model's entry in the
               catalogue first.
+            - On cuda, `vllm` and `glimmer` may not be reproducible: another run may answer the same input
+              differently, which was not measured.
 
         Args:
             video: The clip to search: a video, or a part of one, short enough for the model.
@@ -9085,11 +9091,16 @@ class video:
             - The values are a language model's judgment and carry no confidence; check them against your
               own coding.
             - Only the first frame of the clip given is described.
-            - One frame gets one reply in every run only from `transformers` on an NVIDIA GPU, on one kind
-              of card; its backend param `deterministic: false` gives that up for speed and memory. `vllm`,
-              Apple silicon and a CPU promise no repeatable answer.
+            - From `transformers` on an NVIDIA GPU, a frame gets the same reply in every run, on one kind of
+              card; its backend param `deterministic: false` gives that up for speed and memory.
             - A frame with no valid reply is absent in every output, never filled in.
             - The remark may describe a person; `notes=False` leaves it out.
+            - On cuda, `transformers` with `deterministic=False` is not reproducible: 10 of 16 frames,
+              chosen as hard to decide, did not get one reply in four runs.
+            - On mps, `transformers` may not be reproducible: another run may answer the same input
+              differently, which was not measured.
+            - On cuda, `vllm` may not be reproducible: another run may answer the same input differently,
+              which was not measured.
 
         Args:
             video: A clip of the recorded call, usually of one frame: its first frame is described.

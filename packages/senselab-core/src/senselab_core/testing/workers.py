@@ -29,6 +29,17 @@ def mit_lock_records(backend: BackendSpec) -> Mapping[str, License | None]:  # n
     return {"pkg": _MIT}
 
 
+def on_devices(backend: BackendSpec, devices: tuple[str, ...], **changed: Any) -> BackendSpec:  # noqa: ANN401 - fields
+    """Return `backend` declared for `devices` alone: what it declares of its other devices is gone.
+
+    `changed` replaces further fields, such as the `precision` of a device `backend` does not declare.
+    """
+    held = {name: getattr(backend, name) for name in BackendSpec.model_fields}
+    held["precision"] = {d: p for d, p in backend.precision.items() if d in devices}
+    held["varies"] = tuple(v for v in backend.varies if v.on in devices)
+    return BackendSpec(**{**held, "devices": devices, **changed})
+
+
 def run_alone(
     worker: WorkerClient | HostWorker, items: Mapping[str, dict[str, Any]], params: dict[str, Any]
 ) -> dict[str, Any]:
