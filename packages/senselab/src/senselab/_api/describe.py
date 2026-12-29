@@ -3,20 +3,20 @@
 import importlib
 import inspect
 import pkgutil
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 from pydantic_core import to_jsonable_python
 from senselab_core.kernel._base import FrozenJsonSchema, closest
 from senselab_core.kernel.companions import Companion
-from senselab_core.kernel.declare import REGISTRY, Registry, TaskSpec, kernel_types, list_item
+from senselab_core.kernel.declare import REGISTRY, BackendSpec, Registry, TaskSpec, kernel_types, list_item
 from senselab_core.kernel.formats import Formatted
 from senselab_core.kernel.graph import Graph, GraphIssue, typed_outputs
 from senselab_core.kernel.graph import validate as validate_graph
 from senselab_core.kernel.graph_form import read_graph
-from senselab_core.kernel.identity import TEXT_IDENTITY_FORMS, text_identity_fields
+from senselab_core.kernel.identity import NOT_REPRODUCIBLE, TEXT_IDENTITY_FORMS, text_identity_fields
 from senselab_core.kernel.pipeline import Pipeline
 from senselab_core.kernel.schemas import json_schema
 from senselab_core.runtime.call import RunConfig, env_license, input_binding, input_model, packaged, takes
@@ -24,6 +24,22 @@ from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry, UnknownMo
 
 from senselab._api.call import ApiError, callable_names, task_spec
 from senselab._api.facade import use
+
+if TYPE_CHECKING:
+    from senselab._api.information import About
+
+
+def limits_of(about: "About", backends: Sequence[BackendSpec]) -> list[str]:
+    """Return the limits of the task of `about`, and one that names the `backends` whose answers may vary, if any."""
+    names = [f"`{b.name}`" for b in backends if b.varies_on]
+    if not names:
+        return list(about.limits)
+    listed = " and ".join([", ".join(names[:-1]), names[-1]] if names[1:] else names)
+    return [
+        *about.limits,
+        f"With {listed}, a result is {NOT_REPRODUCIBLE}: the same input may get a different answer in another run. The "
+        "record of the result says so.",
+    ]
 
 
 class _KernelSchema(FrozenJsonSchema):
@@ -295,7 +311,7 @@ def describe(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | No
         "version": spec.version,
         "kind": spec.kind,
         "description": task_text(name, registry),
-        "limits": [] if about is None else list(about.limits),
+        "limits": [] if about is None else limits_of(about, backends),
         "call": _envelope(spec, schema, backends, [f"{m['id']}@{m['revision']}" for m in model_list], default),
         **schema,
         "params": _with_defaults(schema["params"], spec.params),

@@ -265,6 +265,9 @@ class audio:
               sentences joined to 1 to 2 minutes it was left open in 1 of 104 and never wrong. Disordered
               speech and children who are native speakers of English were not tried, so give `language` when
               you know it.
+            - With `transformers`, `crisperwhisper`, `qwen-asr` and `canary-qwen`, a result is not
+              reproducible on GPU: the same input may get a different answer in another run. The record of
+              the result says so.
 
         Args:
             audio: The speech to transcribe, one channel.
@@ -7387,6 +7390,8 @@ class text:
             - A language model finds most but not all identifiers; review before releasing data.
             - The packaged guidance is written for English and for the speech tasks it names.
             - Needs a GPU with about 43 GB (vLLM) or 77 GB (transformers) of memory.
+            - With `vllm` and `transformers`, a result is not reproducible on GPU: the same input may get a
+              different answer in another run. The record of the result says so.
 
         Args:
             text: The text to search, such as the text of a transcript.
@@ -7654,6 +7659,8 @@ class text:
             - The rules, word lists and sentence-final marks are for English. A transcript that names no
               language is read as English, which the run says; `rules` refuses one in another language, and
               `vllm` until `lexicon` gives its lists.
+            - With `vllm`, a result is not reproducible on GPU: the same input may get a different answer in
+              another run. The record of the result says so.
 
         Args:
             transcript: The transcript with one segment per turn, as `text.turns` gives it.
@@ -8619,6 +8626,8 @@ class video:
               [#995](https://github.com/sensein/senselab/issues/995).
             - Muse Glimmer comes with a use policy besides its license: read the model's entry in the
               catalogue first.
+            - With `vllm` and `glimmer`, a result is not reproducible on GPU: the same input may get a
+              different answer in another run. The record of the result says so.
 
         Args:
             video: The clip to search: a video, or a part of one, short enough for the model.
@@ -9041,10 +9050,12 @@ class video:
               own coding.
             - Only the first frame of the clip given is described.
             - One frame gets one reply in every run only from `transformers` on an NVIDIA GPU, on one kind
-              of card; its backend param `deterministic: false` gives that up for speed and memory. `vllm`,
-              Apple silicon and a CPU promise no repeatable answer.
+              of card; its backend param `deterministic: false` gives that up for speed and memory. Apple
+              silicon and a CPU promise no repeatable answer.
             - A frame with no valid reply is absent in every output, never filled in.
             - The remark may describe a person; `notes=False` leaves it out.
+            - With `transformers` and `vllm`, a result is not reproducible on GPU: the same input may get a
+              different answer in another run. The record of the result says so.
 
         Args:
             video: A clip of the recorded call, usually of one frame: its first frame is described.

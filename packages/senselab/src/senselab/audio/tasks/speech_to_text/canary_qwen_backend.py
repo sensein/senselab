@@ -43,6 +43,7 @@ class CanaryQwenParams(BackendParams):
     params=CanaryQwenParams,
     audio_rate=EXPECTED_RATE,
     worker=WORKER_MODULE,
+    varies_on=("cuda",),
     worker_sources=_WORKER_SOURCES,
     min_input_ns=MIN_INPUT_NS,
     supports={"language": LANGUAGES},

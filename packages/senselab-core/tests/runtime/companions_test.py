@@ -10,8 +10,8 @@ from typing import Any
 import pytest
 import senselab_core.runtime.fake_backend as fake
 from senselab_core.kernel.companions import Companion
-from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec
-from senselab_core.kernel.identity import CallIdentity, ExecutionContext, ModelRef, ResolvedModel
+from senselab_core.kernel.declare import BackendParams, BackendSpec, Env, Registry, TaskParams, TaskSpec
+from senselab_core.kernel.identity import NOT_REPRODUCIBLE, CallIdentity, ExecutionContext, ModelRef, ResolvedModel
 from senselab_core.runtime.call import Packaged, RunConfig, TaskCall, host_hardware, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.datasets import from_records
@@ -268,6 +268,34 @@ def test_a_result_records_the_processor_it_was_computed_on() -> None:
     assert context_record(here)["cpu"] == cpu_record(host_hardware().cpu) and context(declared=True).cpu is None
     stored = {k: v for k, v in here.model_dump(mode="json").items() if k != "cpu"}
     assert ExecutionContext.model_validate(stored).cpu is None
+
+
+@pytest.mark.parametrize(("device", "said"), [("cuda:0", NOT_REPRODUCIBLE), ("cpu", None)])
+def test_a_result_says_that_another_run_may_not_give_it_again(device: str, said: str | None) -> None:
+    """The context names it on the device kinds its backend declares, and under the params that make it so."""
+    fields = {"devices": ("cuda", "cpu"), "precision": {"cuda": "float32", "cpu": "float32"}}
+    plain = BackendSpec.model_validate({**{n: getattr(BACKEND, n) for n in BackendSpec.model_fields}, **fields})
+
+    class Loose(BackendParams):
+        def varying_on(self, stated: tuple[str, ...]) -> tuple[str, ...]:
+            return ("cuda", *stated)
+
+    def context(backend: BackendSpec, params: BackendParams) -> ExecutionContext:
+        placed = Placement(backend=backend, backend_params=params, device=device)
+        return job_context(placed, ENV, None, ExecutionProfile.load(), _call(), None, None, declared=True)
+
+    varying = plain.model_copy(update={"varies_on": ("cuda",)})
+    assert context(varying, varying.params()).reproducibility == said
+    assert context(plain, Loose()).reproducibility == said
+    assert context(plain, plain.params()).reproducibility is None
+    assert context_record(context(varying, varying.params()))["reproducibility"] == said
+
+
+def test_a_backend_varies_on_a_device_it_has() -> None:
+    """Another one is refused with the declaration."""
+    fields = {n: getattr(BACKEND, n) for n in BackendSpec.model_fields}
+    with pytest.raises(ValueError, match=r"varies_on names \['cuda'\]"):
+        BackendSpec.model_validate({**fields, "varies_on": ("cuda",)})
 
 
 def test_a_lineage_names_the_companions_of_each_result() -> None:

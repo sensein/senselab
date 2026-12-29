@@ -32,6 +32,7 @@ class VllmParams(EngineParams):
     models=(QWEN3_VL,),
     params=VllmParams,
     devices=("cuda",),
+    varies_on=("cuda",),
     precision={"cuda": "bfloat16"},
     load_stub={"stub": True, "device": "cpu"},
     batch_invariant=False,

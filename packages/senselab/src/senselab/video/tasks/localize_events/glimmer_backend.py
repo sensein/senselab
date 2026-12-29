@@ -116,6 +116,7 @@ class GlimmerParams(EngineParams):
     env=Env.isolated("vllm-glimmer"),
     models=(MUSE_GLIMMER,),
     devices=("cuda",),
+    varies_on=("cuda",),
     precision={"cuda": "bfloat16"},
     params=GlimmerParams,
     load_stub={"stub": True, "device": "cpu"},

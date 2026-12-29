@@ -5,7 +5,9 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+import senselab._api.packaged  # noqa: F401 - declares the backends
 from senselab.deterministic import LAUNCH_VARIABLES, deterministic
+from senselab_core.kernel.declare import REGISTRY
 
 
 class _Torch:
@@ -97,3 +99,25 @@ def test_another_error_passes_as_it_is(torch: _Torch) -> None:
 def test_the_launch_variables_fix_cudas_workspace() -> None:
     """CUDA's matrix products are reproducible only with a fixed workspace."""
     assert LAUNCH_VARIABLES == {"CUBLAS_WORKSPACE_CONFIG": ":4096:8"}
+
+
+@pytest.mark.contract
+def test_every_generative_backend_says_on_which_gpu_its_answers_vary() -> None:
+    """The backends whose model writes text; the one with the deterministic setting varies on cuda without it alone."""
+    found = {f"{t.name}/{b.name}": b.varies_on for t in REGISTRY.tasks() for b in REGISTRY.backends(t.name)}
+    assert {name: devices for name, devices in found.items() if devices} == {
+        "audio.speech_to_text/transformers": ("cuda",),
+        "audio.speech_to_text/crisperwhisper": ("cuda", "mps"),
+        "audio.speech_to_text/canary-qwen": ("cuda",),
+        "audio.speech_to_text/qwen-asr": ("cuda",),
+        "text.dialogue_acts/vllm": ("cuda",),
+        "text.pii_spans/transformers": ("cuda",),
+        "text.pii_spans/vllm": ("cuda",),
+        "video.describe_scene/transformers": ("mps",),
+        "video.describe_scene/vllm": ("cuda",),
+        "video.localize_events/glimmer": ("cuda",),
+        "video.localize_events/vllm": ("cuda",),
+    }
+    [scene] = [b for b in REGISTRY.backends("video.describe_scene") if b.name == "transformers"]
+    kinds = [scene.params(deterministic=on).varying_on(scene.varies_on) for on in (True, False)]  # type: ignore[call-arg]
+    assert kinds == [("mps",), ("cuda", "mps")]

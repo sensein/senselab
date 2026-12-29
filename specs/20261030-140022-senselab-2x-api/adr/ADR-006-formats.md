@@ -944,3 +944,11 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
 - A store the user names, with `sl.use(store=...)`, in a call, or of a session, is refused with `StoreIdentityMismatch`,
   as before. `SENSELAB_CACHE` names the cache root, in which senselab chooses the folder, so it is not such a case.
 - The number makes no order: two versions on one machine each keep their folder, whichever is newer.
+
+## Amendment 2026-12-29: results that another run may not give again (#871)
+
+- `execution-context@4.4` adds `reproducibility`: `not reproducible on GPU` for a result a generative model gave on a GPU
+  where its backend does not hold it to one answer (`BackendSpec.varies_on`), else null, as in every older record. Null
+  makes no promise. It is not fingerprinted and in no key: such a result is stored and reused like any other.
+- It is stated by reading the code of each backend. Measured is `video.describe_scene` with `transformers` alone, before
+  it had a deterministic setting: 10 of 16 frames changed between runs (#870).

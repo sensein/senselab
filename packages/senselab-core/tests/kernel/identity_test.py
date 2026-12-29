@@ -21,6 +21,7 @@ from senselab_core.kernel.identity import (
     EXACT,
     NAN_BUCKET,
     NEGATIVE_INFINITY_BUCKET,
+    NOT_REPRODUCIBLE,
     POSITIVE_INFINITY_BUCKET,
     RELATIVE_FLOOR,
     CallIdentity,
@@ -396,9 +397,11 @@ def test_fingerprint_is_the_context_tagged_digest() -> None:
     """The fingerprint is `identity_digest("context@5", ...)` over all but the recorded-only fields, plus `licensed`."""
     c = _ctx()
     recorded_only = {"host", "protocol", "model_source", "env_license", "companions", "accepted_licenses", "cpu"}
+    recorded_only |= {"reproducibility"}
     fields = {**c.model_dump(exclude=recorded_only), "licensed": c.env_license is not None}
     assert c.fingerprint() == identity_digest("context@5", fields)
     assert c.model_copy(update={"accepted_licenses": {"o/m": "unknown"}}).fingerprint() == c.fingerprint()
+    assert c.model_copy(update={"reproducibility": NOT_REPRODUCIBLE}).fingerprint() == c.fingerprint()
 
 
 @pytest.mark.logic

@@ -400,6 +400,10 @@ class EnvLock(Frozen):
         return f"{ENV_TAG}:{self.digest}"
 
 
+NOT_REPRODUCIBLE: Final = "not reproducible on GPU"
+"""What a record says of a result that another run on a GPU may not give again."""
+
+
 class ExecutionContext(Frozen):
     """Where and how a result was computed; recorded with each result, never keyed (ADR-002).
 
@@ -407,11 +411,13 @@ class ExecutionContext(Frozen):
     reached (a `ModelSource`, or None for a call without a model); `env_license` is the code license of the env, derived
     from its lock's license records (None when no records were handed to the runtime). `companions` are the companion
     models the call ran, by role, each as its reference's text, or None in a record that does not say. `host` is the
-    writer's `host_token()`, never a name. None of these, nor `host`, `accepted_licenses` and `cpu`, is fingerprinted;
-    whether `env_license` is recorded is. `accepted_licenses` are the models and tools the run's license policy refuses
-    by default and was set to accept, by model id or backend name, each with the entry that accepts it; None in a record
-    that does not say. `cpu` is the `vendor` and `model` of the computer's processor, each `unknown` when it could not
-    be read; None in a record that does not say.
+    writer's `host_token()`, never a name. None of these, nor `host`, `accepted_licenses`, `cpu` and
+    `reproducibility`, is fingerprinted; whether `env_license` is recorded is. `accepted_licenses` are the models and
+    tools the run's license policy refuses by default and was set to accept, by model id or backend name, each with
+    the entry that accepts it; None in a record that does not say. `cpu` is the `vendor` and `model` of the computer's
+    processor, each `unknown` when it could not be read; None in a record that does not say. `reproducibility` is
+    `NOT_REPRODUCIBLE` for a result of a model that may answer the same input differently in another run on this
+    device (`BackendSpec.varies_on`), else None.
     """
 
     env_lock: NonEmptyStr
@@ -427,14 +433,15 @@ class ExecutionContext(Frozen):
     companions: StrMap | None = None
     accepted_licenses: StrMap | None = None
     cpu: StrMap | None = None
+    reproducibility: Literal["not reproducible on GPU"] | None = None
 
     def fingerprint(self) -> str:
-        """Return `identity_digest("context@5", fields)`: every field but the seven not fingerprinted, and `licensed`.
+        """Return `identity_digest("context@5", fields)`: every field but the eight not fingerprinted, and `licensed`.
 
         `licensed` is whether `env_license` is recorded.
         """
-        told = {"host", "protocol", "model_source", "env_license", "companions", "accepted_licenses", "cpu"}
-        fields = self.model_dump(exclude=told)
+        told = ("host", "protocol", "model_source", "env_license", "companions", "accepted_licenses", "cpu")
+        fields = self.model_dump(exclude={*told, "reproducibility"})
         return identity_digest("context@5", {**fields, "licensed": self.env_license is not None})
 
 

@@ -54,6 +54,7 @@ class QwenAsrParams(BackendParams):
     ),
     params=QwenAsrParams,
     worker=WORKER_MODULE,
+    varies_on=("cuda",),
     worker_sources=_WORKER_SOURCES,
     supports={"language": (None, *LANGUAGES)},
     **QWEN_ENV,

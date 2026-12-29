@@ -216,6 +216,10 @@ class BackendParams(DeclaredParams):
         """Return the bytes of device memory these params need; the backend's `stated` figure unless overridden."""
         return stated
 
+    def varying_on(self, stated: tuple[str, ...]) -> tuple[str, ...]:
+        """Return the device kinds with varying answers under these params; the `stated` ones unless overridden."""
+        return stated
+
 
 class NonCanonicalParams(TypeError):
     """A params model declares a field whose type has no canonical JSON form."""
@@ -651,6 +655,8 @@ class BackendSpec(Frozen):
     float32 work may run in TF32 (`senselab_worker.precision`); its worker is given the dtype and passes it to its
     library. `recorded_precision` whether it also runs quantized checkpoints, whose precision is what the catalogue
     records of the model, `precision` being the dtype they compute in.
+    `varies_on` names the device kinds, of a GPU, on which its model may answer one input differently from run to run,
+    unless its params say other ones (`BackendParams.varying_on`); its results record so.
     `replaces_text` whether, given a transcript, it writes the words it hears in place of the given ones.
     `embedding_purpose`: see `embedding_purposes`. `companions` are the models it loads that a call does not name
     (`Companion`).
@@ -687,6 +693,7 @@ class BackendSpec(Frozen):
     device_memory_bytes: int | None = Field(default=None, gt=0)
     precision: StrMap = FrozenMapping({})
     recorded_precision: bool = False
+    varies_on: tuple[Literal["cuda", "mps"], ...] = ()
     replaces_text: bool = False
     embedding_purpose: EmbeddingPurpose = "not-known"
     companions: tuple[Companion, ...] = ()
@@ -694,6 +701,12 @@ class BackendSpec(Frozen):
     @model_validator(mode="after")
     def _check_precision(self) -> "BackendSpec":
         check_declared(self.precision, self.devices, bool(self.models or self.recorded_precision))
+        return self
+
+    @model_validator(mode="after")
+    def _varies_on_its_devices(self) -> "BackendSpec":
+        if other := sorted({*self.varies_on} - {*self.devices}):
+            raise ValueError(f"varies_on names {other}, not among the devices {list(self.devices)}")
         return self
 
     @field_validator("launch_variables")

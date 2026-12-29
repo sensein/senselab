@@ -35,6 +35,10 @@ class TransformersParams(BackendParams):
             return stated
         return stated_bytes(resources.files("senselab").joinpath(FAST_MEMORY_SOURCE))
 
+    def varying_on(self, stated: tuple[str, ...]) -> tuple[str, ...]:
+        """Return also cuda when its replies are not held to one."""
+        return stated if self.deterministic else ("cuda", *stated)
+
 
 @backend(
     task="video.describe_scene",
@@ -45,6 +49,7 @@ class TransformersParams(BackendParams):
     models=(QWEN3_VL,),
     params=TransformersParams,
     devices=("cuda", "mps", "cpu"),
+    varies_on=("mps",),
     precision={"cuda": "bfloat16", "mps": "float32", "cpu": "float32"},
     load_stub={"stub": True, "device": "cpu"},
     batch_invariant=False,

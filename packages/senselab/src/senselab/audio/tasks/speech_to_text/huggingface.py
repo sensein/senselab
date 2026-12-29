@@ -90,6 +90,7 @@ class TransformersParams(BackendParams):
     min_input_ns=MIN_INPUT_NS,
     output_affecting=("batch_formation",),
     devices=("cuda", "cpu"),
+    varies_on=("cuda",),
     precision={"cuda": "float16", "cpu": "float32"},
     env=Env.host(),
     requirements=("transformers>=5.8", "torch>=2.4", "numpy"),
