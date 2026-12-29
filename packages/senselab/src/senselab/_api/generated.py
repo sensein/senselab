@@ -113,6 +113,8 @@ import senselab.text.tasks.conversation.disfluencies
 import senselab.text.tasks.conversation.turn_markers
 import senselab.text.tasks.classify.api
 import senselab.text.tasks.classify.transformers_backend
+import senselab.text.tasks.decide.api
+import senselab.text.tasks.decide.clef_backend
 import senselab.text.tasks.valence
 
 from collections.abc import Mapping
@@ -122,6 +124,7 @@ from senselab.labels.tasks.check_rules import Rule
 from senselab.signal.tasks.qc import QcMeasure
 from senselab.signal.tasks.spectrum import Measure
 from senselab.signal.tasks.summarize import Stat
+from senselab.text.tasks.decide.questions import Question
 from senselab.text.tasks.pii_spans.profile import PiiProfile
 from senselab.video.tasks.describe_scene.api import ScenePrompt
 from senselab.video.tasks.frame_metrics.api import Bars, CameraOff, NearBlack
@@ -8101,6 +8104,146 @@ class text:
             backend_params=backend_params,
         )(text)
 
+    class Decide(ConfiguredTask):
+        """Answer typed questions about a text, or about several named texts, with a probability for each
+        answer.
+
+        The configured, immutable task text.decide v1 (transform): texts -> probabilities, answers, levels, size.
+        `help(senselab.text.decide)` says what it takes and gives and where it fails.
+        """
+
+        name = "text.decide"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            questions: tuple[Question, ...],
+            names: tuple[str, ...] | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "questions": questions,
+                    "names": names,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            questions: tuple[Question, ...] = UNSET,
+            names: tuple[str, ...] | None = UNSET,
+        ) -> "text.Decide":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "questions": questions,
+                    "names": names,
+                },
+            )
+
+        def call(
+            self,
+            texts: object,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "texts": texts,
+                },
+            )
+
+        def __call__(
+            self,
+            texts: object,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "texts": texts,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("text.decide")
+    def decide(
+        texts: object,
+        *,
+        model: ModelRef | str | None = None,
+        questions: tuple[Question, ...],
+        names: tuple[str, ...] | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Answer typed questions about a text, or about several named texts, with a probability for each
+        answer.
+
+        Limits:
+            - Nothing is decided and no reason is given: the model writes no text.
+            - The probabilities were not measured on speech transcripts. Measure them on texts whose answers
+              you know before a rule reads them.
+            - All questions are answered together: another question, or another order, can change the
+              probabilities.
+            - An input over 16,384 tokens, texts and questions together, is refused and never cut. To take
+              more, give `backend_params={"clef": {"max_input_tokens": 32768}}` (`"clef-flash"` for the
+              other); how well a longer text is answered is not known.
+            - The wording of a question matters. Asked whether a text holds a name, address, or phone
+              number, both models said yes to a text where each was replaced by a placeholder such as
+              `[NAME]`. Told that placeholders do not count, they said no, but also when the name was left
+              in beside the other placeholders. This was one short text: do not take a low probability as a
+              sign that nothing personal is left.
+            - A text asked again mostly gets the same numbers. In one run of Clef Flash they moved by up to
+              0.0009.
+            - The model cards state no languages, so none is refused. Only English and one Spanish text were
+              tried.
+            - Text that holds instructions to the model can change its answers. A text with one of the
+              model's control tokens, such as `<|im_end|>`, is refused.
+            - On cuda, `clef-flash` is not reproducible: probabilities up to 0.0009 apart in one of several
+              runs.
+            - On cuda, `clef` may not be reproducible: another run may answer the same input differently,
+              which was not measured.
+
+        Args:
+            texts: The text the questions are about, in a list of one; or several texts, such as an original
+                and its masked copy, with a name for each in `names`.
+
+        Outputs:
+            probabilities: How probable each option is as the answer to its question. Those of a question
+                sum to 1.
+            answers: The most probable option of each question. Options that share the highest probability
+                are a row each, so a question with two rows has no single answer.
+            levels: The `expected_level` of each `score`: the mean of its levels weighted by their
+                probabilities. Without a `score` there are no rows.
+            size: The tokens of the texts, the tokens of the whole input, and the most that are taken.
+
+        `senselab.describe("text.decide")` has every setting, with its default and range.
+
+        Run `text.Decide` on the inputs: exactly `text.Decide(model, **params)(...)`.
+        """
+        return _text_Decide(
+            model,
+            questions=questions,
+            names=names,
+            backend_params=backend_params,
+        )(texts)
+
     class Valence(ConfiguredTask):
         """Reduce each scored span of a text to one signed number: its positive less its negative score, in
         [-1, 1].
@@ -10151,6 +10294,7 @@ _signal_Synchronize = signal.Synchronize
 _signal_TrackMovement = signal.TrackMovement
 _signal_Windows = signal.Windows
 _text_Classify = text.Classify
+_text_Decide = text.Decide
 _text_DialogueActs = text.DialogueActs
 _text_Disfluencies = text.Disfluencies
 _text_PiiSpans = text.PiiSpans

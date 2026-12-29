@@ -263,6 +263,7 @@ WIRE_INPUTS: Mapping[str, Callable[[str, str], object]] = {
     "Audio": wire_audio,
     "Video": _video,
     "Text": _text,
+    "list[Text]": lambda item, port: [_text(item, port)],
     "Transcript": wire_transcript,
     "Intervals": _intervals,
     "Events": _events,

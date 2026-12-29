@@ -36,6 +36,26 @@ audio.word_consensus: |
   times = {word: span for word, who, span in zip(agreement.word, agreement.recognizer, agreement.span) if who == 1}
   for i in numpy.flatnonzero(agreement.agreement == 1):
       print(words[i].text, times[i], agreement.start_spread_s[i])
+text.decide: |
+  import senselab as sl
+
+  given = sl.text.decide(
+      ["Our checkout returns errors since this morning and orders are blocked."],
+      questions=[
+          {"name": "outage", "type": "noul", "instructions": "Is a service down?"},
+          {
+              "name": "team",
+              "type": "choice",
+              "instructions": "Which team should handle the message?",
+              "criteria": {"billing": "Payments or invoices", "technical": "Bugs or outages"},
+          },
+          {"name": "urgency", "type": "score", "criteria": ["Can wait", "This week", "Today"]},
+      ],
+  ).outputs
+  all_of_them = given["probabilities"]
+  for question, option, probability in zip(all_of_them.question, all_of_them.option, all_of_them.probability):
+      print(question, option, round(float(probability), 3))
+  print(dict(zip(given["levels"].label, given["levels"].values[:, 0])))
 metrics.expected_words: |
   import senselab as sl
 
