@@ -99,7 +99,7 @@ signal.background_level: |
   cut = one.add(sl.signal.Crop(), series=level.out.envelope, spans=pauses.out.spans)
   found = one.add(sl.signal.BackgroundLevel(window_s=0.5), series=one.map(cut.out.clips))
   placed = one.add(sl.signal.Place(), elements=one.gather(found.out.background), spans=cut.out.extents)
-  lowest = one.add(sl.signal.Summarize(stats=["min"], over="label"), measures=placed.out.placed)
+  lowest = one.add(sl.signal.Summarize(stats=["min", "count"], over="label"), measures=placed.out.placed)
   one.output(by_pause=placed.out.placed, lowest=lowest.out.summary)
 
   batch = sl.Pipeline("background_of_recordings")

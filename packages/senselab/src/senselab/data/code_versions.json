@@ -125,7 +125,7 @@
         "senselab.signal.tasks.series": "5b5eb22c4ea06027eae215aa443e46cbf1b76289bd131bc601c2b32bf29d43ad",
         "senselab.signal.tasks.spans": "0b8cf3fb8c106cfb73ae42e039fa0afb1ed46d2a12f1af85a3124b2a488aa7db",
         "senselab.signal.tasks.spectrum": "29888cb0b1a43e7ada38d1edada853fd91b0c9a10bf6f946937a78832139cd5d",
-        "senselab.signal.tasks.summarize": "ebe48150d8f58f22c1381e50258d8374db878cc12b4539f5224fde9b19013fab",
+        "senselab.signal.tasks.summarize": "735fdb17e29c12caa1f3c6b616acc0994b461e2766d3a184b1eb8406af3d9ecf",
         "senselab.signal.tasks.synchronize": "465cce076eecda3c2f99269ccc34577cc4dfa5f1c45dbdf16c74b89602664a82",
         "senselab.signal.tasks.window_sums": "fdf09ebb7429612227d749f2354b5407465dd6496556604b825f292c093465a9",
         "senselab.signal.tasks.windowing": "cb89e718f6a48ef95927103a6a0876053e622e0e3c70c1f33b6d334af1fd639d",
@@ -1166,7 +1166,7 @@
             ]
         },
         "labels.check_rules": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.labels.tasks.check_rules",
                 "senselab.signal.tasks.floor",
@@ -1192,7 +1192,7 @@
             ]
         },
         "labels.check_rules/numpy": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.labels.tasks.check_rules",
                 "senselab.signal.tasks.floor",

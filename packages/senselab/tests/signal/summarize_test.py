@@ -7,10 +7,12 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from pydantic import ValidationError
-from senselab.signal.tasks import summarize
+from senselab.labels.tasks import membership
+from senselab.signal.tasks import changes, qc, summarize
 from senselab.signal.tasks.floor import FLOOR_DBFS
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
+from senselab_core.kernel.signals import Audio
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.signal_samples import Refused, Run
@@ -85,7 +87,7 @@ def test_each_column_keeps_its_own_statistics_whatever_the_order_of_stats_and_ro
     """Columns differ, so a statistic under another column's name or another group's row shows."""
     out = run(summarize, {"stats": ["median", "mean"], "over": "label"}, measures=_windows())["summary"]
     got = _columns(out)
-    assert out.value_names == ("a.median", "a.mean", "a.count", "b.median", "b.mean", "b.count")
+    assert out.value_names == ("a.median", "a.mean", "b.median", "b.mean")
     assert got["a.median"] == [6.0, 2.0] and got["b.median"] == [32.5, 20.0]
     assert got["a.mean"][1] == pytest.approx(7 / 3) and got["b.mean"][0] == 32.5
 
@@ -130,9 +132,10 @@ def test_a_statistic_of_nothing_measured_is_missing_with_a_count_of_zero(run: Ru
     """In a column of any unit, a missing reading and one of a level column at the floor measure nothing."""
     unmeasured = numpy.nan if unit == "Hz" else FLOOR_DBFS
     source = _valued([0, 1, 2], [1, 2, 3], [0, 0, 1], [[unmeasured], [numpy.nan], [5.0]], ("x",), (unit,))
-    out = run(summarize, {"stats": [stat], "over": "label"}, measures=source)["summary"]
-    assert out.value_names == (f"x.{stat}", "x.count") and out.value_units == (unit, "1")
-    got = _columns(out)
+    out = run(summarize, {"stats": [stat], "over": "label"}, measures=source)
+    assert out["summary"].value_names == (f"x.{stat}",) and out["summary"].value_units == (unit,)
+    assert out["counts"].value_names == ("x.count",) and out["counts"].value_units == ("count",)
+    got = _columns(out["summary"]) | _columns(out["counts"])
     assert numpy.isnan(got[f"x.{stat}"][0]) and got[f"x.{stat}"][1] == (0.0 if stat in ("std", "iqr") else 5.0)
     assert got["x.count"] == [0.0, 1.0]
 
@@ -212,6 +215,44 @@ def test_params_refuse_no_statistics_repeated_ones_and_other_keys() -> None:
     ):
         with pytest.raises(ValidationError):
             summarize.SummarizeParams.model_validate(bad)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("stats", [["mean"], ["count", "mean"]])
+def test_the_counts_are_an_output_of_their_own_with_the_rows_of_the_summary(run: Run, stats: list[str]) -> None:
+    """The summary has the statistics asked for and no other column; the counts have one column per measure."""
+    out = run(summarize, {"stats": stats, "over": "label"}, measures=_windows())
+    summary, counts = out["summary"], out["counts"]
+    assert summary.value_names == tuple(f"{column}.{stat}" for column in ("a", "b") for stat in stats)
+    assert counts.value_names == ("a.count", "b.count") and _columns(counts)["b.count"] == [2.0, 3.0]
+    for column in ("start_ns", "end_ns", "label"):
+        assert getattr(counts, column).tolist() == getattr(summary, column).tolist()
+    assert (counts.clock_id, counts.time_step_ns) == (summary.clock_id, summary.time_step_ns)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("unit", ["1", "Hz"])
+def test_the_means_of_a_table_of_scores_are_ranked_and_compared_as_scores(run: Run, unit: str) -> None:
+    """`labels.membership` and `signal.changes` read every column of the summary, so it holds nothing but the means."""
+    scores = [[0.9, 0.1], [0.7, 0.3], [0.2, 0.8]]
+    source = _valued([0, 1, 2], [1, 2, 3], [0, 0, 1], scores, ("Speech", "Music"), (unit, unit))
+    summary = run(summarize, {"stats": ["mean"], "over": "label"}, measures=source)["summary"]
+    top = run(membership, {"top_k": 1}, scores=summary)["labels"]
+    assert top.label.tolist() == ["Speech.mean", "Music.mean"]
+    assert top.values[:, 0].tolist() == pytest.approx([0.8, 0.8])
+    changed = run(changes, {}, measures=summary)["changes"]
+    assert changed.label.tolist() == ["Speech.mean", "Music.mean"]
+
+
+@pytest.mark.logic
+def test_a_recording_without_a_measured_snr_has_a_missing_one(run: Run) -> None:
+    """`signal.qc` gives digital silence the floor as its SNR; its other measures are kept."""
+    silence = Audio.from_array(numpy.zeros((1, 16_000), dtype=numpy.float32), 16_000)
+    measures = run(qc, {"measures": ["snr_db", "out_of_range_fraction"]}, series=silence)["measures"]
+    out = run(summarize, {"stats": ["mean"]}, measures=measures)
+    [snr, share] = [column for [column] in _columns(out["summary"]).values()]
+    assert numpy.isnan(snr) and share == 0.0
+    assert list(_columns(out["counts"]).values()) == [[0.0], [1.0]]
 
 
 @pytest.mark.logic

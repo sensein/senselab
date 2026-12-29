@@ -160,7 +160,7 @@ class CheckRulesParams(TaskParams):
 
 @task(
     name="labels.check_rules",
-    version="1",
+    version="2",
     kind="transform",
     absent={"measures": "accept"},
     by_position=("measures",),
@@ -187,7 +187,7 @@ class CheckRules:
     Params = CheckRulesParams
 
 
-@series.host_backend("labels.check_rules", WORKER_MODULE, requirements=("numpy",))
+@series.host_backend("labels.check_rules", WORKER_MODULE, requirements=("numpy",), version="2")
 class Numpy:
     """The rules in numpy."""
 

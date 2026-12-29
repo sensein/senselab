@@ -19,6 +19,9 @@ from senselab.signal.tasks.floor import unmeasured
 WORKER_MODULE = "senselab.signal.tasks.summarize"
 LEVEL_UNITS = frozenset({"dB", "dBFS"})
 COUNT_UNIT = "1"
+"""The unit of a `count` asked for, in `summary`."""
+READINGS = "count"
+"""The unit of `counts`."""
 
 
 class Stat(StrEnum):
@@ -38,7 +41,7 @@ class SummarizeParams(TaskParams):
 
     stats: tuple[Stat, ...] = Field(
         description="`mean`, `median`, `min`, `max`, `std` (population), `iqr` (75th less 25th percentile, linear) and "
-        "`count`, in the order given; `count` follows them when not named.",
+        "`count`, in the order given.",
         examples=[["mean", "std"]],
         json_schema_extra={"contract_probe": ["mean"]},
     )
@@ -60,15 +63,16 @@ class SummarizeParams(TaskParams):
 class Summarize:
     """Statistics of each value column of intervals, over all rows or the rows of each label.
 
-    The result is one `Intervals` with a row per group, from the group's first start to its last end, labeled by the
-    group (0 with no key), and a value column `<column>.<stat>` for each column, then each statistic in the order given,
-    in the column's unit and `1` for `count`. `<column>.count` is always there: the number of measured readings. A
-    missing reading (NaN) is left out of every statistic and of `count`, and so is a reading of a `dB` or `dBFS` column
-    at `FLOOR_DBFS`, which has no power. A group with none measured reads NaN, and 0 for `count`, in any column.
+    `summary` has a row per group, from the group's first start to its last end, labeled by the group (0 with no key),
+    and a value column `<column>.<stat>` for each column, then each statistic in the order given, in the column's unit
+    and `1` for `count`. `counts` has the same rows and a column `<column>.count` for each column: the number of its
+    measured readings, in the unit `count`, whatever the statistics asked for. A missing reading (NaN) is left out of
+    every statistic and of the counts, and so is a reading of a `dB` or `dBFS` column at `FLOOR_DBFS`, which has no
+    power. A statistic of a group with none measured is NaN, in any column.
     """
 
     inputs = {"measures": Intervals}
-    outputs = {"summary": Intervals}
+    outputs = {"summary": Intervals, "counts": Intervals}
     Params = SummarizeParams
 
 
@@ -128,14 +132,11 @@ def _columns(names: Sequence[str], units: Sequence[str], stats: Sequence[Stat]) 
     ]
 
 
-def _work(inputs: Mapping[str, Any], params: SummarizeParams) -> dict[str, Any]:
-    source = series.series_of(inputs["measures"])
-    if source.values is None:
-        raise ContentFault("the intervals have no value columns to summarise; signal.spectrum or signal.qc gives them")
-    if not source.label.size:
-        raise ContentFault("the intervals have no rows to summarise")
-    groups = _groups(source, params.over)
-    stats = params.stats if Stat.COUNT in params.stats else (*params.stats, Stat.COUNT)
+def _table(
+    source: Intervals, groups: Sequence[tuple[Any, numpy.ndarray]], stats: Sequence[Stat], *, by_label: bool
+) -> Intervals:
+    """Return a row per group of `source` with `stats` of each of its columns; labels are kept `by_label`, else 0."""
+    assert source.values is not None
     rows = [
         [
             statistic(source.values[rows_of_group, j], stat, source.value_units[j] in LEVEL_UNITS)
@@ -145,20 +146,34 @@ def _work(inputs: Mapping[str, Any], params: SummarizeParams) -> dict[str, Any]:
         for _, rows_of_group in groups
     ]
     columns = _columns(source.value_names, source.value_units, stats)
+    return Intervals(
+        start_ns=numpy.array([source.start_ns[g].min() for _, g in groups], dtype=numpy.int64),
+        end_ns=numpy.array([source.end_ns[g].max() for _, g in groups], dtype=numpy.int64),
+        label=numpy.array([k for k, _ in groups], dtype=source.label.dtype if by_label else numpy.int64),
+        clock_id=source.clock_id,
+        time_step_ns=source.time_step_ns,
+        value_names=tuple(n for n, _ in columns),
+        value_units=tuple(u for _, u in columns),
+        values=numpy.array(rows, dtype=numpy.float64),
+    )
+
+
+def _work(inputs: Mapping[str, Any], params: SummarizeParams) -> dict[str, Any]:
+    source = series.series_of(inputs["measures"])
+    if source.values is None:
+        raise ContentFault("the intervals have no value columns to summarise; signal.spectrum or signal.qc gives them")
+    if not source.label.size:
+        raise ContentFault("the intervals have no rows to summarise")
+    groups = _groups(source, params.over)
+    summary, counts = (
+        _table(source, groups, stats, by_label=params.over is not None) for stats in (params.stats, (Stat.COUNT,))
+    )
     return {
-        "summary": Intervals(
-            start_ns=numpy.array([source.start_ns[g].min() for _, g in groups], dtype=numpy.int64),
-            end_ns=numpy.array([source.end_ns[g].max() for _, g in groups], dtype=numpy.int64),
-            label=numpy.array([k for k, _ in groups], dtype=source.label.dtype if params.over else numpy.int64),
-            clock_id=source.clock_id,
-            time_step_ns=source.time_step_ns,
-            value_names=tuple(n for n, _ in columns),
-            value_units=tuple(u for _, u in columns),
-            values=numpy.array(rows, dtype=numpy.float64),
-        )
+        "summary": summary,
+        "counts": counts.model_copy(update={"value_units": (READINGS,) * len(counts.value_units)}),
     }
 
 
 def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"summary": <wire form>}}` per item, or its error."""
+    """Return one `{"outputs": {"summary": <wire form>, "counts": <wire form>}}` per item, or its error."""
     return series.run_items(items, params, SummarizeParams, _work)

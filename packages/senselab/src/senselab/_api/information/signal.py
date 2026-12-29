@@ -334,12 +334,17 @@ ABOUT: dict[str, About] = {
             "summary": Output(
                 measures="Statistics (mean, median, min, max, standard deviation, ...) of each measure, over all "
                 "rows or per label, such as per speaker.",
-                units="The measure's own unit; counts are unitless.",
+                units="The measure's own unit; a `count` asked for is unitless.",
                 resolution="One row per group.",
-            )
+            ),
+            "counts": Output(
+                measures="How many readings of each measure were measured.",
+                units="`count`.",
+                resolution="One row per group, the same rows as `summary`.",
+            ),
         },
         use="One number per recording or per speaker from frame-by-frame measures.",
-        limits=("Missing readings are left out. `count` says how many were measured; with 0, a statistic is NaN.",),
+        limits=("Missing readings are left out. `counts` says how many were measured; with 0, a statistic is NaN.",),
         backends=_NO_MODEL,
     ),
     "signal.synchronize": About(

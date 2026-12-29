@@ -24,10 +24,12 @@ from senselab.evaluation.outputs import (
 )
 from senselab.evaluation.plausibility import implausible, never_measured, same_answer, unmeasured
 from senselab.evaluation.robustness import CheckRow
+from senselab.signal.tasks import summarize
 from senselab_core.kernel.declare import kernel_types, member_type
 from senselab_core.kernel.results import Embedding, EmbeddingRows, Intervals, TextSpans, Transcript, TranscriptNode
 from senselab_core.kernel.signals import ChannelInfo, IrregularGroup, PlainText, Recording, RegularGroup
 from senselab_core.kernel.time import Span
+from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.audio_io import open_audio
 from senselab_core.testing.synth import tone, write_wav
 from senselab_core.testing.synth_video import synth_video
@@ -200,6 +202,21 @@ def test_a_tool_that_measured_nothing_at_all_is_told_from_one_that_did_once() ->
     assert never_measured([{"track": nothing}, *[nothing] * 2, []], 3)
     assert not never_measured([nothing, nothing, one], 3) and not never_measured([nothing, nothing, []], 3)
     assert not never_measured(["a"] * 3, 3) and not never_measured([{"n": 3, "f0": nothing}] * 3, 3)
+
+
+def test_a_count_of_zero_beside_missing_statistics_measures_nothing() -> None:
+    """The two outputs of `signal.summarize`, over as many rows as there are groups and with nothing measured."""
+
+    def summarized(hz: float) -> dict[str, object]:
+        rows = _turns().model_copy(update={"values": numpy.full((2, 1), hz), "value_units": ("Hz",)})
+        params = {"stats": ["mean", "std"], "over": "label", "backend_params": {}}
+        [result] = summarize.handle(None, [{"id": "a", "inputs": {"measures": wire_form(rows)}}], params)
+        return {port: from_wire_form(form) for port, form in result["outputs"].items()}
+
+    nothing = [summarized(math.nan)] * 3
+    assert never_measured(nothing, 3) and not same_answer(nothing, 3)
+    assert not never_measured([*nothing[1:], summarized(100.0)], 3)
+    assert not never_measured([_table(n=[0.0])] * 3, 3)
 
 
 def test_a_column_given_as_missing_is_named_and_no_sign() -> None:
