@@ -1866,6 +1866,46 @@ A `Transcript` is a `Text`: `content` is its segments' canonical texts joined by
 
 ## packages/senselab/src/senselab/data/pipelines/speech_pii.yaml
 
+The settings were measured with right transcripts (tables below), and with the default recognizer's own transcripts of the six
+recordings under `speech_to_text_pieces.yaml` (jobs 35144334, 35145844, and 35147413). There every word that recognizer and
+reference share was masked alone with the default mask, its words placed by `qwen-aligner`. `audible`: words with more than
+5 ms outside the mask, and wholly outside it. `others`: other words silenced for each word masked.
+
+| times from | words | audible, in part or wholly | wholly | others | mean mask |
+|---|---|---|---|---|---|
+| segments with the fault of #1182 | 8,721 | 240 (2.8 %) | 177 (2.0 %) | 307 | 109 s |
+| **segments now** | 8,880 | 117 (1.3 %) | 68 (0.8 %) | 7.2 | 3.2 s |
+| the same, the aligner searching 1 s further on each side | 8,880 | 270 (3.0 %) | 194 (2.2 %) | 9.3 | 3.9 s |
+| 3 s further | 8,880 | 1,279 (14.4 %) | 1,211 (13.6 %) | 17.9 | 7.1 s |
+| 5 s further | 8,880 | 1,631 (18.4 %) | 1,571 (17.7 %) | 22.3 | 8.8 s |
+| the recognizer's word times, no aligner | 8,874 | 568 (6.4 %) | 65 (0.7 %) | 3.0 | 1.2 s |
+
+The first row is low only because its masks are that long. A wider search and the recognizer's word times leave more audible,
+so neither is a default. Of the 68, 27 were put by the aligner at another place in their segment (median 0.6 s away), 7 were
+spoken outside the segment, and 34 have the same word of the reference at the masked place, so the pairing may be wrong.
+
+That table holds only words written as they were said, in runs of four or more. All words spoken, by the alignment with the
+least word error (job 35152431):
+
+| | words | share |
+|---|---|---|
+| spoken | 14,236 | |
+| written as said | 10,412 | 73.1 % |
+| another word written | 865 | 6.1 % |
+| **nothing written, so never masked** | 2,959 | 20.8 % |
+| of these, spoken while someone else spoke | 1,512 | 10.6 % |
+| of these, neither that nor a sound such as `mm`, `yeah`, `okay` | 1,022 | 7.2 % |
+
+Names, with the default identifier: words of the reference that name a person, a place, or a company, listed before the
+results were seen: 19 mentions, each in two recordings. People in the room, 12 mentions: silent in both recordings for 10, and
+in part in one of the two for 2. None of the other 7 is a person: countries (Australia, America) 2, a company (Telewest) 1,
+and characters (Garfield, a T-Rex) 4. The instruction leaves countries out on purpose and does not ask for the others; they
+stayed audible in 13 of their 14 places, 12 before. So no name of a person was missed, and none of a person outside the room
+was there to be missed. The transcripts have 18 of the 38 places as the reference spells them. The other 20 are written
+otherwise or missing; most of those in the room were silenced all the same, as the other spelling was marked or a name beside
+them was.
+Silent in all: 1,185 s of 6,788 before, 153 s after.
+
 ### align_model
 
 `Qwen/Qwen3-ForcedAligner-0.6B`: no catalogue model is the default of `audio.align`, and of the three that serve it this is the one with a permissive license (Apache-2.0; `facebook/mms-1b-all` is CC-BY-NC-4.0, `drivendata/pasketti-phonetic` bigcode-openrail-m) and which takes the default ASR model's 16 kHz and 180 s per segment.
@@ -4652,12 +4692,50 @@ recording whose lengths are new to the process (GPU jobs 34954637, 34955331, 349
 With the lock's versions two of three recordings got the same words with and without it, and the third 99% of them. The same
 model and recordings then ran with this code, transformers 5.22.1: 1.1 to 1.7 s without timestamps, new lengths included.
 
+## packages/senselab/src/senselab/audio/data/speech_to_text_pieces.yaml
+
+Whisper hears 30 s at once. The transformers pipeline can cut a longer recording into windows that overlap by 10 s and join
+their texts, but it joins them wrongly (#1182), so the backend cuts it into pieces that do not overlap. The last two pieces
+are of like length, so that no piece is too short to hold a sentence.
+
+Measured with `openai/whisper-large-v3-turbo` on three AMI meetings (ES2004a, IS1009a, and TS3003a; each with the table
+microphone and with the mean of the headsets; 6 recordings, 1.9 h) against the word times of the corpus, which do not come from
+Whisper (jobs 35100365 and 35135560). `outside`: the share of matched words more than 1, 3, and 10 s outside their segment,
+the mean of the recordings.
+
+| | outside, > 1 s | > 3 s | > 10 s | word error rate | time |
+|---|---|---|---|---|---|
+| windows with overlap (before) | 14.5 % | 12.4 % | 10.0 % | 31.1 % | 57 s |
+| windows without overlap, joined by the library | 6.4 % | 2.5 % | 0.1 % | 30.0 % | 48 s |
+| one decode of the whole recording, times from the pipeline | 9.5 % | 3.3 % | 0.1 % | 29.2 % | 59 s |
+| the same decode, times from `generate` | 1.3 % | 0.1 % | 0.0 % | 29.2 % | 59 s |
+| pieces of 30 s | 2.7 % | 0.7 % | 0.1 % | 29.8 % | 65 s |
+| **pieces, `cut_within_s` 5** | 1.3 % | 0.1 % | 0.0 % | 28.9 % | 13 s |
+| pieces, `cut_within_s` 10 | 1.1 % | 0.1 % | 0.1 % | 28.9 % | 22 s |
+| pieces, `cut_within_s` 15 | 1.3 % | 0.3 % | 0.1 % | 29.0 % | 23 s |
+
+The times are of one run each on a shared node with an H100, 24 pieces at once, so upper bounds. One decode of the whole
+recording was not taken: it cannot hear recordings of different length in one batch, it names one language, from the first
+30 s, and it wrote French after English in English.
+
+### cut_within_s
+
+5.0: chosen; 10 and 15 were measured beside it and are no better. More gives shorter pieces, so less context and more
+decodes. 0 cuts every 30 s. In these meetings, where four people talk over each other, the quietest place is no safe place:
+115 of 245 cuts were inside a word of someone, as were 108 of 222 cuts every 30 s. Of the words within 2 s of a cut 71.8 % were
+found, elsewhere 72.7 %.
+
+### quiet_s
+
+0.2: chosen, not fitted. It is longer than the closure of a stop inside a word (about 0.1 s) and shorter than most pauses
+between phrases, so that with one speaker who pauses the quietest 0.2 s are in the pause.
+
 ## packages/senselab/src/senselab/audio/data/speech_to_text.yaml
 
 How the language of a recording is detected when the call names none (#919). `heard_language.window_starts` gives the windows
-in which the transformers pipeline runs Whisper: 30 s every 20 s, with 5 s of context on each side. The pipeline detects a
-language in each; `crisperwhisper` detects in the same ones. A recording gets the label of its likeliest language, the one
-with the greatest sum of squared probabilities, when a window has it at `min_language_probability` or more and no window has another
+of `crisperwhisper`: 30 s every 20 s, with 5 s of context on each side. `transformers` had the same windows when this was
+measured; since #1182 it detects a language in each of its pieces, which do not overlap. A recording gets the label of its
+likeliest language, the one with the greatest sum of squared probabilities, when a window has it at `min_language_probability` or more and no window has another
 at that. Otherwise it is `und`. A wrong label is worse than none: an aligner given it places the words wrongly and says
 nothing, and one given `und` refuses the recording and says what to set.
 
