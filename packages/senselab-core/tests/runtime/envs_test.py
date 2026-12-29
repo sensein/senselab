@@ -553,6 +553,7 @@ def test_missing_wheel_is_cuda_compatibility_error(
 
 
 HANG_S = 60.0
+AT_ONCE = uv.UvPolicy(lock_wait_s=3600, say_after_s=0)
 LOCKS = "/home/user/.cache/uv/wheels-v8/index/abc"
 HELD = f"{LOCKS}/torch/2.8.0-cp312.lock"
 OTHER = f"{LOCKS}/numpy/2.1.0-cp312.lock"
@@ -565,10 +566,8 @@ TIMED_OUT = (
 
 
 @pytest.fixture
-def said(monkeypatch: pytest.MonkeyPatch) -> Iterator[threading.Event]:
-    """Set once the log says that a build waits, which it does at once here."""
-    policy = uv.UvPolicy.load_default().model_copy(update={"say_after_s": 0.0})
-    monkeypatch.setattr(uv.UvPolicy, "load_default", lambda: policy)
+def said() -> Iterator[threading.Event]:
+    """Set once the log says that a build waits."""
     event = threading.Event()
 
     class Seen(logging.Handler):
@@ -582,7 +581,7 @@ def said(monkeypatch: pytest.MonkeyPatch) -> Iterator[threading.Event]:
     logging.getLogger("senselab").removeHandler(seen)
 
 
-def _uv_that(script: str) -> Uv:
+def _uv_that(script: str, waits: uv.UvPolicy = AT_ONCE) -> Uv:
     """Return a uv that runs `script`, which prints uv's own lock lines with `wait`, `take` and `free`."""
     lines = (
         "import os, sys, time\n"
@@ -592,7 +591,7 @@ def _uv_that(script: str) -> Uv:
         "free = lambda at: say(f'TRACE Released lock at `{at}`')\n"
         f"held, other = {HELD!r}, {OTHER!r}\n"
     )
-    return Uv((sys.executable, "-c", lines + script))
+    return Uv((sys.executable, "-c", lines + script), waits)
 
 
 def _after(said: threading.Event, act: Callable[..., None], *given: object) -> None:
@@ -606,7 +605,7 @@ def _timers() -> list[threading.Thread]:
 
 def test_uv_waits_an_hour_for_a_lock_or_as_long_as_the_user_says(monkeypatch: pytest.MonkeyPatch) -> None:
     """A value uv cannot read, for which it would wait its own 300 s, counts as none."""
-    fake, seen = _uv_that("print(os.environ['UV_LOCK_TIMEOUT'])"), []
+    fake, seen = Uv((sys.executable, "-c", "import os; print(os.environ['UV_LOCK_TIMEOUT'])")), []
     for given in (None, "42", "", "1h"):
         monkeypatch.delenv("UV_LOCK_TIMEOUT", raising=False)
         if given is not None:
@@ -634,7 +633,7 @@ def test_a_long_wait_for_locks_is_said_once_with_their_names(
 @pytest.mark.parametrize("end", ["take(held)", "sys.exit(2)", "take(held); wait(other); sys.exit(2)"])
 def test_a_wait_that_ends_soon_is_not_said_and_leaves_no_thread(end: str, caplog: pytest.LogCaptureFixture) -> None:
     """Whether uv got the lock or failed."""
-    ran = _uv_that(f"wait(held); {end}")()
+    ran = _uv_that(f"wait(held); {end}", uv.UvPolicy.load_default())()
     assert ran.returncode == (2 if "exit" in end else 0) and caplog.messages == [] and _timers() == []
 
 
@@ -679,7 +678,7 @@ def test_the_real_uv_names_a_held_lock_in_the_words_read_here(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, said: threading.Event, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A held lock of an empty cache, and no download."""
-    real, cache, python = Uv.find(), tmp_path / "cache", tmp_path / "venv"
+    real, cache, python = Uv(Uv.find().command, AT_ONCE), tmp_path / "cache", tmp_path / "venv"
     monkeypatch.setenv("UV_CACHE_DIR", str(cache))
     monkeypatch.setenv("UV_LOCK_TIMEOUT", "1")
     assert real("venv", "--offline", "--python", sys.executable, str(python)).returncode == 0
@@ -871,7 +870,7 @@ def test_a_waiter_behind_a_hung_builder_that_keeps_renewing_outwaits_the_locks_o
     clock = lease_clock(on_sleep=renew)
     with locks.lease(resource, settings=locks.settings(LEASE)):
         with pytest.raises(locks.LeaseTimeout, match="another process"):
-            _ensure(tmp_path, lock, clock=clock)
+            _ensure(tmp_path, lock, clock=clock, uv=Uv(FAKE_UV.command, AT_ONCE))
     assert clock.now() == pytest.approx(LEASE.stale_after_s + LEASE.wait_s + 3 * 50)
     assert [m for m in caplog.messages if "waiting" in m] == [
         f"waiting for another process that builds env {resource.name}"

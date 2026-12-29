@@ -57,7 +57,7 @@ from senselab_core.runtime.execution_settings import JobLease
 from senselab_core.runtime.network import Network, require_online
 from senselab_core.runtime.profiles import Envs
 from senselab_core.runtime.storage import write_atomically
-from senselab_core.runtime.uv import Uv, check, lock_wait_s, said_if_long
+from senselab_core.runtime.uv import Uv, UvPolicy, check, said_if_long
 
 logger = logging.getLogger("senselab")
 
@@ -321,7 +321,7 @@ def ensure_env(  # noqa: PLR0913 - the env, its lock, root and profile settings,
             `worker.hello_s`): a build whose interpreter does not run is not used, one that has not answered by then is.
             None where they run on other hosts, whose interpreters cannot be tried from here.
         lease: The profile's `lease`: the build's lease is taken under it at the delay measured on `root`, and a
-            waiter gives up after `stale_after_s + wait_s` and the `UV_BUILD_STEPS` waits of uv in the build before it.
+            waiter gives up after `stale_after_s + wait_s` and, with uv, `UV_BUILD_STEPS` times `Uv.lock_wait_s`.
         requirements: The backend's requirements; required for a host env, which is refused unless `lock` covers each.
         workers: The backend's worker modules, dotted name to source file; each is copied into the env's
             site-packages as that module, beside the worker runtime, when the env is built.
@@ -374,6 +374,8 @@ def ensure_env(  # noqa: PLR0913 - the env, its lock, root and profile settings,
         try_s,
         network,
         clock,
+        uv.waits.say_after_s,
+        UV_BUILD_STEPS * uv.lock_wait_s,
     )
 
 
@@ -404,6 +406,8 @@ def _ensure_pixi(  # noqa: PLR0913 - the env, its lock and root, the lease, the 
         try_s,
         network,
         clock,
+        UvPolicy.load_default().say_after_s,
+        0,
     )
 
 
@@ -418,8 +422,13 @@ def _ensure_built(  # noqa: PLR0913 - the env, its lock and root and name, the b
     try_s: float | None,
     network: Network,
     clock: Clock,
+    say_after_s: float,
+    lock_waits_s: float,
 ) -> EnvHandle:
-    """Return the handle of the build of `stem` to use (`find_build`), else of `build(lock_sha)`."""
+    """Return the handle of the build of `stem` to use (`find_build`), else of `build(lock_sha)`.
+
+    A wait for another build is logged after `say_after_s`; `lock_waits_s` is how long that build may wait itself.
+    """
     lock_sha = lock_file_sha(lock)
     wanted = (lock_sha, torch_url)
     current, unfit = find_build(root, stem, wanted, try_s)
@@ -428,13 +437,13 @@ def _ensure_built(  # noqa: PLR0913 - the env, its lock and root and name, the b
     with contextlib.ExitStack() as building:
         with writing(root, stem, unfit):
             root.mkdir(parents=True, exist_ok=True)
-            with said_if_long(lambda: f"waiting for another process that builds env {stem}"):
+            with said_if_long(say_after_s, lambda: f"waiting for another process that builds env {stem}"):
                 held = building.enter_context(
                     locks.lease(
                         root / stem,
                         settings=locks.settings_on(lease, root),
                         mode=lease.mode,
-                        max_wait=lease.stale_after_s + lease.wait_s + UV_BUILD_STEPS * lock_wait_s(),
+                        max_wait=lease.stale_after_s + lease.wait_s + lock_waits_s,
                         clock=clock,
                     )
                 )

@@ -7,10 +7,9 @@ import os
 import re
 import shutil
 import subprocess
-import tempfile
 import threading
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated
 
@@ -73,21 +72,15 @@ class UvLockTimeout(RuntimeError):
         self.package, self.lock, self.waited_s = package, lock, waited_s
 
 
-def lock_wait_s() -> int:
-    """Return the seconds uv waits for a lock: the user's `UV_LOCK_TIMEOUT` when it is a number uv reads."""
-    given = os.environ.get("UV_LOCK_TIMEOUT", "")
-    return int(given) if given.isdecimal() else UvPolicy.load_default().lock_wait_s
-
-
 def _lock_name(path: str) -> str:
     """Return the last two parts of a lock's path, which name the package and its wheel, and no home directory."""
     return "/".join(Path(path).parts[-2:])
 
 
 @contextlib.contextmanager
-def said_if_long(message: Callable[[], str]) -> Iterator[None]:
-    """Log `message()` once if the block lasts `UvPolicy.say_after_s`, and never after it."""
-    timer = threading.Timer(UvPolicy.load_default().say_after_s, lambda: logger.warning("%s", message()))
+def said_if_long(after_s: float, message: Callable[[], str]) -> Iterator[None]:
+    """Log `message()` once if the block lasts `after_s`, and never after it."""
+    timer = threading.Timer(after_s, lambda: logger.warning("%s", message()))
     timer.name, timer.daemon = WAIT_TIMER, True
     timer.start()
     try:
@@ -97,11 +90,44 @@ def said_if_long(message: Callable[[], str]) -> Iterator[None]:
         timer.join()
 
 
+def _read_stderr(pipe: int, kept: list[str], after_s: float, traced: bool) -> None:
+    """Read uv's stderr from `pipe` to its end into `kept`, without the trace of its locks when `traced`.
+
+    Once uv has waited `after_s` for locks, the log names them.
+    """
+    waiting: dict[str, str] = {}
+
+    def message() -> str:
+        locks = ", ".join(sorted(waiting.copy().values()))
+        return f"uv is waiting for another install to release its cache locks: {locks}"
+
+    with open(pipe, errors="replace") as stderr, contextlib.ExitStack() as wait:
+        for line in stderr:
+            if found := _LOCK_WAIT.search(line):
+                first = not waiting
+                waiting[found[1]] = _lock_name(found[2])
+                if first:
+                    wait.enter_context(said_if_long(after_s, message))
+            elif (taken := _LOCK_TAKEN.search(line)) and taken[1] in waiting:
+                if len(waiting) == 1:
+                    wait.close()
+                del waiting[taken[1]]
+            if not (traced and (found or _LOCK_TRACE.match(line))):
+                kept.append(line)
+
+
 @dataclass(frozen=True)
 class Uv:
-    """The `uv` command line every build runs through."""
+    """The `uv` command line every build runs through, and how it waits for the locks of another install."""
 
     command: tuple[str, ...]
+    waits: UvPolicy = field(default_factory=UvPolicy.load_default)
+
+    @property
+    def lock_wait_s(self) -> int:
+        """Seconds uv waits for a lock: the user's `UV_LOCK_TIMEOUT` when it is a number uv reads."""
+        given = os.environ.get("UV_LOCK_TIMEOUT", "")
+        return int(given) if given.isdecimal() else self.waits.lock_wait_s
 
     @classmethod
     def find(cls) -> "Uv":
@@ -119,43 +145,24 @@ class Uv:
     def __call__(self, *args: str) -> subprocess.CompletedProcess[str]:
         """Run `uv <args>`, capturing its output; the caller reads `returncode`.
 
-        uv waits `lock_wait_s()` for a lock on its cache, and the log names the locks once it has waited long. That
-        is read from uv's trace of its locks, which is left out of `stderr`; with a `RUST_LOG` of the user nothing is.
+        uv waits `lock_wait_s` for a lock, and the log names the locks after `waits.say_after_s`. They are read from
+        uv's trace of its locks, which is left out of `stderr`. With a `RUST_LOG` of the user, nothing is left out.
         """
-        env = {"RUST_LOG": "uv_fs=trace", **os.environ, "UV_LOCK_TIMEOUT": str(lock_wait_s())}
-        traced = "RUST_LOG" not in os.environ
-        waiting: dict[str, str] = {}
+        env = {"RUST_LOG": "uv_fs=trace", **os.environ, "UV_LOCK_TIMEOUT": str(self.lock_wait_s)}
         kept: list[str] = []
-
-        def message() -> str:
-            locks = ", ".join(sorted(waiting.copy().values()))
-            return f"uv is waiting for another install to release its cache locks: {locks}"
-
-        with (
-            tempfile.TemporaryFile("w+") as stdout,
-            subprocess.Popen([*self.command, *args], stdout=stdout, stderr=subprocess.PIPE, text=True, env=env) as uv,
-            contextlib.ExitStack() as wait,
-        ):
-            assert uv.stderr is not None
-            try:
-                for line in uv.stderr:
-                    if found := _LOCK_WAIT.search(line):
-                        first = not waiting
-                        waiting[found[1]] = _lock_name(found[2])
-                        if first:
-                            wait.enter_context(said_if_long(message))
-                    elif (found := _LOCK_TAKEN.search(line)) and found[1] in waiting:
-                        if len(waiting) == 1:
-                            wait.close()
-                        del waiting[found[1]]
-                    if not (traced and (_LOCK_WAIT.search(line) or _LOCK_TRACE.match(line))):
-                        kept.append(line)
-                uv.wait()
-            except BaseException:
-                uv.kill()
-                raise
-            stdout.seek(0)
-            return subprocess.CompletedProcess([*self.command, *args], uv.returncode, stdout.read(), "".join(kept))
+        read, write = os.pipe()
+        reader = threading.Thread(
+            target=_read_stderr, args=(read, kept, self.waits.say_after_s, "RUST_LOG" not in os.environ), daemon=True
+        )
+        reader.start()
+        try:
+            ran = subprocess.run(
+                [*self.command, *args], stdout=subprocess.PIPE, stderr=write, text=True, env=env, check=False
+            )
+        finally:
+            os.close(write)
+            reader.join()
+        return subprocess.CompletedProcess(ran.args, ran.returncode, ran.stdout, "".join(kept))
 
 
 def check(result: subprocess.CompletedProcess[str], what: str, tool: str = "uv") -> subprocess.CompletedProcess[str]:
