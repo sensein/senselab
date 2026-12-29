@@ -102,7 +102,7 @@ def test_a_nested_type_counts() -> None:
         ("list[Embedding]", {"embedding@1"}),
         ("list[list[Embedding]]", {"embedding@1"}),
         ("Embedded", {"embedding@1", "embedding-rows@1"}),
-        ("Recording", {"recording@3", "audio@3", "accelerometry@1", "regular-group@3"}),
+        ("Recording", {"recording@3", "audio@3", "accelerometry@1", "regular-recording@1", "regular-group@3"}),
         ("json", set()),
     ],
 )

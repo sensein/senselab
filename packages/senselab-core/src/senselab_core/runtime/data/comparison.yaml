@@ -131,6 +131,9 @@ types:
   recording@3:
     holds: groups*data
     fields: *recording
+  regular-recording@1:
+    holds: groups*data
+    fields: *recording
   regular-group@3:
     holds: data
     fields:

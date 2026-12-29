@@ -29,6 +29,7 @@ def test_the_types_with_an_identity_leaf_are_the_signals() -> None:
         "accelerometry@1.0",
         "audio@3.0",
         "recording@3.0",
+        "regular-recording@1.0",
         "text@1.0",
         "video@3.0",
     ]

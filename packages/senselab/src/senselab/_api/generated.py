@@ -3275,7 +3275,7 @@ class signal:
         )(series)
 
     class Channels(ConfiguredTask):
-        """The configured, immutable task signal.channels v1 (transform): series -> channels."""
+        """The configured, immutable task signal.channels v2 (transform): series -> channels."""
 
         name = "signal.channels"
 
@@ -4050,7 +4050,7 @@ class signal:
         )(elements, windows)
 
     class Envelope(ConfiguredTask):
-        """The configured, immutable task signal.envelope v3 (transform): series -> envelope."""
+        """The configured, immutable task signal.envelope v4 (transform): series -> envelope."""
 
         name = "signal.envelope"
 
@@ -4139,7 +4139,7 @@ class signal:
     ) -> Result:
         """Run `signal.Envelope` on the inputs: exactly `signal.Envelope(model, **params)(...)`.
 
-        The amplitude envelope of every channel of a regularly sampled series, at its rate and in its class.
+        The amplitude envelope of every channel of a regularly sampled series, at its rate and on its clock.
         """
         return _signal_Envelope(
             model,
@@ -7360,7 +7360,7 @@ class video:
         )(video)
 
     class FaceLandmarks(ConfiguredTask):
-        """The configured, immutable task video.face_landmarks v2 (transform): video, tiles -> faces."""
+        """The configured, immutable task video.face_landmarks v3 (transform): video, tiles -> faces."""
 
         name = "video.face_landmarks"
 
@@ -7369,7 +7369,6 @@ class video:
             model: ModelRef | str | None = None,
             *,
             fps: int | float | str | None = None,
-            face: Literal["tracked", "largest", "all"] = "tracked",
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -7377,7 +7376,6 @@ class video:
                 model,
                 {
                     "fps": fps,
-                    "face": face,
                 },
                 backend_params,
             )
@@ -7386,13 +7384,11 @@ class video:
             self,
             *,
             fps: int | float | str | None = UNSET,
-            face: Literal["tracked", "largest", "all"] = UNSET,
         ) -> "video.FaceLandmarks":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
                 {
                     "fps": fps,
-                    "face": face,
                 },
             )
 
@@ -7444,22 +7440,20 @@ class video:
         *,
         model: ModelRef | str | None = None,
         fps: int | float | str | None = None,
-        face: Literal["tracked", "largest", "all"] = "tracked",
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Run `video.FaceLandmarks` on the inputs: exactly `video.FaceLandmarks(model, **params)(...)`.
 
-        Measure the face in each tile of a video: head pose, eyes, mouth and expression, frame by frame.
+        Measure each face in each tile of a video: head pose, eyes, mouth and expression, frame by frame.
         """
         return _video_FaceLandmarks(
             model,
             fps=fps,
-            face=face,
             backend_params=backend_params,
         )(video, tiles)
 
     class Gaze(ConfiguredTask):
-        """The configured, immutable task video.gaze v1 (transform): faces -> gaze."""
+        """The configured, immutable task video.gaze v2 (transform): faces -> gaze."""
 
         name = "video.gaze"
 
@@ -7571,7 +7565,7 @@ class video:
         )(faces)
 
     class FaceEmbeddings(ConfiguredTask):
-        """The configured, immutable task video.face_embeddings v2 (transform): video, tiles -> faces, embeddings."""
+        """The configured, immutable task video.face_embeddings v3 (transform): video, tiles -> faces, embeddings."""
 
         name = "video.face_embeddings"
 
@@ -7580,7 +7574,6 @@ class video:
             model: ModelRef | str | None = None,
             *,
             fps: int | float | str | None = None,
-            face: Literal["all", "largest"] = "all",
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -7588,7 +7581,6 @@ class video:
                 model,
                 {
                     "fps": fps,
-                    "face": face,
                 },
                 backend_params,
             )
@@ -7597,13 +7589,11 @@ class video:
             self,
             *,
             fps: int | float | str | None = UNSET,
-            face: Literal["all", "largest"] = UNSET,
         ) -> "video.FaceEmbeddings":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
                 {
                     "fps": fps,
-                    "face": face,
                 },
             )
 
@@ -7655,7 +7645,6 @@ class video:
         *,
         model: ModelRef | str | None = None,
         fps: int | float | str | None = None,
-        face: Literal["all", "largest"] = "all",
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Run `video.FaceEmbeddings` on the inputs: exactly `video.FaceEmbeddings(model, **params)(...)`.
@@ -7665,12 +7654,11 @@ class video:
         return _video_FaceEmbeddings(
             model,
             fps=fps,
-            face=face,
             backend_params=backend_params,
         )(video, tiles)
 
     class FacialAffect(ConfiguredTask):
-        """The configured, immutable task video.facial_affect v2 (transform): video, tiles -> affect."""
+        """The configured, immutable task video.facial_affect v3 (transform): video, tiles -> affect."""
 
         name = "video.facial_affect"
 
@@ -7679,7 +7667,6 @@ class video:
             model: ModelRef | str | None = None,
             *,
             fps: int | float | str | None = None,
-            face: Literal["largest", "all"] = "largest",
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -7687,7 +7674,6 @@ class video:
                 model,
                 {
                     "fps": fps,
-                    "face": face,
                 },
                 backend_params,
             )
@@ -7696,13 +7682,11 @@ class video:
             self,
             *,
             fps: int | float | str | None = UNSET,
-            face: Literal["largest", "all"] = UNSET,
         ) -> "video.FacialAffect":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
                 {
                     "fps": fps,
-                    "face": face,
                 },
             )
 
@@ -7754,17 +7738,15 @@ class video:
         *,
         model: ModelRef | str | None = None,
         fps: int | float | str | None = None,
-        face: Literal["largest", "all"] = "largest",
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Run `video.FacialAffect` on the inputs: exactly `video.FacialAffect(model, **params)(...)`.
 
-        Score the expression of a face in each tile of a video: emotions, valence, arousal, action units.
+        Score the expression of each face in each tile of a video: emotions, valence, arousal, action units.
         """
         return _video_FacialAffect(
             model,
             fps=fps,
-            face=face,
             backend_params=backend_params,
         )(video, tiles)
 

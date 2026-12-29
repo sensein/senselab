@@ -72,8 +72,6 @@ NAMES_1X = {
 """1.x's names of the columns that differ by more than `bs_` before or `_deg` after."""
 ONLY_1X = {"geometry": set[str](), "affect": {"gaze_angle"}}
 """The columns of 1.x's tables that 2.x has none for: the angle of the gaze is that of its pitch and yaw."""
-ONLY_2X = {"face"}
-"""The columns 1.x has none for."""
 REDEFINED = {"mouth_aspect"}
 """The columns that hold another ratio than 1.x's, which its own value does not give: not compared."""
 PAIR = (640, 360, {"left": 170, "right": 110})
@@ -111,6 +109,29 @@ for packet in stream.encode():
 out.close()
 """
 """Encodes one tile with two heads of the photograph, whose face is about 66 pixels high."""
+MAKE_NINE = """
+import sys
+
+import av
+import numpy
+
+photo, path, side = sys.argv[1], sys.argv[2], int(sys.argv[3])
+frame, scale = next(av.open(photo).decode(video=0)), 1.75
+pixels = frame.to_ndarray(format="rgb24", width=round(frame.width * scale), height=round(frame.height * scale))
+top, left = round(14 * scale), round(103 * scale)
+head = pixels[top : top + round(118 * scale), left : left + round(117 * scale)]
+canvas = numpy.full((side, side, 3), 90, numpy.uint8)
+for k in range(9):
+    y, x = 2 + k // 3 * (side // 3), 4 + k % 3 * (side // 3)
+    canvas[y : y + head.shape[0], x : x + head.shape[1]] = head[: side - y, : side - x]
+out = av.open(path, "w")
+stream = out.add_stream("mpeg4", rate=10)
+stream.width, stream.height, stream.pix_fmt, stream.bit_rate = side, side, "yuv420p", 8_000_000
+for packet in [*stream.encode(av.VideoFrame.from_ndarray(canvas, format="rgb24")), *stream.encode()]:
+    out.mux(packet)
+out.close()
+"""
+"""Draws the head of the photograph nine times in one square frame."""
 MAKE = f"""
 import sys
 
@@ -334,10 +355,14 @@ def _params(task: str) -> dict[str, Any]:
     return held
 
 
-def _outputs(real_worker: RealWorkers, task: str, inputs: dict[str, Any], **params: Any) -> list[dict[str, Any]]:  # noqa: ANN401
-    """The wire outputs of the item `inputs` and of its twin in the same request."""
+def _outputs(
+    real_worker: RealWorkers, task: str, inputs: dict[str, Any], fps: str | None = None, **settings: int
+) -> list[dict[str, Any]]:
+    """The wire outputs of the item `inputs` and of its twin in the same request, under `settings`."""
     [backend] = REGISTRY.backends(task)
-    given = {**_params(task), **params, "backend_params": backend.params().model_dump(mode="json")}
+    held = backend.params().model_dump(mode="json")
+    given = {**_params(task), **({"fps": fps} if fps else {})}
+    given["backend_params"] = {**held, "settings": held["settings"] | settings}
     results = real_worker(task, backend.name).run([{"id": i, "inputs": inputs} for i in ("a", "b")], given)
     assert all("outputs" in r for r in results), [r.get("error") for r in results]
     return [r["outputs"] for r in results]
@@ -359,15 +384,16 @@ class Runs:
             self._held["call"] = wire_form(video_io.open_video(path))
         return path
 
-    def outputs(self, task: str, fps: int = FPS) -> list[dict[str, Any]]:
+    def outputs(self, task: str, fps: int = FPS, **settings: int) -> list[dict[str, Any]]:
         """The wire outputs of `task` on the call and on its twin, at the call's own rate unless given."""
-        if (task, fps) not in self._held:
+        key = (task, fps, *settings.items())
+        if key not in self._held:
             if task == "video.tiles":
                 found = _outputs(self.real_worker, task, {"video": self.video})
             else:
-                found = _outputs(self.real_worker, task, self.inputs, fps=str(fps))
-            self._held[task, fps] = found
-        kept: list[dict[str, Any]] = self._held[task, fps]
+                found = _outputs(self.real_worker, task, self.inputs, fps=str(fps), **settings)
+            self._held[key] = found
+        kept: list[dict[str, Any]] = self._held[key]
         return kept
 
     @property
@@ -471,7 +497,7 @@ def far_from_1x(
                 ours["n_faces"] = numpy.minimum(ours["n_faces"], 1)
             sides = (round(item["box"][2] * scale), round(item["box"][3] * scale))
             theirs = _from_1x(item[table], table, sides, item["box"])
-            amiss += [f"{table}.{n}: not in both" for n in (set(ours) - ONLY_2X) ^ (set(theirs) - ONLY_1X[table])]
+            amiss += [f"{table}.{n}: not in both" for n in set(ours) ^ (set(theirs) - ONLY_1X[table])]
             for name in (ours.keys() & theirs.keys()) - REDEFINED:
                 key, a, b = f"{table}.{name}", ours[name], theirs[name]
                 if a.shape != b.shape or not numpy.array_equal(numpy.isnan(a), numpy.isnan(b)):
@@ -542,8 +568,8 @@ def test_the_face_of_each_tile_is_measured(task: str, port: str, runs: Runs) -> 
 
 @pytest.mark.env
 @pytest.mark.model
-def test_of_two_faces_in_a_tile_the_one_asked_for_is_measured(real_worker: RealWorkers, tmp_path: Path) -> None:
-    """Both tasks count two, take the same face with `largest` and a row for each with `all`; the default is noted."""
+def test_each_of_two_faces_in_a_tile_is_measured(real_worker: RealWorkers, tmp_path: Path) -> None:
+    """Both tasks give a row for each at the same places; the landmarks give one with `num_faces` 1, and say so."""
     path = tmp_path / "pair.mp4"
     width, height, sizes = PAIR
     _in_env(
@@ -552,38 +578,46 @@ def test_of_two_faces_in_a_tile_the_one_asked_for_is_measured(real_worker: RealW
     video = wire_form(video_io.open_video(path))
     span = [(0, PAIR_FRAMES * NS_PER_S // FPS)]
     tile = rows_wire(["T0"], span, dict.fromkeys(BOX, "px"), [[0, 0, width, height]], video["anchor"]["clock_id"], 1)
-    both = slice(ALONE, PAIR_FRAMES - ALONE)
-    middles = {}
-    for task, port, default in (
-        ("video.face_landmarks", "faces", "tracked"),
-        ("video.facial_affect", "affect", "largest"),
+    drawn = [["right"]] * ALONE + [["left", "right"]] * (PAIR_FRAMES - 2 * ALONE) + [["left"]] * ALONE
+    for task, port, most in (
+        ("video.face_landmarks", "faces", None),
+        ("video.facial_affect", "affect", None),
+        ("video.face_landmarks", "faces", 1),
     ):
         [backend] = REGISTRY.backends(task)
-        for face in dict.fromkeys((default, "largest", "all")):
-            given = {**_params(task), "fps": str(FPS), "face": face}
-            given["backend_params"] = backend.params().model_dump(mode="json")
-            item = {"id": "a", "inputs": {"video": video, "tiles": tile}}
-            [result] = real_worker(task, backend.name).run([item], given)
-            assert "outputs" in result, result
-            found = _intervals(result["outputs"][port])
-            assert found.values is not None
-            columns = {n: found.values[:, k] for k, n in enumerate(found.value_names)}
-            middle = columns["face_x"] + columns["face_width"] / 2
-            frame = found.start_ns * FPS // NS_PER_S
-            print(task, face, "middles", middle.round(2).tolist(), "counts", columns["n_faces"].tolist())
-            counts = [int(columns["n_faces"][frame == i][0]) for i in range(PAIR_FRAMES)]
-            assert counts == [1] * ALONE + [2] * (PAIR_FRAMES - 2 * ALONE) + [1] * ALONE
-            noted = [{"backend": backend.name, "counts": {"frames_with_several_faces": PAIR_FRAMES - 2 * ALONE}}]
-            assert result.get("notes", []) == (noted if face == default else [])
-            if face == "all":
-                for i in range(PAIR_FRAMES)[both]:
-                    assert columns["face"][frame == i].tolist() == [0, 1]
-                    assert middle[frame == i][0] < width / 2 < middle[frame == i][1]
-            elif face == "largest":
-                middles[task] = middle
-                assert (middle[both] < width / 2).all() and not columns["face"].any()
-    landmarks, affect = middles.values()
-    assert numpy.array_equal(landmarks < width / 2, affect < width / 2)
+        settings = backend.params().model_dump(mode="json")["settings"] | ({"num_faces": most} if most else {})
+        given = {**_params(task), "fps": str(FPS), "backend_params": {"settings": settings}}
+        item = {"id": "a", "inputs": {"video": video, "tiles": tile}}
+        [result] = real_worker(task, backend.name).run([item], given)
+        assert "outputs" in result, result
+        found = _intervals(result["outputs"][port])
+        assert found.values is not None
+        columns = {n: found.values[:, k] for k, n in enumerate(found.value_names)}
+        side = numpy.where(columns["face_x"] + columns["face_width"] / 2 < width / 2, "left", "right")
+        frame = found.start_ns * FPS // NS_PER_S
+        placed = [sorted(side[frame == i].tolist()) for i in range(PAIR_FRAMES)]
+        print(task, most, "sides", placed, "counts", columns["n_faces"].tolist())
+        assert [int(columns["n_faces"][frame == i][0]) for i in range(PAIR_FRAMES)] == [len(d) for d in drawn]
+        if most is None:
+            assert placed == drawn and "notes" not in result
+        else:
+            assert [len(p) for p in placed] == [1] * PAIR_FRAMES
+            counts = {"frames_over_num_faces": PAIR_FRAMES - 2 * ALONE}
+            assert result["notes"] == [{"backend": backend.name, "counts": counts}]
+
+
+@pytest.mark.env
+@pytest.mark.model
+def test_the_landmarker_takes_as_many_faces_as_its_detector_proposes(real_worker: RealWorkers, tmp_path: Path) -> None:
+    """Nine faces in one picture are nine rows with no limit set."""
+    side, path = 640, tmp_path / "nine.mp4"
+    _in_env(_python(real_worker, "video.tiles"), MAKE_NINE, PHOTO, path, side)
+    video = wire_form(video_io.open_video(path))
+    span, box = [(0, NS_PER_S // FPS)], [[0, 0, side, side]]
+    tile = rows_wire(["T0"], span, dict.fromkeys(BOX, "px"), box, video["anchor"]["clock_id"], 1)
+    found, _ = _outputs(real_worker, "video.face_landmarks", {"video": video, "tiles": tile}, str(FPS))
+    faces = _intervals(found["faces"])
+    assert faces.values is not None and faces.values[:, faces.value_names.index("n_faces")].tolist() == [9] * 9
 
 
 @pytest.mark.env
@@ -593,19 +627,26 @@ def test_the_face_detectors_settings_act(runs: Runs) -> None:
     [backend] = REGISTRY.backends("video.facial_affect")
     given = {**_params("video.facial_affect"), "fps": "1"}
 
-    def found(**settings: float) -> dict[str, numpy.ndarray]:
+    def found(**settings: float) -> Intervals:
         changed = {"settings": packaged_settings().model_dump(mode="json") | settings}
         item = {"id": "a", "inputs": runs.inputs}
         [result] = runs.real_worker("video.facial_affect", backend.name).run(
             [item], {**given, "backend_params": changed}
         )
         assert "outputs" in result, result
-        return _by_tile(_intervals(result["outputs"]["affect"]))["T0"]
+        return _intervals(result["outputs"]["affect"])
+
+    def counted(faces: Intervals) -> numpy.ndarray:
+        """The rows of the first tile in each frame, which are as many as it says there are."""
+        _, first, rows = numpy.unique(faces.start_ns[faces.label == "T0"], return_index=True, return_counts=True)
+        assert _by_tile(faces)["T0"]["n_faces"][first].tolist() == rows.tolist()
+        return rows
 
     usual, wide = found(), found(face_margin=1.5 * packaged_settings().face_margin)
-    assert wide["face_width"] == pytest.approx(1.5 * usual["face_width"], rel=1e-3)
+    widths = [_by_tile(faces)["T0"]["face_width"] for faces in (usual, wide)]
+    assert widths[1] == pytest.approx(1.5 * widths[0], rel=1e-3)
     apart, lower = found(face_overlap=1.0), found(face_overlap=1.0, face_detection_threshold=0.1)
-    assert (usual["n_faces"] < apart["n_faces"]).all() and (apart["n_faces"] < lower["n_faces"]).all()
+    assert (counted(usual) < counted(apart)).all() and (counted(apart) < counted(lower)).all()
 
 
 @pytest.mark.env
@@ -659,7 +700,10 @@ def test_no_file_of_mediapipe_holds_its_reporting_client(real_worker: RealWorker
 def test_the_measures_are_those_of_1x(
     rates: tuple[int, int], runs: Runs, tmp_path: Path, record_property: Callable[[str, object], None]
 ) -> None:
-    """At the call's own rate, and at 1.x's of 8 and 2 a second: each column but `ONLY_1X` is there, within `CLOSE`."""
+    """At the call's own rate, and at 1.x's of 8 and 2 a second: each column but `ONLY_1X` is there, within `CLOSE`.
+
+    1.x looks for one face with the landmarks.
+    """
     python = reference_python(VARIABLE, MARK_1X, ONE_X_MODULE)
     out = tmp_path / "reference.json"
     device = "cuda" if runs.real_worker.device == "cuda" else "cpu"
@@ -667,7 +711,7 @@ def test_the_measures_are_those_of_1x(
     tiles = runs.rows("video.tiles", "tiles")
     assert tiles.values is not None
     assert tiles.values[:, :8].tolist() == [t["box"] + t["label"][0] for t in golden["items"]]
-    faces = runs.outputs("video.face_landmarks", rates[0])[0]["faces"]
+    faces = runs.outputs("video.face_landmarks", rates[0], num_faces=1)[0]["faces"]
     [looks] = gaze.handle(None, [{"id": "a", "inputs": {"faces": faces}}], {})
     found = {
         "geometry": [_intervals(faces), _intervals(looks["outputs"]["gaze"])],

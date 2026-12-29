@@ -24,7 +24,7 @@ from senselab_core.runtime.planner import Plan
 STORED = "stored"
 """The key of an input source that is a `StoredRead`."""
 _SOUND = "audio"
-_RECORDINGS = frozenset({_SOUND, "recording", "accelerometry", "video", "video-blob"})
+_RECORDINGS = frozenset({_SOUND, "recording", "regular-recording", "accelerometry", "video", "video-blob"})
 """The names of the wire formats whose values have a recording's clock (`ValueClocks.recording`)."""
 
 

@@ -920,3 +920,9 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
 - An assumed language is never in the transcript: a later step would take it for one that was given or detected.
 - 2026-12-28: `wheel-set@1` of a host env leaves out `senselab`, `senselab-core` and `senselab-worker`, whose version names
   a commit. Their code is keyed by the declared versions, as in an isolated env, whose wheel set never held them.
+
+## Amendment 2026-12-29: a regular recording that is no sound (#1108)
+
+- New wire format `regular-recording@1.0` for `RegularRecording`: one regular group on a clock, of any channel type
+  and units. `signal.envelope` returns it. Its identity is that of a `Recording` of the same group.
+- `Audio` holds only channels in units of full scale (`FS`). `audio@3.0` keeps its layout.

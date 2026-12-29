@@ -11,7 +11,15 @@ from pydantic import Field, model_validator
 from scipy import ndimage
 from scipy import signal as scipy_signal
 from senselab_core.kernel.declare import TaskParams, task
-from senselab_core.kernel.signals import AUDIO_UNITS, ChannelInfo, RegularSeries
+from senselab_core.kernel.signals import (
+    AUDIO_UNITS,
+    ChannelInfo,
+    Recording,
+    RegularGroup,
+    RegularRecording,
+    RegularSeries,
+)
+from senselab_core.kernel.time import TimeAnchor
 from senselab_worker.faults import ContentFault, UnsupportedInput
 
 from senselab.signal.tasks import series
@@ -53,23 +61,23 @@ class EnvelopeParams(TaskParams):
         return self
 
 
-@task(name="signal.envelope", version="3", kind="transform", like={"envelope": "series"})
+@task(name="signal.envelope", version="4", kind="transform")
 class Envelope:
-    """The amplitude envelope of every channel of a regularly sampled series, at its rate and in its class.
+    """The amplitude envelope of every channel of a regularly sampled series, at its rate and on its clock.
 
     `hilbert` is `|hilbert(x)|`, smoothed by a sliding median of `smooth_s` when given (its
     ends padded with the nearest sample). `rms` is the square root of the mean square over a window of `smooth_s`.
     `dbfs` is `20 log10` of the envelope for full-scale (`FS`) samples; an envelope at or under float32 spacing at
     full scale has no decibel value and reads `FLOOR_DBFS`. Channels are not combined: take their mean with
-    `signal.channels` first.
+    `signal.channels` first. The result is a `RegularRecording`, not a sound: tasks for sound refuse it.
     """
 
     inputs = {"series": RegularSeries}
-    outputs = {"envelope": RegularSeries}
+    outputs = {"envelope": RegularRecording}
     Params = EnvelopeParams
 
 
-@series.host_backend("signal.envelope", WORKER_MODULE, requirements=("numpy", "scipy"), version="3")
+@series.host_backend("signal.envelope", WORKER_MODULE, requirements=("numpy", "scipy"), version="4")
 class Numpy:
     """The envelope in numpy and scipy."""
 
@@ -122,7 +130,13 @@ def _work(inputs: Mapping[str, Any], params: EnvelopeParams) -> dict[str, Any]:
         channels = tuple(ChannelInfo.model_validate({**c.model_dump(), "units": DBFS_UNITS}) for c in channels)
     x = series.samples_of(source).astype(numpy.float64)
     out = envelope(x, source.sampling_rate, params.method, params.smooth_s, params.units)
-    return {"envelope": series.like_series(source, channels, source.sampling_rate, out)}
+    try:
+        held = RegularGroup(channels=channels, sampling_rate=source.sampling_rate, data=out.astype(numpy.float32))
+    except ValueError as exc:
+        raise ContentFault(f"the envelope is not a series: {exc}") from exc
+    clock = series.clock_of(source)
+    anchor = source.anchor if isinstance(source, Recording) else TimeAnchor(clock_id=clock, absolute_start_ns=None)
+    return {"envelope": series.recording_of(RegularRecording, held, anchor)}
 
 
 def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:

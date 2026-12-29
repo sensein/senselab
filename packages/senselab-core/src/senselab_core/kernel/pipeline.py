@@ -15,6 +15,7 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from senselab_core.kernel._base import FrozenMapping, closest
 from senselab_core.kernel.absent import AbsentMode
+from senselab_core.kernel.built import BuiltWith
 from senselab_core.kernel.declare import REGISTRY, Registry, TaskParams, TaskSpec
 from senselab_core.kernel.graph import (
     LOOP_OUTPUTS,
@@ -177,14 +178,28 @@ class Pipeline:
     `graph()` is its `Graph`. A pipeline added to another is inlined; its ports are its inputs and outputs.
     """
 
-    def __init__(self, name: str, *, registry: Registry = REGISTRY) -> None:
-        """Start an empty pipeline; `name` is a node id, which is its default id when added to another."""
+    def __init__(
+        self,
+        name: str,
+        *,
+        registry: Registry = REGISTRY,
+        settings: Mapping[str, Any] | None = None,
+        defaults: Mapping[str, Any] | None = None,
+    ) -> None:
+        """Start an empty pipeline; `name` is a node id, which is its default id when added to another.
+
+        `settings` and `defaults` are those of a pipeline that reads a run config (`BuiltWith`); its graph carries them.
+        """
         try:
             TypeAdapter[str](NodeId).validate_python(name)
         except ValidationError as error:
             raise PipelineError(f"pipeline name {name!r}: {_message(error)}") from None
         self.name = name
         self.registry = registry
+        try:
+            self._built: BuiltWith | None = BuiltWith(name=name, settings=settings, defaults=defaults or {})
+        except ValidationError as error:
+            raise PipelineError(f"pipeline {name!r}: {_message(error)}") from None
         self._inputs: dict[str, str] = {}
         self._input_absent: dict[str, AbsentMode] = {}
         self._nodes: list[Node] = []
@@ -203,6 +218,7 @@ class Pipeline:
         except ValueError as error:
             raise PipelineError(str(error)) from None
         built = cls(name, registry=registry)
+        built._built = graph.built
         built._inputs = dict(graph.inputs)
         built._input_absent = dict(graph.input_absent)
         built._nodes = list(graph.nodes)
@@ -416,6 +432,7 @@ class Pipeline:
                 nodes=tuple(self._nodes if nodes is None else nodes),
                 edges=tuple(self._edges if edges is None else edges),
                 outputs=self._outputs if outputs is None else outputs,
+                built=self._built,
             )
         except ValidationError as error:
             raise PipelineError(_message(error)) from None

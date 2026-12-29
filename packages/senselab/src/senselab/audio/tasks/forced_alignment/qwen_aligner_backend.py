@@ -20,7 +20,7 @@ _WORKER_SOURCES = {
 @backend(
     task="audio.align",
     name="qwen-aligner",
-    version="4",
+    version="5",
     audio_channels=1,
     audio_rate=EXPECTED_RATE,
     models=(MODEL_ID,),
