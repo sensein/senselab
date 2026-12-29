@@ -161,16 +161,9 @@ def _measured(times: numpy.ndarray, values: numpy.ndarray, params: TrackMovement
 
 def _on(spans: Intervals, columns: Mapping[str, str], rows: list[list[float]]) -> Intervals:
     """Return the rows of `spans` with the value `columns`, name to unit, of `rows`."""
-    return Intervals(
-        start_ns=spans.start_ns,
-        end_ns=spans.end_ns,
-        label=spans.label,
-        clock_id=spans.clock_id,
-        time_step_ns=spans.time_step_ns,
-        value_names=tuple(columns),
-        value_units=tuple(columns.values()),
-        values=numpy.array(rows, dtype=numpy.float64).reshape(-1, len(columns)),
-    )
+    held = numpy.array(rows, dtype=numpy.float64).reshape(-1, len(columns))
+    given = {"value_names": tuple(columns), "value_units": tuple(columns.values()), "values": held}
+    return Intervals.model_validate(dict(spans) | given)
 
 
 def _work(inputs: Mapping[str, Any], params: TrackMovementParams) -> dict[str, Any]:
