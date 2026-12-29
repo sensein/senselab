@@ -448,7 +448,7 @@ class _StandIn:
         """Return the task class `real` with its calls and `map` answered here."""
         stand_in = self
 
-        class Answered(real):  # type: ignore[misc, valid-type]
+        class Answered(real):  # type: ignore[misc, valid-type, unused-ignore]
             def _run(self, inputs: Mapping[str, Any]) -> Any:  # noqa: ANN401
                 return stand_in._call(self, inputs)
 
@@ -510,3 +510,27 @@ def test_each_python_snippet_on_a_page_plans(name: str, scratch: Path) -> None:
     contextvars.copy_context().run(exec, compile(code, name, "exec"), namespace)
     assert plans, "the snippet plans nothing"
     shutil.rmtree(scratch / "cache", ignore_errors=True)
+
+
+@pytest.mark.logic
+def test_the_reads_in_the_quick_start_table_work(tmp_path: Path) -> None:
+    """Each names an output of the step beside it, by a key a run gives: a file of a folder, a group or all records."""
+    with wave.open(str(tmp_path / "visit1.wav"), "wb") as out:
+        out.setparams((1, 2, 16000, 0, "NONE", ""))
+        out.writeframes(bytes(3200))
+    records = list(senselab.Dataset.files(tmp_path).records())
+    results = ResultSet(
+        [(record, Output({"turns": "record"})) for record in records],
+        shared={"mean": Output({"mean": "all"})},
+        groups={"family": (["groups"], [(Group("family", "f1", ("visit1.wav",)), Output({"groups": "group"}))])},
+    )
+    root = _specs.checkout_root()
+    assert root is not None
+    page = (root / _site.SOURCES / "quickstart.md").read_text("utf-8")
+    rows = re.findall(
+        r'^\| once for .*?`sl\.\w+\.(\w+)\(.*`results\.outputs\("(\w+)"\)\["(.+?)"\]`', page, re.MULTILINE
+    )
+    assert [results.outputs(name)[key] for _, name, key in rows] == ["record", "group", "all"]
+    for task, name, _ in rows:
+        specs = [PACKAGED_REGISTRY.spec(full) for full in ABOUT if full.split(".")[1].replace("_", "") == task.lower()]
+        assert [name in spec.outputs for spec in specs] == [True], task

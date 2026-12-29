@@ -662,6 +662,10 @@ class audio:
             - A vector describes the model's view of the recording, not a named acoustic property.
             - Vectors from different models, or different layers, cannot be compared.
             - Short recordings (under a few seconds) give unstable speaker vectors.
+            - The default model reads the recording in one pass, so a long one needs much GPU memory: a
+              minute fits, and an hour ran out of memory on an NVIDIA H100. Lengths between were not
+              measured. Cut a long recording first; one vector of an hour also mixes everyone who speaks in
+              it.
             - The default model's vectors are made to tell people apart, so they are identifying data.
               Whether another model's vectors identify a person is not known: treat them the same way.
 
