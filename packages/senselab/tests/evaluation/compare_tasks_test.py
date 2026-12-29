@@ -8,9 +8,9 @@ from typing import Any
 
 import pytest
 from senselab._api.call import ApiError, ConfiguredTask
-from senselab.evaluation import CompareSettings, Resampling, Tool, compare
+from senselab.evaluation import CompareSettings, Comparison, Resampling, Tool, compare
 from senselab_core.kernel.declare import REGISTRY, BackendSpec, Env, Registry, TaskParams, TaskSpec
-from senselab_core.kernel.results import Intervals, Transcript, TranscriptNode
+from senselab_core.kernel.results import Events, Intervals, Transcript, TranscriptNode
 from senselab_core.runtime.call import Packaged, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.envs import EnvHandle
@@ -65,10 +65,11 @@ def _backend(spec: TaskSpec, stack: str, device: str, worker: str, env: Env = En
     )
 
 
+METRICS = ("metrics.wer", "metrics.der", "metrics.event_detection", "metrics.box_detection")
 TOYS = Registry()
 for _spec in (
     *(TALK, GPU_TALK, FAR_TALK, LISTEN, READ),
-    *(REGISTRY.spec(name) for name in ("metrics.wer", "metrics.der")),
+    *(REGISTRY.spec(name) for name in METRICS),
 ):
     TOYS.add_task(_spec)
 for _backend_spec in (
@@ -78,7 +79,7 @@ for _backend_spec in (
     _backend(FAR_TALK, "one", "cpu", "talker_fixture", Env.isolated("far")),
     _backend(LISTEN, "one", "cpu", "listener_fixture"),
     _backend(READ, "one", "cpu", "reader_fixture"),
-    *(b for name in ("metrics.wer", "metrics.der") for b in REGISTRY.backends(name)),
+    *(b for name in METRICS for b in REGISTRY.backends(name)),
 ):
     TOYS.add_backend(_backend_spec)
 
@@ -296,3 +297,71 @@ def test_a_metric_that_cannot_run_here_is_refused_before_any_tool() -> None:
     use_packaged(Packaged(Catalogue(entries=()), _this_interpreter, Registry(), mit_lock_records))
     with pytest.raises(ApiError, match="metrics.wer"):
         compare({"a": never}, _recordings(), metric=sl.metrics.Wer(), references=TEXTS)
+
+
+def _table(result: Comparison) -> list[str]:
+    """Return the first line and the scores of a comparison's text, a line each, with single spaces."""
+    return [" ".join(line.split()) for line in str(result).split("Notes")[0].splitlines() if line.strip()]
+
+
+def test_the_table_of_a_metric_with_one_direction_is_as_it_was() -> None:
+    """The lines were printed before a metric could have a direction for each of its measures."""
+    told = {"a": TEXTS, "b": TEXTS | {"r0": "red green blue"}}
+    recordings = sl.Dataset.from_records({"id": i, "inputs": {"payload": t}} for i, t in TEXTS.items())
+    unnamed = ["No interval", "- name the person of each recording with `group`, or say `group=ONE_RECORDING_EACH`"]
+    assert _table(compare(told, recordings, sl.metrics.Wer(), TEXTS)) == [
+        "metrics.wer@1 (lower is better) on 3 recordings",
+        "tool value interval scored",
+        "a 0 - 3",
+        "b 0.125 - 3",
+        "Differences, first minus second, on the recordings both have",
+        "first second value interval recordings left out",
+        "a b -0.125 - 3 0",
+        *unnamed,
+    ]
+    beats = {i: Events(time_ns=[0, 10], label=["beat"] * 2, value=None, clock_id="c", time_step_ns=1) for i in TEXTS}
+    metric = sl.metrics.EventDetection(measure="f1")
+    assert _table(compare({"a": beats}, recordings, metric, beats)) == [
+        "metrics.event_detection@1 (higher is better) on 3 recordings",
+        "tool value interval scored",
+        "a 1 - 3",
+        *unnamed,
+    ]
+
+
+def test_two_finders_are_compared_on_labeled_boxes() -> None:
+    """Counts pool over the recordings, and each measure says which way it is better."""
+    a, b, far = (0, 0, 10, 10), (50, 0, 10, 10), (500, 0, 10, 10)
+    labeled = {"r0": _boxes((0, a), (1, a), (1, b)), "r1": _boxes((0, b)), "r2": _boxes((0, NOBODY))}
+    tools = {
+        "slow": {"r0": _boxes((0, a)), "r1": _boxes((0, b)), "r2": _boxes((0, NOBODY))},
+        "eager": {"r0": _boxes((0, a), (1, a), (1, far)), "r1": _boxes((0, b), (0, far)), "r2": _boxes((0, far))},
+    }
+    recordings = sl.Dataset.from_records({"id": i, "inputs": {"payload": i}} for i in labeled)
+    found = {}
+    for measure in ("recall", "precision", "false_per_frame", "frames"):
+        result = compare(tools, recordings, sl.metrics.BoxDetection(measure=measure), labeled)
+        found[measure] = (result.better, *(row.own.value for row in result.scores))
+    assert found == {
+        "recall": ("higher", 1.0, 3 / 4),
+        "precision": ("higher", 1.0, 3 / 6),
+        "false_per_frame": ("lower", 0.0, 3 / 4),
+        "frames": ("higher", 3 / 4, 1.0),
+    }
+
+
+NOBODY = (float("nan"),) * 4
+
+
+def _boxes(*rows: tuple[int, tuple[float, ...]]) -> Intervals:
+    """Return a row for each frame number and box."""
+    return Intervals(
+        start_ns=[frame * 1_000_000_000 for frame, _ in rows],
+        end_ns=[(frame + 1) * 1_000_000_000 for frame, _ in rows],
+        label=["camera"] * len(rows),
+        clock_id="c",
+        time_step_ns=1,
+        value_names=("x", "y", "width", "height"),
+        value_units=("px",) * 4,
+        values=[list(box) for _, box in rows],
+    )

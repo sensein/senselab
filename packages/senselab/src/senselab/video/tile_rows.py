@@ -33,6 +33,48 @@ class Placement(NamedTuple):
     """The name label to blank, in the pixels of `box`; None for none."""
 
 
+def box_columns(
+    names: Sequence[str], units: Sequence[str], start: str | None, param: str = "box"
+) -> tuple[str, list[int]]:
+    """Return what the names of the box's columns start with, and their positions in `BOX`'s order.
+
+    `param` is the param that `start` is of.
+
+    Raises:
+        UnsupportedInput: `names` has no such box, or several and `start` is None, or its `units` differ.
+    """
+    held = [n.removesuffix(BOX[0]) for n in names if n.endswith(BOX[0])]
+    held = [s for s in held if all(s + side in names for side in BOX)]
+    if start is None and len(held) != 1:
+        choice = (
+            f"name one with `{param}`: {held}" if held else f"a box is the columns {', '.join(BOX)}, as in `face_x`"
+        )
+        raise UnsupportedInput(f"the rows have the columns {list(names)}; {choice}")
+    start = held[0] if start is None else start
+    if start not in held:
+        raise UnsupportedInput(
+            f"the rows have no box whose columns start with {start!r}, only {held}: `{param}` names one"
+        )
+    columns = [names.index(start + side) for side in BOX]
+    if len({units[c] for c in columns}) != 1:
+        raise UnsupportedInput(f"the four columns of the box {start!r} are not of one unit")
+    return start, columns
+
+
+def with_box(boxes: numpy.ndarray) -> numpy.ndarray:
+    """Return which rows of `boxes`, `(n, 4)`, are a box: four numbers, and an area."""
+    held: numpy.ndarray = numpy.isfinite(boxes).all(axis=1) & (boxes[:, 2:] > 0).all(axis=1)
+    return held
+
+
+def shared_area(some: numpy.ndarray, others: numpy.ndarray) -> numpy.ndarray:
+    """Return the area that each box `x, y, width, height` of `some` has in common with each of `others`."""
+    low = numpy.maximum(some[:, None, :2], others[None, :, :2])
+    high = numpy.minimum((some[:, :2] + some[:, 2:])[:, None], (others[:, :2] + others[:, 2:])[None])
+    area: numpy.ndarray = (high - low).clip(0).prod(axis=2)
+    return area
+
+
 def rows_wire(  # noqa: PLR0913 - the columns of the rows, their clock and their time step
     labels: Sequence[Any],
     spans: numpy.ndarray | Sequence[tuple[int, int]],

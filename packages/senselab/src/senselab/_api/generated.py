@@ -39,6 +39,7 @@ import senselab.metrics.tasks.eer
 import senselab.metrics.tasks.span_f1
 import senselab.metrics.tasks.interval_detection
 import senselab.metrics.tasks.event_detection
+import senselab.metrics.tasks.box_detection
 import senselab.metrics.tasks.resample_error
 import senselab.metrics.tasks.asr_agreement
 import senselab.metrics.tasks.expected_words
@@ -3510,6 +3511,181 @@ class metrics:
             measure=measure,
             tolerance_frames=tolerance_frames,
             label=label,
+            backend_params=backend_params,
+        )(reference, hypothesis)
+
+    class BoxDetection(ConfiguredTask):
+        """Score the boxes of a tool, such as faces or people, against labeled ones, frame by frame.
+
+        The configured, immutable task metrics.box_detection v1 (transform): reference, hypothesis -> metric.
+        `help(senselab.metrics.box_detection)` says what it takes and gives and where it fails.
+        """
+
+        name = "metrics.box_detection"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            measure: Literal["recall", "precision", "f1", "false_per_frame", "frames"],
+            reference_box: str | None = None,
+            hypothesis_box: str | None = None,
+            overlap: Literal["union", "smaller"] = "union",
+            min_overlap: float | None = None,
+            min_score: float | None = None,
+            only: str | None = None,
+            min_height: float | None = None,
+            max_height: float | None = None,
+            tolerance_s: float | None = None,
+            skipped: Literal["left_out", "missed"] = "left_out",
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "measure": measure,
+                    "reference_box": reference_box,
+                    "hypothesis_box": hypothesis_box,
+                    "overlap": overlap,
+                    "min_overlap": min_overlap,
+                    "min_score": min_score,
+                    "only": only,
+                    "min_height": min_height,
+                    "max_height": max_height,
+                    "tolerance_s": tolerance_s,
+                    "skipped": skipped,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            measure: Literal["recall", "precision", "f1", "false_per_frame", "frames"] = UNSET,
+            reference_box: str | None = UNSET,
+            hypothesis_box: str | None = UNSET,
+            overlap: Literal["union", "smaller"] = UNSET,
+            min_overlap: float | None = UNSET,
+            min_score: float | None = UNSET,
+            only: str | None = UNSET,
+            min_height: float | None = UNSET,
+            max_height: float | None = UNSET,
+            tolerance_s: float | None = UNSET,
+            skipped: Literal["left_out", "missed"] = UNSET,
+        ) -> "metrics.BoxDetection":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "measure": measure,
+                    "reference_box": reference_box,
+                    "hypothesis_box": hypothesis_box,
+                    "overlap": overlap,
+                    "min_overlap": min_overlap,
+                    "min_score": min_score,
+                    "only": only,
+                    "min_height": min_height,
+                    "max_height": max_height,
+                    "tolerance_s": tolerance_s,
+                    "skipped": skipped,
+                },
+            )
+
+        def call(
+            self,
+            reference: Intervals | str | PathLike[str],
+            hypothesis: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def __call__(
+            self,
+            reference: Intervals | str | PathLike[str],
+            hypothesis: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("metrics.box_detection")
+    def box_detection(
+        reference: Intervals | str | PathLike[str],
+        hypothesis: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        measure: Literal["recall", "precision", "f1", "false_per_frame", "frames"],
+        reference_box: str | None = None,
+        hypothesis_box: str | None = None,
+        overlap: Literal["union", "smaller"] = "union",
+        min_overlap: float | None = None,
+        min_score: float | None = None,
+        only: str | None = None,
+        min_height: float | None = None,
+        max_height: float | None = None,
+        tolerance_s: float | None = None,
+        skipped: Literal["left_out", "missed"] = "left_out",
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Score the boxes of a tool, such as faces or people, against labeled ones, frame by frame.
+
+        Limits:
+            - Results depend on the overlap; report it. Tools box more or less of a head than labels do, and
+              one whose boxes are only wider counts as missing the face: compare them with
+              `overlap="smaller"` too.
+            - A frame in which a tool has no row counts as not looked at, not as missed, unless you set
+              `skipped="missed"`.
+            - A box on somebody the labels leave out is false. Mark such places with `ignore`.
+
+        Args:
+            reference: The labeled boxes, a row for each box and labeled frame, with the tile as its label.
+                A frame without anybody is a row with a missing (NaN) box.
+            hypothesis: The boxes to score, such as the faces of `video.face_boxes`.
+
+        Outputs:
+            metric: The boxes found, missed, and given falsely in the labeled frames, at one overlap.
+
+        `senselab.describe("metrics.box_detection")` has every setting, with its default and range.
+
+        Run `metrics.BoxDetection` on the inputs: exactly `metrics.BoxDetection(model, **params)(...)`.
+        """
+        return _metrics_BoxDetection(
+            model,
+            measure=measure,
+            reference_box=reference_box,
+            hypothesis_box=hypothesis_box,
+            overlap=overlap,
+            min_overlap=min_overlap,
+            min_score=min_score,
+            only=only,
+            min_height=min_height,
+            max_height=max_height,
+            tolerance_s=tolerance_s,
+            skipped=skipped,
             backend_params=backend_params,
         )(reference, hypothesis)
 
@@ -10096,6 +10272,7 @@ _labels_FloorTransfers = labels.FloorTransfers
 _labels_Membership = labels.Membership
 _labels_Overlaps = labels.Overlaps
 _metrics_AsrAgreement = metrics.AsrAgreement
+_metrics_BoxDetection = metrics.BoxDetection
 _metrics_Der = metrics.Der
 _metrics_Eer = metrics.Eer
 _metrics_EventDetection = metrics.EventDetection

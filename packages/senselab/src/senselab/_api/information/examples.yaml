@@ -48,6 +48,38 @@ metrics.expected_words: |
   expected_count = len(words.status) - words.status.count("added")
   share_said = words.status.count("as_expected") / expected_count
   error_rate = (len(words.status) - words.status.count("as_expected")) / expected_count
+metrics.box_detection: |
+  import numpy
+  from senselab_core.kernel.results import Intervals
+  from senselab_core.runtime.video_io import open_video
+
+  import senselab as sl
+
+  # Your labels: the second of the frame, and the left, top, width, and height of the face in pixels.
+  labeled = numpy.array([[0.0, 100, 80, 60, 70], [0.5, 104, 80, 60, 70], [0.5, 400, 90, 50, 60]])
+  start = (labeled[:, 0] * 1e9).round().astype("int64")
+  faces = Intervals(
+      start_ns=start,
+      end_ns=start + 1,
+      label=["camera"] * len(start),  # as the tile below
+      clock_id="labels",
+      time_step_ns=1,
+      value_names=("x", "y", "width", "height"),
+      value_units=("px",) * 4,
+      values=labeled[:, 1:],
+  )
+
+  # One camera: the whole frame, from the start to past the end (a day, in nanoseconds).
+  video = open_video("home.mp4")
+  day_ns = 24 * 3600 * 1_000_000_000
+  whole = Intervals(
+      start_ns=[0], end_ns=[day_ns], label=["camera"], clock_id=video.anchor.clock_id, time_step_ns=1
+  )
+  recordings = sl.Dataset.from_records([{"id": "home", "inputs": {"video": video, "tiles": whole}}])
+  tools = {"boxes": sl.video.FaceBoxes(fps=8), "landmarks": sl.video.FaceLandmarks(fps=8)}
+  for measure in ("recall", "false_per_frame", "frames"):
+      metric = sl.metrics.BoxDetection(measure=measure)
+      print(sl.evaluation.compare(tools, recordings, metric=metric, references={"home": faces}))
 evaluation.compare: |
   import senselab as sl
 

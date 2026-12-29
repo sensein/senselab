@@ -8,6 +8,7 @@
 
 #### 🚀 Enhancement
 
+- `metrics.box_detection` (2.x) scores the boxes of a tool, such as faces or people, against labeled ones: how many it found, how many were wrong, and how many false boxes it gives a frame, at an overlap you name. `sl.evaluation.compare` takes it, so face finders are compared in a few lines. Frames a tool did not look at are left out by default, and counted in the result ([#1239](https://github.com/sensein/senselab/issues/1239)).
 - `signal.activity` (2.x, version 4) also says how long each span takes to its highest value, in the column `rise_s` ([#1123](https://github.com/sensein/senselab/issues/1123)).
 - `signal.select_rows` (2.x) keeps the rows of a result by label or by the value of a column, with a rule you write in the pipeline, and `signal.select_embeddings` keeps the embeddings of the same rows with them. `signal.summarize` (version 4) also groups by the value of a column with `over_column`, such as the number of each person's track ([#885](https://github.com/sensein/senselab/issues/885)).
 - `signal.above_background` (2.x) says how far a track, such as a level, is above the background around it, where the noise changes on the way: the percentile you name in the window you name, read in the spans you give. Its example measures how far each sound stands out, and finds short knocks and clicks in quiet recordings without speech ([#1123](https://github.com/sensein/senselab/issues/1123)).

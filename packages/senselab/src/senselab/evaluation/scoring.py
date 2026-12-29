@@ -35,7 +35,10 @@ REFERENCE, OUTPUT = "reference", "hypothesis"
 
 def better(metric: AnyMetric) -> Better | None:
     """Return whether `metric` is better lower or higher, None when it is not said, as for a function."""
-    return DEFAULTS["better"].get(metric.spec.name) if isinstance(metric, ConfiguredTask) else None
+    if not isinstance(metric, ConfiguredTask):
+        return None
+    way: Better | Mapping[str, Better] | None = DEFAULTS["better"].get(metric.spec.name)
+    return way[metric.params.model_dump()["measure"]] if isinstance(way, Mapping) else way
 
 
 def refuse_class(given: object) -> None:

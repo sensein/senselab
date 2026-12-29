@@ -212,6 +212,8 @@ ports:
   metrics.expected_words.expected: other_transcript
   metrics.der.hypothesis: other_turns
   metrics.interval_detection.hypothesis: other_turns
+  metrics.box_detection.reference: faces
+  metrics.box_detection.hypothesis: faces
   metrics.span_f1.hypothesis: pii
   metrics.resample_error.hypothesis: filtered
   metrics.eer.trials: made

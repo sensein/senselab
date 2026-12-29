@@ -47,7 +47,7 @@ from senselab_core.runtime.downloads import Fetched
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.results import Group, NotRun, Output, ResultSet
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
-from senselab_core.runtime.planner import Plan
+from senselab_core.runtime.planner import Plan, one_node_graph
 from senselab_core.testing.contracts import _on_clock, contract_items
 from senselab_core.testing.synth_video import write_avi
 from senselab_core.testing.values import samples_of
@@ -414,8 +414,13 @@ class _StandIn:
 
         def answers(task: ConfiguredTask) -> dict[str, Any]:
             [port] = task.spec.outputs
-            ran = self._run(task, recordings)
-            return {r.id: _value(out.outputs[port]) for r, out in ran if isinstance(out, Output)}
+            each = one_node_graph(task._task_call(), task.registry, every_port=True)  # noqa: SLF001 - as `compare`
+            ran = self._run(each, recordings)
+            return {
+                r.id: SAMPLES.get((task.name, port)) or _value(out.outputs[port])
+                for r, out in ran
+                if isinstance(out, Output)
+            }
 
         held = {name: answers(tool) if isinstance(tool, ConfiguredTask) else tool for name, tool in tools.items()}
         return compare(held, recordings, **given)

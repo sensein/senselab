@@ -1,0 +1,5 @@
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+# The least overlap of a box with a labeled one for it to have found it, when a call gives none.
+min_overlap: 0.5
+# The most seconds between a labeled frame and the tool's frame for them to be one, when a call gives none.
+tolerance_s: 0.005

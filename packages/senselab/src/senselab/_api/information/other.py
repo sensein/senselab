@@ -344,6 +344,28 @@ ABOUT: dict[str, About] = {
         limits=("Results depend on the tolerance; report it.",),
         backends={"numpy-event-detection": _METRIC_ONLY},
     ),
+    "metrics.box_detection": About(
+        questions=("evaluating-models", "events-in-video"),
+        inputs={
+            "reference": "The labeled boxes, a row for each box and labeled frame, with the tile as its label. A frame "
+            "without anybody is a row with a missing (NaN) box.",
+            "hypothesis": "The boxes to score, such as the faces of `video.face_boxes`.",
+        },
+        outputs=_metric(
+            "The boxes found, missed, and given falsely in the labeled frames, at one overlap.",
+            "A fraction; for `false_per_frame`, boxes per frame.",
+        ),
+        use="Comparing tools that find faces or people, on videos you have labeled.",
+        limits=(
+            "Results depend on the overlap; report it. Tools box more or less of a head than labels do, and one whose "
+            'boxes are only wider counts as missing the face: compare them with `overlap="smaller"` too.',
+            "A frame in which a tool has no row counts as not looked at, not as missed, unless you set "
+            '`skipped="missed"`.',
+            "A box on somebody the labels leave out is false. Mark such places with `ignore`.",
+        ),
+        backends={"numpy-box-detection": _METRIC_ONLY},
+        example=CODE_EXAMPLES["metrics.box_detection"],
+    ),
     "metrics.resample_error": About(
         questions=("evaluating-models",),
         inputs={
