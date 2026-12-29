@@ -762,7 +762,9 @@ PIPELINES: dict[str, PipelineAbout] = {
             "silenced 19 % of the others, against 15 % without `expand_to_neighbors`. With segments of 30 s and not "
             "10 s it was 32 and 29 %.",
             "A word that the aligner gives no time silences its whole segment. That was 2 % of the words of read "
-            "English and 34 % in those meetings, most often short words and where people talk at once.",
+            "English and 34 % in those meetings, most often short words and where people talk at once. A long segment "
+            "with one such name is silent as a whole: of a public video of 182 s, 83 s were silenced for 8 names and "
+            "places, 55 of them for one segment of 57 s.",
             "Some of a masked word can stay audible. In those meetings 2.4 % of the masked words did so in part, and "
             "0.7 % were wholly outside the mask; with segments of 30 s 3.8 and 1.5 %. Of 9,467 words of read English "
             "none did. A word that the recognizer or the identifier misses is not masked at all and is not in these "
