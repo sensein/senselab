@@ -2804,31 +2804,32 @@ is between 6 and 4.
 
 ## packages/senselab/src/senselab/video/data/face_boxes_mediapipe.yaml
 
-The owner chose this model as the default on 2026-12-29: it needs no permission, and from 64 pixels on it finds about as
-many faces as YuNet does for the same number of wrong boxes. YuNet stays for small and distant faces.
+The owner chose this model as the default on 2026-12-29: it needs no permission, and from 64 pixels on it finds about
+as many faces as YuNet does for the same number of wrong boxes. YuNet stays for small and distant faces.
 
 Compared with YuNet on 2026-12-29 by `benchmarks/compare_face_detectors.py`, on the CPU, on pictures of Open Images V7
-(validation and test; the annotations are CC BY 4.0, the pictures listed as CC BY 2.0): 1,490 with faces of children, 1,486 with faces of adults alone, and 1,493
-that people checked to have no face, drawn at random (4,469 of 4,500 could be read). They have 4,812 labeled faces, 1,347
-of them of children; pictures with a box for a group, and faces that are drawings, are left out. A face is found when a box
-shares at least 0.3 of the area that both cover together. A wrong box touches no labeled face; some are faces that nobody
-labeled. Milliseconds are medians of 297 pictures on 8 cores.
+(validation and test; the annotations are CC BY 4.0, the pictures listed as CC BY 2.0): 1,490 with faces of children,
+1,486 with faces of adults alone, and 1,493 that people checked to have no face, drawn at random (4,469 of 4,500 could
+be read). They have 4,812 labeled faces, 1,347 of them of children; pictures with a box for a group, and faces that are
+drawings, are left out. A face is found when a box shares at least 0.3 of the area that both cover together. A wrong
+box touches no labeled face; some are faces that nobody labeled. Pictures wider than 960 pixels are scaled down to
+that. Milliseconds are medians on 8 shared cores.
 
 Found, in %, by the height of the face in pixels:
 
 | Detector | <32 | 32-64 | 64-128 | 128-256 | >256 | wrong boxes | ms |
 |---|---|---|---|---|---|---|---|
-| short-range, whole, 0.5 (inside the Face Landmarker) | 0 | 0 | 11 | 72 | 88 | 541 | 4 |
-| full-range, whole, 0.5 | 0 | 17 | 63 | 81 | 80 | 147 | 6 |
-| full-range, 2 x 2 parts, 0.5 | 6 | 49 | 76 | 84 | 81 | 434 | 24 |
-| full-range, 3 x 3 parts, 0.5 | 12 | 59 | 80 | 84 | 80 | 723 | 43 |
-| YuNet, 0.8 | 29 | 65 | 76 | 82 | 83 | 343 | 28 |
-| YuNet, 0.6 | 51 | 76 | 86 | 88 | 89 | 1,049 | 28 |
+| full-range, whole, 0.5 | 0 | 17 | 63 | 81 | 80 | 141 | 10 |
+| full-range, 2 x 2 parts, 0.5 | 6 | 48 | 76 | 84 | 81 | 447 | 38 |
+| full-range, 3 x 3 parts, 0.5 | 11 | 58 | 80 | 84 | 80 | 703 | 68 |
+| YuNet, 0.8 | 29 | 65 | 77 | 82 | 85 | 352 | 34 |
+| YuNet, 0.6 | 51 | 76 | 86 | 88 | 90 | 1,072 | 35 |
 
-Children's faces: full-range in 2 x 2 parts 14, 57, 79, 90, and 87; YuNet at 0.6 57, 79, 87, 91, and 91. Faces from 64
-pixels high that the border cuts (282): full-range in parts 35, YuNet 61 at 0.6 and 51 at 0.8. The pictures have no labels
-of pose. On the repository's own pictures with 1, 3, and 7 faces the short-range model found none, the full-range one in
-parts 1, 3, and 5, and YuNet 1, 3, and 5.
+Children's faces: full-range in 2 x 2 parts 14, 57, 79, 90, and 88; YuNet at 0.6 57, 79, 87, 91, and 92. Faces from 64
+pixels high that the border cuts (282): full-range in parts 36, YuNet 63 at 0.6 and 52 at 0.8. The pictures have no
+labels of pose. The short-range model, which is inside the Face Landmarker, was tried apart from the script on pictures
+of full size: 0, 0, 11, 72, and 88, with 541 wrong boxes. On the repository's own pictures with 1, 3, and 7 faces the
+short-range model found none, the full-range one in parts 1, 3, and 5, and YuNet 1, 3, and 5.
 
 Followed by `video.track` (`margin` 0.5) at every frame of the 25 validation videos of DanceTrack (20 a second, CC BY
 4.0 labels of bodies, no labels of faces), a face counts for the one body it lies in:
@@ -2851,7 +2852,7 @@ The faces are small and often turned away. No set with labeled faces of children
 
 ### score_threshold
 
-0.5, MediaPipe's own default. In 2 x 2 parts 0.4 finds 84 % of the faces from 64 pixels high with 1,050 wrong boxes, 0.5
+0.5, MediaPipe's own default. On pictures of full size, in 2 x 2 parts 0.4 finds 84 % of the faces from 64 pixels high with 1,050 wrong boxes, 0.5
 80 % with 434, and 0.6 75 % with 182.
 
 ### parts

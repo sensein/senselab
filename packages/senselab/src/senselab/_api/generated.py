@@ -9897,11 +9897,11 @@ class video:
               from 22 in an upright one, none at 10 or 20.
             - Found in 4,469 labeled pictures of Open Images V7 (4,812 faces, 1,347 of them of children), by
               the height of the face in pixels, below 32, to 64, to 128, to 256, and above: `mediapipe` 6,
-              49, 76, 84, and 81 %, with 434 boxes where no face is labeled; `yunet` at its
-              `score_threshold` of 0.6 51, 76, 86, 88, and 89 %, with 1,049; `yunet` at 0.8 29, 65, 76, 82,
-              and 83 %, with 343. Some of these boxes are faces that nobody labeled. Children's faces were
+              48, 76, 84, and 81 %, with 447 boxes where no face is labeled; `yunet` at its
+              `score_threshold` of 0.6 51, 76, 86, 88, and 90 %, with 1,072; `yunet` at 0.8 29, 65, 77, 82,
+              and 85 %, with 352. Some of these boxes are faces that nobody labeled. Children's faces were
               found as often as adults'. Of faces cut by the border of the picture, from 64 pixels high,
-              `mediapipe` found 35 %, `yunet` 61 % at 0.6 and 51 % at 0.8.
+              `mediapipe` found 36 %, `yunet` 63 % at 0.6 and 52 % at 0.8.
             - For small, distant, or turned-away faces take YuNet: give its line of the table of models as
               `model=`. In 25 videos of dancers, whose faces are small and often turned away, `mediapipe`
               gave the least usable tracks in `video.track`: 9,039 new tracks in 40,488 boxes, where `yunet`
