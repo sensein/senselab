@@ -312,7 +312,7 @@ def main(given: Sequence[str] | None = None) -> None:
         with out.open("w", encoding="utf-8") as lines, sl.use(execution=profile, config=config):
             for case, _, way, audio, segments in recordings(files):
                 placed = sl.audio.align(audio, transcript(segments, audio, apart=way == "stream"), model=args.model)
-                row = {"model": args.model, "case": case, "transcript": wire_form(placed.transcript)}
+                row = {"model": args.model, "case": case, "transcript": wire_form(placed.outputs["transcript"])}
                 print(json.dumps(row), file=lines, flush=True)
                 print(case, flush=True)
         print(f"The transcripts are saved in {out}.")

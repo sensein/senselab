@@ -151,7 +151,7 @@ def test_the_words_are_placed_in_the_segments_of_the_reference_and_saved_for_the
 
     def align(audio: Audio, found: Transcript, model: str) -> Any:  # noqa: ANN401 - a result
         given.append((model, [(s.text, s.children) for s in found.segments], found.segments[1].span))
-        return SimpleNamespace(transcript=from_wire_form(_placed("a", "b", "c")["transcript"]))
+        return SimpleNamespace(outputs={"transcript": from_wire_form(_placed("a", "b", "c")["transcript"])})
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(bench, "fetch", lambda manifest, **asked: {})
