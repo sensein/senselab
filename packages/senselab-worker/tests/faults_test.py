@@ -212,7 +212,7 @@ class _NotStr(Exception):
 
 
 def _check_record(record: dict[str, Any]) -> None:
-    assert set(record) == {"type", "message", "fault", "traceback", "gap"}
+    assert set(record) == {"type", "message", "fault", "traceback", "raised", "gap"}
     for key in ("type", "message", "traceback"):
         assert type(record[key]) is str
         record[key].encode("utf-8")

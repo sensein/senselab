@@ -52,6 +52,7 @@ from senselab_core.runtime.execution.executor import (
     NoProgress,
     Unplaced,
     Validation,
+    with_raised,
 )
 from senselab_core.runtime.execution.job import Job, cut_files_of, read_inputs, recording_span_ns
 from senselab_core.runtime.execution.nodes import NodeOutputs
@@ -140,6 +141,11 @@ class ItemFailed(RuntimeError):
         """Hold the failure; the message is its type and message."""
         super().__init__(f"{failure.type}: {failure.message}")
         self.failure = failure
+
+    @property
+    def carried_raised(self) -> dict[str, typing.Any]:
+        """The class and the place the record states, empty when it states none."""
+        return {} if self.failure.raised is None else self.failure.raised.model_dump(mode="json")
 
     def __reduce__(self) -> tuple[type["ItemFailed"], tuple[FaultRecord]]:
         """Pickle by the record."""
@@ -359,8 +365,14 @@ def classify(exc: BaseException, phase: str) -> PoolFault:
     memory, so the job moves up its ladder or fails `Unplaceable` and no unfit load is recorded. Every exception the
     table does not classify is an infrastructure fault (a gap), never the job's own. An item's own record keeps its
     type, message and gap; an `InputGap` is a `policy` gap, which the pool fails at once, uncharged
-    (`FaultRecord.from_pool` reads it back as the infrastructure gap it is).
+    (`FaultRecord.from_pool` reads it back as the infrastructure gap it is). The message ends with the class and the
+    place of the exception (`with_raised`).
     """
+    fault = _classified(exc, phase)
+    return attrs.evolve(fault, message=with_raised(fault.message, exc))
+
+
+def _classified(exc: BaseException, phase: str) -> PoolFault:
     name = type(exc).__name__
     message = str(exc)[:2000]
     if isinstance(exc, InputGap):

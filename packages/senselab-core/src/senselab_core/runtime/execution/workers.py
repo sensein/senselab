@@ -8,6 +8,7 @@ from typing import Any, ClassVar, Protocol, TypeVar
 
 from senselab_worker.faults import FaultClass, at_load, classification
 from senselab_worker.model_key import ModelKey
+from senselab_worker.raised import raised
 
 from senselab_core.kernel._base import value_digest
 from senselab_core.kernel.declare import BackendSpec
@@ -62,6 +63,11 @@ class WorkerLoadFailed(Exception):  # noqa: N818 - a fault named for what failed
         """The fault class of the cause and whether the table decided it."""
         cause = self.__cause__
         return at_load(*classification(cause)) if cause is not None else (FaultClass.INFRASTRUCTURE, False)
+
+    @property
+    def carried_raised(self) -> dict[str, Any] | None:
+        """The class and the place of the cause."""
+        return None if self.__cause__ is None else raised(self.__cause__)
 
     from_load: ClassVar[bool] = True
 
