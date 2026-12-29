@@ -9,6 +9,8 @@ import senselab._api.declarations
 import senselab.signal.tasks.resample
 import senselab.signal.tasks.pad
 import senselab.signal.tasks.concatenate
+import senselab.signal.tasks.stack
+import senselab.signal.tasks.mix
 import senselab.signal.tasks.channels
 import senselab.signal.tasks.mask_by_label
 import senselab.signal.tasks.filter
@@ -4876,6 +4878,234 @@ class signal:
         """
         return _signal_Concatenate(
             model,
+            backend_params=backend_params,
+        )(series)
+
+    class Stack(ConfiguredTask):
+        """Regularly sampled series as the channels of one series, for example one microphone for each speaker.
+
+        The configured, immutable task signal.stack v1 (transform): series -> stacked.
+        `help(senselab.signal.stack)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.stack"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {},
+                backend_params,
+            )
+
+        def with_params(
+            self,
+        ) -> "signal.Stack":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {},
+            )
+
+        def call(
+            self,
+            series: object,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                },
+            )
+
+        def __call__(
+            self,
+            series: object,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.stack")
+    def stack(
+        series: object,
+        *,
+        model: ModelRef | str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Regularly sampled series as the channels of one series, for example one microphone for each speaker.
+
+        Limits:
+            - The first samples are taken as one instant. Inputs whose absolute starts are known and more
+              than half a sample apart are refused: cut them to one start with `signal.crop`, or give them
+              without a start. A file has no known start, nor has a clip of one.
+            - Two devices rarely start or run exactly together, and without known starts nothing is refused;
+              `signal.synchronize` measures by how much.
+            - Inputs of other rates or lengths are refused: use `signal.resample`, and `signal.crop` or
+              `signal.pad`.
+            - The three axes of two accelerometers cannot be stacked: an accelerometer has one or three
+              channels.
+
+        Args:
+            series: The sounds or other evenly sampled series that were recorded together, in the order
+                wanted.
+
+        Outputs:
+            stacked: One series with every channel of every input. A channel is named by the position of its
+                input in the list and its own name: `1:ch0` is `ch0` of the second. In a pipeline over the
+                records of each person (`over="person"`), the inputs are in the order of the record ids
+                sorted as text, not in that of the dataset: `take1`, `take10`, `take2`. Name them `take01`,
+                `take02`, `take10` to have them in the order of the takes. For each `group, _` of
+                `results.groups["person"]`, `group.records[position]` is the record at a position of that
+                person's list.
+
+        `senselab.describe("signal.stack")` has every setting, with its default and range.
+
+        Run `signal.Stack` on the inputs: exactly `signal.Stack(model, **params)(...)`.
+        """
+        return _signal_Stack(
+            model,
+            backend_params=backend_params,
+        )(series)
+
+    class Mix(ConfiguredTask):
+        """Regularly sampled series, each times its gain, summed into one channel, for example a voice and a
+        noise.
+
+        The configured, immutable task signal.mix v1 (transform): series -> mixed.
+        `help(senselab.signal.mix)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.mix"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            gains: tuple[float, ...] | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "gains": gains,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            gains: tuple[float, ...] | None = UNSET,
+        ) -> "signal.Mix":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "gains": gains,
+                },
+            )
+
+        def call(
+            self,
+            series: object,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                },
+            )
+
+        def __call__(
+            self,
+            series: object,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.mix")
+    def mix(
+        series: object,
+        *,
+        model: ModelRef | str | None = None,
+        gains: tuple[float, ...] | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Regularly sampled series, each times its gain, summed into one channel, for example a voice and a
+        noise.
+
+        Limits:
+            - A sum of sound can be above full scale. It is kept as it is: `signal.qc` gives the share of
+              such samples, and `write_audio` refuses to write them until you say how.
+            - `gains` are factors, not a signal-to-noise ratio, which also depends on how loud each input
+              is.
+            - The first samples are taken as one instant. Inputs whose absolute starts are known and more
+              than half a sample apart are refused: cut them to one start with `signal.crop`, or give them
+              without a start. A file has no known start, nor has a clip of one.
+            - Inputs of other rates or lengths are refused: use `signal.resample`, and `signal.crop` or
+              `signal.pad`.
+            - An input of several channels is refused: use `signal.channels` first.
+
+        Args:
+            series: The sounds or other evenly sampled series to add up, of one channel each.
+
+        Outputs:
+            mixed: The sum in one channel, on the timeline of the first input. `gains` go by the position of
+                an input in the list. In a pipeline over the records of each person (`over="person"`), the
+                inputs are in the order of the record ids sorted as text, not in that of the dataset:
+                `take1`, `take10`, `take2`. Name them `take01`, `take02`, `take10` to have them in the order
+                of the takes. For each `group, _` of `results.groups["person"]`, `group.records[position]`
+                is the record at a position of that person's list.
+
+        `senselab.describe("signal.mix")` has every setting, with its default and range.
+
+        Run `signal.Mix` on the inputs: exactly `signal.Mix(model, **params)(...)`.
+        """
+        return _signal_Mix(
+            model,
+            gains=gains,
             backend_params=backend_params,
         )(series)
 
@@ -10981,6 +11211,7 @@ _signal_GroupEmbeddings = signal.GroupEmbeddings
 _signal_Impute = signal.Impute
 _signal_MaskByLabel = signal.MaskByLabel
 _signal_MergeWindows = signal.MergeWindows
+_signal_Mix = signal.Mix
 _signal_Pad = signal.Pad
 _signal_Place = signal.Place
 _signal_Qc = signal.Qc
@@ -10991,6 +11222,7 @@ _signal_SelectEmbeddings = signal.SelectEmbeddings
 _signal_SelectRows = signal.SelectRows
 _signal_Spans = signal.Spans
 _signal_Spectrum = signal.Spectrum
+_signal_Stack = signal.Stack
 _signal_Summarize = signal.Summarize
 _signal_Synchronize = signal.Synchronize
 _signal_TrackMovement = signal.TrackMovement

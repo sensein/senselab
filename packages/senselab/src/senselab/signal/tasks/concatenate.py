@@ -14,7 +14,7 @@ from senselab_core.kernel.signals import RegularRecording, RegularSeries
 from senselab_core.kernel.time import TimeAnchor
 from senselab_worker.faults import ContentFault
 
-from senselab.signal.tasks import series
+from senselab.signal.tasks import combine, series
 
 WORKER_MODULE = "senselab.signal.tasks.concatenate"
 
@@ -52,15 +52,9 @@ def concatenate(sources: Sequence[Any]) -> tuple[Any, Intervals]:
     Raises:
         ContentFault: there is no series, or one has another sampling rate or other channels than the first.
     """
-    if not sources:
-        raise ContentFault("no series to join; give at least one")
+    combine.require_one_rate(sources)
     first = sources[0]
     for i, source in enumerate(sources):
-        if source.sampling_rate != first.sampling_rate:
-            raise ContentFault(
-                f"series {i} is at {source.sampling_rate} Hz and series 0 at {first.sampling_rate} Hz; bring them to "
-                "one rate with signal.resample"
-            )
         if source.channels != first.channels:
             raise ContentFault(
                 f"series {i} has channels {[(c.name, c.type, c.units) for c in source.channels]} and series 0 "
