@@ -5,7 +5,8 @@
 - Every committed item has at least one execution or one `senselab:Reuse`.
 - A writer records at most one `senselab:Reuse` per item per attempt: its document holds no more Reuse of one key at one
   graph node than the run has jobs with that key and node.
-- What a job of the run read, and what made one absent, is of a job it reads by the plan (`RunLineage.misnamed`).
+- What a job of the run read, and what made one absent, is of a job it reads by the plan, and each job with a result has
+  a document of its own that is about it (`RunLineage.misnamed`).
 - Every entry an activity read, a dropped member's too, is one an execution of the run made or a Reuse of it served, by
   its address and lineage digest, or is listed in its `senselab:externalReads`.
 

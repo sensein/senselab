@@ -995,6 +995,11 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
 - An entry with an array is read as before. Sound FLAC cannot hold stays an array: more than 8 channels, a rate that is
   no whole number, or one no file can state.
 
+## Amendment 2026-12-29: the tag of a job in the name of a document (#960)
+
+- Identity tag `prov-job@1` (new): the first 32 hex digits of `identity_digest("prov-job@1", {"node", "element"})` start
+  the name of a provenance document about one job (ADR-010).
+
 ## Amendment 2026-12-29: which stream of a container was read (#1051)
 
 - `senselab-vocab@3.4` adds `senselab:decoded`: the index of the sound stream `multimodal.demux` read, whether the file

@@ -6675,6 +6675,9 @@ class signal:
               NaN.
             - With `over_column`, the rows without a value there are a group of their own, the last, labeled
               `missing`. It is not one person: leave it out with `signal.select_rows` on that column.
+            - It does not know what the rows are of. Boxes, places, and gaze of several tiles of a video
+              call are of several cameras, and a mean over them says nothing: use `over="label"`, one row
+              per tile.
 
         Args:
             measures: The rows to summarize, with their value columns.
@@ -6699,7 +6702,7 @@ class signal:
     class Changes(ConfiguredTask):
         """Find where a value column of intervals changes from one row to the next.
 
-        The configured, immutable task signal.changes v1 (transform): measures -> changes.
+        The configured, immutable task signal.changes v2 (transform): measures -> changes.
         `help(senselab.signal.changes)` says what it takes and gives and where it fails.
         """
 
@@ -6782,6 +6785,8 @@ class signal:
 
         Limits:
             - Rows must be in order of their starts, and the columns compared in one unit.
+            - One thing at a time: rows that start together with different values, such as those of several
+              tiles or faces, are refused. Keep those of one with `signal.select_rows`.
             - A missing reading is passed over.
             - Any difference counts, so use it on flags and counts rather than on continuous measures.
 
@@ -9332,7 +9337,7 @@ class video:
         """Estimate where each face looks, from head pose and iris offset, and score how near that is to the
         camera.
 
-        The configured, immutable task video.gaze v2 (transform): faces -> gaze.
+        The configured, immutable task video.gaze v3 (transform): faces -> gaze.
         `help(senselab.video.gaze)` says what it takes and gives and where it fails.
         """
 
@@ -9441,6 +9446,8 @@ class video:
               positions or sizes between tiles, and do not conclude that two people look at each other. The
               tiles share the recording's clock, but each picture came with a delay of its own, which is not
               known. A tile is not a person: several can be in it.
+            - Each tile is another camera. With a target, faces of more than one tile are refused; without
+              one, the result's record says how many tiles had a face (`tiles_with_a_face`).
             - The target applies to every row: run the task once per person, and keep the rows of that
               person's face, chosen by its tile and its box, as in the example. A tile can show several
               faces. It runs no model.

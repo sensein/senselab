@@ -63,6 +63,15 @@ def test_a_missing_reading_is_no_value(run: Run) -> None:
 
 
 @pytest.mark.logic
+def test_rows_that_start_together_are_not_compared(run: Run, refused: Refused) -> None:
+    """Two tiles with 1 and 2 faces all the time are no change of the number; with equal numbers nothing is refused."""
+    tiles = _measures([[1, 0], [2, 0], [1, 0], [2, 0]]).model_copy(update={"start_ns": numpy.array([0, 0, 10, 10])})
+    error = refused(ch, {"columns": ["a"]}, measures=tiles)
+    assert isinstance(error, ContentFault) and "start together" in str(error)
+    assert _rows(run(ch, {"columns": ["b"]}, measures=tiles)["changes"]) == []
+
+
+@pytest.mark.logic
 def test_nothing_changing_is_an_empty_result(run: Run) -> None:
     """Constant columns give no row and keep the columns."""
     assert _rows(run(ch, {}, measures=_measures([[1, 0], [1, 0]]))["changes"]) == []
