@@ -18,7 +18,7 @@ from senselab_core.kernel.formats import FORMAT_PATTERN, readable
 from senselab_core.kernel.identity import IdentityPolicy
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.signals import Recording
-from senselab_core.kernel.time import ClockFrame, TimeAnchor, clocks_in, relabelled
+from senselab_core.kernel.time import AmbiguousClock, ClockFrame, TimeAnchor, clocks_in, relabelled
 from senselab_core.kernel.wire import WIRE_FORMATS, WireFormatRetired, from_wire_form, wire_form
 from senselab_core.runtime.audio_io import READER
 from senselab_core.runtime.execution.absence import ABSENT_FORMAT, absences_in, check_cause, check_rows, check_same_rows
@@ -106,17 +106,67 @@ def _agreements(spec: TaskSpec) -> list[InputsAgree]:
     return [c for c in spec.constraints if isinstance(c, InputsAgree) and c.property == "clock_id"]
 
 
+_Member = tuple[str, tuple[str, ...], ClockFrame, str | None]
+"""One value of an agreeing group: its port, the clocks its worker sees, their anchors, and its recording if it is one.
+"""
+_CONTENT, _SHOWN = "content:", 8
+"""How a clock named by a content starts, and how many of its hexadecimal digits a message shows."""
+
+
+def _joined(spec: TaskSpec, agree: InputsAgree, members: Sequence[_Member]) -> ClockFrame:
+    """Return the anchors of `members`, which sit on one live clock at one start.
+
+    A value that names a clock no anchor binds has no start to compare, and agrees by the clock's name.
+
+    Raises:
+        AmbiguousClock: two of them bind one clock to two anchors.
+        InconsistentInputs: they are on two live clocks, or on one at two starts, of which one may be unknown.
+    """
+    group = ClockFrame()
+    try:
+        for _, _, own, _ in members:
+            group = group.joined(own)
+    except AmbiguousClock as exc:
+        bound = {own.anchors.get(n, n) for _, names, own, _ in members for n in names}
+        raise AmbiguousClock(_no_shared_time(spec, agree, members, bound)) from exc
+    live = {group.anchors.get(n, n) for _, names, _, _ in members for n in names}
+    anchors = {a for a in live if isinstance(a, TimeAnchor)}
+    if len(anchors) > 1 or len({group.live_clock(n) for _, names, _, _ in members for n in names}) > 1:
+        raise InconsistentInputs(_no_shared_time(spec, agree, members, live))
+    return group
+
+
+def _no_shared_time(
+    spec: TaskSpec, agree: InputsAgree, members: Sequence[_Member], live: Iterable[TimeAnchor | str]
+) -> str:
+    """Return what keeps `members` apart, the clocks `live` they are on, and what to do."""
+    named = {(c.clock_id, c.absolute_start_ns) if isinstance(c, TimeAnchor) else (c, None) for c in live}
+    timed = any(start is not None for _, start in named)
+    shown = sorted(
+        (f"{clock[: len(_CONTENT) + _SHOWN]}..." if clock.startswith(_CONTENT) else clock)
+        + (f" from {'an unknown start' if start is None else f'{start} ns'}" if timed else "")
+        for clock, start in named
+    )
+    ports = " and ".join(repr(p) for p in dict.fromkeys(agree.ports))
+    place = "; times found in clips of it are first moved to it with `signal.place`"
+    return (
+        f"input {ports} of {spec.name!r}: the values are of two recordings or clips, on different clocks "
+        f"({', '.join(shown)}). Give values of one recording at a time"
+        f"{place if any(recording is None for _, _, _, recording in members) else ''}"
+    )
+
+
 def job_clocks(spec: TaskSpec, inputs: Mapping[str, Sequence[InputClocks]]) -> JobClocks:
     """Return the clocks of a job of `spec` reading `inputs`, each port's values by reference.
 
-    The values of each `InputsAgree(..., "clock_id")` group are joined strictly and must sit on one live clock; their
+    The values of each `InputsAgree(..., "clock_id")` group must sit on one live clock at one start (`_joined`); their
     values that are not recordings are relabelled onto the group's canonical clock: the first recording's identity,
     else the first port's first clock. Every other value's anchors are merged: a clock two of them bind differently
     is left unbound.
 
     Raises:
         AmbiguousClock: an agreeing group binds one clock to two anchors, or one another value binds otherwise.
-        InconsistentInputs: an agreeing group's values sit on two live clocks.
+        InconsistentInputs: an agreeing group's values sit on two live clocks, or on one at two starts.
     """
     read = {port: [value.as_read() for value in values] for port, values in inputs.items()}
     agreeing = {p for c in _agreements(spec) for p in c.ports}
@@ -129,17 +179,7 @@ def job_clocks(spec: TaskSpec, inputs: Mapping[str, Sequence[InputClocks]]) -> J
             for (names, own), held in zip(read.get(port, ()), inputs.get(port, ()), strict=True)
             if names
         ]
-        group = ClockFrame()
-        for _, _, own, _ in members:
-            group = group.joined(own)
-        strict = strict.joined(group)
-        live = {group.live_clock(n) for _, names, _, _ in members for n in names}
-        if len(live) > 1:
-            ports = " and ".join(repr(p) for p in dict.fromkeys(c.ports))
-            raise InconsistentInputs(
-                f"input {ports} of {spec.name!r}: the values are on different clocks, {sorted(live)}; `signal.place` "
-                "moves the times found in clips to the recording they were cut from"
-            )
+        strict = strict.joined(_joined(spec, c, members))
         if not members:
             continue
         recordings = [r for _, _, _, r in members if r is not None]

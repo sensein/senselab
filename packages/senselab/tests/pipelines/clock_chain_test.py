@@ -300,7 +300,7 @@ def _union(pipeline: sl.Pipeline, windows: Any) -> None:  # noqa: ANN401 - a nod
 
 def _counted(pipeline: sl.Pipeline, windows: Any, measures: int) -> None:  # noqa: ANN401 - a node's output
     """Add a rule read from each of `measures` gathered values alone, by a task that compares no clock across them."""
-    names = [f"m{i}" for i in range(measures)]
+    names = tuple(f"m{i}" for i in range(measures))
     rule = {"measure": names[-1], "column": None, "statistic": "count", "op": ">", "value": 0.0}
     rules: Any = [{**rule, "if_missing": False, "reason": "some"}]
     read = pipeline.add(sl.labels.CheckRules(names=names, rules=rules), measures=pipeline.gather(windows))
@@ -311,6 +311,7 @@ def _refused_union(results: ResultSet) -> None:
     """Check that `signal.spans`, which reads times across its inputs, refused two starts under one clock."""
     [(_, failure)] = results.failures
     assert isinstance(failure, FaultRecord) and failure.type == "AmbiguousClock"
+    assert "`signal.place`" in failure.message
     assert _kinds(results, "spans") == []
 
 
@@ -405,12 +406,16 @@ def test_a_gather_of_twins_on_two_sessions_leaves_their_shared_clock_unbound_on_
 def test_a_gather_of_one_file_twice_under_one_anchor_is_served_live(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Two records of one file on one session's clock bind its clocks alike: the union is served on the session's."""
+    """Two records of one file on one session's clock bind its clocks alike: the union is on it, store or none."""
     monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
     a = _wav(tmp_path / "a.wav")
     rows = [{"id": "a", "inputs": {"audio": str(a)}}, {"id": "b", "inputs": {"audio": str(a)}}]
-    results = _ran(_gathered(union=True), tmp_path / "store", rows, _on(a, SESSION))
-    assert _clocks(_shared(results, "union")["union"]) == {"session"} and _unbound(results, "spans") == set()
+    served = []
+    for store in ("one", "one", "two"):
+        results = _ran(_gathered(union=True), tmp_path / store, rows, _on(a, SESSION))
+        served.append(_shared(results, "union")["union"])
+        assert _clocks(served[-1]) == {"session"} and _unbound(results, "spans") == set()
+    assert len({(*s["start_ns"], *s["end_ns"]) for s in served}) == 1
 
 
 @pytest.mark.logic

@@ -8,7 +8,11 @@ import numpy
 import pytest
 import soundfile
 from senselab._api.call import ApiError
+from senselab_core.kernel.time import TimeAnchor
+from senselab_core.runtime.audio_io import open_audio
 from senselab_core.runtime.execution.results import Output, ResultSet
+from senselab_core.testing.synth_video import synth_video
+from stubbed_fixture import stubbed
 
 import senselab as sl
 
@@ -32,7 +36,7 @@ def _envelope() -> Any:  # noqa: ANN401 - a task call
     return sl.signal.Envelope(method="rms", smooth_s=0.02, units="dbfs")
 
 
-def _run(pipeline: sl.Pipeline, store: Path, **inputs: str) -> ResultSet:
+def _run(pipeline: sl.Pipeline, store: Path, **inputs: object) -> ResultSet:
     with sl.use(store=store):
         results: ResultSet = sl.run(pipeline, sl.Dataset.from_records([{"id": "a", "inputs": inputs}]))
     return results
@@ -78,18 +82,74 @@ def test_spans_of_a_recording_and_of_its_envelope_combine(tmp_path: Path, order:
     assert _pairs(outputs["combined"]) == left
 
 
-def test_spans_of_two_recordings_are_refused(tmp_path: Path) -> None:
-    """Two recordings have two clocks, though both start at zero; the message names both."""
+def _two(**series: Any) -> sl.Pipeline:  # noqa: ANN401 - how each side's series is made from its input
+    """Return the union of the 1 s windows of two inputs, `left` and `right`, each through the step of `series`."""
     pipeline = sl.Pipeline("two")
-    windows = [
-        pipeline.add(
-            sl.signal.Windows(length_s=1.0), id=side, series=pipeline.map(pipeline.input(side, "list[Audio]"))
-        ).out.windows
-        for side in ("left", "right")
-    ]
+    windows = []
+    for side in ("left", "right"):
+        read: Any = pipeline.map(pipeline.input(side, "list[Audio]"))
+        if side in series:
+            read = pipeline.add(series[side], id=f"{side}_step", series=read).out.channels
+        windows.append(pipeline.add(sl.signal.Windows(length_s=1.0), id=side, series=read).out.windows)
     pipeline.output(union=pipeline.add(sl.signal.Spans(op="union"), spans=windows).out.spans)
+    return pipeline
+
+
+def test_spans_of_two_recordings_are_refused(tmp_path: Path) -> None:
+    """Two recordings have two clocks, though both start at zero; the message says that they are apart."""
     files = {"left": _recording(tmp_path / "l.wav"), "right": _recording(tmp_path / "r.wav", 660.0)}
-    assert "different clocks" in _refusal(_run(pipeline, tmp_path / "store", **files))
+    refusal = _refusal(_run(_two(), tmp_path / "store", **files))
+    assert "different clocks" in refusal and "one recording at a time" in refusal
+
+
+@pytest.mark.parametrize("start", [2 * 10**15, None])
+def test_spans_of_two_recordings_on_one_clock_name_at_two_starts_are_refused(tmp_path: Path, start: int | None) -> None:
+    """A clock's name says that times can be compared, and a start where each is: two starts are two places on it."""
+    held = {
+        side: open_audio(_recording(tmp_path / f"{side}.wav", hz)).model_copy(
+            update={"anchor": TimeAnchor(clock_id="session", absolute_start_ns=at)}
+        )
+        for side, hz, at in (("left", 440.0, 10**15), ("right", 660.0, start))
+    }
+    assert "different clocks" in _refusal(_run(_two(), tmp_path / "store", **held))
+
+
+def test_spans_of_one_channel_and_of_all_combine(tmp_path: Path) -> None:
+    """A selected channel is on its recording's clock."""
+    file = tmp_path / "stereo.wav"
+    noise = numpy.random.default_rng(0).normal(0, 0.1, (3 * RATE, 2))
+    soundfile.write(file, noise, RATE, subtype="FLOAT")
+    one = sl.signal.Channels(op="select", channels=(open_audio(str(file)).channels[1].name,))
+    results = _run(_two(right=one), tmp_path / "store", left=str(file), right=str(file))
+    assert not results.failures, results.failures
+    assert _pairs(_outputs(results)["union"]) == [(0, 3_000 * MS)]
+
+
+def test_spans_of_a_video_and_of_its_sound_combine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The sound taken from a video is on the video's clock."""
+    video = tmp_path / "a.avi"
+    synth_video(video, frames=12)
+    pipeline = sl.Pipeline("sound_and_picture")
+    picture = pipeline.map(pipeline.input("video", "list[Video]"))
+    sound = pipeline.add(sl.multimodal.Demux(), video=picture).out.audio
+    level = pipeline.add(_envelope(), series=sound).out.envelope
+    found = {
+        "picture": pipeline.add(sl.signal.Windows(length_s=60.0), series=picture).out.windows,
+        "sound": pipeline.add(sl.signal.Activity(on_level=-120.0), series=level).out.spans,
+    }
+    both = pipeline.add(sl.signal.Spans(op="intersect"), spans=list(found.values())).out.spans
+    pipeline.output(both=both, **found)
+    stubs = {
+        ("multimodal.demux", "pyav"): "stub_demux_fixture",
+        ("signal.windows", "pyav"): "stub_windows_fixture",
+    }
+    with stubbed(stubs, tmp_path, monkeypatch):
+        results: ResultSet = sl.run(pipeline, sl.Dataset.from_mapping({"a": {"video": str(video)}}))
+    assert not results.failures, results.failures
+    outputs = _outputs(results)
+    [(_, end)], heard = _pairs(outputs["picture"]), _pairs(outputs["sound"])
+    assert heard and _pairs(outputs["both"]) == [(a, min(b, end)) for a, b in heard if a < end]
+    assert len({outputs[name]["clock_id"] for name in outputs}) == 1
 
 
 def test_spans_of_clips_combine_once_placed_on_their_recording(tmp_path: Path) -> None:
@@ -111,8 +171,8 @@ def test_spans_of_clips_combine_once_placed_on_their_recording(tmp_path: Path) -
         batch.output(union=batch.add(cut, audio=batch.map(batch.input("audio", "list[Audio]"))).out.union)
         results[placed] = _run(batch, tmp_path / "store", audio=file)
     refusal = _refusal(results[False])
-    assert "input 'spans' of 'signal.spans': the values are on different clocks" in refusal
-    assert "`signal.place` moves the times" in refusal
+    assert "input 'spans' of 'signal.spans'" in refusal and "different clocks" in refusal
+    assert "`signal.place`" in refusal
     assert not results[True].failures, results[True].failures
     assert _pairs(_outputs(results[True])["union"]) == [(0, 3_000 * MS)]
 
