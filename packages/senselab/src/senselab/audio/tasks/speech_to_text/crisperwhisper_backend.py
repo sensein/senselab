@@ -4,6 +4,7 @@ from pathlib import Path
 
 from pydantic import Field
 from senselab_core.kernel.declare import BackendParams, Env, backend
+from senselab_core.kernel.variations import Variation
 
 from senselab.audio.tasks.speech_to_text.crisperwhisper import (
     DEFAULT_ENGINE,
@@ -63,6 +64,7 @@ class CrisperWhisperParams(BackendParams):
     load_stub={"stub": True, "device": "cpu"},
     batch_invariant=True,
     devices=("cuda", "mps", "cpu"),
+    varies=(Variation(on="mps"),),
     precision={"cuda": "float16", "mps": "float16", "cpu": "float32"},
     env=Env.isolated("crisperwhisper"),
     params=CrisperWhisperParams,

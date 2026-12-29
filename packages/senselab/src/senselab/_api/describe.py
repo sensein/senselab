@@ -3,15 +3,15 @@
 import importlib
 import inspect
 import pkgutil
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 from pydantic_core import to_jsonable_python
 from senselab_core.kernel._base import FrozenJsonSchema, closest
 from senselab_core.kernel.companions import Companion
-from senselab_core.kernel.declare import REGISTRY, Registry, TaskSpec, kernel_types, list_item
+from senselab_core.kernel.declare import REGISTRY, BackendSpec, Registry, TaskSpec, kernel_types, list_item
 from senselab_core.kernel.formats import Formatted
 from senselab_core.kernel.graph import Graph, GraphIssue, typed_outputs
 from senselab_core.kernel.graph import validate as validate_graph
@@ -24,6 +24,30 @@ from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry, UnknownMo
 
 from senselab._api.call import ApiError, callable_names, task_spec
 from senselab._api.facade import use
+
+if TYPE_CHECKING:
+    from senselab._api.information import About
+
+
+def limits_of(about: "About", backends: Sequence[BackendSpec]) -> list[str]:
+    """Return the limits of the task of `about`, and where the answers of its `backends` may vary between runs."""
+    unmeasured: dict[str, list[str]] = {}
+    lines = []
+    for backend in backends:
+        for v in backend.varies:
+            settings = " and ".join(" or ".join(f"`{n}={value!r}`" for value in values) for n, values in v.when.items())
+            said = f"`{backend.name}`" + (f" with {settings}" if settings else "")
+            if v.measured is None:
+                unmeasured.setdefault(v.on, []).append(said)
+            else:
+                lines.append(f"On {v.on}, {said} is not reproducible: {v.measured}.")
+    for kind, names in unmeasured.items():
+        listed = " and ".join([*filter(None, [", ".join(names[:-1])]), names[-1]])
+        lines.append(
+            f"On {kind}, {listed} may not be reproducible: another run may answer the same input differently, which "
+            "was not measured."
+        )
+    return [*about.limits, *lines]
 
 
 class _KernelSchema(FrozenJsonSchema):
@@ -295,7 +319,7 @@ def describe(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | No
         "version": spec.version,
         "kind": spec.kind,
         "description": task_text(name, registry),
-        "limits": [] if about is None else list(about.limits),
+        "limits": [] if about is None else limits_of(about, backends),
         "call": _envelope(spec, schema, backends, [f"{m['id']}@{m['revision']}" for m in model_list], default),
         **schema,
         "params": _with_defaults(schema["params"], spec.params),
