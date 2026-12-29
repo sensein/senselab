@@ -12,8 +12,9 @@ from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import wire_form
 from senselab_core.runtime import clips
 from senselab_core.runtime.call import packaged
-from senselab_core.testing.contracts import AUDIO_RATE, WIRE_INPUTS, probe_request, stub_worker
+from senselab_core.testing.contracts import probe_request, stub_worker
 from senselab_core.testing.synth_video import synth_video
+from senselab_core.testing.wire_inputs import AUDIO_RATE, WIRE_INPUTS
 from senselab_worker.faults import UnsupportedInput
 
 REGISTRY = packaged().registry

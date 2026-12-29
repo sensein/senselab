@@ -11,7 +11,7 @@ from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.call import packaged
 from senselab_core.runtime.execution.executor import ValueClocks
 from senselab_core.runtime.execution.outputs import InputClocks, job_clocks, value_clocks
-from senselab_core.testing.contracts import WIRE_INPUTS
+from senselab_core.testing.wire_inputs import WIRE_INPUTS
 
 CLOCK_AGNOSTIC = {
     "labels.check_rules": "reads each measure's rows alone; its evidence is untimed",
