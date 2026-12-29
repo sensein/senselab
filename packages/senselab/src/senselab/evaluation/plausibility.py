@@ -1,7 +1,6 @@
 """Hints that an output cannot be right, read from what its type declares and never from which tool gave it."""
 
 import functools
-import itertools
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -143,6 +142,10 @@ def _missing(column: Column) -> bool:
     return column.may_miss and bool(column.values.size) and bool(numpy.isnan(column.values).all())
 
 
+def _counts_none(column: Column) -> bool:
+    return column.unit == COUNT and bool(column.values.size) and not numpy.nan_to_num(column.values).any()
+
+
 def unmeasured(value: object) -> tuple[str, ...]:
     """Return the columns of `value` whose every value is given as missing.
 
@@ -152,9 +155,14 @@ def unmeasured(value: object) -> tuple[str, ...]:
 
 
 def never_measured(values: Sequence[object], fewest: int) -> bool:
-    """Whether at least `fewest` of `values` have numbers, and every one of them is missing in all of those."""
+    """Whether at least `fewest` of `values` have numbers, and every one is missing in all of those.
+
+    A count of 0 beside a missing column says the same and is no measurement.
+    """
     held = [found for value in values if (found := [c for c in columns(value) if c.values.size])]
-    return len(held) >= fewest and all(map(_missing, itertools.chain(*held)))
+    return len(held) >= fewest and all(
+        any(map(_missing, found)) and all(_missing(c) or _counts_none(c) for c in found) for found in held
+    )
 
 
 def same_answer(values: Sequence[object], fewest: int) -> bool:
@@ -178,6 +186,6 @@ def _may_hold_for_all(value: object) -> bool:
     if isinstance(value, str):
         return len(value.split()) <= 1
     if isinstance(value, Intervals) and value.values is not None and value.values.size:
-        return all(_missing(c) or c.unit == COUNT and not numpy.nan_to_num(c.values).any() for c in columns(value))
+        return all(_missing(c) or _counts_none(c) for c in columns(value))
     counted = isinstance(value, int | numpy.integer) and value == 0
     return counted or isinstance(value, bool | numpy.bool_ | Absent) or is_empty(value)

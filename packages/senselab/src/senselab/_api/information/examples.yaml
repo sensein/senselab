@@ -118,7 +118,7 @@ signal.background_level: |
   each = batch.add(one, audio=batch.map(batch.input("audio", "list[Audio]")))
   batch.output(by_pause=each.out.by_pause, lowest=each.out.lowest)
   results = sl.run(batch, sl.Dataset.from_records([{"id": "rec", "inputs": {"audio": "rec.wav"}}]))
-  print(results.outputs("lowest")["rec"])  # a count of 0: no pause was long enough, and its min is no level
+  print(results.outputs("lowest")["rec"])  # a count of 0: no pause was long enough, and min is NaN
 signal.group_embeddings: |
   import numpy
   import senselab as sl
