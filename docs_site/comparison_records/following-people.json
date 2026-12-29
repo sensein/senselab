@@ -1,0 +1,802 @@
+{
+    "format": "comparison-record@1.0",
+    "scored_by": "script",
+    "senselab": "2.0.0.dev21+28.g58c0c8039",
+    "tools": [
+        {
+            "tool": "video.track, margin 0.1",
+            "task": "video.track",
+            "task_version": "4",
+            "backend": "numpy",
+            "backend_version": "4",
+            "model": null,
+            "revision": null,
+            "settings": {
+                "margin": 0.1
+            }
+        },
+        {
+            "tool": "video.track, margin 0.5",
+            "task": "video.track",
+            "task_version": "4",
+            "backend": "numpy",
+            "backend_version": "4",
+            "model": null,
+            "revision": null,
+            "settings": {
+                "margin": 0.5
+            }
+        },
+        {
+            "tool": "SORT",
+            "task": null,
+            "task_version": null,
+            "backend": null,
+            "backend_version": null,
+            "model": null,
+            "revision": null,
+            "settings": {}
+        },
+        {
+            "tool": "OCSORT",
+            "task": null,
+            "task_version": null,
+            "backend": null,
+            "backend_version": null,
+            "model": null,
+            "revision": null,
+            "settings": {}
+        },
+        {
+            "tool": "ByteTrack",
+            "task": null,
+            "task_version": null,
+            "backend": null,
+            "backend_version": null,
+            "model": null,
+            "revision": null,
+            "settings": {}
+        },
+        {
+            "tool": "CBIoU",
+            "task": null,
+            "task_version": null,
+            "backend": null,
+            "backend_version": null,
+            "model": null,
+            "revision": null,
+            "settings": {}
+        }
+    ],
+    "tables": [
+        {
+            "data": "childplay",
+            "recordings": 401,
+            "people": 867,
+            "measures": [
+                {
+                    "name": "tracks that went over to another person",
+                    "better": "lower"
+                },
+                {
+                    "name": "times a person got a new track",
+                    "better": "lower"
+                },
+                {
+                    "name": "boxes without a track",
+                    "better": "lower"
+                },
+                {
+                    "name": "IDF1, in %",
+                    "better": "higher"
+                }
+            ],
+            "scores": [
+                {
+                    "tool": "video.track, margin 0.1",
+                    "values": [
+                        {
+                            "value": 0.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 35.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 0.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 99.21981889772003,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        }
+                    ],
+                    "ended": {
+                        "scored": 401
+                    },
+                    "faults": {},
+                    "compute_s": 12.954394027590752,
+                    "computed": 401,
+                    "gpu_bytes": null
+                },
+                {
+                    "tool": "video.track, margin 0.5",
+                    "values": [
+                        {
+                            "value": 0.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 45.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 0.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 98.89604896236958,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        }
+                    ],
+                    "ended": {
+                        "scored": 401
+                    },
+                    "faults": {},
+                    "compute_s": 13.000217252410948,
+                    "computed": 401,
+                    "gpu_bytes": null
+                },
+                {
+                    "tool": "SORT",
+                    "values": [
+                        {
+                            "value": 1.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 70.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 953.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 97.68186374586047,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        }
+                    ],
+                    "ended": {
+                        "scored": 401
+                    },
+                    "faults": {},
+                    "compute_s": 19.046169547364116,
+                    "computed": 401,
+                    "gpu_bytes": null
+                },
+                {
+                    "tool": "OCSORT",
+                    "values": [
+                        {
+                            "value": 1.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 37.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 916.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 98.43738521760119,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        }
+                    ],
+                    "ended": {
+                        "scored": 401
+                    },
+                    "faults": {},
+                    "compute_s": 13.204787563998252,
+                    "computed": 401,
+                    "gpu_bytes": null
+                },
+                {
+                    "tool": "ByteTrack",
+                    "values": [
+                        {
+                            "value": 0.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 37.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 904.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 98.45952043653917,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        }
+                    ],
+                    "ended": {
+                        "scored": 401
+                    },
+                    "faults": {},
+                    "compute_s": 9.154546216130257,
+                    "computed": 401,
+                    "gpu_bytes": null
+                },
+                {
+                    "tool": "CBIoU",
+                    "values": [
+                        {
+                            "value": 0.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 32.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 48.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 99.10993178233026,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        }
+                    ],
+                    "ended": {
+                        "scored": 401
+                    },
+                    "faults": {},
+                    "compute_s": 12.825367237441242,
+                    "computed": 401,
+                    "gpu_bytes": null
+                }
+            ],
+            "differences": [],
+            "notes": []
+        },
+        {
+            "data": "dancetrack",
+            "recordings": 25,
+            "people": 273,
+            "measures": [
+                {
+                    "name": "tracks that went over to another person",
+                    "better": "lower"
+                },
+                {
+                    "name": "times a person got a new track",
+                    "better": "lower"
+                },
+                {
+                    "name": "boxes without a track",
+                    "better": "lower"
+                },
+                {
+                    "name": "IDF1, in %",
+                    "better": "higher"
+                }
+            ],
+            "scores": [
+                {
+                    "tool": "video.track, margin 0.1",
+                    "values": [
+                        {
+                            "value": 223.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 2330.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 0.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 50.403891561773214,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        }
+                    ],
+                    "ended": {
+                        "scored": 25
+                    },
+                    "faults": {},
+                    "compute_s": 33.213310182560235,
+                    "computed": 25,
+                    "gpu_bytes": null
+                },
+                {
+                    "tool": "video.track, margin 0.5",
+                    "values": [
+                        {
+                            "value": 64.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 14178.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 0.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 31.705043762316475,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        }
+                    ],
+                    "ended": {
+                        "scored": 25
+                    },
+                    "faults": {},
+                    "compute_s": 31.466681345831603,
+                    "computed": 25,
+                    "gpu_bytes": null
+                },
+                {
+                    "tool": "SORT",
+                    "values": [
+                        {
+                            "value": 706.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 496.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 788.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 65.08996971316587,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        }
+                    ],
+                    "ended": {
+                        "scored": 25
+                    },
+                    "faults": {},
+                    "compute_s": 10.994824566412717,
+                    "computed": 25,
+                    "gpu_bytes": null
+                },
+                {
+                    "tool": "OCSORT",
+                    "values": [
+                        {
+                            "value": 1137.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 327.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 616.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 63.06677585316789,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        }
+                    ],
+                    "ended": {
+                        "scored": 25
+                    },
+                    "faults": {},
+                    "compute_s": 9.048892783001065,
+                    "computed": 25,
+                    "gpu_bytes": null
+                },
+                {
+                    "tool": "ByteTrack",
+                    "values": [
+                        {
+                            "value": 759.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 265.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 542.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 69.68313712928112,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        }
+                    ],
+                    "ended": {
+                        "scored": 25
+                    },
+                    "faults": {},
+                    "compute_s": 4.295531589537859,
+                    "computed": 25,
+                    "gpu_bytes": null
+                },
+                {
+                    "tool": "CBIoU",
+                    "values": [
+                        {
+                            "value": 872.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 205.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 257.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 66.1769998800272,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        }
+                    ],
+                    "ended": {
+                        "scored": 25
+                    },
+                    "faults": {},
+                    "compute_s": 7.256345635745674,
+                    "computed": 25,
+                    "gpu_bytes": null
+                }
+            ],
+            "differences": [],
+            "notes": []
+        },
+        {
+            "data": "personpath22",
+            "recordings": 98,
+            "people": 4750,
+            "measures": [
+                {
+                    "name": "tracks that went over to another person",
+                    "better": "lower"
+                },
+                {
+                    "name": "times a person got a new track",
+                    "better": "lower"
+                },
+                {
+                    "name": "boxes without a track",
+                    "better": "lower"
+                },
+                {
+                    "name": "IDF1, in %",
+                    "better": "higher"
+                }
+            ],
+            "scores": [
+                {
+                    "tool": "video.track, margin 0.1",
+                    "values": [
+                        {
+                            "value": 4395.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 16307.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 0.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 63.771583250167474,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        }
+                    ],
+                    "ended": {
+                        "scored": 98
+                    },
+                    "faults": {},
+                    "compute_s": 1170.9321934911422,
+                    "computed": 98,
+                    "gpu_bytes": null
+                },
+                {
+                    "tool": "video.track, margin 0.5",
+                    "values": [
+                        {
+                            "value": 1720.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 41900.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 0.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 51.351388300272056,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        }
+                    ],
+                    "ended": {
+                        "scored": 98
+                    },
+                    "faults": {},
+                    "compute_s": 1052.3640057747252,
+                    "computed": 98,
+                    "gpu_bytes": null
+                },
+                {
+                    "tool": "SORT",
+                    "values": [
+                        {
+                            "value": 3525.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 7492.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 16911.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 70.96689044723853,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        }
+                    ],
+                    "ended": {
+                        "scored": 98
+                    },
+                    "faults": {},
+                    "compute_s": 24.414212643634528,
+                    "computed": 98,
+                    "gpu_bytes": null
+                },
+                {
+                    "tool": "OCSORT",
+                    "values": [
+                        {
+                            "value": 4993.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 6158.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 15187.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 71.91366850939228,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        }
+                    ],
+                    "ended": {
+                        "scored": 98
+                    },
+                    "faults": {},
+                    "compute_s": 23.98058088030666,
+                    "computed": 98,
+                    "gpu_bytes": null
+                },
+                {
+                    "tool": "ByteTrack",
+                    "values": [
+                        {
+                            "value": 4394.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 4972.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 10980.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 75.97196776013766,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        }
+                    ],
+                    "ended": {
+                        "scored": 98
+                    },
+                    "faults": {},
+                    "compute_s": 11.903063979465514,
+                    "computed": 98,
+                    "gpu_bytes": null
+                },
+                {
+                    "tool": "CBIoU",
+                    "values": [
+                        {
+                            "value": 5582.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 4643.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 8304.0,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        },
+                        {
+                            "value": 75.78908319349873,
+                            "low": null,
+                            "high": null,
+                            "reason": "none was computed"
+                        }
+                    ],
+                    "ended": {
+                        "scored": 98
+                    },
+                    "faults": {},
+                    "compute_s": 24.129927722737193,
+                    "computed": 98,
+                    "gpu_bytes": null
+                }
+            ],
+            "differences": [],
+            "notes": []
+        }
+    ]
+}

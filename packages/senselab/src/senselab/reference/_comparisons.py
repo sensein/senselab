@@ -126,7 +126,7 @@ class Table(Frozen):
 class Ran(Frozen):
     """How a tool was run: `task` and the rest for one of senselab's, the name alone for another.
 
-    `settings` are the params that differ from their defaults.
+    `settings` are the params that differ from their defaults, or that a script set.
     """
 
     tool: Public
@@ -216,7 +216,6 @@ class Facts(Frozen):
     tools: Mapping[Public, ToolFacts]
     limits: Annotated[tuple[Public, ...], Field(min_length=1)]
     again: Annotated[Public, Field(pattern=r"^[\w-]+(/[\w.-]+)+$")]
-    settings: Public | None = None
     discussion: Link | None = None
 
 
@@ -584,7 +583,6 @@ def _again(record: Record, facts: Facts, root: Path, made: str) -> str:
         [
             made,
             table(["Data", "Tool", "Computing time", "GPU memory, at most"], rows) if rows else "Time: not measured.",
-            *([f"Settings of all tools: {facts.settings}"] if facts.settings else []),
             *(["\n".join(f"- {note}" for note in notes)] if notes else []),
             f"Made with [`{facts.again}`]({source})."
             + (f" [Discussion]({facts.discussion})." if facts.discussion else ""),

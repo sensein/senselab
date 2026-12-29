@@ -36,7 +36,6 @@ from typing import Any, NamedTuple
 import compare_trackers
 import numpy
 from scipy.optimize import linear_sum_assignment
-from senselab.video.tasks.track import TrackParams
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
 
@@ -234,9 +233,8 @@ def ran(name: str) -> dict[str, Any]:
         return {"tool": name}
     [backend] = REGISTRY.backends(ours)
     spec = next(s for s in REGISTRY.tasks() if s.name == ours)
-    own = {} if float(margin) == TrackParams().margin else {"margin": float(margin)}
     versions = {"task_version": spec.version, "backend": backend.name, "backend_version": backend.version}
-    return {"tool": name, "task": ours, **versions, "settings": own}
+    return {"tool": name, "task": ours, **versions, "settings": {"margin": float(margin)}}
 
 
 def saved(clips: list[Clip], totals: dict[str, numpy.ndarray]) -> dict[str, Any]:

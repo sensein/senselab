@@ -1,0 +1,65 @@
+format: comparison-facts@1.0
+task: video.track
+title: Following people through a video from their boxes
+date: 2026-12-29
+question: Which tracker keeps one number for one person, and which exchanges people or starts again?
+computer: a CPU, 32 videos at a time
+data:
+  childplay:
+    name: ChildPlay Gaze
+    version: Zenodo record 8252535
+    link: https://zenodo.org/records/8252535
+    license: CC-BY-NC-4.0
+    part: every clip, 10 frames a second
+    language: no sound used
+    age: children and adults
+    conditions: short clips of children at play, such as in kindergartens and therapy centers; labeled heads
+  dancetrack:
+    name: DanceTrack
+    version: a0ba42ac690c
+    link: https://huggingface.co/datasets/noahcao/dancetrack
+    license: CC-BY-4.0
+    part: validation videos, 10 frames a second
+    language: no sound used
+    conditions: groups who dance, look alike, and overlap; labeled bodies
+  personpath22:
+    name: PersonPath22
+    version: 4a499f9d7153
+    link: https://huggingface.co/datasets/trackbench/personpath22
+    license: CC-BY-NC-4.0
+    part: test videos, 5 frames a second
+    language: no sound used
+    conditions: long videos with many people who walk; labeled bodies
+tools:
+  video.track, margin 0.1:
+    trained_on_data: no
+    trained_source: it has no learned weights, but this margin was chosen on ChildPlay Gaze, DanceTrack, and MOT17
+  video.track, margin 0.5:
+    trained_on_data: no
+    trained_source: it has no learned weights
+  SORT:
+    trained_on_data: no
+    trained_source: it has no learned weights
+    note: starts a track at the first box it can, waits 1 s for a person, all else by default
+    outside: {version: trackers 2.7.1, link: https://pypi.org/project/trackers/2.7.1/, license: Apache-2.0, weights: none}
+  OCSORT:
+    trained_on_data: no
+    trained_source: it has no learned weights
+    note: starts a track at the first box it can, waits 1 s for a person, all else by default
+    outside: {version: trackers 2.7.1, link: https://pypi.org/project/trackers/2.7.1/, license: Apache-2.0, weights: none}
+  ByteTrack:
+    trained_on_data: no
+    trained_source: it has no learned weights
+    note: starts a track at the first box it can, waits 1 s for a person, all else by default
+    outside: {version: trackers 2.7.1, link: https://pypi.org/project/trackers/2.7.1/, license: Apache-2.0, weights: none}
+  CBIoU:
+    trained_on_data: no
+    trained_source: it has no learned weights
+    note: starts a track at the first box it can, waits 1 s for a person, all else by default
+    outside: {version: trackers 2.7.1, link: https://pypi.org/project/trackers/2.7.1/, license: Apache-2.0, weights: none}
+limits:
+- The boxes are the labels of people. A detector misses some and adds others.
+- The settings of the known trackers were not tuned to these videos.
+- People are counted in each video, so somebody in two videos counts twice.
+- Trackers that also see the pictures are not here, nor are cameras that turn fast.
+again: benchmarks/compare_trackers_recorded.py
