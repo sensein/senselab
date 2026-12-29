@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from elements_fixture import BOTH, COUNTED_BESIDE, FRAGILE, GATE, LISTED, TITLE, packaged_here
+from elements_fixture import BOTH, COUNTED_BESIDE, FRAGILE, GATE, JOIN, LISTED, TAG, TITLE, packaged_here
 from routes_fixture import branch, edge, task
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.graph import Graph
@@ -29,6 +29,13 @@ EDGES = [
     edge("frag.value", "listed.values", "gather"),
     edge("cut.value", "listed.label"),
 ]
+
+
+def _collected(node: str, *sources: str) -> list[dict[str, Any]]:
+    """Return the edges that give `node` one list of what `sources` gave."""
+    return [edge(s, f"{node}.values", "collect") | {"position": i} for i, s in enumerate(sources)]
+
+
 PLACED = {
     "nodes": NODES,
     "edges": [*EDGES, edge("input.name", "title.title", "map"), edge("title.value", "cut.beside")],
@@ -64,6 +71,20 @@ ROUTED = {
     ],
 }
 """`PLACED`, whose list step reads a route's merged value."""
+LISTS = {
+    "nodes": [*NODES, task("first", JOIN), task("second", JOIN), task("tag", TAG), task("tagged", JOIN)],
+    "edges": [
+        *EDGES,
+        edge("input.name", "title.title", "map"),
+        *_collected("first", "title.value", "title.value"),
+        edge("first.value", "cut.beside"),
+        *_collected("second", "first.value", "listed.value", "title.value"),
+        edge("cut.segments", "tag.segment", "map"),
+        edge("second.value", "tag.label"),
+        edge("tag.value", "tagged.values", "gather"),
+    ],
+}
+"""`PLACED`, whose list step reads a joined list, and a step per item beside a list of all of them, joined again."""
 
 
 @pytest.fixture(autouse=True)
@@ -102,7 +123,7 @@ def _run(shape: dict[str, Any], rows: Sequence[tuple[str, str]], root: Path) -> 
 
 
 @pytest.mark.contract
-@pytest.mark.parametrize("shape", [PLACED, READ_AGAIN, ROUTED], ids=["placed", "read-again", "routed"])
+@pytest.mark.parametrize("shape", [PLACED, READ_AGAIN, ROUTED, LISTS], ids=["placed", "read-again", "routed", "lists"])
 @pytest.mark.parametrize(
     "letters",
     [
@@ -122,11 +143,10 @@ def test_a_failed_item_ends_only_its_own_record(
     bad = {i for i, s in enumerate(letters) if s == BAD}
     assert found["listed"] == {(i,): GOOD[s] for i, s in enumerate(letters) if i not in bad}
     assert {e for k, n, e in ended if (k, n) == ("failed", "frag")} == {(i, 1) for i in bad}
-    readers = {n["id"] for n in shape["nodes"]} & {"listed", "after", "last"}
-    assert {(n, e) for k, n, e in ended if k == "blocked"} == {(n, (i,)) for n in readers for i in bad}
+    readers = {n["id"] for n in shape["nodes"]} & {"listed", "after", "last", "second", "tagged"}
+    assert {(n, e) for k, n, e in ended if k == "blocked" and n != "tag"} == {(n, (i,)) for n in readers for i in bad}
     assert not [n for k, n, _ in ended if k == "failed" and n != "frag"]
-    if "last" in readers:
-        assert set(found["last"]) == set(found["listed"])
+    assert all(set(found[n]) == set(found["listed"]) for n in readers)
 
 
 @pytest.mark.contract
