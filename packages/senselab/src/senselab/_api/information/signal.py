@@ -226,7 +226,7 @@ ABOUT: dict[str, About] = {
     "signal.background_level": About(
         questions=("recording-quality", "speech-rate-and-pauses"),
         inputs={
-            "series": "The sound to measure.",
+            "series": "A level track, such as `signal.envelope` gives with `rms` and `dbfs`.",
         },
         outputs={
             "background": Output(
@@ -257,7 +257,7 @@ ABOUT: dict[str, About] = {
     "signal.above_background": About(
         questions=("recording-quality",),
         inputs={
-            "series": "The track to measure, such as a level in dBFS or a pitch.",
+            "series": "The evenly sampled track to measure, such as a level in dBFS.",
             "within": "The spans in which to read the background: the whole recording, or what is left of it without "
             "the events.",
         },
@@ -435,7 +435,7 @@ ABOUT: dict[str, About] = {
     "signal.changes": About(
         questions=("preparing-recordings", "events-in-video"),
         inputs={
-            "measures": "The rows to compare, in order of their starts, with the value column to follow.",
+            "measures": "The rows to compare, in order of their starts, with the value columns to follow, in one unit.",
         },
         outputs={
             "changes": Output(
@@ -571,8 +571,8 @@ ABOUT: dict[str, About] = {
     "signal.synchronize": About(
         questions=("preparing-recordings", "events-in-video"),
         inputs={
-            "reference": "The series whose clock the others are put on.",
-            "other": "The series of the other device, of the same events.",
+            "reference": "The series whose clock the other is put on, one channel.",
+            "other": "The series of the other device, of the same events: one channel, at the same rate.",
         },
         outputs={
             "timemap": Output(
@@ -621,7 +621,7 @@ ABOUT: dict[str, About] = {
     "signal.detect_peaks": About(
         questions=("preparing-recordings",),
         inputs={
-            "series": "The series to search, one channel.",
+            "series": "The series to search, one channel of the type that the `profile` is for, such as ECG.",
         },
         outputs={
             "peaks": Output(

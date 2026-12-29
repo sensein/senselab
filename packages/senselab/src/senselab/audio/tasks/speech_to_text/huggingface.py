@@ -72,7 +72,7 @@ class TransformersParams(BackendParams):
         description="The length of a window in seconds. Whisper hears 30 s at once and would lose the rest.",
     )
     batch_size: int | None = Field(
-        default=None, ge=1, description="The windows run at once. None: all windows of the recordings of a request."
+        default=None, ge=1, description="The windows run at once. None: as many as the request has recordings."
     )
     min_language_probability: LanguageProbability = SETTINGS["min_language_probability"]
 

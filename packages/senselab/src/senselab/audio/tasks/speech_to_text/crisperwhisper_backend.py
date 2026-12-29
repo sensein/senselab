@@ -45,7 +45,7 @@ class CrisperWhisperParams(BackendParams):
     )
     accept_cut_off: AcceptCutOff = False
     confidence: bool = Field(
-        default=True, description="Give each word a confidence. False saves a pass of the model and gives none."
+        default=True, description="Give each word a confidence. False saves the time that takes and gives none."
     )
     min_language_probability: LanguageProbability = SETTINGS["min_language_probability"]
 

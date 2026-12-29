@@ -402,8 +402,8 @@ ABOUT: dict[str, About] = {
         questions=("events-in-video",),
         inputs={
             "video": "The clip to search: a video, or a part of one, short enough for the model.",
-            "audio": "The sound of the whole video, one channel, as `multimodal.demux` gives it. An `Absent` one "
-            "sends the video alone.",
+            "audio": "The sound of the whole video, from `multimodal.demux`, made one channel at the model's rate. "
+            "An `Absent` one sends the video alone. `glimmer` does not use it.",
         },
         outputs={
             "segments": Output(
@@ -421,6 +421,9 @@ ABOUT: dict[str, About] = {
         },
         use="Trying a video-language model on a label set written for the study, checked against human annotation.",
         limits=(
+            "The default model is hardly better than a guess made without looking, such as one every four seconds. "
+            "Its share of starts found, less chance, was 6 points above the better of two such guesses in the 54 "
+            "landscape clips (95 % interval -4 to 17), and 10 points above it in all 70 videos (0.3 to 19).",
             "The answers come from a language model: they are not validated measurements, and can miss or invent "
             "events; check them against human annotation before use.",
             _GLIMMER,
@@ -431,9 +434,6 @@ ABOUT: dict[str, About] = {
             _missed(starts="49", chance="23 to 24", made_up="24 of 98", first="27", later="22"),
             "In 14 public upright clips, 24 of 42 starts were within a second (10 to 12 by chance) and no answer was "
             "made up. In made-up upright clips most times were wrong by more than a second at every size measured.",
-            "The default model is hardly better than a guess made without looking, such as one every four seconds. "
-            "Its share of starts found, less chance, was 6 points above the better of two such guesses in the 54 "
-            "landscape clips (95 % interval -4 to 17), and 10 points above it in all 70 videos (0.3 to 19).",
             _REDUCE,
             _DRIFT,
             _GLIMMER_COST,
@@ -551,7 +551,7 @@ ABOUT: dict[str, About] = {
     "video.describe_scene": About(
         questions=("events-in-video", "recording-quality"),
         inputs={
-            "video": "The recorded call to describe.",
+            "video": "A clip of the recorded call, usually of one frame: its first frame is described.",
         },
         outputs={
             "scene": Output(
@@ -590,7 +590,7 @@ ABOUT: dict[str, About] = {
     "video.embeddings": About(
         questions=("events-in-video",),
         inputs={
-            "video": "The clip to embed: a video, or a part of one.",
+            "video": "The clip to embed, a video or a part of one: `frames_per_clip` frames, or one more, at `fps`.",
         },
         outputs={
             "embedding": Output(

@@ -23,10 +23,13 @@ class SpeechToTextParams(TaskParams):
     """
 
     language: Annotated[str, AfterValidator(short_code)] | None = Field(
-        default=None, description="The language spoken, an ISO 639-1 code such as `en`. None: the model detects it."
+        default=None,
+        description="The language spoken, an ISO 639-1 code such as `en`. None: the model detects it; "
+        "`canary-qwen` assumes English.",
     )
     timestamps: Literal["word", "segment", "none"] = Field(
-        default="word", description="The finest level that has times: each word, each segment, or none."
+        default="word",
+        description="The finest level that has times: each word, each segment, or none. `canary-qwen` gives no times.",
     )
 
 
@@ -47,7 +50,9 @@ class AlignParams(TaskParams):
     """
 
     language: Annotated[str, AfterValidator(short_code)] | None = Field(
-        default=None, description="The language of the words, an ISO 639-1 code such as `en`. None: the transcript's."
+        default=None,
+        description="The language of the words, an ISO 639-1 code such as `en`. None: the transcript's, "
+        "or English when it names none.",
     )
 
 

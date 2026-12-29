@@ -133,10 +133,10 @@ def _said(spec: TaskSpec, registry: Registry) -> list[str]:
         return []
     lines = [*_wrapped(text.split("\n\n")[0], "", ""), ""]
     if about := ABOUT.get(spec.name):
+        lines += ["Limits:", *(w for t in about.limits for w in _wrapped(f"- {t}", "    ", " " * 6)), ""]
         measures = {port: output.measures for port, output in about.outputs.items()}
         for title, texts in (("Args", about.inputs), ("Outputs", measures)):
             lines += [f"{title}:", *(w for p, t in texts.items() for w in _wrapped(f"{p}: {t}", "    ", " " * 8)), ""]
-        lines += ["Limits:", *(w for t in about.limits for w in _wrapped(f"- {t}", "    ", " " * 6)), ""]
     return [*lines, f'`senselab.describe("{spec.name}")` has every setting, with its default and range.']
 
 

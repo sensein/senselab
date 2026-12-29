@@ -147,10 +147,12 @@ def test_every_task_and_pipeline_says_what_its_ports_hold_and_when_to_pick_each_
 def test_describe_and_help_say_what_a_task_does_takes_gives_and_where_it_fails(name: str) -> None:
     """`describe` gives the description, the limits and each port's meaning; `help` its short form, of the same text."""
     described, about = senselab.describe(name), ABOUT[name]
-    assert described["description"] and described["limits"] == list(about.limits) and all(about.limits)
+    assert described["description"] and about.limits and all(about.limits)
+    assert described["limits"] == list(about.limits)
     function = operator.attrgetter(described["callable"]["function"])(senselab)
     shown = " ".join(str(function.__doc__).split())
-    assert " ".join(described["description"].split("\n\n")[0].split()) in shown
+    limits = " ".join(["Limits:", *(f"- {limit}" for limit in about.limits)])
+    assert shown.startswith(" ".join([*described["description"].split("\n\n")[0].split(), limits]))
     for port, meaning in about.inputs.items():
         assert meaning and described["inputs"]["properties"][port]["description"].startswith(meaning)
         assert f"{port}: {meaning}" in shown
@@ -158,7 +160,6 @@ def test_describe_and_help_say_what_a_task_does_takes_gives_and_where_it_fails(n
         said = described["outputs"]["properties"][port]["description"]
         assert output.measures in said and output.units in said and output.resolution in said
         assert f"{port}: {output.measures}" in shown
-    assert all(limit in shown for limit in about.limits)
 
 
 @pytest.mark.contract
