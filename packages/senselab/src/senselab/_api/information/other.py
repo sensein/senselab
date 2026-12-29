@@ -674,8 +674,11 @@ ABOUT: dict[str, About] = {
             "A person normally has several tracks: one ends when the person is not found for `lost_s`, and when two "
             "people could be exchanged. Join them by other means, such as `video.face_embeddings`.",
             "A track can still go over to someone else, and nothing says so. In 100 made clips of a room, at 12 boxes "
-            "a second, that was 65 times in 49,091 boxes, and people got 1,864 new tracks. With `margin=0`, which "
-            "always takes the best match, it was 92 and 1,539. Real videos were not tried yet.",
+            "a second, that was 60 times in 49,091 boxes, and people got 1,943 new tracks. With `margin=0`, which "
+            "always takes the best match, it was 111 and 1,476. Real videos were not tried yet.",
+            "A camera that turns fast ends many tracks. With a turn of 40 degrees a second, in 40 made clips of people "
+            "in a row, at 10 boxes a second, people got 3,130 new tracks in 19,721 boxes, and a track went over to "
+            "someone else 75 times.",
             "Set the finder's `fps` to 10 or more: at its packaged 2 frames a second a track went over about four "
             "times as often as at 6. The result's record counts the tiles with fewer than 6 boxes a second.",
             "A cut, or another camera in the same tile, is not noticed, and can join two people in one track.",

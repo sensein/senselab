@@ -6,6 +6,7 @@ The backend `numpy` and its worker (`load`, `handle`) are this module. It runs n
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from importlib import resources
+from operator import itemgetter
 from typing import Any
 
 import numpy
@@ -71,7 +72,7 @@ class TrackParams(TaskParams):
 
 @task(
     name="video.track",
-    version="1",
+    version="2",
     kind="transform",
     data_sources=(_SETTINGS_FILE,),
     input_forms={"boxes": "senselab.video.tasks.forms:boxed"},
@@ -93,17 +94,22 @@ class Track:
     of their faces, by `video.face_embeddings` and `signal.group_embeddings`.
 
     `margin` says how cautious this is, and what it costs is breaks. In 100 made clips of a room with one to five
-    people, at 12 boxes a second, a track went over to someone else 65 times in 49,091 boxes, and a person got a new
-    track 1,864 times; with 0, which always takes the best match as known trackers do, it was 92 and 1,539. In clips
+    people, at 12 boxes a second, a track went over to someone else 60 times in 49,091 boxes, and a person got a new
+    track 1,943 times; with 0, which always takes the best match as known trackers do, it was 111 and 1,476. In clips
     where people meet, cross, hide each other, or leave, at 10 a second, it was 14 and 543 against 83 and 168. So swaps
     are rarer, not gone.
+
+    A camera that turns moves everyone at once, so that each stands where the neighbor was. Where three or more tracks
+    agree on one shift, it is followed; where a shift explains the boxes as well as none, the tracks end. In 40 made
+    clips of three to five people in a row, at 10 boxes a second and a turn of 40 degrees a second, a track still went
+    over 75 times in 19,721 boxes, and people got 3,130 new tracks. Up to 10 degrees a second there was no swap.
 
     Each tile is a camera of its own, and is followed alone. A cut, or another camera in the same tile, is not noticed
     and can join two people in one track. Two boxes on one face end its track each time. Someone who comes back after
     `lost_s` has a new track, and someone who sits down in another's place within it can get the other's.
 
     The finder's rate matters, and the packaged one of the face tools, 2 frames a second, is too low: in
-    1,000 boxes a track went over about 2 times at 6 boxes a second, 6 at 4, and 8 at 2. Set the finder's `fps` to 10 or
+    1,000 boxes a track went over about 2 times at 6 boxes a second, 5 at 4, and 8 at 2. Set the finder's `fps` to 10 or
     more. The result's record counts the tiles with fewer than 6 boxes a second (`tiles_with_few_boxes_a_second`, under
     `senselab:validation`); they are followed all the same. With frames further apart than `lost_s` each box is a track
     of its own.
@@ -115,7 +121,7 @@ class Track:
 
 
 @series.host_backend(
-    "video.track", WORKER_MODULE, requirements=("numpy", "pyyaml", "scipy"), data_sources=(_SETTINGS_FILE,)
+    "video.track", WORKER_MODULE, version="2", requirements=("numpy", "pyyaml", "scipy"), data_sources=(_SETTINGS_FILE,)
 )
 class Numpy:
     """The best assignment of boxes to tracks, and none where the next best is as good."""
@@ -173,19 +179,17 @@ def reaches(live: Sequence[_Followed], now: float, settings: Mapping[str, float]
     return numpy.minimum(settings["reach_at_once"] + settings["reach_per_s"] * gaps, settings["reach"])
 
 
-def costs(
-    live: Sequence[_Followed], now: float, middles: numpy.ndarray, sizes: numpy.ndarray, settings: Mapping[str, float]
-) -> numpy.ndarray:
-    """Return how badly each box fits each track, `(tracks, boxes)`, infinite out of `reach`.
+def fits(off: numpy.ndarray, had: numpy.ndarray, sizes: numpy.ndarray, reach: numpy.ndarray) -> numpy.ndarray:
+    """Return how badly each box fits each track, `(tracks, boxes)`, infinite out of a track's `reach`.
 
-    It is the distance from the expected place in sizes of a box, plus the logarithm of the change of size.
+    It is the distance from the expected place in sizes of a box, plus the logarithm of the change of size. `off` is
+    each box's place less the expected one, `(tracks, boxes, 2)`, `had` the size of each track's last box, and `sizes`
+    those of the boxes.
     """
-    found, reach = numpy.full((len(live), len(sizes)), numpy.inf), reaches(live, now, settings)
-    for i, one in enumerate(live):
-        away = numpy.linalg.norm(middles - one.expected(now, int(settings["motion_boxes"])), axis=1)
-        cost = away / numpy.sqrt(sizes * one.size) + numpy.abs(numpy.log(sizes / one.size))
-        found[i] = numpy.where(cost <= reach[i], cost, numpy.inf)
-    return found
+    cost = numpy.linalg.norm(off, axis=2) / numpy.sqrt(had[:, None] * sizes) + numpy.abs(
+        numpy.log(sizes / had[:, None])
+    )
+    return numpy.where(cost <= reach[:, None], cost, numpy.inf)
 
 
 def matched(cost: numpy.ndarray) -> dict[int, int]:
@@ -194,6 +198,47 @@ def matched(cost: numpy.ndarray) -> dict[int, int]:
 
     tracks, boxes = linear_sum_assignment(numpy.minimum(cost, FAR))
     return {int(i): int(j) for i, j in zip(tracks, boxes, strict=True) if numpy.isfinite(cost[i, j])}
+
+
+def turned(  # noqa: PLR0913 - the four of `fits`, which tracks count, and the settings
+    off: numpy.ndarray,
+    had: numpy.ndarray,
+    sizes: numpy.ndarray,
+    reach: numpy.ndarray,
+    seen: numpy.ndarray,
+    settings: Mapping[str, float],
+) -> tuple[numpy.ndarray, set[int]]:
+    """Return the `fits` once the turn of the camera is taken out, and the tracks for which it is not clear.
+
+    A turn moves all boxes by one shift, and each shift that brings a track `seen` to a box is tried. The best is the
+    one with the least cost over those tracks, one without a box having its `reach`, and `turn_cost` more for each size
+    of a box that it is long. Another within `margin` of it, that gives as many tracks a box, leaves unclear those it
+    gives another one. The best shift of fewer than `turn_tracks` is not taken out, and leaves them unclear too.
+    """
+    cost = fits(off, had, sizes, reach)
+    if seen.sum() < 2 or len(sizes) < 2:  # noqa: PLR2004 - one box alone tells no turn
+        return cost, set()
+    tried: list[tuple[float, numpy.ndarray, dict[int, int]]] = []
+    each, usual = numpy.flatnonzero(seen).tolist(), float(numpy.median(had[seen]))
+    for shift in [numpy.zeros(2), *off[seen].reshape(-1, 2)]:
+        cost = fits(off - shift, had, sizes, reach)
+        far = settings["turn_cost"] * float(numpy.linalg.norm(shift)) / usual
+        least = numpy.minimum(cost[seen].min(axis=1), reach[seen]).sum() + far
+        if tried and least >= min(tried, key=itemgetter(0))[0] + settings["margin"]:
+            continue
+        pairs = matched(cost)
+        if not tried or sum(i in pairs for i in each) > 1:
+            tried.append((far + sum(cost[i, pairs[i]] if i in pairs else reach[i] for i in each), cost, pairs))
+    best, cost, pairs = min(tried, key=itemgetter(0))
+    count = sum(i in pairs for i in each)
+    if count < settings["turn_tracks"]:
+        (_, cost, pairs), count = tried[0], 0
+    others = [
+        found
+        for total, _, found in tried
+        if total < best + settings["margin"] and sum(i in found for i in each) >= count
+    ]
+    return cost, {i for i in range(len(had)) if any(found.get(i) != pairs.get(i) for found in others)}
 
 
 def unclear(cost: numpy.ndarray, pairs: Mapping[int, int], reach: numpy.ndarray, margin: float) -> set[int]:
@@ -235,9 +280,12 @@ def follow(
         now = float(times[rows[0]])
         live = [one for one in live if one.since(now) <= max(settings["remembered_s"], settings["lost_s"])]
         lost = {i for i, one in enumerate(live) if one.since(now) > settings["lost_s"]}
-        cost = costs(live, now, middles[rows], sizes[rows], settings)
+        places = numpy.array([one.expected(now, int(settings["motion_boxes"])) for one in live]).reshape(-1, 1, 2)
+        had, reach = numpy.array([one.size for one in live]), reaches(live, now, settings)
+        seen = numpy.array([i not in lost for i in range(len(live))], dtype=bool)
+        cost, either = turned(middles[rows] - places, had, sizes[rows], reach, seen, settings)
         pairs = matched(cost)
-        doubtful = unclear(cost, pairs, reaches(live, now, settings), settings["margin"])
+        doubtful = either | unclear(cost, pairs, reach, settings["margin"])
         ended.update({live[i].number: True for i in doubtful - lost})
         of = {j: live[i] for i, j in pairs.items() if i not in doubtful | lost}
         live = [one for i, one in enumerate(live) if i not in doubtful | (lost & set(pairs))]

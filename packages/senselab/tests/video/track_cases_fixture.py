@@ -317,6 +317,51 @@ def home(fps: float, seed: int) -> tuple[Intervals, numpy.ndarray]:
     return rows_of(times, paths)
 
 
+def _pan(rng: numpy.random.Generator, times: numpy.ndarray, degrees: float) -> numpy.ndarray:
+    """Return where a camera points, in degrees: it rests, turns by up to 45 to a side at `degrees` a second, rests."""
+    knots, ways, clock, way = [0.0], [0.0], 0.0, 0.0
+    while clock < times[-1]:
+        rest, goal = rng.exponential(1.0) + 0.3, rng.uniform(-45, 45)
+        knots += [clock + rest, clock + rest + abs(goal - way) / degrees + 0.01]
+        ways += [way, goal]
+        clock, way = knots[-1], goal
+    held: numpy.ndarray = numpy.interp(times, knots, ways)
+    return held
+
+
+def turning(fps: float, seed: int, degrees: float) -> tuple[Intervals, numpy.ndarray]:
+    """Return `rows_of` 20 s of three to five people who stand or stroll in a loose row, seen by a phone that turns.
+
+    The camera turns back and forth at `degrees` a second, with rests, and its hand trembles. The lens is 60 degrees
+    wide in 1280 x 720 pixels. While it turns, faces are missed more often.
+    """
+    rng = numpy.random.default_rng([seed, round(10 * fps), round(degrees), 41])
+    times = numpy.arange(round(20 * fps)) / fps
+    count, focus, people = len(times), 640 / numpy.tan(numpy.pi / 6), int(rng.integers(3, 6))
+    pan = _pan(rng, times, degrees) + 0.3 * numpy.sin(9 * times + rng.uniform(0, 6))
+    moving = numpy.abs(numpy.gradient(pan, times)) > 0.5 * degrees
+    tremble = numpy.cumsum(rng.normal(0, 1.0, count))
+    paths = []
+    for i in range(people):
+        side = (i - (people - 1) / 2) * rng.uniform(0.6, 1.1) + 0.15 * numpy.sin(rng.uniform(0.2, 1.0) * times + i)
+        away = rng.uniform(1.6, 3.5) + 0.1 * numpy.sin(rng.uniform(0.2, 0.8) * times)
+        angle = numpy.degrees(numpy.arctan2(side, away)) - pan
+        far = numpy.hypot(side, away)
+        middle = numpy.stack(
+            [640 + focus * numpy.tan(numpy.radians(angle.clip(-80, 80))), 330 + rng.uniform(-60, 60) + tremble], axis=1
+        )
+        half = focus * numpy.array([0.08, 0.105]) / far[:, None]
+        middle = middle + 0.05 * half * rng.normal(size=(count, 2))
+        path = numpy.hstack([middle - half, middle + half * rng.uniform(0.94, 1.06, (count, 2))])
+        out = (numpy.abs(angle) > 30) | (middle[:, 1] < 0) | (middle[:, 1] > 720)
+        paths.append(without(path, out | (rng.random(count) < numpy.where(moving, 0.12, 0.03))))
+    for i in range(people):
+        for near in paths[:i]:
+            both = numpy.nan_to_num(shared(near, paths[i]))
+            paths[i] = without(paths[i], both > 0.3 * (area(near) + area(paths[i]) - both))
+    return rows_of(times, paths)
+
+
 def swaps_and_breaks(people: numpy.ndarray, tracks: numpy.ndarray) -> tuple[int, int]:
     """Return how often a track goes over to another person, and how often a person gets a track that is new."""
     on: dict[float, int] = {}

@@ -25,6 +25,7 @@ from track_cases_fixture import (
     meet_and_turn,
     rows_of,
     swaps_and_breaks,
+    turning,
 )
 
 logic = pytest.mark.logic
@@ -111,6 +112,41 @@ def test_fewer_are_swapped_than_by_the_best_match(
     record_property("best", best)
     print(clips.__name__, careful, best)
     assert careful[0] < best[0]
+
+
+def _row_that_moves(places: tuple[float, ...], shift: float) -> tuple[numpy.ndarray, numpy.ndarray]:
+    """Return each person's track before and after one turn moves a row of people by `shift`."""
+    steps = [0.0] * 5 + [shift]
+    paths = [numpy.array([[x + s, 0, x + s + 40, 50] for s in steps], dtype=float) for x in places]
+    rows, who = rows_of(numpy.arange(6) / 10, paths)
+    numbers = _column(_tracked(rows)[0], "track")
+    last = rows.start_ns == rows.start_ns.max()
+    order = [
+        numpy.flatnonzero((who == person) & (last == now)) for now in (False, True) for person in range(len(places))
+    ]
+    held = numpy.array([numbers[at[-1]] for at in order]).reshape(2, len(places))
+    return held[0], held[1]
+
+
+@logic
+def test_a_turn_of_the_camera_does_not_hand_the_tracks_on() -> None:
+    """Four people whom the camera moves by one place keep their tracks; with two, both end, as it could be either."""
+    before, after = _row_that_moves((0, 70, 150, 215), 70)
+    assert (before == after).all()
+    before, after = _row_that_moves((0, 70), 70)
+    assert not set(before) & set(after)
+
+
+@logic
+@pytest.mark.parametrize("degrees", [20, 40, 60])
+def test_a_turning_camera_seldom_swaps(degrees: int, record_property: Callable[[str, object], None]) -> None:
+    """Three to five people in a row, seen by a phone that turns: under one swap in 100 boxes."""
+    found = [turning(10, seed, degrees) for seed in range(DRAWS)]
+    swaps, _ = _count(found)
+    boxes = sum(int((who >= 0).sum()) for _, who in found)
+    record_property("swaps", swaps)
+    print(degrees, swaps, boxes)
+    assert swaps < boxes / 100
 
 
 @logic

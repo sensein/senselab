@@ -7568,7 +7568,7 @@ class video:
         )(faces)
 
     class Track(ConfiguredTask):
-        """The configured, immutable task video.track v1 (transform): boxes -> boxes, tracks."""
+        """The configured, immutable task video.track v2 (transform): boxes -> boxes, tracks."""
 
         name = "video.track"
 

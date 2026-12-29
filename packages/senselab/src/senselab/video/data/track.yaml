@@ -9,6 +9,10 @@ remembered_s: 5.0
 reach_at_once: 0.5
 reach_per_s: 3.0
 reach: 1.5
+# How much worse a turn of the camera makes a match, for each size of a box that it moves the picture.
+turn_cost: 0.35
+# The fewest tracks that must agree on a turn for it to be followed; of fewer it only leaves them unclear.
+turn_tracks: 3
 # The last seconds of a track that say how fast the person moves, and the fewest boxes they are read from.
 motion_s: 0.5
 motion_boxes: 3
