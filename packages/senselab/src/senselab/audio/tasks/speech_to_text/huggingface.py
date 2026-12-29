@@ -27,7 +27,7 @@ from senselab_worker.units import NS_PER_S
 
 from senselab._api.declarations import SpeechToTextParams
 from senselab.audio.tasks.item_audio import mono_item_samples
-from senselab.audio.tasks.speech_to_text.heard_language import Heard, Window, detections, heard
+from senselab.audio.tasks.speech_to_text.heard_language import Heard, Window, detections, heard, whisper_code
 from senselab.audio.tasks.speech_to_text.settings import SETTINGS, SETTINGS_FILE, AcceptCutOff, LanguageProbability
 from senselab.audio.tasks.speech_to_text.token_confidence import (
     Blocks,
@@ -53,8 +53,6 @@ from senselab.text.tasks.pii_spans.profile import SLICE_SOURCE
 WORKER_MODULE = "senselab.audio.tasks.speech_to_text.huggingface"
 EXPECTED_RATE = 16_000
 MOST_NEW_TOKENS = POSITIONS - 4  # invariant: the longest prompt of the pipeline: start, language, task, no timestamps
-LONGEST_CODE = 3
-"""The letters of the longest code of a language; anything longer is its name."""
 _INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 
 
@@ -244,7 +242,7 @@ def _transcribe(
         "chunk_length_s": tuning.chunk_length_s,
         "batch_size": len(prepared) if tuning.batch_size is None else tuning.batch_size,
         "generate_kwargs": {"max_new_tokens": tuning.max_new_tokens, "num_beams": 1}
-        | ({"language": task.language.lower()} if task.language else {}),
+        | ({"language": whisper_code(task.language)} if task.language else {}),
     }
     if task.timestamps != "none":
         kwargs["return_timestamps"] = "word" if task.timestamps == "word" else True
@@ -259,7 +257,7 @@ def _transcribe(
         outputs = state.pipe(inputs, **kwargs)
     counts = [len(spans) for spans in cut]
     lost = _cut_off(state, blocks, cut, len(prepared))
-    given = None if task.language is None else _code(task.language)
+    given = task.language
     detected = (
         [None] * len(prepared)
         if given
@@ -298,16 +296,6 @@ def _attention_without_cudnn(pipe: Any) -> contextlib.AbstractContextManager[Non
     kept = [SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION, SDPBackend.MATH]
     without: contextlib.AbstractContextManager[None] = sdpa_kernel(kept)
     return without
-
-
-def _code(language: str) -> str:
-    """Return the code of a `language` given as a code or, as the pipeline also takes it, by its English name."""
-    name = language.lower()
-    if len(name) <= LONGEST_CODE:
-        return name
-    from transformers.models.whisper.tokenization_whisper import TO_LANGUAGE_CODE  # noqa: PLC0415 - as in `load`
-
-    return str(TO_LANGUAGE_CODE[name])
 
 
 @contextlib.contextmanager

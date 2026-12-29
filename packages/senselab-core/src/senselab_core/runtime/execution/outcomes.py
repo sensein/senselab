@@ -133,7 +133,7 @@ def stored_ref(ref: JobRef, key: str, result: Result, fingerprint: str, served: 
         recorded = recorded_sections(result.context)
         absent = {p: check_cause(Absent.model_validate(form)) for p, form in recorded[ABSENT_PORTS].items()}
         notes = tuple(Unplaced.model_validate(n) for n in recorded_notes(result.context))
-        languages = [LanguageNote.model_validate(n) for n in recorded_languages(result.context)]
+        languages = tuple(LanguageNote.model_validate(n) for n in recorded_languages(result.context))
         cuts = tuple(CutFile.model_validate(c) for c in recorded_cuts(result.context))
     except ValueError as err:
         return ResultRef(job=ref, key_digest=key, failure=FaultRecord.gap_of("EntryUnrecorded", str(err)))
@@ -158,7 +158,7 @@ def stored_ref(ref: JobRef, key: str, result: Result, fingerprint: str, served: 
         },
         absent=absent,
         notes=notes,
-        language=languages[0] if languages else None,
+        language=languages,
         cut=cuts,
         lengths_ns=recorded[LENGTHS],
         element_lengths_ns=recorded[ELEMENT_LENGTHS],

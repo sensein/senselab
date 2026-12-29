@@ -5,6 +5,7 @@ from pathlib import Path
 from pydantic import Field
 from senselab_core.kernel.companions import Companion
 from senselab_core.kernel.declare import BackendParams, Env, TaskParams, backend, task
+from senselab_core.kernel.languages import LANGUAGE_FORMS, LanguageCode
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio
 
@@ -26,14 +27,21 @@ _WORKER_SOURCES = {
     WORKER_MODULE: str(_HERE / "maai.py"),
     "senselab.audio.tasks.classify.common": str(_HERE.parent / "classify" / "common.py"),
     "senselab.item_faults": str(_HERE.parents[2] / "item_faults.py"),
-    "senselab.languages": str(_HERE.parents[2] / "languages.py"),
     "senselab.stand_ins": str(_HERE.parents[2] / "stand_ins.py"),
 }
 
 
 class TurnTakingParams(TaskParams):
-    """Params of `audio.turn_taking`: whether to predict `backchannel`s."""
+    """Params of `audio.turn_taking`: the `language` spoken, and whether to predict `backchannel`s."""
 
+    language: LanguageCode | None = Field(
+        default=None,
+        description=(
+            f"The language the two speak: {LANGUAGE_FORMS}. One the model is not for is refused; with none given, "
+            "the result says which was assumed."
+        ),
+        examples=["en"],
+    )
     backchannel: bool = Field(
         default=True,
         description="Also predict each speaker's backchannels, as the columns `p_bc.<speaker>`; false saves two of "
@@ -104,6 +112,6 @@ class Maai:
     a CPU with 8 cores. The whole recording is read into memory, so memory grows with its length; the models' own state
     does not.
 
-    The models were trained on English conversations. Audio in another language is projected all the same. The
-    result records that English was assumed.
+    The models were trained on English conversations. Audio said to be in another language is refused; when
+    no language is given, the result records that English was assumed.
     """
