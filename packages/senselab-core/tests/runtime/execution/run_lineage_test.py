@@ -1,6 +1,7 @@
 """`ResultSet.lineage`: where an output of a run comes from, each value followed to the job of the run that gave it."""
 
 import random
+import re
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
@@ -27,7 +28,7 @@ from senselab_core.runtime.execution.provenance_check import check_provenance
 from senselab_core.runtime.execution.results import Output, ResultSet, read_results
 from senselab_core.runtime.execution.run import bind_sources, start
 from senselab_core.runtime.planner import Plan, plan
-from senselab_core.runtime.provenance import PROV_DIR
+from senselab_core.runtime.provenance import PROV_DIR, document_job
 from senselab_core.testing.pools import POOL_PROFILE, served
 from senselab_core.vendor.pydra.engine.portable.reuse import Miss
 from senselab_core.vendor.pydra.engine.portable.store import PortableStore
@@ -99,6 +100,46 @@ def test_a_records_lineage_reads_its_own_provenance_alone(tmp_path: Path) -> Non
         again.lineage("value", "r0")
     for document, text in others.items():
         document.write_text(text)
+
+
+def test_a_document_about_another_job_than_its_name_says_is_refused(tmp_path: Path) -> None:
+    """With the names of two records' documents swapped, neither lineage is given and the check names both."""
+    [results] = _results(tmp_path, lineage_plan(*CHAIN, ["x", "y"], outputs={"value": "u.value"}))
+    assert results.run is not None
+    folder, swapped = results.run.run_dir / PROV_DIR, tmp_path / "swapped"
+    [first], [second] = ([p for p in folder.iterdir() if p.name.startswith(document_job("t", [i]))] for i in (0, 1))
+
+    def swap() -> None:
+        first.rename(swapped)
+        second.rename(first)
+        swapped.rename(second)
+
+    swap()
+    again = results.run.results()
+    for index in (0, 1):
+        said = rf"named for t\[{index}\] is about t\[{1 - index}\]: {(first, second)[index].name}"
+        with pytest.raises(ValueError, match=said):
+            again.lineage("value", f"r{index}")
+        assert any(re.search(said, p) for p in check_provenance(results.run.run_dir).problems)
+    swap()
+    assert again.lineage("value", "r0").complete
+
+
+def test_a_job_without_a_document_of_its_own_is_a_problem(tmp_path: Path) -> None:
+    """Under the names of an earlier version no job has one: each is named, and a lineage says which it lacks."""
+    [results] = _results(tmp_path, lineage_plan(*CHAIN, ["x", "y"], outputs={"value": "u.value"}))
+    assert results.run is not None
+    own = {n: document_job(n, [0]) for n in "tu"}
+    for node, name in own.items():
+        [path] = [p for p in (results.run.run_dir / PROV_DIR).iterdir() if p.name.startswith(name)]
+        old = path.rename(path.with_name(path.name[len(name) :]))
+        assert check_provenance(results.run.run_dir).problems == (f"{node}[0] has no document of its own",)
+        if node == "t":
+            assert not results.run.results().lineage("value", "r0").complete
+        else:
+            with pytest.raises(LookupError, match=r"no document about u\[0\]"):
+                results.run.results().lineage("value", "r0")
+        old.rename(path)
 
 
 def test_records_of_equal_input_are_each_named(tmp_path: Path) -> None:

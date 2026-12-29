@@ -8,7 +8,6 @@ rebuilt through the record builders, and a file of another provenance format is 
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import os
@@ -20,10 +19,12 @@ from pathlib import Path
 from typing import Any, TypeVar, cast
 
 from senselab_worker.canonical import jcs_dumps, jcs_loads, require_depth, require_json_depth
+from senselab_worker.digest import identity_digest
 
 from senselab_core.kernel import prov as kprov
 from senselab_core.kernel.formats import (
     FORMAT_PATTERN,
+    PROV_JOB_TAG,
     PROVENANCE_FORMAT,
     RETIRED_PROVENANCE_FORMATS,
     FormatVerdict,
@@ -375,7 +376,7 @@ class ProvStore:
 
 def document_job(node: str, element: Sequence[int]) -> str:
     """Return what the name of a document about the job `element` of `node` starts with: 32 hex digits."""
-    return hashlib.sha256(f"{node}{list(element)}".encode()).hexdigest()[:32]
+    return identity_digest(PROV_JOB_TAG, {"node": node, "element": list(element)})[:32]
 
 
 _NAME = r"[A-Za-z0-9][A-Za-z0-9._-]*"

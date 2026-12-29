@@ -26,6 +26,8 @@ PROV_ACTIVITY_TAG = "prov-activity@1"
 """The identity tag of a PROV activity: its compact JSON-LD node without `@id`."""
 PROV_NODE_TAG = "prov-node@1"
 """The identity tag of a PROV agent or environment: its compact JSON-LD node without `@id`."""
+PROV_JOB_TAG = "prov-job@1"
+"""The identity tag of the job a provenance document is about, by its node and element: it starts the file's name."""
 PROVENANCE_FORMAT = "provenance@3.0"
 """The format of a PROV-O JSON-LD provenance document, carried as its top-level `format` (ADR-010)."""
 

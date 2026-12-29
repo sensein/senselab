@@ -958,3 +958,8 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
   moved. The stored entry holds it under `rounding`; a reuse of the entry repeats it, and a lineage shows it.
 - The tag is in the content identity of a sound, so `senselab-identity@9` → `@10`: the cache starts a new result
   store, and a store the user named before is refused.
+
+## Amendment 2026-12-29: the tag of a job in the name of a document (#960)
+
+- Identity tag `prov-job@1` (new): the first 32 hex digits of `identity_digest("prov-job@1", {"node", "element"})` start
+  the name of a provenance document about one job (ADR-010).

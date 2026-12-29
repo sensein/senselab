@@ -391,12 +391,15 @@ Adds no rule. It records what the Phase 3 head holds, so the amendments above ca
 
 ## Amendment 2026-12-29: a document names the job it is about (#960)
 
-- The document of an execution or a `senselab:Reuse` is `<job><writer>.jsonld`: `<job>` is the first 32 hex digits of the
-  sha256 of `<node>[<element>]`, and `<writer>` the uuid4 hex as before. A document about no job, or of an earlier version,
+- The document of an execution or a `senselab:Reuse` is `<job><writer>.jsonld`: `<job>` is the first 32 hex digits of
+  `identity_digest("prov-job@1", {"node": <node>, "element": <element>})`, and `<writer>` the uuid4 hex as before. A document about no job, or of an earlier version,
   has the writer alone. The content is `provenance@3.0` still.
 - `ResultSet.lineage` lists the names once and opens only the documents of the jobs it follows. Before, it read all of
   them the first time. A run of an earlier version has no such names, so its lineage is refused with that reason; run it
   again to read it. `check_provenance` and an export read every document, as before.
+- A name is not trusted: an opened document must state the job its name is of, or the lineage is refused. For
+  `check_provenance` such a document is a problem, and so is a job with a result and no document of its own; a run of an
+  earlier version therefore does not pass.
 - What a step read is stored twice on purpose, as the two answer other questions. The context of an entry says what it was
   first made from, in whichever run. The activity says what the job of this run read, which can be other entries of equal
   content. It is also all that is left of a run when its store is deleted, and what an export takes along.

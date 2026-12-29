@@ -22,10 +22,11 @@ from senselab_core.runtime.execution.ancestry import (
     UnrecordedNode,
     ancestry,
 )
-from senselab_core.runtime.execution.events import Event
+from senselab_core.runtime.execution.events import RESULTS, Event
 from senselab_core.runtime.execution.executor import EntryAddress, Stored
 from senselab_core.runtime.execution.lineage import READS_ATTRIBUTE, READS_FORM, InputRead, ReadRecord
 from senselab_core.runtime.execution.portable import EXTERNAL_ATTRIBUTE, LINEAGE_ATTRIBUTE, StoredContexts
+from senselab_core.runtime.execution.records import ELEMENT_ATTRIBUTE
 from senselab_core.runtime.execution.results import JobReader, LeftOut, Pattern
 from senselab_core.runtime.execution.run import latest_attempt
 from senselab_core.runtime.planner import Plan
@@ -71,6 +72,11 @@ Member = dict[Gave, Giver]
 """Who gave what one job a port reads may have given it."""
 
 
+def _named(job: Job) -> str:
+    """Return the name of `job` in the source of an `Absent`: `<node>[<element>]`."""
+    return f"{job[0]}{list(job[1])}"
+
+
 def _root(path: str) -> str:
     """Return the node of the graph that the node or output at `path` is, or is in."""
     return path.partition(".")[0].split(PATH_SEPARATOR, 1)[0]
@@ -95,6 +101,17 @@ def external_reads(node: Mapping[str, object]) -> frozenset[EntryAddress]:
     """Return the entries that the job of the activity `node` read and an earlier run stored."""
     listed = kprov.literal_value(node[EXTERNAL_ATTRIBUTE]) if EXTERNAL_ATTRIBUTE in node else []
     return frozenset(EntryAddress.model_validate(e) for e in cast("list[object]", listed))
+
+
+def stated_job(node: Mapping[str, object]) -> Job:
+    """Return the job the activity `node` says it is of, by its association's role and its element."""
+    associations = cast("list[dict[str, dict[str, str]]]", node["prov:qualifiedAssociation"])
+    [name] = {a["prov:hadRole"]["senselab:nodeId"] for a in associations}
+    return name, tuple(cast("list[int]", kprov.literal_value(node[ELEMENT_ATTRIBUTE])))
+
+
+class WrongDocument(ValueError):
+    """A document of a run's provenance is about another job than its name says."""
 
 
 class RunLineage:
@@ -123,6 +140,9 @@ class RunLineage:
         """Return what the latest activity of `job` records, None for none: only the documents about it are read.
 
         `replaced` then holds it when its activities differ and the latest may be of a later attempt than its event.
+
+        Raises:
+            WrongDocument: a document named for `job` is about another one.
         """
         if job not in self._recorded:
             self._recorded[job] = self._read_recorded(job)
@@ -133,6 +153,8 @@ class RunLineage:
         found: list[tuple[datetime, Recorded]] = []
         for activity in ProvStore.from_documents(ProvStore.read_documents(self.run_dir, names)).activities():
             node = activity.node()
+            if (stated := stated_job(node)) != job:
+                raise WrongDocument(f"a document named for {_named(job)} is about {_named(stated)}: {', '.join(names)}")
             reads = READS_FORM.validate_python(kprov.literal_value(node[READS_ATTRIBUTE]))
             held = Recorded(reads, str(kprov.literal_value(node[LINEAGE_ATTRIBUTE])), external_reads(node))
             found.append((cast(datetime, kprov.literal_value(node["prov:endedAtTime"])), held))
@@ -146,7 +168,7 @@ class RunLineage:
     @functools.cached_property
     def by_name(self) -> Mapping[str, Event]:
         """Each job's terminal event by the job's name in the source of an `Absent`: `<node>[<element>]`."""
-        return {f"{node}{list(element)}": event for (node, element), event in self.jobs.latest.items()}
+        return {_named(job): event for job, event in self.jobs.latest.items()}
 
     def of(self, event: Event, contexts: StoredContexts) -> Lineage:
         """Return the lineage of the result whose terminal event is `event`: its entry's, or what made it absent.
@@ -154,7 +176,8 @@ class RunLineage:
         Entries are read from `contexts`.
 
         Raises:
-            LookupError: the run's provenance does not record the job that gave it.
+            LookupError: the run's provenance has no document about a job that is followed.
+            WrongDocument: a document is about another job than its name says.
             As `ancestry`.
         """
         if event.absent is not None:
@@ -164,32 +187,31 @@ class RunLineage:
             event, _ = stored
         assert event.job is not None and event.entry is not None and event.output is not None
         job = event.job.node, event.job.element
-        recorded = self.recorded(job)
-        if recorded is None:
-            raise LookupError(
-                f"the run's provenance has no document about {job[0]}{list(job[1])}; one of an earlier version of "
-                "senselab does not name the job it is about"
-            )
+        recorded = self._required(job)
         if job in self.replaced:
             return Lineage((UnrecordedNode("replaced", event.entry),))
         result = Stored(event.entry, event.output, recorded.lineage)
         return ancestry(contexts, result, RunStep(self, job))
 
+    def _required(self, job: Job) -> Recorded:
+        """Return `recorded` of `job`.
+
+        Raises:
+            LookupError: there is none.
+        """
+        if (recorded := self.recorded(job)) is None:
+            raise LookupError(
+                f"the run's provenance has no document about {_named(job)}; one of an earlier version of senselab "
+                "does not name the job it is about"
+            )
+        return recorded
+
     def misnamed(self) -> Iterator[str]:
-        """Yield, as one sentence, each producer or source of an `Absent` the run records that its job does not read."""
-        for job in sorted(self.jobs.latest):
-            if (recorded := self.recorded(job)) is None:
-                continue
-            given = self._given_to(job)
-            for read in recorded.reads:
-                if isinstance(read, InputRead) or read.producer is None:
-                    continue
-                entry, port = read.producer.entry, read.producer.port
-                if entry in recorded.external:
-                    continue
-                if given[read.port].next((entry, port), read.producer.item) is None:
-                    named = f"entry {entry.checksum}/{entry.fingerprint} on {read.port!r}"
-                    yield f"{job[0]}{list(job[1])} read {named}, which no job it reads gave"
+        """Yield, as one sentence, each producer or source of an `Absent` the run records that its job does not read.
+
+        A job with a result and no document of its own, or with one that is about another job, is one too.
+        """
+        yield from dict.fromkeys(self._misnamed_reads())
         for (node, element), event in sorted(self.jobs.latest.items()):
             absent = event.absent
             stored = None if absent is None else self._stored(absent)
@@ -198,6 +220,31 @@ class RunLineage:
             read_by = self._upstream((node, element))
             if not any(e is stored[0] or (e.absent is not None and e.absent.source == absent.source) for e in read_by):
                 yield f"{node}{list(element)} is absent by {absent.source}, which it does not read"
+
+    def _misnamed_reads(self) -> Iterator[str]:
+        """Yield what `misnamed` says of the documents: each job's own, and the producers it names."""
+        for job, event in sorted(self.jobs.latest.items()):
+            try:
+                yield from list(self._misread_by(job, event))
+            except WrongDocument as wrong:
+                yield str(wrong)
+
+    def _misread_by(self, job: Job, event: Event) -> Iterator[str]:
+        """Yield what `misnamed` says of the document of `job`, whose terminal event is `event`."""
+        if (recorded := self.recorded(job)) is None:
+            if event.kind in RESULTS:
+                yield f"{_named(job)} has no document of its own"
+            return
+        given = self._given_to(job)
+        for read in recorded.reads:
+            if isinstance(read, InputRead) or read.producer is None:
+                continue
+            entry, port = read.producer.entry, read.producer.port
+            if entry in recorded.external:
+                continue
+            if given[read.port].next((entry, port), read.producer.item) is None:
+                named = f"entry {entry.checksum}/{entry.fingerprint} on {read.port!r}"
+                yield f"{_named(job)} read {named}, which no job it reads gave"
 
     def _upstream(self, job: Job) -> Iterator[Event]:
         """Yield the terminal events of the jobs that `job`, or a node skipped with it, reads.
@@ -237,7 +284,7 @@ class RunLineage:
         names = {port: self._names(job, held) for port, held in self._ports(job[0]).items()}
         given = self._given_to(job)
         found: list[Followed] = []
-        recorded = cast(Recorded, self.recorded(job))
+        recorded = self._required(job)
         for read in recorded.reads:
             if isinstance(read, InputRead):
                 bound = names[read.port]
