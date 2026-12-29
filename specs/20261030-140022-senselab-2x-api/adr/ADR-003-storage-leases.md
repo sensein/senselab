@@ -565,3 +565,18 @@ set in both packaged profiles, each with its derivation in config-derivations.md
   the lease is `stale_after_s` old. When a worker is dead but its server is not, because the supervisor's keeper could not
   kill it, a second server is started, which probably ends in `VllmOutOfMemory`. Two containers with separate pid
   namespaces on one computer share the registry and go by age.
+
+## Amendment 2026-12-29: an env build waits for the locks of uv (#1032)
+
+- **uv waits an hour, not its 300 s,** for a lock on its cache that another install holds (`lock_wait_s` of `uv.yaml`).
+  `UV_LOCK_TIMEOUT` in whole seconds replaces it.
+- **A waiter on the build outwaits it.** `max_wait` of an env build is `stale_after_s + wait_s` plus one such wait for each
+  of the build's three uv calls: 900 + 3 x 3600 = 11700 s by default. With 900 s alone, a second process that wants the same
+  env gave up while the first still waited. A holder that died is taken over after `stale_after_s`, as before; only a
+  builder that hangs and renews holds a waiter longer.
+- **Nothing else waits on a build.** The coordinator builds, before a job of the env is sent, so no start limit of a worker
+  runs. The leases of the run are renewed by their own thread. `pool.no_progress_s` is counted anew once the build has
+  ended or failed. A cancel is seen when uv ends, as in any build.
+- **The log says a wait once, after `say_after_s`.** The locks are read from uv's
+  trace (`RUST_LOG=uv_fs=trace`, unless the user set `RUST_LOG`). When uv words it otherwise, nothing is said, and its
+  error is raised whole.
