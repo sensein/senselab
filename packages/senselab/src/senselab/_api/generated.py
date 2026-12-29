@@ -542,9 +542,9 @@ class audio:
             - Giving the number of speakers, when you know it, usually helps.
             - pyannote gives one speaker per instant by default, so overlapping speech has one of its
               speakers; `backend_params={"pyannote": {"exclusive": False}}` keeps overlaps.
-            - pyannote gives a voice that never speaks alone for 2 s within 10 s to the most similar
-              speaker. The result's record, under `senselab:validation`, counts the voices of all 10 s
-              windows (`window_voices`) and those too short to count as a speaker
+            - pyannote gives a voice that never speaks alone for 2 of 10 seconds to the most similar
+              speaker. The result's record, under `senselab:validation`, counts the voices of all windows of
+              10 seconds (`window_voices`) and those too short to count as a speaker
               (`window_voices_not_grouped`).
             - Sortformer tells at most four speakers apart. The record has `at_speaker_limit` when it found
               four, as there may be more.
