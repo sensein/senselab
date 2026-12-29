@@ -49,4 +49,5 @@ Each of these can hold a name, a text, or a path from your data:
 - The folder of a run, or any file in it. It also holds the names of the records and the inputs.
 - The hash of a run or a file: someone who has a guess at the file could check it.
 
-senselab replaces most folders in a stored message with `<path>`, but not a file's name or a text. That is no protection.
+senselab replaces most folders in a stored message with `<path>` and most access tokens and passwords with `<secret>`, but
+not a file's name or a text. That is no protection.
