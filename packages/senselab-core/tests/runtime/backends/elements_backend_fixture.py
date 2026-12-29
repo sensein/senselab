@@ -215,7 +215,7 @@ def _entry(inputs: dict[str, Any]) -> dict[str, Any]:
         return {"error": Vetoed(f"values holding {VETO} are refused")}
     held = {"audio": inputs["fragile"]} if "fragile" in inputs else inputs
     readers = (_absence_outputs, _noted_outputs, _audio_outputs, _list_outputs, _outputs)
-    return {"outputs": next(filter(None, (read(held) for read in readers)))}
+    return {"outputs": next(given for read in readers if (given := read(held)) is not None)}
 
 
 def handle(state: object, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
