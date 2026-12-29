@@ -14,6 +14,26 @@ def _metric(measures: str, units: str) -> dict[str, Output]:
     return {"metric": Output(measures=measures, units=units, resolution="One number per comparison.")}
 
 
+_SCORED = {
+    "reference": "The transcript taken as true.",
+    "hypothesis": "The transcript to score.",
+}
+_ENGLISH_NORMALIZER = (
+    "The default normalizer is English: a reference in another language is refused, and one that names no "
+    'language is read as English, which the run says. Use `normalise="none"` for other languages.'
+)
+_WRITTEN_TOGETHER = (
+    "Words written together count as correct, as in `metrics.wer`: `a white paper` read as `a whitepaper` has no "
+    "error. `jiwer`, which senselab 1.x used, counts two there: its word and match error rates are 0.67 and its word "
+    "information lost is 0.83. Without such words the results are the same."
+)
+_NO_SPACES = "In a language written without spaces a whole segment is one word: use `metrics.cer` there."
+_NOT_POOLED = (
+    "Over several recordings, `senselab.evaluation` gives the mean of their values, each weighted by its number of "
+    "reference words. `jiwer` counts the words of all recordings first, and gives another number for a list."
+)
+
+
 _AGREEMENT = (
     "The word count of each transcript, the primary scored against the secondary (`inter_system_wer`), the word edits "
     "over the longer count (`inter_system_disagreement`) and the primary's word confidences"
@@ -187,20 +207,85 @@ ABOUT: dict[str, About] = {
     ),
     "metrics.wer": About(
         questions=("evaluating-models", "what-was-said"),
-        inputs={
-            "reference": "The transcript taken as true.",
-            "hypothesis": "The transcript to score.",
-        },
+        inputs=_SCORED,
         outputs=_metric(
             "Word error rate: substituted, deleted and inserted words over the reference's words.",
             "A fraction; 0 is perfect, and it can exceed 1.",
         ),
         use="Checking a speech recognition model on a hand-transcribed sample of your recordings.",
         limits=(
-            "The default normalizer is English: a reference in another language is refused, and one that names no "
-            'language is read as English, which the run says. Use `normalise="none"` for other languages.',
+            _ENGLISH_NORMALIZER,
+            _NO_SPACES,
         ),
         backends={"numpy-wer": _METRIC_ONLY},
+    ),
+    "metrics.mer": About(
+        questions=("evaluating-models", "what-was-said"),
+        inputs=_SCORED,
+        outputs=_metric(
+            "Match error rate: substituted, deleted and inserted words over the reference's and the inserted words.",
+            "A fraction from 0 to 1; 0 is perfect.",
+        ),
+        use="Checking a speech recognition model on a hand-transcribed sample of your recordings.",
+        limits=(
+            _ENGLISH_NORMALIZER,
+            _WRITTEN_TOGETHER,
+            _NO_SPACES,
+            "Several alignments can have the same number of errors and another match error rate. The one counted is "
+            "that of `jiwer`.",
+        ),
+        backends={"numpy-mer": _METRIC_ONLY},
+    ),
+    "metrics.wil": About(
+        questions=("evaluating-models", "what-was-said"),
+        inputs=_SCORED,
+        outputs=_metric(
+            "Word information lost: 1 minus the word information preserved (`metrics.wip`).",
+            "A fraction from 0 to 1; 0 is perfect.",
+        ),
+        use="Checking a speech recognition model on a hand-transcribed sample of your recordings.",
+        limits=(
+            _ENGLISH_NORMALIZER,
+            _WRITTEN_TOGETHER,
+            _NO_SPACES,
+            _NOT_POOLED,
+        ),
+        backends={"numpy-wil": _METRIC_ONLY},
+    ),
+    "metrics.wip": About(
+        questions=("evaluating-models", "what-was-said"),
+        inputs=_SCORED,
+        outputs=_metric(
+            "Word information preserved: the share of the reference's words that are correct, times that of the "
+            "hypothesis's words.",
+            "A fraction from 0 to 1; 1 is perfect.",
+        ),
+        use="Checking a speech recognition model on a hand-transcribed sample of your recordings.",
+        limits=(
+            _ENGLISH_NORMALIZER,
+            _WRITTEN_TOGETHER,
+            _NO_SPACES,
+            _NOT_POOLED,
+        ),
+        backends={"numpy-wip": _METRIC_ONLY},
+    ),
+    "metrics.cer": About(
+        questions=("evaluating-models", "what-was-said"),
+        inputs=_SCORED,
+        outputs=_metric(
+            "Character error rate: substituted, deleted and inserted characters over the characters of the reference.",
+            "A fraction; 0 is perfect, and it can exceed 1.",
+        ),
+        use="Checking a speech recognition model on a hand-transcribed sample of your recordings.",
+        limits=(
+            _ENGLISH_NORMALIZER,
+            "The space between two words is a character. Segments are joined by a space, so in a language written "
+            "without spaces a text cut into other segments counts as errors: give `count_spaces=False` there.",
+            "A run of spaces counts as one. `jiwer` counts each.",
+            "Words written together are an error here, unlike in `metrics.wer`: `white paper` read as "
+            "`whitepaper` is one error.",
+        ),
+        backends={"numpy-cer": _METRIC_ONLY},
     ),
     "metrics.expected_words": About(
         questions=("what-was-said", "evaluating-models"),
