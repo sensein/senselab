@@ -2,7 +2,7 @@ format: track-settings@1.0
 # The most seconds from one box of a person to the next.
 lost_s: 1.0
 # How much worse than the best match the next best must be for a track to go on, in sizes of a box.
-margin: 0.5
+margin: 0.1
 # The seconds for which the last place of someone who is lost keeps new boxes there from other tracks.
 remembered_s: 5.0
 # How badly a box may fit a track, in sizes of a box: with no time between, more for each second, and at most.
@@ -13,6 +13,8 @@ reach: 1.5
 turn_cost: 0.7
 # The fewest tracks that must agree on a turn for it to be followed; of fewer it only leaves them unclear.
 turn_tracks: 3
+# How much worse than the best turn another must be for the tracks to go on, in sizes of a box.
+turn_margin: 0.5
 # The last seconds of a track that say how fast the person moves, and the fewest boxes they are read from.
 motion_s: 0.5
 motion_boxes: 3

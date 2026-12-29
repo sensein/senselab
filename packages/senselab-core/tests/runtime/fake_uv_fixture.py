@@ -5,7 +5,8 @@ Behaviour comes from the environment: `FAKE_UV_LOG` (each call's argv appended a
 `FAKE_UV_UNMANAGED` (`venv` fails as uv does with no managed interpreter), `FAKE_UV_VENV_FAIL` (`venv`
 fails for another reason), `FAKE_UV_NO_WHEEL` (an index install
 fails as uv does when no wheel matches), `FAKE_UV_DELAY` (seconds each `pip install` takes),
-`FAKE_UV_PYTHON_DIR` (what `python dir` prints) and `FAKE_UV_INTERPRETER` (what a venv's `python` links to).
+`FAKE_UV_PYTHON_DIR` (what `python dir` prints), `FAKE_UV_INTERPRETER` (what a venv's `python` links to) and
+`FAKE_UV_STDERR` (what a `pip install` prints before it fails).
 """
 
 import json
@@ -42,6 +43,9 @@ def _venv(args: list[str]) -> int:
 
 
 def _pip_install(args: list[str]) -> int:
+    if "FAKE_UV_STDERR" in os.environ:
+        sys.stderr.write(os.environ["FAKE_UV_STDERR"])
+        return 2
     time.sleep(float(os.environ.get("FAKE_UV_DELAY", "0")))
     site = _site(args[args.index("--python") + 1])
     if "--index-url" in args:
