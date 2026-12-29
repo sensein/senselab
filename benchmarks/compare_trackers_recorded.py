@@ -53,10 +53,12 @@ MARGINS = (0.0, 0.1, 0.5)
 
 
 class Clip(NamedTuple):
-    """One video: its frames a second, and for each frame its boxes and whose they are."""
+    """One video: its frames a second, and for each frame its boxes, and whose they are."""
 
     fps: float
     frames: list[tuple[numpy.ndarray, numpy.ndarray]]
+    seconds: numpy.ndarray | None = None
+    """The time of each frame, of a video whose labels are not evenly apart."""
 
 
 def held(folder: Path, name: str) -> Path:
@@ -158,11 +160,9 @@ def personpath22(folder: Path) -> Iterator[Clip]:
         rows = (table["sequence"] == sequence) & (table["category"] == "person") & ~table["ignore"].astype(bool)
         if rows.any():
             boxes, who = numpy.stack([table[side][rows] for side in "xywh"], 1).astype(float), table["track_id"][rows]
-            times = table["timestamp"][rows].astype(float)
-            fps = 1 / float(numpy.median(numpy.diff(numpy.unique(times))))
-            frame = numpy.round((times - times.min()) * fps).astype(int)
-            found = [(boxes[frame == k], who[frame == k].astype(float)) for k in range(frame.max() + 1)]
-            yield Clip(fps, found)
+            seconds, frame = numpy.unique(table["timestamp"][rows].astype(float), return_inverse=True)
+            found = [(boxes[frame == k], who[frame == k].astype(float)) for k in range(len(seconds))]
+            yield Clip(1 / float(numpy.median(numpy.diff(seconds))), found, seconds)
 
 
 SETS: dict[str, Callable[[Path], Iterator[Clip]]] = {
@@ -174,10 +174,11 @@ def rows_at(clip: Clip, want: float) -> tuple[Intervals, numpy.ndarray, float]:
     """Return a row for each box of the frames nearest to `want` a second, whose it is, and the rate they have."""
     step = max(1, round(clip.fps / want))
     rate, values, starts, who = clip.fps / step, [], [], []
-    for k, (boxes, people) in enumerate(clip.frames[::step]):
+    seconds = numpy.arange(len(clip.frames)) / clip.fps if clip.seconds is None else clip.seconds
+    for time, (boxes, people) in zip(seconds[::step], clip.frames[::step], strict=True):
         values += [[*box, 1.0] for box in boxes] or [[numpy.nan] * len(COLUMNS)]
         who += people.tolist() or [NOBODY]
-        starts += [round(k * NS / rate)] * max(1, len(boxes))
+        starts += [round(time * NS)] * max(1, len(boxes))
     start = numpy.array(starts, dtype=numpy.int64)
     names = {"value_names": tuple(COLUMNS), "value_units": tuple(COLUMNS.values())}
     ends = {"end_ns": start + round(NS / rate), "label": ["camera"] * len(start), "clock_id": "c", "time_step_ns": 1}
