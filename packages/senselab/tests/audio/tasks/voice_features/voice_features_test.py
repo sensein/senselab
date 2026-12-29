@@ -313,7 +313,7 @@ PRAAT_UNITS = (
     ("std_f0_hertz", "Hz"),
     ("mean_intensity_db", "dB"),
     ("std_intensity_db", "dB"),
-    ("range_ratio_intensity_db", "1"),
+    ("range_ratio_intensity", "1"),
     ("mean_hnr_db", "dB"),
     ("std_hnr_db", "dB"),
     ("hnr_frames_left_out", "1"),
@@ -646,7 +646,7 @@ def test_member_praat_intensity_descriptors_parity(real_worker: RealWorkers) -> 
     _parity(
         real_worker,
         {"praat_intensity_descriptors"},
-        ["mean_intensity_db", "std_intensity_db", "range_ratio_intensity_db"],
+        ["mean_intensity_db", "std_intensity_db", "range_ratio_intensity"],
     )
 
 

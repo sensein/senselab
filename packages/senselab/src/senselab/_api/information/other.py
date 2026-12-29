@@ -659,29 +659,57 @@ ABOUT: dict[str, About] = {
         },
         outputs={
             "faces": Output(
-                measures="Each face found in each tile: its box, the detector's score, and the places of the eyes, the "
-                "nose and the corners of the mouth, with the number of faces found (`n_faces`).",
+                measures="Each face found in each tile: its box, the detector's score, and the places of the eyes and "
+                "the nose, with the number of faces found (`n_faces`). `yunet` also gives the corners of the mouth, "
+                "`mediapipe` its middle and the ears.",
                 units=f"{_NS} on the video's clock; boxes and points in pixels of the upright frame; scores without a "
                 "unit; `face_height_read` in pixels of the picture the face was found in.",
                 resolution="One row per face, tile and analyzed frame: 2 frames a second unless you set `fps`, or "
                 "every frame of a slower video. A tile without a face is one row.",
-                columns={"yunet": "senselab.video.tasks.face_embeddings.sface:COLUMNS"},
+                columns={
+                    "yunet": "senselab.video.tasks.face_embeddings.sface:COLUMNS",
+                    "mediapipe": "senselab.video.tasks.face_boxes.mediapipe:COLUMNS",
+                },
             )
         },
         use="Counting the faces in view over time, and saying where they are. It does not say who they are or what "
         "they show.",
         limits=(
             "`n_faces` is the number of faces the detector found: people who turn away or stand far off are not in it. "
-            "Of one portrait, faces were found from 30 pixels high in a picture 960 wide, from 22 in an upright one, "
-            "none at 10 or 20.",
-            _FACES_TOGETHER,
+            "Of one portrait, `yunet` found faces from 30 pixels high in a picture 960 wide, from 22 in an upright "
+            "one, none at 10 or 20.",
+            "Found in 4,469 labeled pictures of Open Images V7 (4,812 faces, 1,347 of them of children), by the height "
+            "of the face in pixels, below 32, to 64, to 128, to 256, and above: `mediapipe` 6, 48, 76, 84, and 81 %, "
+            "with 447 boxes where no face is labeled; `yunet` at its `score_threshold` of 0.6 51, 76, 86, 88, and "
+            "90 %, with 1,072; `yunet` at 0.8 29, 65, 77, 82, and 85 %, with 352. Some of these boxes are faces that "
+            "nobody labeled. Children's faces were found as often as adults'. Of faces cut by the border of the "
+            "picture, from 64 pixels high, `mediapipe` found 36 %, `yunet` 63 % at 0.6 and 52 % at 0.8.",
+            "For small, distant, or turned-away faces take YuNet: give its line of the table of models as `model=`. "
+            "In 25 videos of dancers, whose faces are small and often turned away, `mediapipe` gave the least usable "
+            "tracks in `video.track`: 9,039 new tracks in 40,488 boxes, where `yunet` gave 3,978 in 50,127 at 0.8, "
+            "and 8,486 in 91,633 at 0.6.",
+            "A low `score_threshold` keeps more true faces and more wrong boxes. `signal.select_rows` drops rows by "
+            "`face_score` later; a face that was not found cannot be brought back.",
+            "In both backends two boxes that share more than 0.3 of the area they cover together (`face_overlap`) are"
+            " taken for one face, and in `mediapipe` a box of which more than 0.6 lies in another (`face_share`) too:"
+            " a face in front of a much larger one can be left out. `n_faces` does not say so. With `yunet`, a face "
+            "close to the camera, higher than 480 pixels, can also hide one in front of it: a row whose "
+            "`face_height_read` is well above 480 is worth a look.",
             "A face on a poster, a screen or a photograph in the room is a face, and a box need not be a face: look at "
             "`face_score`.",
             "Nothing says who a face is, and the order of the rows says nothing about it.",
             _CAMERAS,
-            "The model's card points to training data with non-commercial terms, so it is refused until you allow it.",
+            "`yunet` is refused until you allow it. Its file has the MIT license, but it was trained on WIDER FACE, "
+            "pictures with non-commercial terms. `mediapipe` has the Apache 2.0 license, was trained on pictures "
+            "whose people agreed, and runs without a permission.",
         ),
-        backends={"yunet": "The only backend: OpenCV's YuNet, on the CPU, as in `video.face_embeddings`."},
+        backends={
+            "mediapipe": "The default: MediaPipe's full-range face detector, on the CPU, in the tile whole and in 2 x"
+            " 2 overlapping parts (`parts`). It is made for faces within about 5 meters, asks for no permission, and "
+            "does not run on Linux on ARM.",
+            "yunet": "OpenCV's YuNet, on the CPU, as in `video.face_embeddings`. It finds more small and distant "
+            "faces, and more of those cut by the border, and asks for your permission.",
+        },
         example=CODE_EXAMPLES["video.face_boxes"],
     ),
     "video.face_landmarks": About(
@@ -904,11 +932,13 @@ PIPELINES: dict[str, PipelineAbout] = {
     "speech_pii": PipelineAbout(
         questions=("private-information", "what-was-said"),
         need="Share video or audio recordings of speech with the words that identify a person removed. **It does not "
-        "remove every name.** The identifier, Gemma 4 31B (`google/gemma-4-31B-it-qat-w4a16-ct`) with its packaged "
-        "instruction, is asked for what the HIPAA Safe Harbor rule lists: names of people, places smaller than a "
-        "state, dates, ages over 89, contact details, ID numbers, employers, schools, and institutions, rare "
-        "conditions, and other things that single a person out. Countries, states, other companies, and characters of "
-        "fiction are left in on purpose. It can also miss a person.",
+        "remove every name.** A word that the recognizer does not write is not searched, and stays audible: in three "
+        "meetings of four people that was 21 % of the words spoken. The identifier, Gemma 4 31B "
+        "(`google/gemma-4-31B-it-qat-w4a16-ct`) with its packaged instruction, is asked for what the HIPAA Safe Harbor "
+        "rule lists: names of people, places smaller than a state, dates, ages over 89, contact details, ID numbers, "
+        "employers, schools, and institutions, rare conditions, and other things that single a person out. It can miss "
+        "a person. Countries and states are left in on purpose; other companies and characters of fiction are not "
+        "asked for.",
         outputs={
             "audio": Output(
                 measures="The soundtrack with identifying words masked.",
@@ -957,24 +987,28 @@ PIPELINES: dict[str, PipelineAbout] = {
             "some of them no names, 55 of the 83 for one segment of 57 s.",
             "Some of a masked word can stay audible. In those meetings 2.4 % of the masked words did so in part, and "
             "0.7 % were wholly outside the mask; with segments of 30 s 3.8 and 1.5 %. Of 9,467 words of read English "
-            "none did. These numbers are for right transcripts with right segments. With the default recognizer's own "
-            "transcripts of three whole meetings, 117 of 8,880 words (1.3 %) would stay audible at least in part, and "
-            "68 of them (0.8 %) wholly: the aligner put 27 at another place in the segment, 7 were spoken outside it, "
-            "and for 34 the same word was said by someone at the masked place, so the count may be wrong for them.",
-            "A name that the identifier does not mark is not masked. In those meetings, each recorded in two ways, "
-            "people in the room were named 24 times: 22 were silent and 2 audible in part. Left in on purpose, and "
-            "audible: countries 4 of 4, a company 2 of 2, and characters such as Garfield 7 of 8. No person outside "
-            "the room was named, so how often such a name is missed was not measured. A name written wrongly can "
-            "still be marked, such as `Fransana` for Francina. A person should listen to the result before it is "
-            "shared.",
+            "none did. These numbers are for right transcripts with right segments.",
+            "A word that the recognizer does not write is not masked. In three whole meetings, each recorded in two "
+            "ways, 14,236 words were spoken. For 2,959 (21 %) the default recognizer wrote nothing: 1,512 of them were "
+            "spoken while someone else spoke, and 1,022 were neither that nor a sound such as `mm` or `yeah`. For 865 "
+            "(6 %) it wrote another word, which can still be marked, such as `Fransana` for Francina.",
+            "Of the 8,880 words of those meetings that were compared, all of them written as they were said, 117 "
+            "(1.3 %) would stay audible at least in part if they were masked, and 68 (0.8 %) wholly: the aligner put "
+            "27 at another place in the segment, 7 were spoken outside it, and for 34 the same word was said by "
+            "someone at the masked place, so the count may be wrong for them.",
+            "In those meetings people in the room were named 12 times. In both recordings of each, 10 were silent, and "
+            "2 were audible in part in one of the two. Two countries and a company were named once each and stayed "
+            "audible, as did characters (Garfield three times, a T-Rex once) in 7 of their 8 places. No person "
+            "outside the room was named, so how often such a name is missed was not measured. A person should listen "
+            "to the result before it is shared.",
             "No setting of the pipeline marks more kinds: `family` only names a speech task whose own words are left "
             "in. To mark all places and companies, call `text.pii_spans` with a `profile` of your own on the "
             "`transcript`, and `audio.redact` with its spans. That was not measured.",
-            "Speech that the recognizer put in no segment was searched by nobody. More than 5 s as loud as speech are "
-            "masked whole there, labeled `UNRECOGNIZED_SPEECH`, and a name in a segment too short for its text is "
-            "masked from the segment before to the segment after (`mask_doubtful_times`). In those meetings that "
-            "silenced 58 s more of 6,788, 12 of them speech. A segment with a wrong time that is long enough for its "
-            "text is not found.",
+            "A small part of what the recognizer left out is masked all the same: where more than 5 s as loud as "
+            "speech are in no segment, they are masked whole, labeled `UNRECOGNIZED_SPEECH`. A name in a segment too "
+            "short for its text is masked from the segment before to the segment after. `mask_doubtful_times` turns "
+            "both off. In those meetings they silenced 58 s more of 6,788, 12 of them speech. A segment with a wrong "
+            "time that is long enough for its text is not found.",
             "[A run config](#settings) changes the mask: `expand_to_neighbors: False` masks a word "
             "only at its own times, widened by `pad_s`, which left 10 % of the masked words in those meetings audible "
             "in part. `pad_s`, `fill` (`silence` or `bleep`, with `bleep_hz`) and `align_model` are set there too. "
