@@ -1,6 +1,7 @@
 """The facade over the runtime: `plan`, `fetch`, `run`, `resume`, `use`, `Dataset` and a configured task's `.map`."""
 
 import contextvars
+import json
 import logging
 import warnings
 from collections.abc import Mapping
@@ -12,8 +13,8 @@ from typing import Any, TypedDict, Unpack
 from senselab_core.kernel._base import thawed
 from senselab_core.kernel.dataset import Dataset as DatasetProtocol
 from senselab_core.kernel.dataset_profile import DatasetProfile
-from senselab_core.kernel.graph import Graph
-from senselab_core.kernel.pipeline import Pipeline
+from senselab_core.kernel.graph import Graph, PipelineNode
+from senselab_core.kernel.pipeline import Pipeline, PipelineError
 from senselab_core.runtime.call import RunConfig, TaskCall, naming
 from senselab_core.runtime.compare import RunConfigFile
 from senselab_core.runtime.datasets import from_frame, from_hf, from_mapping, from_records
@@ -78,6 +79,55 @@ def session() -> Session:
     return _SESSION.get()
 
 
+PIPELINES = "pipelines"
+"""The key of `RunConfig.settings` under which a packaged pipeline's settings are, by the pipeline's name."""
+_READ: set[tuple[str, str]] = set()
+"""The name and the settings, as JSON, of each section of `PIPELINES` that a packaged pipeline was built with."""
+
+
+def pipeline_sections(config: RunConfig | None) -> dict[str, Any]:
+    """Return the settings of each packaged pipeline in the run config `config`, by name.
+
+    Raises:
+        PipelineError: `pipelines` is not a mapping.
+    """
+    found = {} if config is None else thawed(config.settings).get(PIPELINES, {})
+    if not isinstance(found, dict):
+        raise PipelineError(f"{PIPELINES} of the run config is a mapping, not {type(found).__name__}")
+    return found
+
+
+def _as_read(name: str, section: Any) -> tuple[str, str]:  # noqa: ANN401 - whatever a user gave
+    return name, json.dumps(section, sort_keys=True, default=str)
+
+
+def section_read(name: str) -> None:
+    """Note that pipeline `name` was built after the session's settings of it were seen."""
+    if (section := pipeline_sections(session().config).get(name)) is not None:
+        _READ.add(_as_read(name, section))
+
+
+def _check_sections_read(target: Graph | TaskCall | ConfiguredTask | Pipeline, config: RunConfig | None) -> None:
+    """Refuse pipeline settings of `config` that `target` was built without; warn of others that no `build` saw."""
+    if not isinstance(target, Pipeline):
+        return
+    for name, section in pipeline_sections(config).items():
+        if _as_read(name, section) in _READ:
+            continue
+        said = f"{PIPELINES}.{name} of the run config was read by no pipeline"
+        if target.name == name or _holds(target.graph(validate=False), name):
+            raise PipelineError(
+                f"{said}, and this one has other settings: call senselab.pipelines.{name}.build() after sl.use, or "
+                "give it the run config, build(config)"
+            )
+        warnings.warn(f"{said}: is the name right?", UserWarning, stacklevel=4)
+
+
+def _holds(graph: Graph, name: str) -> bool:
+    inner = [n for n in graph.nodes if isinstance(n, PipelineNode)]
+    return any(n.id == name or _holds(n.graph, name) for n in inner)
+
+
 _IDENTITY_POLICIES: dict[str, dict[str, Any]] = {}
 
 
@@ -123,7 +173,7 @@ class use:  # noqa: N801 - a context manager used as a function
     `execution` is a profile or the name of a packaged one; a default not given keeps the one in force. `pool` is a
     `PoolSession`, whose store is the session's. A relative `store` is read in the present working directory.
     `identity_policy` names a packaged or registered (`register_identity_policy`) identity policy, set in the session's
-    run config.
+    run config. The run config's settings under `pipelines` are those of the packaged pipelines built from now on.
     """
 
     def __init__(  # noqa: PLR0913 - one keyword per session default
@@ -139,7 +189,10 @@ class use:  # noqa: N801 - a context manager used as a function
 
         Raises:
             IdentityPolicyError: `identity_policy` names no packaged or registered policy.
+            TypeError: `config` is not a `RunConfig`.
         """
+        if config is not None and not isinstance(config, RunConfig):
+            raise TypeError(f"config is a senselab.RunConfig, not {type(config).__name__}")
         current = session()
         profile = ExecutionProfile.load(execution) if isinstance(execution, str) else execution
         chosen = config if config is not None else current.config
@@ -270,9 +323,14 @@ def plan_on(
     dataset: DatasetProtocol | None = None,
     **plan_kwargs: Unpack[PlanKwargs],
 ) -> Plan:
-    """Return `plan` with `current` as the session's defaults."""
+    """Return `plan` with `current` as the session's defaults.
+
+    Raises:
+        PipelineError: the run config has settings of a packaged pipeline in `target`, which was built without them.
+    """
     plan_kwargs.setdefault("execution", current.execution)
     plan_kwargs.setdefault("config", current.config)
+    _check_sections_read(target, plan_kwargs["config"])
     plan_kwargs.setdefault("store", current.store)
 
     def planned(of: Graph | TaskCall) -> Plan:

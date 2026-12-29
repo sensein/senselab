@@ -763,13 +763,15 @@ PIPELINES: dict[str, PipelineAbout] = {
             "10 s it was 32 and 29 %.",
             "A word that the aligner gives no time silences its whole segment. That was 2 % of the words of read "
             "English and 34 % in those meetings, most often short words and where people talk at once. A long segment "
-            "with one such name is silent as a whole: of a public video of 182 s, 83 s were silenced for 8 names and "
-            "places, 55 of them for one segment of 57 s.",
+            "with one such name is silent as a whole: of a public video of 182 s, 83 s were silenced for 8 finds, "
+            "some of them no names, 55 of the 83 for one segment of 57 s.",
             "Some of a masked word can stay audible. In those meetings 2.4 % of the masked words did so in part, and "
             "0.7 % were wholly outside the mask; with segments of 30 s 3.8 and 1.5 %. Of 9,467 words of read English "
-            "none did. A word that the recognizer or the identifier misses is not masked at all and is not in these "
-            "numbers. A person should listen to the result before it is shared.",
-            "The run config changes the mask, under `pipelines.speech_pii`: `expand_to_neighbors: false` masks a word "
+            "none did. These numbers are for right transcripts with right segments. A word that the recognizer or the "
+            "identifier misses is not masked at all. A segment can also be given at the wrong time: in that public "
+            "video, words spoken from 49 to 69 s stood in a segment that starts at 68.9 s. Only the wide mask covered "
+            "that stretch, by chance. A person should listen to the result before it is shared.",
+            "[A run config](#settings) changes the mask: `expand_to_neighbors: False` masks a word "
             "only at its own times, widened by `pad_s`, which left 10 % of the masked words in those meetings audible "
             "in part. `pad_s`, `fill` (`silence` or `bleep`, with `bleep_hz`) and `align_model` are set there too. "
             "The lineage of the `audio` holds what was used.",

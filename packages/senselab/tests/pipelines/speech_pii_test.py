@@ -643,13 +643,18 @@ def _canned() -> dict[str, dict[str, Any]]:
 
 
 @pytest.mark.logic
+@pytest.mark.parametrize("changed", [{}, {"pad_s": 1.0, "expand_to_neighbors": False}], ids=["defaults", "changed"])
 def test_a_recording_without_speech_gives_an_empty_transcript_no_spans_and_the_sound_unchanged(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed: dict[str, Any]
 ) -> None:
-    """The recognizer hears nothing: nothing is found or masked, an event says so and the lineage has the settings."""
+    """The recognizer hears nothing: nothing is found or masked, an event says so.
+
+    The lineage has the settings, the session's among them.
+    """
     monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
     monkeypatch.setenv("PYTHONPATH", os.pathsep.join(p for p in sys.path if p))
-    built, ports = speech_pii.build(), ("audio", "masked", "spans", "transcript")
+    with sl.use(config=sl.RunConfig(settings={"pipelines": {speech_pii.NAME: changed}})):
+        built, ports = speech_pii.build(), ("audio", "masked", "spans", "transcript")
     with silent_recording(built, ports, tmp_path, canned_silent_fixture.__name__, _canned()) as (pipeline, records):
         results = sl.run(pipeline, records)
         assert results.run is not None and not results.failures, results.failures
@@ -657,7 +662,7 @@ def test_a_recording_without_speech_gives_an_empty_transcript_no_spans_and_the_s
         made = results.lineage("audio", "a").nodes[0]
     assert isinstance(made, EntryNode) and made.call.task == "audio.redact"
     given = {name: made.call.params[name] for name in ("pad_s", "expand_to_neighbors", "fill")}
-    assert given == {"pad_s": 0.3, "expand_to_neighbors": True, "fill": "silence"}
+    assert given == {"pad_s": 0.3, "expand_to_neighbors": True, "fill": "silence", **changed}
     assert note is not None and note.message == "no word to place: the transcript has no words"
     found: dict[str, Any] = {port: from_wire_form(cast(dict[str, Any], results.outputs(port)["a"])) for port in ports}
     assert found["transcript"].segments == () and not len(found["spans"].start) and not len(found["masked"].start_ns)

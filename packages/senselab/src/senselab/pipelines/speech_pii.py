@@ -20,12 +20,11 @@ from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.pipeline import Pipeline, PipelineError
 from senselab_core.runtime.catalogue import UnknownModel
 from senselab_core.runtime.config import load_yaml
-from senselab_core.runtime.layers import LoadedProfile
 
 import senselab as sl
 from senselab._api.call import ApiError
 from senselab._api.packaged import CATALOGUE
-from senselab.pipelines import run_config_section
+from senselab.pipelines import Config, run_config_section
 
 NAME = "speech_pii"
 SETTINGS = (
@@ -55,7 +54,7 @@ def packaged_settings() -> dict[str, Any]:
     return {k: v for k, v in raw.items() if k != "format"}
 
 
-def settings(config: LoadedProfile | None) -> dict[str, Any]:
+def settings(config: Config) -> dict[str, Any]:
     """Return `pipelines.speech_pii` of the run config `config`, or nothing given, over the packaged settings.
 
     Raises:
@@ -103,8 +102,8 @@ def _refuse_replacing(model_id: str) -> None:
         )
 
 
-def build(config: LoadedProfile | None = None) -> Pipeline:
-    """Return the pipeline over `video`, its settings read from `config` (`settings`).
+def build(config: Config = None) -> Pipeline:
+    """Return the pipeline over `video`, its settings read from `config`, or from the session's run config (`settings`).
 
     Raises:
         PipelineError: as `settings` reads `config`, a model is not in the catalogue, the aligner replaces the words or

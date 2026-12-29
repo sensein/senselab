@@ -20,10 +20,9 @@ from collections.abc import Mapping
 from typing import Any
 
 from senselab_core.kernel.pipeline import NodeRef, Pipeline, Port
-from senselab_core.runtime.layers import LoadedProfile
 
 import senselab as sl
-from senselab.pipelines import run_config_section
+from senselab.pipelines import Config, run_config_section
 from senselab.unread import UnreadWindow, unread_windows
 from senselab.video.tasks.localize_events.api import packaged_settings
 
@@ -45,7 +44,7 @@ EXAMPLE = {
 """Run-config overrides `packaged_pipelines` builds the listing from: the settings have no default."""
 
 
-def settings(config: LoadedProfile | None) -> dict[str, Any]:
+def settings(config: Config) -> dict[str, Any]:
     """Return `pipelines.localize_events` of the run config `config`, the packaged windows and gap filled in.
 
     Raises:
@@ -80,8 +79,8 @@ def joined(pipeline: Pipeline, found: NodeRef, clips: NodeRef, given: Mapping[st
     return merged.out.merged, points.out.merged, merged.out.absent
 
 
-def build(config: LoadedProfile | None = None) -> Pipeline:
-    """Return the pipeline over `video`, its settings read from `config` (`settings`).
+def build(config: Config = None) -> Pipeline:
+    """Return the pipeline over `video`, its settings read from `config`, or from the session's run config (`settings`).
 
     Raises:
         PipelineError: as `settings` reads `config`, or as a node's params refuse its settings.
