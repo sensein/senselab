@@ -8,13 +8,15 @@ from typing import Any
 import numpy
 import pytest
 from senselab._api.information import ABOUT
+from senselab.signal.tasks import select_rows
+from senselab.signal.tasks.columns import rows_of
 from senselab.video.tasks import gaze
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
-from senselab_worker.faults import ContentFault
+from senselab_worker.faults import ContentFault, UnsupportedInput
 
 logic = pytest.mark.logic
 LEVEL = -0.056
@@ -84,7 +86,12 @@ def _example(faces: Intervals, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any
     def call(faces: Intervals, **params: Any) -> SimpleNamespace:  # noqa: ANN401
         return SimpleNamespace(outputs={"gaze": gaze.gaze_of(faces, gaze.GazeParams(**params))})
 
-    monkeypatch.setitem(sys.modules, "senselab", SimpleNamespace(video=SimpleNamespace(gaze=call)))
+    def select(rows: Intervals, **rule: Any) -> SimpleNamespace:  # noqa: ANN401
+        kept = select_rows.selected(rows, select_rows.SelectRowsParams(**rule))
+        return SimpleNamespace(outputs={"rows": rows_of(rows, kept)})
+
+    tools = {"video": SimpleNamespace(gaze=call), "signal": SimpleNamespace(select_rows=select)}
+    monkeypatch.setitem(sys.modules, "senselab", SimpleNamespace(**tools))
     names: dict[str, Any] = {"faces": faces}
     exec(ABOUT["video.gaze"].example, names)  # noqa: S102 - the package's own example
     return names
@@ -134,6 +141,27 @@ def test_the_example_refuses_two_faces_in_one_place(monkeypatch: pytest.MonkeyPa
     values[:, faces.value_names.index("face_x")] = 200.0
     with pytest.raises(ValueError, match="two faces"):
         _example(faces.model_copy(update={"values": values}), monkeypatch)
+
+
+@logic
+@pytest.mark.parametrize("target", ["target_pitch_deg", "target_yaw_deg"])
+def test_one_target_for_two_cameras_is_refused(target: str) -> None:
+    """A target is a direction from one camera; a second tile counts when a face was measured in it."""
+    looks, none = (0.0, 0.0, 0.0, LEVEL), (numpy.nan,) * 4
+    error = _run(_faces([looks, looks, none]), **{target: -5.0})["error"]
+    assert isinstance(error, UnsupportedInput)
+    assert "T0, T1" in str(error) and "T2" not in str(error) and "signal.select_rows" in str(error)
+    assert "outputs" in _run(_faces([looks, none, none]), **{target: -5.0})
+
+
+@logic
+@pytest.mark.parametrize("seconds", [0, 1, 2])
+def test_the_result_counts_the_tiles_with_a_face(seconds: int) -> None:
+    """Without a target each row is of its own camera, and the note says how many there are."""
+    looks, none = (0.0, 0.0, 0.0, LEVEL), (numpy.nan,) * 4
+    result = _run(_faces([looks] * seconds + [none]))
+    [note] = result["notes"]
+    assert note["counts"] == {gaze.TILES: seconds} and "outputs" in result
 
 
 @logic

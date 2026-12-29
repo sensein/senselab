@@ -5362,7 +5362,7 @@ class signal:
         )(measures)
 
     class Changes(ConfiguredTask):
-        """The configured, immutable task signal.changes v1 (transform): measures -> changes."""
+        """The configured, immutable task signal.changes v2 (transform): measures -> changes."""
 
         name = "signal.changes"
 
@@ -7491,7 +7491,7 @@ class video:
         )(video, tiles)
 
     class Gaze(ConfiguredTask):
-        """The configured, immutable task video.gaze v2 (transform): faces -> gaze."""
+        """The configured, immutable task video.gaze v3 (transform): faces -> gaze."""
 
         name = "video.gaze"
 
