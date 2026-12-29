@@ -106,3 +106,12 @@ def test_a_pool_that_stopped_stops_the_run_and_a_failed_text_is_a_row() -> None:
         bench.answered("d", stalled)
     assert QueueHeld in bench.STOPS
     assert bench.answered("d", broke)["error"] == "ValueError: one text"
+
+
+def test_a_fault_of_one_text_is_its_row_though_the_api_raises_it() -> None:
+    """The API raises a fault of one text as an `ApiError`, which is a result of the comparison."""
+
+    def overlapping() -> None:
+        raise ApiError("content_fault", "spans overlap", "replace the input")
+
+    assert bench.answered("d", overlapping)["error"] == "ApiError: spans overlap"

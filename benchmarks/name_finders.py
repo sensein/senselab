@@ -54,7 +54,9 @@ import senselab as sl
 
 HERE = Path(__file__).resolve().parent
 STOPS = (ApiError, QueueHeld, NoProgress)
-"""The errors that end a run."""
+"""The errors that end a run, but for an `ApiError` whose code is one of `TEXT_FAULTS`."""
+TEXT_FAULTS = ("content_fault", "resource_fault")
+"""The codes of a fault of one text: what the backend says of it, or the memory or time it needed."""
 FINDERS: dict[str, str | None] = {
     "gemma": None,
     "clairic": f"{MODEL_ID}@{min(REVIEWED_COMMITS[MODEL_ID])}",
@@ -314,9 +316,10 @@ def answered(document: str, find: Callable[[], Any]) -> dict[str, Any]:
     try:
         made = find()
         row["spans"] = [[int(a), int(b), str(c)] for a, b, c in zip(made.start, made.end, made.label, strict=True)]
-    except STOPS:
-        raise
     except Exception as error:  # noqa: BLE001 - a failed document is a result of the comparison
+        text_fault = isinstance(error, ApiError) and error.envelope.code in TEXT_FAULTS
+        if isinstance(error, STOPS) and not text_fault:
+            raise
         row["error"] = f"{type(error).__name__}: {error}"[:300]
     row["seconds"] = round(time.monotonic() - start, 2)
     return row
