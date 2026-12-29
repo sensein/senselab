@@ -83,6 +83,24 @@ def test_a_row_of_a_run_is_followed_to_its_record(tmp_path: Path) -> None:
     assert found.complete and not found.reused
 
 
+def test_a_records_lineage_reads_its_own_provenance_alone(tmp_path: Path) -> None:
+    """It is the same when the provenance of every other record of the run cannot be read."""
+    [results] = _results(tmp_path, lineage_plan(*CHAIN, ["x", "y", "z"], outputs={"value": "u.value"}))
+    assert results.run is not None
+    whole = results.lineage("value", "r1")
+    documents = (results.run.run_dir / PROV_DIR).iterdir()
+    others = {p: text for p in documents if '"@value":[1]' not in (text := p.read_text())}
+    assert len(others) >= 4  # noqa: PLR2004 - two jobs of each of the two others
+    for document in others:
+        document.write_text("{")
+    again = results.run.results()
+    assert whole.complete and again.lineage("value", "r1") == whole
+    with pytest.raises(ValueError, match="not canonical"):
+        again.lineage("value", "r0")
+    for document, text in others.items():
+        document.write_text(text)
+
+
 def test_records_of_equal_input_are_each_named(tmp_path: Path) -> None:
     """Two records of equal input share their entries; each one's lineage names its own record."""
     [results] = _results(tmp_path, lineage_plan(*CHAIN, ["x", "x"], outputs={"value": "u.value"}))
