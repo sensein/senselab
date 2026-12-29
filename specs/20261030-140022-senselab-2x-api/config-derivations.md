@@ -837,7 +837,7 @@ How many frames of the reference's `time_step_ns` two events may be apart and st
 
 0.5, the first of the ten likenesses at which COCO counts a pose as found. It is a convention, not a fit; a call states the one it means.
 
-### same_person
+### min_oks_to_match
 
 Without a bound, any pose to spare is given to a person whom the tool missed, however far off it is, and the miss is not counted. The bound was read off the stored poses of six tools for the 6,352 labeled people of COCO val2017, each made in the box of one person, so that whose it is is known. Left: the share of people whose own pose is alike by less than the bound, and so is lost. Right: the share of people in pictures with others who, if their own pose is taken away, get one of somebody else.
 
