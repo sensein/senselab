@@ -2,6 +2,8 @@
 
     uv run --with trackers==2.7.1 python benchmarks/compare_trackers_recorded.py FOLDER childplay --fps 30 10 5
 
+With one rate, `--save FILE` keeps the numbers for `scripts/record_comparison.py`.
+
 FOLDER gets the labels at the first run, from where each set is published; none of them is part of this repository.
 They describe people, children among them, and are for research only: read each set's terms, and delete FOLDER when you
 are done. No picture is read.
@@ -26,12 +28,16 @@ import zipfile
 from collections import defaultdict
 from collections.abc import Callable, Iterator
 from concurrent.futures import ProcessPoolExecutor
+from importlib.metadata import version
 from pathlib import Path
-from typing import NamedTuple
+from time import perf_counter
+from typing import Any, NamedTuple
 
 import compare_trackers
 import numpy
 from scipy.optimize import linear_sum_assignment
+from senselab.video.tasks.track import TrackParams
+from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
 
 NS = 1_000_000_000
@@ -205,17 +211,54 @@ def trackers() -> dict[str, compare_trackers.Tracker]:
 
 
 def count(job: tuple[str, float, Clip]) -> numpy.ndarray:
-    """Return the swaps, the breaks, the boxes without a track, and `right` of one tracker on one clip."""
+    """Return the swaps, the breaks, the boxes without a track, `right`, and the seconds of a tracker on a clip."""
     name, want, clip = job
     rows, who, rate = rows_at(clip, want)
-    found = trackers()[name](rows, rate)
+    tracker, begun = trackers()[name], perf_counter()
+    found = tracker(rows, rate)
+    spent = perf_counter() - begun
     return numpy.array(
         [
             *compare_trackers.made.swaps_and_breaks(who, found),
             int(numpy.isnan(found[who > NOBODY]).sum()),
             *right(who, found),
+            spent,
         ]
     )
+
+
+def ran(name: str) -> dict[str, Any]:
+    """Return how a tracker was run, as the record of a comparison has it."""
+    ours, _, margin = name.partition(", margin ")
+    if not margin:
+        return {"tool": name}
+    [backend] = REGISTRY.backends(ours)
+    spec = next(s for s in REGISTRY.tasks() if s.name == ours)
+    own = {} if float(margin) == TrackParams().margin else {"margin": float(margin)}
+    versions = {"task_version": spec.version, "backend": backend.name, "backend_version": backend.version}
+    return {"tool": name, "task": ours, **versions, "settings": own}
+
+
+def saved(clips: list[Clip], totals: dict[str, numpy.ndarray]) -> dict[str, Any]:
+    """Return the counts of one rate as `scripts/record_comparison.py` reads them."""
+    lower = ("tracks that went over to another person", "times a person got a new track", "boxes without a track")
+    measures = [{"name": name, "better": "lower"} for name in lower] + [{"name": "IDF1, in %", "better": "higher"}]
+    people = sum(len({who for _, found in clip.frames for who in found if who > NOBODY}) for clip in clips)
+    scores = [
+        {
+            "tool": name,
+            "values": [
+                {"value": float(value), "reason": "none was computed"}
+                for value in (*total[:3], 200 * total[3] / total[4])
+            ],
+            "ended": {"scored": len(clips)},
+            "compute_s": float(total[5]),
+            "computed": len(clips),
+        }
+        for name, total in totals.items()
+    ]
+    table = {"recordings": len(clips), "people": people, "measures": measures, "scores": scores}
+    return {"senselab": version("senselab"), "tools": [ran(name) for name in totals], "table": table}
 
 
 def main() -> None:
@@ -228,14 +271,18 @@ def main() -> None:
     )
     parser.add_argument("--only", nargs="+", choices=list(trackers()), default=list(trackers()))
     parser.add_argument("--processes", type=int, default=1)
+    parser.add_argument("--save", type=Path, metavar="FILE")
     asked = parser.parse_args()
+    if asked.save and len(asked.fps) > 1:
+        parser.error("--save keeps the numbers of one rate: give one with --fps")
     asked.folder.mkdir(parents=True, exist_ok=True)
     clips = list(SETS[asked.set](asked.folder))
     with ProcessPoolExecutor(asked.processes) as pool:
         for want in asked.fps:
             print(f"{asked.set}, about {want:g} a second, {len(clips)} videos", flush=True)
+            totals: dict[str, numpy.ndarray] = {}
             for name in asked.only:
-                total = sum(pool.map(count, [(name, want, clip) for clip in clips]))
+                total = totals[name] = numpy.sum(list(pool.map(count, [(name, want, clip) for clip in clips])), axis=0)
                 swaps, breaks, without = (int(n) for n in total[:3])
                 print(
                     json.dumps(
@@ -249,6 +296,8 @@ def main() -> None:
                     ),
                     flush=True,
                 )
+            if asked.save:
+                asked.save.write_text(json.dumps(saved(clips, totals)), encoding="utf-8")
 
 
 if __name__ == "__main__":

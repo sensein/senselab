@@ -296,6 +296,7 @@ def task_page(
     `compared` has the name and title of each comparison the task is in.
     """
     found = ", ".join(f"[{title}](../comparisons.html#{name})" for name, title in compared)
+    beside = f" Compared with other tools: {found}." if found else ""
     asked = questions or {}
     answers = ", ".join(f"[{asked.get(q, q)}](../index.html#{q})" for q in entry["questions"])
     limits = "\n".join(f"- {limit}" for limit in entry["limits"])
@@ -321,7 +322,7 @@ Helps answer: {answers}
 
 {_choosing(entry)}
 
-[Whether each was run, and on what](../runs_on.html#{_robustness.anchor(entry["name"])}).{f" Compared with other tools: {found}." if found else ""}
+[Whether each was run, and on what](../runs_on.html#{_robustness.anchor(entry["name"])}).{beside}
 
 ## Example
 

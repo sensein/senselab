@@ -483,7 +483,7 @@ def _no_result(row: Scores) -> str:
 
 def _data(root: Path, record: Record, facts: Facts) -> tuple[list[str], list[tuple[str, ...]]]:
     header = ["Data", "Version", "License", "Recordings", "People", "Language", "Age", "Conditions"]
-    rows = []
+    rows: list[tuple[str, ...]] = []
     for held in record.tables:
         data = facts.data[held.data]
         version, link, license_ = data.version, data.link, data.license
@@ -515,7 +515,7 @@ def _tools(record: Record, facts: Facts) -> tuple[list[str], list[tuple[str, ...
         "Trained on this data",
         "Settings",
     ]
-    rows = []
+    rows: list[tuple[str, ...]] = []
     for ran in record.tools:
         said = facts.tools[ran.tool]
         trained = said.trained_on_data + (f": {said.trained_source}" if said.trained_source else "")

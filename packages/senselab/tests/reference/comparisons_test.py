@@ -96,6 +96,7 @@ def _record(**changes: object) -> dict[str, Any]:
 
 def _checkout(root: Path, record: Mapping[str, Any] | None = None, facts: Mapping[str, Any] | None = None) -> Path:
     """Make a checkout at `root` whose one comparison is `record` with `facts`."""
+    root.mkdir(exist_ok=True)
     (root / "benchmarks").symlink_to(ROOT / "benchmarks")
     directory = root / records.RECORDS
     directory.mkdir(parents=True)
@@ -194,7 +195,9 @@ def _breaks(text: str) -> str:
 
 
 def _compared() -> dict[str, Any]:
-    rows = [{"id": f"{SECRET}-{t}", "inputs": {"text": t}, "sidecar": {"person": SECRET}} for t in ("a", "b", "c")]
+    rows: list[dict[str, Any]] = [
+        {"id": f"{SECRET}-{t}", "inputs": {"text": t}, "sidecar": {"person": SECRET}} for t in ("a", "b", "c")
+    ]
     given = sl.Dataset.from_records(rows)
     references = {row["id"]: "a" for row in rows}
     found = compare({"whisper": Tool(_breaks), "other": Tool(str.upper)}, given, Wer(), references, group="person")
