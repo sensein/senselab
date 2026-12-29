@@ -46,7 +46,7 @@ OpenStored = Callable[[StoredInput, str], Opened]
 
 
 class NoRecordings(ValueError):
-    """A folder, pattern, list or tree without one file that is a record."""
+    """A source without one record: a folder, pattern, list or tree with no record file, or rows with no row."""
 
 
 class RecordSet:
@@ -173,6 +173,7 @@ def from_records(rows: Iterable[Mapping[str, Any]], *, id_key: str = "id") -> Da
     An input given as a `Path` is a file, used as given; any other is a JSON value, a kernel value or a list of them.
 
     Raises:
+        NoRecordings: if `rows` is empty.
         ValueError: if a row has no `id_key` or two rows share an id.
     """
     records = []
@@ -187,6 +188,8 @@ def from_records(rows: Iterable[Mapping[str, Any]], *, id_key: str = "id") -> Da
                 sidecar=row.get("sidecar", {}),
             )
         )
+    if not records:
+        raise NoRecordings("no records: the rows are empty")
     return RecordSet(records)
 
 
@@ -340,12 +343,16 @@ def from_mapping(
     `json_form`, can.
 
     Raises:
+        NoRecordings: if `mapping` is empty.
         ValueError: if a row lacks a column the profile reads, or `profile` and `entities` are both given.
         UnsupportedCell: if an entity cell is not a string or an integer (a missing one included), or an input
             is neither a path, a JSON value, a kernel value nor a list of kernel values.
     """
     chosen = _shorthand(profile, entities)
-    return RecordSet([_record(str(key), row, chosen) for key, row in mapping.items()])
+    records = [_record(str(key), row, chosen) for key, row in mapping.items()]
+    if not records:
+        raise NoRecordings("no records: the mapping is empty")
+    return RecordSet(records)
 
 
 def from_frame(
@@ -360,12 +367,15 @@ def from_frame(
     A cell is read as its plain Python value, a missing number as None.
 
     Raises:
+        NoRecordings: if `frame` has no rows.
         ValueError: if `id_column` is not a column or two rows share an id; as `from_mapping`.
         UnsupportedCell: as `from_mapping`.
     """
     if id_column not in frame.columns:
         raise ValueError(f"the frame has no column {id_column!r}: {list(frame.columns)}")
     rows = frame.to_dict("records")
+    if not rows:
+        raise NoRecordings("no records: the frame has no rows")
     ids = [_label(f"#{i}", id_column, row[id_column]) for i, row in enumerate(rows)]
     if len(set(ids)) != len(ids):
         raise ValueError(f"record ids repeat: {sorted({i for i in ids if ids.count(i) > 1})}")
@@ -393,6 +403,7 @@ def from_hf(
     and the record's input is that file; without it such a cell is refused.
 
     Raises:
+        NoRecordings: if `dataset` has no rows.
         ValueError: if a row lacks `id_column` or a column named, or two rows share an id; as `from_mapping`.
         UnsupportedCell: as `from_mapping`; a decoded or embedded audio cell is one.
     """
@@ -408,6 +419,8 @@ def from_hf(
         if key in mapping:
             raise ValueError(f"record ids repeat: {[key]}")
         mapping[key] = {name: _on_disk(row[column], embedded) for name, column in wanted.items()}
+    if not mapping:
+        raise NoRecordings("no records: the rows are empty")
     return from_mapping(mapping, profile=profile)
 
 

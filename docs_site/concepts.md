@@ -44,6 +44,10 @@ and params fixed. The plan's hash is the run's id, and it does not depend on whe
 shows where each job would run on this machine, and `plan.run()` starts it. `sl.run(task, dataset)` plans, runs
 and waits in one call, and returns a `ResultSet` with one row per record.
 
+A filter or a shard can leave a dataset without records. A run over it is no error and ends at once: `plan.explain()` has the
+line `records: none`, and the printed results say `0 records`. A source without records, such as an empty table, is
+refused when you make the dataset.
+
 A `ResultSet` reads each output from the store when you ask for it. It keeps the last one and up to 64 MB of earlier
 ones, so a loop over long recordings does not fill the memory. What was let go is
 read again, so the store must still be there. To hold an output longer, keep it in a variable.
