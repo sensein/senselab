@@ -51,6 +51,12 @@ def test_a_table_has_a_row_for_each_interval() -> None:
     ]
 
 
+def test_a_table_of_an_output_made_once_is_of_all_records() -> None:
+    """The first column says so in every row."""
+    table = ResultSet([], {"out": Output({"out": wire_form(TURNS)})}).table("out")
+    assert [(row["record"], row["label"]) for row in table] == [("all records", "A"), ("all records", "B")]
+
+
 @pytest.mark.parametrize(
     ("value", "rows"),
     [

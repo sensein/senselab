@@ -598,12 +598,13 @@ def test_each_of_two_faces_in_a_tile_is_measured(real_worker: RealWorkers, tmp_p
         placed = [sorted(side[frame == i].tolist()) for i in range(PAIR_FRAMES)]
         print(task, most, "sides", placed, "counts", columns["n_faces"].tolist())
         assert [int(columns["n_faces"][frame == i][0]) for i in range(PAIR_FRAMES)] == [len(d) for d in drawn]
+        [note] = result["notes"]
+        assert note["backend"] == backend.name and note["counts"]["covered_ns"] == PAIR_FRAMES * NS_PER_S // FPS
         if most is None:
-            assert placed == drawn and "notes" not in result
+            assert placed == drawn and "frames_over_num_faces" not in note["counts"]
         else:
             assert [len(p) for p in placed] == [1] * PAIR_FRAMES
-            counts = {"frames_over_num_faces": PAIR_FRAMES - 2 * ALONE}
-            assert result["notes"] == [{"backend": backend.name, "counts": counts}]
+            assert note["counts"]["frames_over_num_faces"] == PAIR_FRAMES - 2 * ALONE
 
 
 @pytest.mark.env
@@ -663,7 +664,7 @@ def test_the_affect_worker_does_not_import_the_gpl_package(runs: Runs, tmp_path:
 def test_the_memory_of_affect_is_written_for_long_calls_and_other_shapes(
     real_worker: RealWorkers, tmp_path: Path
 ) -> None:
-    """One process per run, on the same frames over and over, a face in each box; the figures have no bound here."""
+    """One process per run, on the same frames over and over, a face or two in each box; the figures have no bound."""
     encoder, python = _python(real_worker, "video.tiles"), _python(real_worker, "video.facial_affect")
     call, upright = tmp_path / "call.mp4", tmp_path / "upright.mp4"
     _in_env(encoder, MAKE, PHOTO, call, FRAMES)
@@ -680,7 +681,7 @@ def test_the_memory_of_affect_is_written_for_long_calls_and_other_shapes(
         given = _given_to(real_worker, "video.facial_affect", inputs, None, tmp_path, settings)
         found = json.loads(_in_env(python, MEMORY, given, MEMORY_EVERY, timeout=7200).splitlines()[-1])
         rate = packaged_settings().max_fps
-        assert found["rows"] == found["crops"] == len(boxes) * minutes * 60 * rate
+        assert found["crops"] == len(boxes) * minutes * 60 * rate <= found["rows"], name
         assert found["faces"] >= 0.9 * found["rows"], name
         read = {"minutes": minutes, "file_bytes": path.stat().st_size, "video_frames": frames, "analyzed_per_s": rate}
         written.append({"run": name, "device": real_worker.device, **read, **found})

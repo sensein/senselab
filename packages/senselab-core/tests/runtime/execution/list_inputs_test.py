@@ -272,7 +272,10 @@ def test_a_job_checks_and_records_each_file_of_a_list(tmp_path: Path) -> None:
     job = cast(
         Job,
         SimpleNamespace(
-            values={"clips": held}, upstream={}, call=SimpleNamespace(inputs={"clips": gather_identity(identities)})
+            values={"clips": held},
+            upstream={},
+            origins={},
+            call=SimpleNamespace(inputs={"clips": gather_identity(identities)}),
         ),
     )
     assert held_decoder([held]) == DECODER and stale(job) is None

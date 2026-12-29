@@ -77,9 +77,8 @@ from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
 from senselab_core.runtime.revision import PROCESS_RESOLVER, Resolver
 
 if TYPE_CHECKING:
-    from senselab_core.runtime.execution.ancestry import Lineage
+    from senselab_core.runtime.execution.ancestry import GivenToCall, Lineage
     from senselab_core.runtime.execution.executor import LanguageNote
-    from senselab_core.runtime.execution.lineage import ReadRecord
     from senselab_core.runtime.execution.results import ReplyNote
 
 ITEM_ID = "call"
@@ -222,8 +221,9 @@ class Result:
 
     `reused` is the policy that admitted a stored result, or None when the call executed. `store` is the root of the
     result store that holds it, `lineage_digest` its entry's lineage digest and `given` what the call read of the
-    values it was given. `language` is what is known of how the language of its item came about, empty when the call
-    named it or none matters. `reply_notes` is what was left out of a model's reply or changed in it (`ReplyNote`).
+    values it was given, with the calls that gave them. `language` is what is known of how the language of its item
+    came about, empty when the call named it or none matters. `reply_notes` is what was left out of a model's reply or
+    changed in it (`ReplyNote`).
     """
 
     outputs: dict[str, object]
@@ -234,7 +234,7 @@ class Result:
     reused: ReusePolicy | None
     store: Path = field(repr=False, compare=False)
     lineage_digest: str = field(repr=False, compare=False)
-    given: "tuple[ReadRecord, ...]" = field(repr=False, compare=False)
+    given: "GivenToCall" = field(repr=False, compare=False)
     language: "tuple[LanguageNote, ...]" = field(default=(), compare=False)
     reply_notes: "tuple[ReplyNote, ...]" = field(default=(), compare=False)
 
@@ -246,19 +246,18 @@ class Result:
     def lineage(self) -> "Lineage":
         """Return what made the result, back to its sources: each entry's call, context, times and run.
 
-        `print` it to read it. A value given to the call is a source. When the result was served from an earlier run
-        that made it from something else of equal content, that history is given beside the call's own values
-        (`EntryNode.first_inputs`). It is read from the recorded contexts of the store that holds the result, with no
-        output opened.
+        `print` it to read it. A value an earlier call gave leads on to that call, when it is handed on as it is and its
+        result is in this call's store. Any other value is a source: a copy, a part, a changed value, plain text or a
+        number, and one loaded from a file, has no earlier result that is known. When the result was served from an
+        earlier run that made it from something else of equal content, that history is given beside the call's own
+        values (`EntryNode.first_inputs`). It is read from the recorded contexts of the store that holds the result,
+        with no output opened.
 
         Raises:
             FileNotFoundError: the store is gone.
             OSError, ValueError, LookupError: an entry exists and its context cannot be read.
         """
-        from senselab_core.runtime.execution.ancestry import (  # noqa: PLC0415 - needs pydra
-            GivenToCall,
-            ancestry,
-        )
+        from senselab_core.runtime.execution.ancestry import ancestry  # noqa: PLC0415 - needs pydra
         from senselab_core.runtime.execution.executor import Stored  # noqa: PLC0415 - as above
         from senselab_core.runtime.execution.portable import (  # noqa: PLC0415 - as above
             StoredContexts,
@@ -266,7 +265,7 @@ class Result:
         )
 
         result = Stored(self.entry, self.output_identity, self.lineage_digest)
-        return ancestry(StoredContexts(reading_store(self.store)), result, GivenToCall(self.given))
+        return ancestry(StoredContexts(reading_store(self.store)), result, self.given)
 
 
 EnvOpener = Callable[[BackendSpec, ExecutionProfile, str], EnvHandle]
