@@ -1,6 +1,8 @@
 # DRAFT: a pipeline written as a function
 
-A **draft** of another way to write a pipeline: as a Python function (#1124, #1117), beside today's `sl.Pipeline`, which does not change. Whether senselab takes it is decided after real pipelines were written with it. It is called as a tool is: `clips("talk.wav").placed`, `clips.map(data)`, `clips.with_params(model=m)`. For #1117, a function can so be called directly on a value, which a packaged pipeline cannot yet, and `sl.describe(speech_pii)` gives its inputs, settings with their defaults, outputs, and steps; `sl.describe("speech_pii")` by name does not work yet, and would follow when the packaged pipelines move, with a small lookup of the name, while the rules a pipeline follows would still need a place to be stated.
+A **draft** of another way to write a pipeline: as a Python function (#1124, #1117), beside today's `sl.Pipeline`, which does not change. Whether senselab takes it is decided after real pipelines were written with it. It is called as a tool is: `clips("talk.wav").placed`, `clips.map(data)`, `clips.with_params(model=m)`.
+
+Two points of #1117: a function can be called directly on a value, which a packaged pipeline cannot. `sl.describe(speech_pii)` gives a function's inputs, settings with their defaults, outputs, and steps; `sl.describe("speech_pii")`, by name, does not work yet and would follow when the packaged pipelines move, but the rules a pipeline applies still need a place where they are stated.
 
 ## The five pipelines, as they run
 
