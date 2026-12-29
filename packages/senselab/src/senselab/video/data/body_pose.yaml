@@ -1,0 +1,7 @@
+format: body-pose-settings@1.0
+# What each key means is said by its field in video/tasks/body_pose/settings.py.
+mediapipe:
+  box_scale: 1.5
+  looks: 2
+rtmw:
+  box_scale: 1.25
