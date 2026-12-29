@@ -418,7 +418,8 @@ class _StandIn:
             return {r.id: _value(out.outputs[port]) for r, out in ran if isinstance(out, Output)}
 
         held = {name: answers(tool) if isinstance(tool, ConfiguredTask) else tool for name, tool in tools.items()}
-        return compare(held, recordings, **given)
+        made: Comparison = compare(held, recordings, **given)
+        return made
 
     def _check(self, tools: Mapping[str, Any], recordings: Any, **given: Any) -> RobustnessCheck:  # noqa: ANN401
         """Check the functions; a task is planned over the recordings, then a function stands for it."""
