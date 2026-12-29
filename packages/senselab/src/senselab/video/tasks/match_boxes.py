@@ -20,7 +20,7 @@ from senselab.signal.tasks import series
 from senselab.video.tile_rows import TRACK, Overlap, box_columns, nearest, overlaps, with_box
 
 WORKER_MODULE = "senselab.video.tasks.match_boxes"
-ADDED = (TRACK, "track_share", "track_next_share")
+ADDED = (TRACK, "track_overlap", "track_next_overlap")
 """The columns added to the rows, each without a unit."""
 NO_FRAME = "rows_without_a_frame_near"
 NO_FIT = "rows_that_fit_no_box"
@@ -34,7 +34,7 @@ ROUNDING = 1e-9  # invariant: a difference of two shares that is the margin may 
 
 
 class MatchBoxesParams(TaskParams):
-    """Params of `video.match_boxes`; `tolerance_s`, `min_share`, and `margin` have the packaged value when None."""
+    """Params of `video.match_boxes`; `tolerance_s`, `min_overlap`, and `margin` have the packaged value when None."""
 
     rows_box: str | None = Field(
         default=None,
@@ -47,10 +47,10 @@ class MatchBoxesParams(TaskParams):
         default=None, description="The same for the box in `boxes`. None: the only box they have.", examples=["face_"]
     )
     overlap: Overlap = Field(
-        default="smaller",
-        description="What two boxes share is measured against the `smaller` one, so that a face in the box of a whole "
-        "person counts in full, or against the area that both cover together (`union`), which tells a small face "
-        "from a large one around it. Take `union` where both sides are boxes of faces.",
+        default="union",
+        description="What two boxes share is measured against the area that both cover together (`union`), for two "
+        "boxes of faces or two of whole people, or against the `smaller` one, for a face in the box of a whole person. "
+        "By the `smaller`, a face within a larger one, whose own box was missed, gets the track of the larger.",
     )
     tolerance_s: float | None = Field(
         default=None,
@@ -61,7 +61,7 @@ class MatchBoxesParams(TaskParams):
         "one of people who move. None: the packaged value.",
         examples=[0.1],
     )
-    min_share: float | None = Field(
+    min_overlap: float | None = Field(
         default=None,
         gt=0,
         le=1,
@@ -97,10 +97,10 @@ class MatchBoxes:
     `over_column="track"` then gives the measures of each person.
 
     A row is compared with the boxes of the nearest frame of its tile, no further off than `tolerance_s`, and never
-    with those of another tile. `track_share` is their overlap, as `overlap` says, for the box with which it is largest.
-    `track_next_share` is the largest share of any other match of this row or of that box. `track` is the box's number
-    where `track_share` is at least `min_share` and larger than `track_next_share` by `margin`; each box then goes to
-    one row of a frame at most.
+    with those of another tile. `track_overlap` is how much it overlaps the box that it overlaps most, as `overlap`
+    says. `track_next_overlap` is the largest overlap of any other match of this row or of that box. `track` is the
+    box's number where `track_overlap` is at least `min_overlap` and larger than `track_next_overlap` by `margin`; each
+    box then goes to one row of a frame at most.
 
     Where nothing fits or two fit alike, such as the face of a child on a lap in the boxes of two bodies, `track` is
     missing (NaN), and nothing is chosen. A row without a box, or without a frame of `boxes` near, has none of the
@@ -174,7 +174,7 @@ def _of_frame(
     if not len(boxes):
         return numpy.tile([numpy.nan, 0, 0], (len(places), 1)), {NO_FIT: len(places)}
     box, top, following = best(overlaps(places, boxes, overlap))
-    fits = top >= settings["min_share"]
+    fits = top >= settings["min_overlap"]
     clear = (top > following) & (top - following >= settings["margin"] - ROUNDING)
     number = numpy.where(fits & clear, numbers[box], numpy.nan)
     why = {NO_FIT: ~fits, UNCLEAR: fits & ~clear, NO_TRACK: fits & clear & numpy.isnan(number)}
@@ -193,7 +193,7 @@ def with_tracks(rows: Intervals, boxes: Intervals, params: MatchBoxesParams) -> 
     if unit != its:
         raise UnsupportedInput(f"the box in `rows` is in {unit!r} and the one in `boxes` in {its!r}: give one unit")
     given = params.model_dump(exclude={"rows_box", "boxes_box", "overlap"}, exclude_none=True)
-    settings = SETTINGS | {"min_share": SETTINGS["min_share"][params.overlap]} | given
+    settings = SETTINGS | {"min_overlap": SETTINGS["min_overlap"][params.overlap]} | given
     assert boxes.values is not None and rows.values is not None
     numbers = boxes.values[:, boxes.value_names.index(TRACK)]
     added = numpy.full((len(places), len(ADDED)), numpy.nan)

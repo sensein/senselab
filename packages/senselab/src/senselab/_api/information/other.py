@@ -658,7 +658,7 @@ ABOUT: dict[str, About] = {
         outputs={
             "rows": Output(
                 measures="The rows given, with the track of the box that each belongs to (`track`), how much the two "
-                "boxes overlap (`track_share`), and how much the next best ones do (`track_next_share`).",
+                "boxes overlap (`track_overlap`), and how much the next best ones do (`track_next_overlap`).",
                 units=f"{_NS} on the video's clock; the three without a unit; the other columns as they were given.",
                 resolution="The rows given, in their order. A row that fits no box, or two alike, has no track (NaN).",
             )
@@ -671,10 +671,10 @@ ABOUT: dict[str, About] = {
             "Two people whose boxes overlap, such as a child on a lap, are often both left without a track, so follow "
             "faces where you can. On made clips of moving people, at 10 frames a second, 99 of 100 faces or more got "
             "their person's track, but of whole bodies 87 of 100 in a room and 67 in a crowd.",
-            "If the person's own box was missed, the row can take a neighbor's track: up to 4 of 1,000 such faces and "
+            "If the person's own box was missed, the row can take a neighbor's track: up to 1 of 1,000 such faces and "
             "19 of 1,000 such bodies did on those clips. Recorded video was not tried.",
-            '`overlap="union"` fits better where both sides are boxes of faces, and finds nothing where one side is '
-            "of whole bodies.",
+            'To find faces in boxes of whole bodies, set `overlap="smaller"`: the default finds nothing there. Do not '
+            "set it for two boxes of faces, where a small face can get the track of a larger one around it.",
             "Read both at 10 frames a second or more. A row takes the track of the nearest frame, up to 0.1 s away, "
             "and in that time somebody who moves can be where another person was.",
             "The result's record counts the rows without a track, by reason. Look at it: a measure of a person is "

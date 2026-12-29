@@ -623,8 +623,8 @@ video.match_boxes: |
   followed = sl.video.track(faces).outputs["boxes"]
   measured = sl.video.face_landmarks("call.mp4", tiles, fps=10).outputs["faces"]
 
-  # Each measured face gets the track of its person. Both sides are boxes of faces, so compare by the union.
-  rows = sl.video.match_boxes(measured, followed, overlap="union").outputs["rows"]
+  # Each measured face gets the track of its person.
+  rows = sl.video.match_boxes(measured, followed).outputs["rows"]
 
   # The mean of each measure for each track. The last row is of the faces without one.
   summary = sl.signal.summarize(rows, stats=["mean"], over_column="track").outputs["summary"]

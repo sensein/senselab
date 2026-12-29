@@ -2760,7 +2760,7 @@ Chosen on made clips of moving people, seeds 500 to 529 of `home` and `crowd` in
 
 0.1 s, the time between two frames at the 10 a second that `video.track` asks for. Rows of the best share of the union, 0.3 or more, in `home`, when all boxes are that much later: 1,049 of 1,159 right and 1 wrong at 0.1 s, 789 of 1,026 and 9 at 0.2 s.
 
-### min_share
+### min_overlap
 
 0.5 of the smaller box, and 0.3 of the union. Faces of `crowd`, 8 against 10 frames a second, at a margin of 0.25: of about 12,070 rows whose person has a box, 11,959 got it and 4 a wrong one at 0.5 of the smaller, 11,977 and 7 at 0.3. By the union 12,015 and 0 at 0.3, but 10,630 and 0 at 0.5, as two finders box a face differently.
 

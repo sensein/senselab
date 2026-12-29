@@ -10950,9 +10950,9 @@ class video:
             *,
             rows_box: str | None = None,
             boxes_box: str | None = None,
-            overlap: Literal["union", "smaller"] = "smaller",
+            overlap: Literal["union", "smaller"] = "union",
             tolerance_s: float | None = None,
-            min_share: float | None = None,
+            min_overlap: float | None = None,
             margin: float | None = None,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
@@ -10964,7 +10964,7 @@ class video:
                     "boxes_box": boxes_box,
                     "overlap": overlap,
                     "tolerance_s": tolerance_s,
-                    "min_share": min_share,
+                    "min_overlap": min_overlap,
                     "margin": margin,
                 },
                 backend_params,
@@ -10977,7 +10977,7 @@ class video:
             boxes_box: str | None = UNSET,
             overlap: Literal["union", "smaller"] = UNSET,
             tolerance_s: float | None = UNSET,
-            min_share: float | None = UNSET,
+            min_overlap: float | None = UNSET,
             margin: float | None = UNSET,
         ) -> "video.MatchBoxes":
             """Return a new task with these params changed; this one is unchanged."""
@@ -10987,7 +10987,7 @@ class video:
                     "boxes_box": boxes_box,
                     "overlap": overlap,
                     "tolerance_s": tolerance_s,
-                    "min_share": min_share,
+                    "min_overlap": min_overlap,
                     "margin": margin,
                 },
             )
@@ -11041,9 +11041,9 @@ class video:
         model: ModelRef | str | None = None,
         rows_box: str | None = None,
         boxes_box: str | None = None,
-        overlap: Literal["union", "smaller"] = "smaller",
+        overlap: Literal["union", "smaller"] = "union",
         tolerance_s: float | None = None,
-        min_share: float | None = None,
+        min_overlap: float | None = None,
         margin: float | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
@@ -11056,10 +11056,11 @@ class video:
               so follow faces where you can. On made clips of moving people, at 10 frames a second, 99 of
               100 faces or more got their person's track, but of whole bodies 87 of 100 in a room and 67 in
               a crowd.
-            - If the person's own box was missed, the row can take a neighbor's track: up to 4 of 1,000 such
+            - If the person's own box was missed, the row can take a neighbor's track: up to 1 of 1,000 such
               faces and 19 of 1,000 such bodies did on those clips. Recorded video was not tried.
-            - `overlap="union"` fits better where both sides are boxes of faces, and finds nothing where one
-              side is of whole bodies.
+            - To find faces in boxes of whole bodies, set `overlap="smaller"`: the default finds nothing
+              there. Do not set it for two boxes of faces, where a small face can get the track of a larger
+              one around it.
             - Read both at 10 frames a second or more. A row takes the track of the nearest frame, up to 0.1
               s away, and in that time somebody who moves can be where another person was.
             - The result's record counts the rows without a track, by reason. Look at it: a measure of a
@@ -11072,7 +11073,7 @@ class video:
 
         Outputs:
             rows: The rows given, with the track of the box that each belongs to (`track`), how much the two
-                boxes overlap (`track_share`), and how much the next best ones do (`track_next_share`).
+                boxes overlap (`track_overlap`), and how much the next best ones do (`track_next_overlap`).
 
         `senselab.describe("video.match_boxes")` has every setting, with its default and range.
 
@@ -11084,7 +11085,7 @@ class video:
             boxes_box=boxes_box,
             overlap=overlap,
             tolerance_s=tolerance_s,
-            min_share=min_share,
+            min_overlap=min_overlap,
             margin=margin,
             backend_params=backend_params,
         )(rows, boxes)

@@ -54,7 +54,7 @@ def _matched(rows: Intervals, boxes: Intervals, **params: Any) -> numpy.ndarray:
     assert "outputs" in result, result
     found = from_wire_form(result["outputs"]["rows"])
     assert isinstance(found, Intervals) and found.values is not None and rows.values is not None
-    assert found.value_names == (*rows.value_names, "track", "track_share", "track_next_share")
+    assert found.value_names == (*rows.value_names, "track", "track_overlap", "track_next_overlap")
     numpy.testing.assert_array_equal(found.values[:, :-3], rows.values)
     numpy.testing.assert_array_equal(found.start_ns, rows.start_ns)
     added: numpy.ndarray = found.values[:, -3:]
@@ -78,8 +78,8 @@ def test_each_row_gets_the_track_of_its_box_at_its_time() -> None:
 def test_a_face_in_the_box_of_its_person_counts_in_full() -> None:
     """A box of the whole body has the face in it; the face alone would be a small part of both together."""
     body: Box = (70, 90, 130, 330)
-    assert _matched(_rows((0, FACE, 0)), _followed((0, body, 3))).tolist() == [[3, 1, 0]]
-    assert _tracks(_rows((0, FACE, 0)), _followed((0, body, 3)), overlap="union") == [None]
+    assert _matched(_rows((0, FACE, 0)), _followed((0, body, 3)), overlap="smaller").tolist() == [[3, 1, 0]]
+    assert _tracks(_rows((0, FACE, 0)), _followed((0, body, 3))) == [None]
 
 
 @pytest.mark.logic
@@ -87,9 +87,10 @@ def test_a_face_within_two_boxes_has_no_track() -> None:
     """A child on a lap: the child's face is within the box of either body, and nothing is chosen."""
     adult: Box = (50, 0, 200, 400)
     child: Box = (80, 90, 100, 250)
-    result = _run(_rows((0, FACE, 0)), _followed((0, adult, 1), (0, child, 2)))
+    result = _run(_rows((0, FACE, 0)), _followed((0, adult, 1), (0, child, 2)), overlap="smaller")
     assert result["notes"][0]["counts"]["rows_that_fit_two_alike"] == 1
-    assert _matched(_rows((0, FACE, 0)), _followed((0, adult, 1), (0, child, 2)))[0, 1:].tolist() == [1, 1]
+    found = _matched(_rows((0, FACE, 0)), _followed((0, adult, 1), (0, child, 2)), overlap="smaller")
+    assert found[0, 1:].tolist() == [1, 1]
 
 
 @pytest.mark.logic
@@ -97,17 +98,26 @@ def test_by_the_union_a_small_face_within_a_large_one_gets_its_own_track() -> No
     """Both sides are boxes of faces: the share of the smaller cannot tell them apart, and that of the union can."""
     near: Box = (90, 80, 120, 150)
     rows, boxes = _rows((0, near, 0), (0, FACE, 0)), _followed((0, FACE, 1), (0, near, 2))
-    assert _tracks(rows, boxes) == [None, None]
-    assert _tracks(rows, boxes, overlap="union") == [2, 1]
+    assert _tracks(rows, boxes, overlap="smaller") == [None, None]
+    assert _tracks(rows, boxes) == [2, 1]
 
 
 @pytest.mark.logic
-def test_the_least_share_is_that_of_the_overlap_that_is_asked_for() -> None:
+def test_a_small_face_in_a_large_one_does_not_get_its_track_when_its_own_box_was_missed() -> None:
+    """By default; by the smaller box it does, with an overlap of 1."""
+    near: Box = (90, 80, 120, 150)
+    rows, boxes = _rows((0, FACE, 0)), _followed((0, near, 2))
+    assert _tracks(rows, boxes) == [None]
+    assert _matched(rows, boxes, overlap="smaller").tolist() == [[2, 1, 0]]
+
+
+@pytest.mark.logic
+def test_the_least_overlap_is_that_of_the_overlap_that_is_asked_for() -> None:
     """A box of the same face from another tool shares 0.4 of the union: enough there, and 0.57 of the smaller."""
     other: Box = (100, 100 + 50 * 3 / 7, 40, 50)
+    assert _tracks(_rows((0, FACE, 0)), _followed((0, other, 1)), overlap="smaller") == [1]
     assert _tracks(_rows((0, FACE, 0)), _followed((0, other, 1))) == [1]
-    assert _tracks(_rows((0, FACE, 0)), _followed((0, other, 1)), overlap="union") == [1]
-    assert _tracks(_rows((0, FACE, 0)), _followed((0, other, 1)), overlap="union", min_share=0.5) == [None]
+    assert _tracks(_rows((0, FACE, 0)), _followed((0, other, 1)), min_overlap=0.5) == [None]
 
 
 @pytest.mark.logic
