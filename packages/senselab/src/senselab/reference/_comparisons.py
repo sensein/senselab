@@ -49,6 +49,11 @@ def _public_settings(given: Mapping[str, Any]) -> FrozenMapping[str, Any]:
     return FrozenMapping(given)
 
 
+def _worded(answer: object) -> object:
+    """Return a `yes` or `no` of YAML, which is read as true or false, as the word."""
+    return {True: "yes", False: "no"}[answer] if isinstance(answer, bool) else answer
+
+
 def _public_license(expression: str) -> str:
     """Return `expression`, a license that is known to be one.
 
@@ -169,7 +174,7 @@ class Outside(Frozen):
 class ToolFacts(Frozen):
     """What no program knows of a tool: whether it was trained on the data, with the source of a yes or a no."""
 
-    trained_on_data: Literal["yes", "no", "not known"]
+    trained_on_data: Annotated[Literal["yes", "no", "not known"], BeforeValidator(_worded)]
     trained_source: Public | None = None
     note: Public | None = None
     outside: Outside | None = None

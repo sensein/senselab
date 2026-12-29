@@ -248,6 +248,12 @@ def test_the_committed_comparisons_are_on_the_page_and_each_task_page_links_to_i
             assert f"[{facts.title}](../comparisons.html#{name})" in found[f"tasks/{task}.html"]
 
 
+def test_a_yes_or_no_of_yaml_is_the_word() -> None:
+    """Written without quotes, it is read as true or false."""
+    given = yaml.safe_load("{trained_on_data: no, trained_source: it has no weights}")
+    assert records.ToolFacts.model_validate(given).trained_on_data == "no"
+
+
 def test_a_private_word_is_refused_by_field() -> None:
     """In the record itself, before any fact is read."""
     with pytest.raises(ValidationError):

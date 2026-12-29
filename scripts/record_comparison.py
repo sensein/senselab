@@ -63,7 +63,7 @@ def main(argv: Sequence[str] | None = None, root: Path = ROOT) -> None:
     made = record([(data, Path(path)) for data, _, path in pairs])
     records.check(asked.name, made, facts)
     path = root / records.RECORDS / f"{asked.name}.json"
-    path.write_text(json.dumps(made.model_dump(mode="json"), indent=2, sort_keys=True) + "\n", "utf-8")
+    path.write_text(json.dumps(made.model_dump(mode="json"), indent=4) + "\n", "utf-8")
     print(f"wrote {path.name}")
 
 
