@@ -232,10 +232,12 @@ class DetectionReport:
             for label, score in self.presence.items()
         ]
         of = "" if self.groups is None else f" of {_count(self.groups, 'group')}"
+        alone = (("truth=", self.only_in_truth), ("predictions=", self.only_in_predictions))
+        lacking = ", ".join(f"{n} only in {side}" for side, n in alone if n)
         named = [*self.metrics.items(), *((f"{name} (any label)", s) for name, s in self.any_label.items())]
         parts = [
-            f"{_count(self.recordings, 'recording')}{of}, {_count(self.true_events, 'true event')}, "
-            f"{_count(self.detections, 'detection')}",
+            f"{_count(self.recordings, 'recording')}{of}{f' ({lacking})' if lacking else ''}, "
+            f"{_count(self.true_events, 'true event')}, {_count(self.detections, 'detection')}",
             _score_table(self.metrics),
             "Each label, by recording: is it there, and how often\n" + text_table(("label", "ap", *columns), labels),
             "The same scores when a match may have another label\n" + _score_table(self.any_label),
@@ -332,10 +334,10 @@ def detection_report(
     score count as one step of the curve, so neither their order nor the names of the recordings matter;
     `metrics.interval_detection` ranks them in the order given, so its `ap` of one recording can differ.
 
-    A recording's detections are an `Intervals` with a value column `score`, as `labels.membership` writes. The outputs
-    of a run go in as they are: `detection_report(results.outputs("labels"), truth)`. The segments of
-    `video.localize_events` and its pipelines go in too, but have no score: `map` is then undefined, and the other
-    scores take the detections from the earliest on. Its `points` are `Events` and are refused.
+    A recording's detections are an `Intervals` with a value column `score`, as `labels.membership` writes, and the
+    outputs of a run go in as they are: `detection_report(results.outputs("labels"), truth)`. Segments of
+    `video.localize_events` have a score only when joined by `signal.merge_windows` with `score="agreement"`. Without
+    one `map` is undefined, and the other scores take the detections from the earliest on. `Events` are refused.
 
     Times are compared as they are, whatever clock they name, so both sides count from the start of the recording.
     Matching does not hold a table of all pairs: memory grows with the number of events, and with the pairs whose

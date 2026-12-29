@@ -116,7 +116,7 @@
         "senselab.signal.tasks.group_embeddings": "6e8e08fbb9663d0d2784b3be1aafacd4c30f6aed2ba218f02e981314c8ee8c87",
         "senselab.signal.tasks.impute": "ec6be7261cf69024a97083bd206c7e518573e6f889b48f342e31329b5baf2382",
         "senselab.signal.tasks.mask_by_label": "e5d8a1e2b19320a5acf55235bb90f3c19fbf28240f66005bdcbfedb5b55bc978",
-        "senselab.signal.tasks.merge_windows": "43a439976d5c6b8e32f65569a0153c27a92eb0bc962b610c8a98db9fb64c9a82",
+        "senselab.signal.tasks.merge_windows": "e87a40cf43725e80fd2f97f370d35994c4525623edb0496fe05999715743f89b",
         "senselab.signal.tasks.peaks": "fba2b5b6b9c3c1ff691d6421cf8b4bc1e1979f98c7dc160cb52c14bf83239a34",
         "senselab.signal.tasks.place": "63b663484c59b439de32d86a261a374289c6803bf7b5bee4db03538747955afa",
         "senselab.signal.tasks.qc": "292b62e9314a2363d29a2412be990fc24477f8beed69bdb4171c9da8c8ca31f6",

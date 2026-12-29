@@ -186,7 +186,7 @@ def _per_window(rng: numpy.random.Generator) -> tuple[list[tuple[float, float]],
 @pytest.mark.usecase
 @pytest.mark.parametrize(("gap", "shortest"), [(1.0, 0.0), (0.0, 0.0), (2.5, 1.0)])
 def test_member_merge_windows_parity(gap: float, shortest: float) -> None:
-    """Chained segments equal 1.x `merge_windows`' label, start and end; 1.x's window-vote score is not ported."""
+    """Chained segments equal 1.x `merge_windows`' label, start, end and score, which 1.x rounds to 4 decimals."""
     one_x = _one_x()
     rng = numpy.random.default_rng(int(gap * 10 + shortest))
     for _ in range(CASES):
@@ -203,8 +203,10 @@ def test_member_merge_windows_parity(gap: float, shortest: float) -> None:
             spans,
             round(gap * NS_PER_S),
             round(shortest * NS_PER_S),
+            "agreement",
         )
-        assert isinstance(new, Intervals)
+        assert isinstance(new, Intervals) and new.values is not None
+        assert [s["score"] for s in old] == [round(v, 4) for v in new.values[:, 0].tolist()]
         assert [(s["label"], round(s["start_s"] * 1000), round(s["end_s"] * 1000)) for s in old] == [
             (label, round(a / MS), round(b / MS))
             for label, a, b in zip(new.label.tolist(), new.start_ns.tolist(), new.end_ns.tolist(), strict=True)
