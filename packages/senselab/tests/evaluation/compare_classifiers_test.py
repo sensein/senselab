@@ -8,7 +8,8 @@ import numpy
 import pytest
 from senselab.evaluation import Difference, Resampling, Score, Table, classification_report, compare_classifiers
 from senselab.evaluation._ranking import placements, weighted_metrics
-from senselab.evaluation.resampling import group_draws
+from senselab.evaluation.resampling import DEFAULTS, group_draws
+from senselab.reference._code_pages import evaluation_page
 
 pytestmark = pytest.mark.logic
 sk = pytest.importorskip("sklearn.metrics")
@@ -376,3 +377,14 @@ def test_help_names_the_fewest_people_as_the_settings_have_them() -> None:
     for function in (classification_report, compare_classifiers):
         limit = str(function.__doc__).split("\n\n")[1]
         assert f"fewer than {how.min_groups} groups" in limit and f"fewer than {how.min_label_groups} with" in limit
+
+
+def test_help_and_the_page_say_how_often_an_interval_misses_above_the_minimum() -> None:
+    """Both name the largest share measured from the minimum on, of one classifier and of a difference."""
+    fewest = Resampling().min_label_groups
+    for function, what in ((classification_report, "one"), (compare_classifiers, "difference")):
+        worst = max(max(row) for people, row in DEFAULTS["few_of_a_label"][what].items() if people >= fewest)
+        told = f"{fewest} or more of each label a 95 % interval can miss the true value in about {100 * worst:.0f} %"
+        assert told in " ".join(str(function.__doc__).split())
+    page = " ".join(evaluation_page().split())
+    assert f"with {fewest} or more people of each label, a 95 % interval can miss the true value in about 9 %" in page
