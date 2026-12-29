@@ -2,6 +2,8 @@
 
     uv run --with trackers==2.7.1 python benchmarks/compare_trackers_recorded.py FOLDER childplay --fps 30 10 5
 
+With one rate, `--save FILE` keeps the numbers for `scripts/record_comparison.py`.
+
 FOLDER gets the labels at the first run, from where each set is published; none of them is part of this repository.
 They describe people, children among them, and are for research only: read each set's terms, and delete FOLDER when you
 are done. No picture is read.
@@ -26,13 +28,16 @@ import zipfile
 from collections import defaultdict
 from collections.abc import Callable, Iterator
 from concurrent.futures import ProcessPoolExecutor
+from importlib.metadata import version
 from pathlib import Path
-from typing import NamedTuple
+from time import perf_counter
+from typing import Any, NamedTuple
 
 import compare_trackers
 import numpy
 from scipy.optimize import linear_sum_assignment
 from senselab.metrics.tasks._boxes import column
+from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
 
 import senselab as sl
@@ -212,11 +217,59 @@ def trackers() -> dict[str, compare_trackers.Tracker]:
     return known | {f"video.track, margin {m}": compare_trackers.ours(m) for m in MARGINS}
 
 
-def tracks(job: tuple[str, float, Clip]) -> Intervals:
-    """Return the boxes of one clip with the tracks of one tracker."""
+def tracks(job: tuple[str, float, Clip]) -> tuple[Intervals, float]:
+    """Return the boxes of one clip with the tracks of one tracker, and the seconds it took."""
     name, want, clip = job
     rows, _, rate = rows_at(clip, want)
-    return with_column(rows, "track", trackers()[name](rows, rate))
+    tracker, begun = trackers()[name], perf_counter()
+    found = tracker(rows, rate)
+    spent = perf_counter() - begun
+    return with_column(rows, "track", found), spent
+
+
+def scored(known: list[Intervals], found: dict[str, list[Intervals]]) -> dict[str, list[float]]:
+    """Return for each tracker its swaps, its breaks, the boxes without a track, and IDF1 in percent."""
+    ids = [f"clip {k}" for k in range(len(known))]
+    recordings = sl.Dataset.from_records([{"id": i, "inputs": {"payload": i}} for i in ids])
+    tools = {name: dict(zip(ids, given, strict=True)) for name, given in found.items()}
+    boxes = sum(int(numpy.isfinite(column(one, "person", "the count")).sum()) for one in known)
+    values: dict[str, list[float]] = {name: [] for name in found}
+    for measure in ("swaps", "breaks", "without_track", "idf1"):
+        metric = sl.metrics.Tracking(measure=measure, min_overlap=ITSELF)
+        references = dict(zip(ids, known, strict=True))
+        for row in sl.evaluation.compare(tools, recordings, metric=metric, references=references).scores:
+            values[row.tool].append(100 * row.own.value if measure == "idf1" else round(row.own.value * boxes))
+    return values
+
+
+def ran(name: str) -> dict[str, Any]:
+    """Return how a tracker was run, as the record of a comparison has it."""
+    ours, _, margin = name.partition(", margin ")
+    if not margin:
+        return {"tool": name}
+    [backend] = REGISTRY.backends(ours)
+    spec = next(s for s in REGISTRY.tasks() if s.name == ours)
+    versions = {"task_version": spec.version, "backend": backend.name, "backend_version": backend.version}
+    return {"tool": name, "task": ours, **versions, "settings": {"margin": float(margin)}}
+
+
+def saved(clips: list[Clip], scores_of: dict[str, list[float]], seconds: dict[str, float]) -> dict[str, Any]:
+    """Return the counts of one rate as `scripts/record_comparison.py` reads them."""
+    lower = ("tracks that went over to another person", "times a person got a new track", "boxes without a track")
+    measures = [{"name": name, "better": "lower"} for name in lower] + [{"name": "IDF1, in %", "better": "higher"}]
+    people = sum(len({who for _, found in clip.frames for who in found if who > NOBODY}) for clip in clips)
+    scores = [
+        {
+            "tool": name,
+            "values": [{"value": float(value), "reason": "none was computed"} for value in values],
+            "ended": {"scored": len(clips)},
+            "compute_s": seconds[name],
+            "computed": len(clips),
+        }
+        for name, values in scores_of.items()
+    ]
+    table = {"recordings": len(clips), "people": people, "measures": measures, "scores": scores}
+    return {"senselab": version("senselab"), "tools": [ran(name) for name in scores_of], "table": table}
 
 
 def main() -> None:
@@ -229,29 +282,25 @@ def main() -> None:
     )
     parser.add_argument("--only", nargs="+", choices=list(trackers()), default=list(trackers()))
     parser.add_argument("--processes", type=int, default=1)
+    parser.add_argument("--save", type=Path, metavar="FILE")
     asked = parser.parse_args()
+    if asked.save and len(asked.fps) > 1:
+        parser.error("--save keeps the numbers of one rate: give one with --fps")
     asked.folder.mkdir(parents=True, exist_ok=True)
     clips = list(SETS[asked.set](asked.folder))
-    ids = [f"clip {k}" for k in range(len(clips))]
-    recordings = sl.Dataset.from_records([{"id": i, "inputs": {"payload": i}} for i in ids])
     with ProcessPoolExecutor(asked.processes) as pool:
         for want in asked.fps:
             print(f"{asked.set}, about {want:g} a second, {len(clips)} videos", flush=True)
-            known = [labels(*rows_at(clip, want)[:2]) for clip in clips]
-            boxes = sum(int(numpy.isfinite(column(one, "person", "the count")).sum()) for one in known)
-            tools = {
-                name: dict(zip(ids, pool.map(tracks, [(name, want, clip) for clip in clips]), strict=True))
-                for name in asked.only
-            }
-            said: dict[str, dict[str, float]] = {name: {} for name in asked.only}
-            for measure in ("swaps", "breaks", "without_track", "idf1"):
-                metric = sl.metrics.Tracking(measure=measure, min_overlap=ITSELF)
-                result = sl.evaluation.compare(tools, recordings, metric=metric, references=dict(zip(ids, known)))
-                for row in result.scores:
-                    value = row.own.value
-                    said[row.tool][measure] = round(100 * value, 1) if measure == "idf1" else round(value * boxes)
-            for name, counts in said.items():
-                print(json.dumps({"tracker": name} | counts), flush=True)
+            found, seconds = {}, {}
+            for name in asked.only:
+                made = list(pool.map(tracks, [(name, want, clip) for clip in clips]))
+                found[name], seconds[name] = [rows for rows, _ in made], sum(spent for _, spent in made)
+            values = scored([labels(*rows_at(clip, want)[:2]) for clip in clips], found)
+            for name, (swaps, breaks, without, idf1) in values.items():
+                said = {"swaps": swaps, "breaks": breaks, "without_a_track": without, "idf1": round(idf1, 1)}
+                print(json.dumps({"tracker": name} | said), flush=True)
+            if asked.save:
+                asked.save.write_text(json.dumps(saved(clips, values, seconds)), encoding="utf-8")
 
 
 if __name__ == "__main__":

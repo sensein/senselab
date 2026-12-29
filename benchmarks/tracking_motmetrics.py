@@ -36,7 +36,7 @@ def by_motmetrics(labeled: Intervals, found: Intervals, least: float) -> list[in
 def both(job: tuple[str, float, Clip, float]) -> numpy.ndarray:
     """Return the three counts of senselab, and those of motmetrics, for one tracker on one clip."""
     name, want, clip, least = job
-    labeled, found = labels(*rows_at(clip, want)[:2]), tracks((name, want, clip))
+    labeled, found = labels(*rows_at(clip, want)[:2]), tracks((name, want, clip))[0]
     ours = counts({"reference": labeled, "hypothesis": found}, TrackingParams(measure="idf1", min_overlap=least))
     return numpy.array([[ours.right, ours.breaks, ours.swaps], by_motmetrics(labeled, found, least)])
 

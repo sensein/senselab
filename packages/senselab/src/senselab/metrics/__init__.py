@@ -12,28 +12,36 @@ from senselab._api.namespaces import generated_attribute
 __all__ = [
     "AsrAgreement",
     "BoxDetection",
+    "Cer",
     "Der",
     "Eer",
     "EventDetection",
     "ExpectedWords",
     "IntervalDetection",
+    "Mer",
     "PoseSimilarity",
     "ResampleError",
     "SpanF1",
     "Tracking",
     "Wer",
+    "Wil",
+    "Wip",
     "asr_agreement",
     "box_detection",
+    "cer",
     "der",
     "eer",
     "event_detection",
     "expected_words",
     "interval_detection",
+    "mer",
     "pose_similarity",
     "resample_error",
     "span_f1",
     "tracking",
     "wer",
+    "wil",
+    "wip",
 ]
 
 if TYPE_CHECKING:
@@ -41,28 +49,36 @@ if TYPE_CHECKING:
 
     AsrAgreement = _namespace.AsrAgreement
     BoxDetection = _namespace.BoxDetection
+    Cer = _namespace.Cer
     Der = _namespace.Der
     Eer = _namespace.Eer
     EventDetection = _namespace.EventDetection
     ExpectedWords = _namespace.ExpectedWords
     IntervalDetection = _namespace.IntervalDetection
+    Mer = _namespace.Mer
     PoseSimilarity = _namespace.PoseSimilarity
     ResampleError = _namespace.ResampleError
     SpanF1 = _namespace.SpanF1
     Tracking = _namespace.Tracking
     Wer = _namespace.Wer
+    Wil = _namespace.Wil
+    Wip = _namespace.Wip
     asr_agreement = _namespace.asr_agreement
     box_detection = _namespace.box_detection
+    cer = _namespace.cer
     der = _namespace.der
     eer = _namespace.eer
     event_detection = _namespace.event_detection
     expected_words = _namespace.expected_words
     interval_detection = _namespace.interval_detection
+    mer = _namespace.mer
     pose_similarity = _namespace.pose_similarity
     resample_error = _namespace.resample_error
     span_f1 = _namespace.span_f1
     tracking = _namespace.tracking
     wer = _namespace.wer
+    wil = _namespace.wil
+    wip = _namespace.wip
 
 
 def __getattr__(name: str) -> Any:
