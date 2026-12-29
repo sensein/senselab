@@ -23,6 +23,7 @@ __all__ = [
     "Impute",
     "MaskByLabel",
     "MergeWindows",
+    "NotRequested",
     "Place",
     "Qc",
     "Regularize",
@@ -49,6 +50,7 @@ __all__ = [
     "impute",
     "mask_by_label",
     "merge_windows",
+    "not_requested",
     "place",
     "qc",
     "regularize",
@@ -80,6 +82,7 @@ if TYPE_CHECKING:
     Impute = _namespace.Impute
     MaskByLabel = _namespace.MaskByLabel
     MergeWindows = _namespace.MergeWindows
+    NotRequested = _namespace.NotRequested
     Place = _namespace.Place
     Qc = _namespace.Qc
     Regularize = _namespace.Regularize
@@ -106,6 +109,7 @@ if TYPE_CHECKING:
     impute = _namespace.impute
     mask_by_label = _namespace.mask_by_label
     merge_windows = _namespace.merge_windows
+    not_requested = _namespace.not_requested
     place = _namespace.place
     qc = _namespace.qc
     regularize = _namespace.regularize

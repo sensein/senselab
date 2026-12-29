@@ -1906,6 +1906,35 @@ otherwise or missing; most of those in the room were silenced all the same, as t
 them was.
 Silent in all: 1,185 s of 6,788 before, 153 s after.
 
+### mask_unwritten
+
+`both`: a word that the recognizer did not write is never searched, so the speech it may be in is silenced instead
+(#1256). Measured on the six recordings above (6,788 s, 4,741 s of them speech), with the turns of `audio.diarize`, overlaps kept
+(jobs 35154003 and 35155295). A word counts as silenced when at least half of it is.
+
+| silenced | unwritten words, of 2,959 | spoken alone, of 1,447 | overlapped, of 1,512 | sound lost | written words lost, of 11,277 |
+|---|---|---|---|---|---|
+| gaps, margin 0.1 s | 724 (24 %) | 430 | 294 | 923 s | 674 (6.0 %) |
+| gaps, 0.3 s | 414 (14 %) | 251 | 163 | 477 s | 185 (1.6 %) |
+| gaps, 0.5 s | 283 (10 %) | 189 | 94 | 267 s | 85 (0.8 %) |
+| overlap | 837 (28 %) | 24 | 813 | 314 s | 837 (7.4 %) |
+| **gaps, 0.3 s, and overlap** | 1,181 (40 %) | 273 | 908 | 765 s | 1,014 (9.0 %) |
+
+So 60 % of the unwritten words stay audible, and the result is not free of names. No margin reaches 1,825 of them (62 %): they lie under
+the time of a written word, 1,036 of them overlapped. The diarizer found 244 s of the 502 s in which people spoke at once, and
+78 % of the 314 s it gave were right; with all 502 s found, overlap alone would silence 46 %. The cost is about 15 % of the speech.
+
+With `none` no diarizer runs, and `unwritten` is absent (`not-requested`): an empty list would say that no such speech was found.
+
+A mask narrower than the segment around a word with no time was measured too, on recordings chosen before their numbers were seen (job
+35151709): from the third word with a time before it to the third after it. It left up to 7.0 % of such words audible in part and 5.9 %
+wholly in 30 s segments with several speakers, where the segment left none, so there is no setting for it; the table is in #1261.
+
+### unwritten_margin_s
+
+0.3, of the three in the table above: at 0.1 s the gaps take in 6.0 % of the written words, and at 0.5 s they reach 10 % of the unwritten
+ones. It was chosen on these meetings and not tried on others.
+
 ### align_model
 
 `Qwen/Qwen3-ForcedAligner-0.6B`: no catalogue model is the default of `audio.align`, and of the three that serve it this is the one with a permissive license (Apache-2.0; `facebook/mms-1b-all` is CC-BY-NC-4.0, `drivendata/pasketti-phonetic` bigcode-openrail-m) and which takes the default ASR model's 16 kHz and 180 s per segment.

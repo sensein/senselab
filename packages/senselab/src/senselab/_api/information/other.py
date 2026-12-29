@@ -932,8 +932,10 @@ PIPELINES: dict[str, PipelineAbout] = {
     "speech_pii": PipelineAbout(
         questions=("private-information", "what-was-said"),
         need="Share video or audio recordings of speech with the words that identify a person removed. **It does not "
-        "remove every name.** A word that the recognizer does not write is not searched, and stays audible: in three "
-        "meetings of four people that was 21 % of the words spoken. The identifier, Gemma 4 31B "
+        "remove every name.** A word that the recognizer does not write is not searched. In three meetings of four "
+        "people that was 21 % of the words spoken. The pipeline also silences speech with no written word near it and "
+        "speech of several people at once, whatever is said there, and even so 60 % of the unwritten words stayed "
+        "audible. The identifier, Gemma 4 31B "
         "(`google/gemma-4-31B-it-qat-w4a16-ct`) with its packaged instruction, is asked for what the HIPAA Safe Harbor "
         "rule lists: names of people, places smaller than a state, dates, ages over 89, contact details, ID numbers, "
         "employers, schools, and institutions, rare conditions, and other things that single a person out. It can miss "
@@ -960,13 +962,21 @@ PIPELINES: dict[str, PipelineAbout] = {
                 units="Text; each word has a span, `start_ns`/`end_ns`, integer nanoseconds.",
                 resolution="The aligner's grid.",
             ),
+            "unwritten": Output(
+                measures="Where someone speaks and no word was written (`UNRECOGNIZED_SPEECH`), and where several "
+                "people speak at once (`OVERLAPPED_SPEECH`), whether masked or not. Absent (`not-requested`) with "
+                "`mask_unwritten: none`: such speech was then not looked for.",
+                units="`start_ns`/`end_ns`, integer nanoseconds; `duration_s`, seconds.",
+                resolution="The diarizer's grid.",
+            ),
         },
         steps="Takes the soundtrack of each video, transcribes it, places every word in time, finds the words "
-        "that identify a person, and silences them. Needs a GPU for the identifier model.",
+        "that identify a person, and silences them. Finds who speaks when, and silences speech that was not written. "
+        "Needs a GPU for the identifier model.",
         limits=(
-            "When the recognizer hears nothing, nothing is searched or masked, and the sound comes back as it was: a "
-            "recognizer that misses speech leaves it unmasked. The run then has an `unplaced` event of the alignment "
-            "step: `no word to place`.",
+            "When the recognizer hears nothing, nothing is searched. All speech that the diarizer finds is then "
+            "unwritten, and is silenced unless `mask_unwritten` leaves it. The run has an `unplaced` event of the "
+            "alignment step: `no word to place`.",
             "An `align_model` that writes the words it hears in place of the recognizer's, such as "
             "`pasketti-phonetic`, is refused before the run: names would not be found in them.",
             "A recording with words whose language could not be told is refused. The language is a setting of the "
@@ -988,10 +998,18 @@ PIPELINES: dict[str, PipelineAbout] = {
             "Some of a masked word can stay audible. In those meetings 2.4 % of the masked words did so in part, and "
             "0.7 % were wholly outside the mask; with segments of 30 s 3.8 and 1.5 %. Of 9,467 words of read English "
             "none did. These numbers are for right transcripts with right segments.",
-            "A word that the recognizer does not write is not masked. In three whole meetings, each recorded in two "
+            "A word that the recognizer does not write is not searched. In three whole meetings, each recorded in two "
             "ways, 14,236 words were spoken. For 2,959 (21 %) the default recognizer wrote nothing: 1,512 of them were "
             "spoken while someone else spoke, and 1,022 were neither that nor a sound such as `mm` or `yeah`. For 865 "
             "(6 %) it wrote another word, which can still be marked, such as `Fransana` for Francina.",
+            "`mask_unwritten` silences speech that was not written: `gaps` is speech with no word within 0.3 s "
+            "(`unwritten_margin_s`), `overlap` is speech of several people at once, and `both` is the default. "
+            "Silenced for at least half of their length were 14 % of the unwritten words by `gaps`, 28 % by "
+            "`overlap`, and 40 % by both. Most of the others lie under a word that was written. It costs 765 s of "
+            "6,788, about 15 % of all speech, and 9 % of the written words. The diarizer found half of the time in "
+            "which people spoke at once. The margin was chosen on these meetings.",
+            "With `mask_unwritten: none` no diarizer runs or is needed, and nobody looks for speech that was not "
+            "written: `unwritten` says so (`not-requested`), and is not an empty list.",
             "Of the 8,880 words of those meetings that were compared, all of them written as they were said, 117 "
             "(1.3 %) would stay audible at least in part if they were masked, and 68 (0.8 %) wholly: the aligner put "
             "27 at another place in the segment, 7 were spoken outside it, and for 34 the same word was said by "

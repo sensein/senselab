@@ -6,6 +6,10 @@ align_model: Qwen/Qwen3-ForcedAligner-0.6B
 expand_to_neighbors: true
 # Whether a mask is wider where the times of the segments cannot be right, and covers speech in no segment.
 mask_doubtful_times: true
+# Which speech that was not written is masked too: gaps (no word near it), overlap (several people at once), both, or none (not looked for).
+mask_unwritten: both
+# Seconds before and after a word in which speech counts as written.
+unwritten_margin_s: 0.3
 # Seconds a mask grows by on both sides.
 pad_s: 0.3
 # What a mask writes: silence, or bleep, a tone at the setting bleep_hz.

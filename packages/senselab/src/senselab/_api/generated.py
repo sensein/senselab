@@ -25,6 +25,7 @@ import senselab.signal.tasks.activity
 import senselab.signal.tasks.background_level
 import senselab.signal.tasks.track_movement
 import senselab.signal.tasks.select_rows
+import senselab.signal.tasks.not_requested
 import senselab.signal.tasks.spans
 import senselab.signal.tasks.qc
 import senselab.signal.tasks.summarize
@@ -62,6 +63,8 @@ import senselab.audio.tasks.enhancement.speechbrain_backend
 import senselab.audio.tasks.scene_quality.brouhaha_backend
 import senselab.audio.tasks.word_consensus.consensus
 import senselab.audio.tasks.redact.mask
+import senselab.audio.tasks.redact.mask_spans
+import senselab.audio.tasks.unwritten_speech
 import senselab.audio.tasks.turn_taking.backchannels
 import senselab.audio.tasks.turn_taking.maai_backend
 import senselab.audio.tasks.turn_taking.events
@@ -1884,6 +1887,254 @@ class audio:
             mask_doubtful_times=mask_doubtful_times,
             backend_params=backend_params,
         )(audio, spans, transcript)
+
+    class MaskSpans(ConfiguredTask):
+        """Mask the audio in every interval of `spans`, in all channels, and return where.
+
+        The configured, immutable task audio.mask_spans v1 (transform): audio, spans -> audio, masked.
+        `help(senselab.audio.mask_spans)` says what it takes and gives and where it fails.
+        """
+
+        name = "audio.mask_spans"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            pad_s: float,
+            fill: Literal["silence", "bleep"],
+            bleep_hz: float | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "pad_s": pad_s,
+                    "fill": fill,
+                    "bleep_hz": bleep_hz,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            pad_s: float = UNSET,
+            fill: Literal["silence", "bleep"] = UNSET,
+            bleep_hz: float | None = UNSET,
+        ) -> "audio.MaskSpans":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "pad_s": pad_s,
+                    "fill": fill,
+                    "bleep_hz": bleep_hz,
+                },
+            )
+
+        def call(
+            self,
+            audio: Audio | str | PathLike[str],
+            spans: object,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "audio": audio,
+                    "spans": spans,
+                },
+            )
+
+        def __call__(
+            self,
+            audio: Audio | str | PathLike[str],
+            spans: object,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "audio": audio,
+                    "spans": spans,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("audio.mask_spans")
+    def mask_spans(
+        audio: Audio | str | PathLike[str],
+        spans: object,
+        *,
+        model: ModelRef | str | None = None,
+        pad_s: float,
+        fill: Literal["silence", "bleep"],
+        bleep_hz: float | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Mask the audio in every interval of `spans`, in all channels, and return where.
+
+        Limits:
+            - It masks what it is given and looks for nothing. To mask words that text spans mark, use
+              `audio.redact`.
+            - Everything in a stretch is silenced, whoever speaks. What is said outside the stretches stays
+              audible.
+
+        Args:
+            audio: The recording to mask.
+            spans: One or more lists of stretches to mask, on the recording's clock.
+
+        Outputs:
+            audio: The recording with the stretches silenced or replaced by a tone.
+            masked: Where the audio was masked, with the labels of the stretches that met joined by `+`.
+
+        `senselab.describe("audio.mask_spans")` has every setting, with its default and range.
+
+        Run `audio.MaskSpans` on the inputs: exactly `audio.MaskSpans(model, **params)(...)`.
+        """
+        return _audio_MaskSpans(
+            model,
+            pad_s=pad_s,
+            fill=fill,
+            bleep_hz=bleep_hz,
+            backend_params=backend_params,
+        )(audio, spans)
+
+    class UnwrittenSpeech(ConfiguredTask):
+        """List where someone speaks and the transcript has no word, and where two or more people speak at
+        once.
+
+        The configured, immutable task audio.unwritten_speech v1 (transform): turns, transcript -> unwritten.
+        `help(senselab.audio.unwritten_speech)` says what it takes and gives and where it fails.
+        """
+
+        name = "audio.unwritten_speech"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            margin_s: float,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "margin_s": margin_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            margin_s: float = UNSET,
+        ) -> "audio.UnwrittenSpeech":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "margin_s": margin_s,
+                },
+            )
+
+        def call(
+            self,
+            turns: Intervals | str | PathLike[str],
+            transcript: Transcript | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "turns": turns,
+                    "transcript": transcript,
+                },
+            )
+
+        def __call__(
+            self,
+            turns: Intervals | str | PathLike[str],
+            transcript: Transcript | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "turns": turns,
+                    "transcript": transcript,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("audio.unwritten_speech")
+    def unwritten_speech(
+        turns: Intervals | str | PathLike[str],
+        transcript: Transcript | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        margin_s: float,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """List where someone speaks and the transcript has no word, and where two or more people speak at
+        once.
+
+        Limits:
+            - It finds a minority of the words that are missing. In three meetings, each recorded in two
+              ways, 2,959 of 14,236 words were not written. With `margin_s` at 0.3, at least half of a
+              missing word was in a gap for 14 %, in an overlap for 28 %, and in either for 40 %. Most of
+              the others are at the time of a word that was written.
+            - A smaller margin finds more and takes in more written words: at 0.1 s 24 % of the missing
+              words were in gaps, with 6 % of the written ones; at 0.3 s 14 and 1.6 %; at 0.5 s 10 and 0.8
+              %.
+            - It is as good as the turns. In those meetings `audio.diarize` found half of the time in which
+              people spoke at once, and 78 % of what it gave as such was right.
+            - An overlap says that words may be missing, not that they are. A sound that the diarizer takes
+              for speech counts as unwritten too.
+
+        Args:
+            turns: Who speaks when, labeled by speaker, as `audio.diarize` gives it. Keep the overlaps:
+                `backend_params={"pyannote": {"exclusive": False}}`.
+            transcript: The transcript of the recording, with the times of its words.
+
+        Outputs:
+            unwritten: Where someone speaks and no word is written (`UNRECOGNIZED_SPEECH`), and where two or
+                more people speak at once (`OVERLAPPED_SPEECH`).
+
+        `senselab.describe("audio.unwritten_speech")` has every setting, with its default and range.
+
+        Run `audio.UnwrittenSpeech` on the inputs: exactly `audio.UnwrittenSpeech(model, **params)(...)`.
+        """
+        return _audio_UnwrittenSpeech(
+            model,
+            margin_s=margin_s,
+            backend_params=backend_params,
+        )(turns, transcript)
 
     class Backchannels(ConfiguredTask):
         """Pick the interpausal units of at most `max_s` whose midpoint is in a turn of another speaker,
@@ -6350,6 +6601,102 @@ class signal:
             backend_params=backend_params,
         )(rows, embeddings)
 
+    class NotRequested(ConfiguredTask):
+        """Give rows that are absent, with the cause `not-requested`, for a recording nobody looked for them
+        in.
+
+        The configured, immutable task signal.not_requested v1 (transform): recording -> rows.
+        `help(senselab.signal.not_requested)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.not_requested"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {},
+                backend_params,
+            )
+
+        def with_params(
+            self,
+        ) -> "signal.NotRequested":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {},
+            )
+
+        def call(
+            self,
+            recording: Recording | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "recording": recording,
+                },
+            )
+
+        def __call__(
+            self,
+            recording: Recording | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "recording": recording,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.not_requested")
+    def not_requested(
+        recording: Recording | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Give rows that are absent, with the cause `not-requested`, for a recording nobody looked for them
+        in.
+
+        Limits:
+            - It looks at nothing in the recording.
+
+        Args:
+            recording: The recording that nobody looked in.
+
+        Outputs:
+            rows: Nothing: the value is absent, with the cause `not-requested`.
+
+        `senselab.describe("signal.not_requested")` has every setting, with its default and range.
+
+        Run `signal.NotRequested` on the inputs: exactly `signal.NotRequested(model, **params)(...)`.
+        """
+        return _signal_NotRequested(
+            model,
+            backend_params=backend_params,
+        )(recording)
+
     class Spans(ConfiguredTask):
         """Combine, join or filter intervals on one clock, in integer nanoseconds.
 
@@ -10118,6 +10465,7 @@ _audio_EmbeddingCentre = audio.EmbeddingCentre
 _audio_EmbeddingMean = audio.EmbeddingMean
 _audio_Embeddings = audio.Embeddings
 _audio_Enhance = audio.Enhance
+_audio_MaskSpans = audio.MaskSpans
 _audio_Redact = audio.Redact
 _audio_SceneQuality = audio.SceneQuality
 _audio_SpeakerEnrollment = audio.SpeakerEnrollment
@@ -10125,6 +10473,7 @@ _audio_SpeakerSimilarity = audio.SpeakerSimilarity
 _audio_SpeechToText = audio.SpeechToText
 _audio_TurnTaking = audio.TurnTaking
 _audio_TurnTakingEvents = audio.TurnTakingEvents
+_audio_UnwrittenSpeech = audio.UnwrittenSpeech
 _audio_VoiceFeatures = audio.VoiceFeatures
 _audio_WordConsensus = audio.WordConsensus
 _labels_CheckRules = labels.CheckRules
@@ -10155,6 +10504,7 @@ _signal_GroupEmbeddings = signal.GroupEmbeddings
 _signal_Impute = signal.Impute
 _signal_MaskByLabel = signal.MaskByLabel
 _signal_MergeWindows = signal.MergeWindows
+_signal_NotRequested = signal.NotRequested
 _signal_Place = signal.Place
 _signal_Qc = signal.Qc
 _signal_Regularize = signal.Regularize
