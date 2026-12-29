@@ -55,12 +55,16 @@ class Face(NamedTuple):
     """How many times smaller than the tile the picture was that it was found in."""
 
 
-class Model(Protocol):
-    """Finds the faces of a tile, and embeds one of them."""
+class Detector(Protocol):
+    """Finds the faces of a tile."""
 
     def detect(self, pixels: numpy.ndarray, settings: Mapping[str, Any]) -> list[Face]:
         """Return the faces that `settings` let through in the RGB `pixels`."""
         ...
+
+
+class Model(Detector, Protocol):
+    """Finds the faces of a tile, and embeds one of them."""
 
     def embed(self, pixels: numpy.ndarray, face: Face) -> numpy.ndarray:
         """Return the embedding, `SIZE` components of any length, of `face` in the RGB `pixels`."""
@@ -91,25 +95,26 @@ def computed(library: Any, path: str) -> Iterator[str]:  # noqa: ANN401 - the cv
         yield from (str(blob.dtype) for blob in net.getLayer(net.getLayerId(name)).blobs)
 
 
-class YunetSface:
-    """OpenCV's YuNet and SFace at their pinned commits, run by its own network code on the CPU."""
+class Yunet:
+    """OpenCV's YuNet at its pinned commit, run by its own network code on the CPU."""
 
-    def __init__(self, model: Mapping[str, Any], detector: Mapping[str, str], dtype: str) -> None:
-        """Fetch the weights of `model` and of `detector`, each an `id` and its 40-hex commit `identity`, and load them.
+    def __init__(self, detector: Mapping[str, Any], dtype: str) -> None:
+        """Fetch the weights of `detector`, an `id` and its 40-hex commit `identity`.
 
         Raises:
-            PrecisionMismatch: either model is not in `dtype`.
+            PrecisionMismatch: the model is not in `dtype`.
         """
         import cv2  # noqa: PLC0415 - loads with the model
-        import huggingface_hub  # noqa: PLC0415 - as above
 
-        fetch = huggingface_hub.hf_hub_download
-        weights = fetch(model["id"], MODEL_FILE, revision=model["identity"])
-        self._finder_path = fetch(detector["id"], DETECTOR_FILE, revision=detector["identity"])
-        for path, who in ((weights, model["id"]), (self._finder_path, detector["id"])):
-            check_precision(computed(cv2, path), dtype, str(who))
         self._library = cv2
-        self._embedder = cv2.FaceRecognizerSF.create(weights, "")
+        self._finder_path = self._fetched(detector, DETECTOR_FILE, dtype)
+
+    def _fetched(self, model: Mapping[str, Any], name: str, dtype: str) -> str:
+        import huggingface_hub  # noqa: PLC0415 - loads with the model
+
+        path: str = huggingface_hub.hf_hub_download(model["id"], name, revision=model["identity"])
+        check_precision(computed(self._library, path), dtype, str(model["id"]))
+        return path
 
     def detect(self, pixels: numpy.ndarray, settings: Mapping[str, Any]) -> list[Face]:
         """Return the faces of `pixels`, by a detector made for its size."""
@@ -119,15 +124,28 @@ class YunetSface:
         _, found = finder.detect(self._bgr(pixels))
         return [] if found is None else [Face(row[:-1], float(row[-1])) for row in found]
 
+    @staticmethod
+    def _bgr(pixels: numpy.ndarray) -> numpy.ndarray:
+        return numpy.ascontiguousarray(pixels[..., ::-1])
+
+
+class YunetSface(Yunet):
+    """YuNet, and OpenCV's SFace at its pinned commit."""
+
+    def __init__(self, model: Mapping[str, Any], detector: Mapping[str, str], dtype: str) -> None:
+        """Fetch the weights of `detector` and of `model`, as `Yunet` does, and load them.
+
+        Raises:
+            PrecisionMismatch: either model is not in `dtype`.
+        """
+        super().__init__(detector, dtype)
+        self._embedder = self._library.FaceRecognizerSF.create(self._fetched(model, MODEL_FILE, dtype), "")
+
     def embed(self, pixels: numpy.ndarray, face: Face) -> numpy.ndarray:
         """Return the embedding of `face`, turned and scaled by its five points to the model's 112 x 112 pixels."""
         row = numpy.append(face.placed, face.score).astype(numpy.float32)
         found: numpy.ndarray = self._embedder.feature(self._embedder.alignCrop(self._bgr(pixels), row))
         return found.ravel()
-
-    @staticmethod
-    def _bgr(pixels: numpy.ndarray) -> numpy.ndarray:
-        return numpy.ascontiguousarray(pixels[..., ::-1])
 
 
 def reduced(pixels: numpy.ndarray, times: int) -> numpy.ndarray:
@@ -158,13 +176,24 @@ def _repeats(face: Face, close: Face, settings: Mapping[str, Any]) -> bool:
     return bool(low or overlap(face, close) > settings["face_overlap"])
 
 
-def find(model: Model, pixels: numpy.ndarray, settings: Mapping[str, Any]) -> list[Face]:
-    """Return the faces of a tile, the close ones from a smaller copy of it.
+def _shown(face: Face, kept: Sequence[Face], settings: Mapping[str, Any]) -> bool:
+    """Return whether `face`, of the copy and not close, is one of the faces `kept` of the tile, at times cut short."""
+    for one in kept:
+        shared, *areas = _areas(face, one)
+        if overlap(face, one) > settings["face_overlap"] or shared > settings["close_share"] * min(areas):
+            return True
+    return False
+
+
+def find(model: Detector, pixels: numpy.ndarray, settings: Mapping[str, Any]) -> list[Face]:
+    """Return the faces of a tile, the close ones, and those the tile does not show, from a smaller copy of it.
 
     A face is close when its box in the copy, back in the tile's pixels, is higher than `close_height`. A face of the
     tile that is the same as one of the copy that is not close stays. Any other is left out when it is a close one
     again: it overlaps that by more than `face_overlap`, or is itself higher than `close_height` and has more than
-    `close_share` of its box in it. A tile not higher than `close_height` has no second search.
+    `close_share` of its box in it. A face of the copy that is not close is added when it is higher than
+    `unseen_height` and no face that stays is the same: none overlaps it by more than `face_overlap`, or shares more
+    than `close_share` of the smaller of the two boxes. A tile not higher than `close_height` has no second search.
     """
     faces, times = model.detect(pixels, settings), settings["close_reduction"]
     if pixels.shape[0] <= settings["close_height"] or pixels.shape[1] < times:
@@ -172,12 +201,14 @@ def find(model: Model, pixels: numpy.ndarray, settings: Mapping[str, Any]) -> li
     again = [Face(f.placed * times, f.score, times) for f in model.detect(reduced(pixels, times), settings)]
     close = [f for f in again if f.placed[3] > settings["close_height"]]
     others = [f for f in again if f.placed[3] <= settings["close_height"]]
-    return close + [
+    kept = [
         f
         for f in faces
         if any(overlap(f, o) > settings["face_overlap"] for o in others)
         or not any(_repeats(f, c, settings) for c in close)
     ]
+    unseen = (o for o in others if o.placed[3] > settings["unseen_height"])
+    return [*close, *kept, *(o for o in unseen if not _shown(o, kept, settings))]
 
 
 def unit(vector: numpy.ndarray) -> numpy.ndarray | None:

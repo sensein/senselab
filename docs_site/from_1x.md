@@ -40,3 +40,7 @@ values = faces.values[sorted(largest.values())]  # a row per tile and frame, in 
 
 The largest face can be another person from one frame to the next. With `backend_params={"settings": {"num_faces": 1}}`
 the model of `video.face_landmarks` follows one face, as in 1.x.
+
+`count_faces` of the scene description is the column `n_faces` of `video.face_boxes`, which also says where the faces
+are. It uses another detector, so the counts differ: 1.x took parts of a coat for faces and missed small and tilted
+ones. The model has to be allowed once, as its training data has non-commercial terms.

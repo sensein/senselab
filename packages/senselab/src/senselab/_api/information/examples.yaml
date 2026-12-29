@@ -439,6 +439,27 @@ signal.spans: |
   union = pipeline.add(sl.signal.Spans(op="union", label="kept"), spans=[turns.out.turns, windows.out.windows])
   pipeline.output(spans=union.out.spans)
   results = sl.run(pipeline, sl.Dataset.from_records([{"id": "rec", "inputs": {"audio": "rec.wav"}}]))
+video.face_boxes: |
+  from senselab_core.kernel.results import Intervals
+  from senselab_core.runtime.video_io import open_video
+
+  import senselab as sl
+
+  # One camera: the whole frame, from the start to past the end (a day, in nanoseconds).
+  video = open_video("home.mp4")
+  day_ns = 24 * 3600 * 1_000_000_000
+  whole = Intervals(
+      start_ns=[0], end_ns=[day_ns], label=["camera"], clock_id=video.anchor.clock_id, time_step_ns=1
+  )
+  faces = sl.video.face_boxes(video, whole).outputs["faces"]
+
+  # A recorded call: a tile per camera. Look at the tiles before you use them.
+  tiles = sl.video.tiles("call.mp4").outputs["tiles"]
+  faces = sl.video.face_boxes("call.mp4", tiles).outputs["faces"]
+
+  # How many faces each tile shows at each time: the same number in each of its rows then.
+  n_faces = faces.values[:, faces.value_names.index("n_faces")]
+  counts = {(str(tile), int(start)): int(n) for tile, start, n in zip(faces.label, faces.start_ns, n_faces)}
 video.face_landmarks: |
   from senselab_core.kernel.results import Intervals
   from senselab_core.runtime.video_io import open_video

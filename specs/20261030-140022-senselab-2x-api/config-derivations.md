@@ -2631,6 +2631,24 @@ another, as the middle's column shows. Two views of one head do not test real lo
 
 0, as `target_pitch_deg`.
 
+## The detector of video.face_boxes
+
+YuNet, with the settings of `video.face_embeddings`, so that both give the same faces. Faces counted on four files of
+the repository, by eye 1, 3, 0, and 7 (a call filmed from a laptop, so tilted), the frames taken every 15; the first
+number is that of the frame read 960 pixels wide, or as it is when narrower, the second that at 1920:
+
+| File | By eye | Haar cascade, as `count_faces` in 1.x | MediaPipe's detector | YuNet |
+| --- | --- | --- | --- | --- |
+| single_person.jpg, 408 x 544 | 1 | 3, 3 | 0, 0 | 1, 1 |
+| three_people.jpg, 720 x 479 | 3 | 3, 3 | 0, 0 | 3, 3 |
+| no_people.jpeg, 4608 x 3456 | 0 | 0, 0 (1 at 640) | 0, 0 | 0, 0 |
+| video_48khz_stereo_16bits.mp4, 9 frames | 7 in the first | 0 to 4, 1 to 6 | 0, 0 to 1 | 5 to 7, 6 to 7 |
+
+Two of the three Haar boxes on the first file are parts of a coat; those of the video were not looked at one by one.
+The seven of YuNet in the video's first frame at 1920 are the seven faces. MediaPipe's is the model for near faces inside
+the Face Landmarker: `n_faces` of `video.face_landmarks` has its count. YuNet's own license is MIT, but its training data
+has non-commercial terms, so it is refused until allowed: a refusal is seen, a count of 0 for three people is not.
+
 ## packages/senselab/src/senselab/video/data/face_embeddings.yaml
 
 Inherited from 1.x's face identity pass and unfitted.
@@ -2705,6 +2723,12 @@ When the face comes closer (heights of 400 to 560 in steps of 8 in the square pi
 tile to the copy is the largest: from one height to the next the cosine is 0.923 across it and at least 0.955 elsewhere,
 and the height of the box moves by 3.7 % of the drawn one against at most 3.1 %.
 
+### unseen_height
+
+400. The copy finds faces lower than `close_height` that the tile no longer shows: boxes of 448 and 468 pixels for faces
+drawn 536 and 552 high. At 400 the tile still finds a face with a score of 0.94 (tables above), so a lower one that only the
+copy shows is an error: with no lower limit, 3 of 294 pictures of two faces got a third one 74 pixels high, in the hair.
+
 ### close_reduction
 
 3: a face at `close_height` is then 160 pixels high, where the score was 0.94, and one that fills an upright tile of
@@ -2730,6 +2754,13 @@ A box of the tile that matches a face of the copy that is not close, by `face_ov
 a face in front, 490 high in the tile and 470 in the copy, would else be lost behind a closer one. A wrong box can match a
 face in front too, when that is higher than about 0.55 of it; the detector then leaves only one of the two in the tile, by
 the same `face_overlap`, so the number of faces is right and the box can be the wrong one.
+
+A face of the copy that is not close, but higher than `unseen_height`, is added when no face that stays is the same. Before, it was left out, on the
+ground that the tile shows it too, and a lone face of 500 or 510 pixels could be lost: the tile no longer showed it, and
+its box in the copy was not over `close_height`. In the review's 279 drawings of one face the lost ones went from 12 to 0.
+In 384 other pictures (one photograph and two drawn faces, 440 to 560 pixels high in 960 x 1280, plain, dark, pale,
+blurred, narrow, and turned by 15, 25, and 35 degrees) they went from 2 to 0. No face was there twice in either. Here the
+smaller of the two boxes is asked for its share, as either search can cut a box short.
 
 ## packages/senselab/src/senselab/video/data/facial_affect.yaml
 
