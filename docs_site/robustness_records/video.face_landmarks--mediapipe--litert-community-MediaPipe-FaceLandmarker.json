@@ -4,30 +4,29 @@
     "backend": "mediapipe",
     "model": "litert-community/MediaPipe-FaceLandmarker",
     "versions": {
-        "task_version": "1",
-        "backend_version": "1",
+        "task_version": "3",
+        "backend_version": "3",
         "env_lock": "7af1dcae4ef0e60a05b5237855fe6586006ef9032a5f34ae89fc232bb2cc7dae",
         "model_revision": "cfb66f449dc5cb9f8dada3d52174d4cdae1c9ef1",
         "recordings": "3221afa5813bb0cbf3377ab03a281471f1cf7ba126032d0400ebe3555c8431b1",
         "setting": "52df01186740c186332c2ef9c99075dcc23d27fe0f185c7015511e33b03d8d76"
     },
-    "commit": "8f7b382af908099ed0fbfecd93769a6cfc0bcbd9",
-    "date": "2026-12-28",
+    "commit": "5be470a8d8dd4b3c11b6138dd5ee39e4f52d816f",
+    "date": "2026-12-29",
     "kind": "video",
     "device": "cpu",
     "inputs": {
         "tiles": "video.tiles"
     },
-    "seconds": 159.4,
+    "seconds": 89.1,
     "tried": [
         {
             "recording": "clip",
             "status": "ran",
             "generated": true,
-            "reason": "no row has a value of face, head_pitch, head_yaw, head_roll, head_x and 61 more",
+            "reason": "no row has a value of head_pitch, head_yaw, head_roll, head_x, head_y and 60 more",
             "repeat": "same",
             "missing": [
-                "face",
                 "head_pitch",
                 "head_yaw",
                 "head_roll",
@@ -99,10 +98,9 @@
             "recording": "large_frames",
             "status": "ran",
             "generated": true,
-            "reason": "no row has a value of face, head_pitch, head_yaw, head_roll, head_x and 61 more",
+            "reason": "no row has a value of head_pitch, head_yaw, head_roll, head_x, head_y and 60 more",
             "repeat": "same",
             "missing": [
-                "face",
                 "head_pitch",
                 "head_yaw",
                 "head_roll",
@@ -174,10 +172,9 @@
             "recording": "low_rate_sound",
             "status": "ran",
             "generated": true,
-            "reason": "no row has a value of face, head_pitch, head_yaw, head_roll, head_x and 61 more",
+            "reason": "no row has a value of head_pitch, head_yaw, head_roll, head_x, head_y and 60 more",
             "repeat": "same",
             "missing": [
-                "face",
                 "head_pitch",
                 "head_yaw",
                 "head_roll",
@@ -250,7 +247,6 @@
             "status": "ran",
             "repeat": "same",
             "missing": [
-                "face",
                 "head_pitch",
                 "head_yaw",
                 "head_roll",
@@ -322,10 +318,9 @@
             "recording": "no_person",
             "status": "ran",
             "generated": true,
-            "reason": "no row has a value of face, head_pitch, head_yaw, head_roll, head_x and 61 more",
+            "reason": "no row has a value of head_pitch, head_yaw, head_roll, head_x, head_y and 60 more",
             "repeat": "same",
             "missing": [
-                "face",
                 "head_pitch",
                 "head_yaw",
                 "head_roll",
@@ -397,10 +392,9 @@
             "recording": "no_sound",
             "status": "ran",
             "generated": true,
-            "reason": "no row has a value of face, head_pitch, head_yaw, head_roll, head_x and 61 more",
+            "reason": "no row has a value of head_pitch, head_yaw, head_roll, head_x, head_y and 60 more",
             "repeat": "same",
             "missing": [
-                "face",
                 "head_pitch",
                 "head_yaw",
                 "head_roll",
@@ -473,7 +467,6 @@
             "status": "ran",
             "repeat": "same",
             "missing": [
-                "face",
                 "head_pitch",
                 "head_yaw",
                 "head_roll",
@@ -545,10 +538,9 @@
             "recording": "one_frame",
             "status": "ran",
             "generated": true,
-            "reason": "no row has a value of face, motion_energy, head_pitch, head_yaw, head_roll and 62 more",
+            "reason": "no row has a value of motion_energy, head_pitch, head_yaw, head_roll, head_x and 61 more",
             "repeat": "same",
             "missing": [
-                "face",
                 "motion_energy",
                 "head_pitch",
                 "head_yaw",
@@ -620,19 +612,15 @@
         {
             "recording": "one_person",
             "status": "ran",
-            "repeat": "same",
-            "missing": [
-                "face"
-            ]
+            "repeat": "same"
         },
         {
             "recording": "phone",
             "status": "ran",
             "generated": true,
-            "reason": "no row has a value of face, head_pitch, head_yaw, head_roll, head_x and 61 more",
+            "reason": "no row has a value of head_pitch, head_yaw, head_roll, head_x, head_y and 60 more",
             "repeat": "same",
             "missing": [
-                "face",
                 "head_pitch",
                 "head_yaw",
                 "head_roll",
@@ -704,10 +692,9 @@
             "recording": "small_frames",
             "status": "ran",
             "generated": true,
-            "reason": "no row has a value of face, head_pitch, head_yaw, head_roll, head_x and 61 more",
+            "reason": "no row has a value of head_pitch, head_yaw, head_roll, head_x, head_y and 60 more",
             "repeat": "same",
             "missing": [
-                "face",
                 "head_pitch",
                 "head_yaw",
                 "head_roll",
@@ -779,10 +766,9 @@
             "recording": "uneven_rate",
             "status": "ran",
             "generated": true,
-            "reason": "no row has a value of face, head_pitch, head_yaw, head_roll, head_x and 61 more",
+            "reason": "no row has a value of head_pitch, head_yaw, head_roll, head_x, head_y and 60 more",
             "repeat": "same",
             "missing": [
-                "face",
                 "head_pitch",
                 "head_yaw",
                 "head_roll",

@@ -114,7 +114,7 @@ print("affect env of 1.x:", torch.__version__, torchvision.__version__, on)
   "$LANDMARKS_1X" -c 'import importlib.metadata as m, sys; sys.exit(m.version("mediapipe") != sys.argv[1])' "${MEDIAPIPE_1X#*==}" ||
   { echo "the envs of 1.x were not made as this step needs them" >&2; exit 3; }
 VIDEO=packages/senselab/tests/video
-TESTS=("$VIDEO"/{faces,tile_rows,tile_frames,tiles,face_landmarks,gaze,facial_affect,facial_analysis_env,facial_rotated_env}_test.py
+TESTS=("$VIDEO"/{tile_rows,tile_frames,tiles,face_landmarks,gaze,facial_affect,facial_analysis_env,facial_rotated_env}_test.py
   packages/senselab/tests/multimodal/frames_pixels_test.py
   packages/senselab/tests/multimodal/frames_visit_at{,_env}_test.py packages/senselab/tests/signal/crop_video_runtime_test.py
   packages/senselab-core/tests/testing/contracts_test.py packages/senselab/tests/env_group_locks_test.py

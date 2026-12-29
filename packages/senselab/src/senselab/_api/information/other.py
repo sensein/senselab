@@ -80,15 +80,21 @@ _DRIFT = (
     "few seconds; the packaged rate and window length were not measured for this."
 )
 _TWO_PEOPLE = (
-    "With two people in a tile, `video.face_landmarks` follows one face by default and `video.facial_affect` takes the "
-    "largest, so they can measure different people in the same frame. A result's record counts the frames with more "
-    "than one face (`frames_with_several_faces`); do not join the two by tile and time alone there, unless both took "
-    '`face="largest"` and one face is clearly larger: each has the boxes of its own model.'
+    "Several faces in a tile are several rows, in no order that says who is who; to take one, choose by its box. "
+    "Do not join the rows of `video.face_landmarks` and `video.facial_affect` by tile and time alone there: each has "
+    "the boxes of its own model."
 )
 _CAMERAS = (
     "Each tile is one camera's picture, from its own place and with its own lens: do not compare positions or sizes "
     "between tiles, and do not conclude that two people look at each other. The tiles share the recording's clock, but "
     "each picture came with a delay of its own, which is not known. A tile is not a person: several can be in it."
+)
+_FACES_TOGETHER = (
+    "Faces that overlap can be given as one: two boxes that share more than 0.3 of the area they cover together, the "
+    "backend's `face_overlap`, are taken for one face, and `n_faces` does not say so. Of a face close to the camera, "
+    "higher than 480 pixels, and one in front of it, a wrong box can stand in the place of the one in front, and one "
+    "in front that is found in the large picture only is left out, without a sign. A row whose `face_height_read` is "
+    "well above 480 is normally a box that the smaller copy of the tile did not confirm: look at it."
 )
 _UNTESTED = "Tested on one photograph of one adult, not on children, dark scenes or side views."
 _REDUCE = (
@@ -555,26 +561,58 @@ ABOUT: dict[str, About] = {
         ),
         backends={"opencv": "The only backend: image rules and OpenCV's face detector, on the CPU."},
     ),
+    "video.face_boxes": About(
+        questions=("events-in-video",),
+        outputs={
+            "faces": Output(
+                measures="Each face found in each tile: its box, the detector's score, and the places of the eyes, the "
+                "nose and the corners of the mouth, with the number of faces found (`n_faces`).",
+                units=f"{_NS} on the video's clock; boxes and points in pixels of the upright frame; scores without a "
+                "unit; `face_height_read` in pixels of the picture the face was found in.",
+                resolution="One row per face, tile and analyzed frame: 2 frames a second unless you set `fps`, or "
+                "every frame of a slower video. A tile without a face is one row.",
+                columns={"yunet": "senselab.video.tasks.face_embeddings.sface:COLUMNS"},
+            )
+        },
+        use="Counting the faces in view over time, and saying where they are. It does not say who they are or what "
+        "they show.",
+        limits=(
+            "`n_faces` is the number of faces the detector found: people who turn away or stand far off are not in it. "
+            "Of one portrait, faces were found from 30 pixels high in a picture 960 wide, from 22 in an upright one, "
+            "none at 10 or 20.",
+            _FACES_TOGETHER,
+            "A face on a poster, a screen or a photograph in the room is a face, and a box need not be a face: look at "
+            "`face_score`.",
+            "Nothing says who a face is, and the order of the rows says nothing about it.",
+            _CAMERAS,
+            "The model's card points to training data with non-commercial terms, so it is refused until you allow it.",
+        ),
+        backends={"yunet": "The only backend: OpenCV's YuNet, on the CPU, as in `video.face_embeddings`."},
+        example=CODE_EXAMPLES["video.face_boxes"],
+    ),
     "video.face_landmarks": About(
         questions=("emotion-and-affect", "events-in-video"),
         outputs={
             "faces": Output(
                 measures="Head pose and position, iris offset, mouth opening, movement and 52 expression scores of "
-                "the face in each tile, with the number of faces the model could find (`n_faces`).",
+                "each face in each tile, with the number of faces the model could find (`n_faces`).",
                 units=f"{_NS} on the video's clock; degrees, cm, pixels of the upright frame, and ratios or "
                 "scores without a unit.",
-                resolution="One row per tile and analyzed frame: 8 frames a second unless you set `fps`, or every "
-                "frame of a slower video.",
+                resolution="One row per face, tile and analyzed frame: 8 frames a second unless you set `fps`, or "
+                "every frame of a slower video.",
                 columns={"mediapipe": "senselab.video.tasks.face_landmarks.mediapipe:COLUMNS"},
             )
         },
-        use="Following head movement, blinks, mouth movement and expression of each participant.",
+        use="Following head movement, blinks, mouth movement and expression of each face.",
         limits=(
             "Small faces are neither counted nor measured: one photograph, at five places in tiles of 640 and 320 "
             "pixels, was always found when the face was 12 % of the tile's longer side wide (37 of 320 pixels; 62 of "
             "640 was enough), and never below 8 %.",
-            "`n_faces` is the number of faces the model could find, at most 2 by default: 1 does not mean that one "
-            "person is in view.",
+            "`n_faces` is the number of faces the model could find: 1 does not mean that one person is in view.",
+            "With a limit, the backend's `num_faces`, the model follows the faces it has and looks for no other while "
+            "it has that many; a frame in which it loses them can have none measured. With 1 it also smooths the "
+            "measures over time, which assumes one person in the tile. The result's record counts the frames of a "
+            "tile with more faces than the limit (`frames_over_num_faces`).",
             _TWO_PEOPLE,
             _CAMERAS,
             "The head's position, in cm from the camera (right in the image, up, and negative in front), and its "
@@ -599,17 +637,17 @@ ABOUT: dict[str, About] = {
                 resolution="The rows of `video.face_landmarks`.",
             )
         },
-        use="Ranking the moments of one tile by how much a person looks toward the camera.",
+        use="Ranking the moments of one face in a tile by how much it looks toward the camera.",
         limits=(
             "Not calibrated to a person or a camera, and no constant is fitted: compare `toward_camera` within one "
             "tile only.",
             _CAMERAS,
-            "The target applies to every row: for a call, run the task once per person's camera, and keep the rows of "
-            "that tile, as in the example. It runs no model.",
-            "Do not compare people in different places by `toward_camera`: it depends on where the person sits. "
-            "To correct for one place, set `target_pitch_deg` and `target_yaw_deg` to the median angles over a stretch "
-            "in which the person is known to look at the camera, as in the example. The angles do not change, and a "
-            "person who moves to another place needs new values.",
+            "The target applies to every row: run the task once per person, and keep the rows of that person's face, "
+            "chosen by its tile and its box, as in the example. A tile can show several faces. It runs no model.",
+            "Do not compare people in different places by `toward_camera`: it depends on where the person sits. To "
+            "correct for one place, set `target_pitch_deg` and `target_yaw_deg` to the median angles of that face "
+            "over a stretch in which the person is known to look at the camera, as in the example. The angles do not "
+            "change, and a person who moves to another place needs new values.",
             "With a camera above the screen, looking at the screen reads as looking down; set `target_pitch_deg` for "
             "looks at the screen.",
         ),
@@ -646,8 +684,8 @@ ABOUT: dict[str, About] = {
             "People were compared on 30 photographs of ten adults only, mostly posed and well lit. The median cosine "
             "was 0.66 for the 31 pairs of pictures of one person and 0.11 for the 404 pairs of different people. The "
             "two overlap: 0.23 to 0.86 for one person, -0.16 to 0.36 for different people. In the two lowest "
-            "pairs of one person, 0.23 and 0.24, one box was a helmet, taken as the largest face. This does not say "
-            "how often two people are taken for one, or one for two, and gives no value to use as a limit or as a "
+            "pairs of one person, 0.23 and 0.24, one box was a helmet, the largest box of its picture. This does not "
+            "say how often two people are taken for one, or one for two, and gives no value to use as a limit or as a "
             "`band`.",
             "The ten people were chosen to differ, and to include pairs alike by sex, age and appearance, but so few "
             "show no difference between groups. The pictures were photographs, not frames of a moving, compressed "
@@ -660,21 +698,10 @@ ABOUT: dict[str, About] = {
             "Small faces are missed: of one portrait, faces were found from 30 pixels high in a picture 960 wide, from "
             "22 in an upright one, none at 10 or 20. Close faces, higher than 480 pixels, are found in a smaller copy "
             "of the tile. The numbers rest on one person, from the front, enlarged for all faces above 115 pixels.",
-            "Two errors with close faces are rare: a wrong box can stand in the place of a face in front of a close "
-            "one, and a face in front that is found in the large picture only is left out, without a sign. A row whose "
-            "`face_height_read` is well above 480 is normally a box that the smaller copy did not confirm: look at it.",
+            _FACES_TOGETHER,
             "A face on a poster, a screen or a photograph in the room is a face.",
-            'With `face="largest"` the box taken need not be the person you mean, nor a face at all. In 2 of the 30 '
-            "photographs a box was found that is no face, and in 1 of them it was the largest. With several people in "
-            "view, or to follow a person, use `all` and look at `face_score`.",
-            'With `face="largest"` a result\'s record counts the frames in which another face of a tile had a higher '
-            "score than the one taken (`frames_where_another_face_scored_higher`; absent when there are none). "
-            'It says "look at these frames", not that they are wrong. '
-            "It also counts good frames with two people, whose scores differ a little, and it "
-            "misses a wrong box that is alone in its tile or has the highest score. To see which frames, and to judge, "
-            "run `all`, which has a row for each face with its `face_score`.",
-            "The largest face is that with the largest box by area. `video.facial_affect` and `video.face_landmarks` "
-            "go by the longer side, so theirs can be another face.",
+            "A box need not be a face: in 2 of the 30 photographs one was not, and in 1 of them it was the largest. "
+            "Look at `face_score`.",
             "The cards of both models point to training data with non-commercial terms, so both are refused until you "
             "allow them. The authors of SFace name CASIA-WebFace, VGGFace2 and MS1MV2, sets of photographs collected "
             "from the web; which of them trained this file is not stated.",
@@ -686,16 +713,16 @@ ABOUT: dict[str, About] = {
         questions=("emotion-and-affect",),
         outputs={
             "affect": Output(
-                measures="Seven emotions, valence, arousal, 20 facial action units, head pose and gaze of the largest "
-                "face in each tile, or of every face, with the number of faces found (`n_faces`).",
+                measures="Seven emotions, valence, arousal, 20 facial action units, head pose and gaze of each "
+                "face in each tile, with the number of faces found (`n_faces`).",
                 units=f"{_NS} on the video's clock; probabilities that sum to 1, valence and arousal from -1 to 1, "
                 "action units from 0 to 1, degrees, boxes in pixels of the upright frame.",
-                resolution="One row per tile and analyzed frame: 2 frames a second unless you set `fps`, or every "
-                "frame of a slower video.",
+                resolution="One row per face, tile and analyzed frame: 2 frames a second unless you set `fps`, or "
+                "every frame of a slower video.",
                 columns={"pyfeat": "senselab.video.tasks.facial_affect.pyfeat:COLUMNS"},
             )
         },
-        use="Scoring the facial expression of each participant over a call.",
+        use="Scoring the facial expression of each face over a call.",
         limits=(
             "Scores what a face shows, as raters labeled other faces; it does not measure what a person feels.",
             "Small faces are missed: one photograph, at five places in a tile of 480 pixels, was always found when "
@@ -720,7 +747,9 @@ ABOUT: dict[str, About] = {
 PIPELINES: dict[str, PipelineAbout] = {
     "speech_pii": PipelineAbout(
         questions=("private-information", "what-was-said"),
-        need="Share video or audio recordings of speech with the identifying words removed.",
+        need="Do not rely on this for long recordings yet: a name can stay audible "
+        "([#1182](https://github.com/sensein/senselab/issues/1182)). "
+        "It is for sharing video or audio recordings of speech with the identifying words removed.",
         outputs={
             "audio": Output(
                 measures="The soundtrack with identifying words masked.",
@@ -757,9 +786,29 @@ PIPELINES: dict[str, PipelineAbout] = {
             "the start when all recordings are in one language you know.",
             "A recording whose transcript was cut off at the model's limit is refused, as words in the missing part "
             "would not be masked. No setting accepts it: shorten the audio.",
-            "Words are masked at their own times, widened by `pad_s`, so a part of a name can stay audible. To mask "
-            "from the word before to the word after, give the pipeline's `audio`, `spans` and `transcript` to "
-            "`audio.redact` with `expand_to_neighbors`.",
+            "The mask is wide on purpose, as the time of a word can be wrong. It runs from the end of the word before "
+            "to the start of the word after, whoever speaks (`expand_to_neighbors`), and 0.3 s further on both sides "
+            "(`pad_s`).",
+            "The wide mask costs other words. In meetings at a table microphone, with 2 % of the words masked, it "
+            "silenced 19 % of the others, against 15 % without `expand_to_neighbors`. With segments of 30 s and not "
+            "10 s it was 32 and 29 %.",
+            "A word that the aligner gives no time silences its whole segment. That was 2 % of the words of read "
+            "English and 34 % in those meetings, most often short words and where people talk at once. A long segment "
+            "with one such name is silent as a whole: of a public video of 182 s, 83 s were silenced for 8 finds, "
+            "some of them no names, 55 of the 83 for one segment of 57 s.",
+            "Some of a masked word can stay audible. In those meetings 2.4 % of the masked words did so in part, and "
+            "0.7 % were wholly outside the mask; with segments of 30 s 3.8 and 1.5 %. Of 9,467 words of read English "
+            "none did. These numbers are for right transcripts with right segments. A word that the recognizer or the "
+            "identifier misses is not masked at all.",
+            "The recognizer can give a segment the wrong time, and a name in it is then masked at the wrong place and "
+            "stays audible. In three whole meetings 20 % of the words the default recognizer gave were more than 1 s "
+            "outside their segment ([#1182](https://github.com/sensein/senselab/issues/1182)). In the public video, "
+            "words spoken from 49 to 69 s stood in a segment that starts at 68.9 s; the wide mask covered them by "
+            "chance. A person should listen to the result before it is shared.",
+            "[A run config](#settings) changes the mask: `expand_to_neighbors: False` masks a word "
+            "only at its own times, widened by `pad_s`, which left 10 % of the masked words in those meetings audible "
+            "in part. `pad_s`, `fill` (`silence` or `bleep`, with `bleep_hz`) and `align_model` are set there too. "
+            "The lineage of the `audio` holds what was used.",
         ),
     ),
     "localize_events": PipelineAbout(

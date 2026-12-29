@@ -146,11 +146,8 @@ def _noise(item: str, port: str, frames: int) -> numpy.ndarray:
     Series of it differ only by that lag, and noise matches itself at one lag only, so a pair is synchronisable.
     """
     lag = _digits(item, port) % NOISE_LAG_SAMPLES
-    return (
-        numpy.random.default_rng(0)
-        .standard_normal(frames + NOISE_LAG_SAMPLES)
-        .astype(numpy.float32)[lag : lag + frames]
-    )
+    samples = numpy.random.default_rng(0).standard_normal(frames + NOISE_LAG_SAMPLES)
+    return samples.astype(numpy.float32)[lag : lag + frames]
 
 
 def _group(samples: numpy.ndarray) -> dict[str, Any]:
@@ -371,6 +368,9 @@ WIRE_INPUTS: Mapping[str, Callable[[str, str], object]] = {
     "Events": _events,
     "Embedding": _embedding,
     "list[Embedding]": lambda item, port: [_embedding(item, f"{port}{i}") for i in range(3)],
+    "EmbeddingRows": lambda item, port: wire_form(  # one for each row of `_intervals`
+        EmbeddingRows(vectors=numpy.array([[_digits(item, port), 1.0], [2.0, 1.0]]), missing=(None, None), space="s")
+    ),
     "list[Embedded]": _embedded,
     "list[Timed]": _timed,
     "list[Intervals]": _timed,

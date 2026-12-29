@@ -31,6 +31,7 @@ from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime import pcm
 from senselab_core.runtime.audio_io import READER
+from senselab_core.runtime.execution.ancestry import EntryNode
 from senselab_core.runtime.execution.job import as_declared
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
 from senselab_core.runtime.layers import LoadedProfile, load_profile
@@ -42,7 +43,7 @@ from silent_video_fixture import demuxed_silent, reached
 
 import senselab as sl
 
-GIVEN = {"pad_s": 0.0, "fill": "silence"}
+GIVEN = {"pad_s": 0.0, "expand_to_neighbors": False}
 GPU_HOST = HardwareInfo(
     cpu_count=8,
     memory_bytes=2**36,
@@ -170,6 +171,28 @@ def test_words_are_placed_by_alignment_of_the_asr_segments_before_redaction() ->
 
 
 @pytest.mark.logic
+@pytest.mark.parametrize(
+    "config",
+    [
+        None,
+        load_profile("run", "default"),
+        load_profile("run", "default", overrides={"pipelines": {speech_pii.NAME: {}}}),
+    ],
+    ids=["no-config", "no-section", "empty-section"],
+)
+def test_with_no_settings_a_mask_is_wide_and_each_setting_can_be_changed(config: LoadedProfile | None) -> None:
+    """The packaged settings are the defaults: 0.3 s of silence beyond the words beside the masked one."""
+    wide = {"pad_s": 0.3, "fill": "silence", "bleep_hz": None, "expand_to_neighbors": True}
+    nodes = {n.id: n for n in speech_pii.build(config).graph().nodes if isinstance(n, TaskNode)}
+    assert nodes["redact"].params == wide
+    assert str(nodes["align"].model).startswith("Qwen/Qwen3-ForcedAligner-0.6B@")
+    for changed in ({"pad_s": 0.1}, {"expand_to_neighbors": False}, {"fill": "bleep", "bleep_hz": 500.0}):
+        section = {"pipelines": {speech_pii.NAME: changed}}
+        given = _nodes(load_profile("run", "default", overrides=section))
+        assert given["redact"].params == {**wide, **changed}
+
+
+@pytest.mark.logic
 def test_a_run_config_names_the_models_the_language_the_family_and_the_mask() -> None:
     """The slice's models, language and PII family reach their nodes; a bleep carries its frequency."""
     default = CATALOGUE.default("audio.speech_to_text")
@@ -193,8 +216,8 @@ def test_a_run_config_names_the_models_the_language_the_family_and_the_mask() ->
 @pytest.mark.parametrize(
     ("section", "match"),
     [
-        ({}, "pad_s"),
-        ({"pad_s": 0.1}, "fill"),
+        ({"pad_s": -1.0}, "pad_s"),
+        ({"expand_to_neighbors": "wide"}, "expand_to_neighbors"),
         ({**GIVEN, "window": 3}, "window"),
         ({**GIVEN, "fill": "bleep"}, "bleep_hz"),
         ({**GIVEN, "bleep_hz": 100.0}, "bleep_hz"),
@@ -203,8 +226,8 @@ def test_a_run_config_names_the_models_the_language_the_family_and_the_mask() ->
         ("pad_s", "mapping"),
     ],
     ids=[
-        "empty",
-        "no-fill",
+        "negative-margin",
+        "no-switch",
         "unknown-key",
         "bleep-without-hz",
         "hz-without-bleep",
@@ -214,7 +237,7 @@ def test_a_run_config_names_the_models_the_language_the_family_and_the_mask() ->
     ],
 )
 def test_a_malformed_section_is_refused(section: Any, match: str) -> None:  # noqa: ANN401
-    """The section is a mapping of the keys `build` reads, with `pad_s` and `fill`, and models the catalogue pins."""
+    """The section is a mapping of the keys `build` reads, with values the steps take and models the catalogue pins."""
     config = load_profile("run", "default", overrides={"pipelines": {speech_pii.NAME: section}})
     with pytest.raises(PipelineError, match=match):
         speech_pii.build(config)
@@ -231,14 +254,14 @@ def test_an_aligner_that_writes_other_words_than_the_recognizers_is_refused_befo
 
 
 @pytest.mark.logic
-def test_no_config_and_another_profile_kind_are_refused_and_the_listing_is_built_from_the_example() -> None:
-    """The margin and fill have no default, so a build without a run config is refused; `EXAMPLE` builds the listing."""
-    for config in (None, load_profile("execution", "laptop")):
-        with pytest.raises(PipelineError, match="run config"):
-            speech_pii.build(config)
+def test_another_profile_kind_is_refused_and_the_listing_has_the_defaults() -> None:
+    """Only a run config gives settings; `packaged_pipelines` lists the pipeline as it is with none."""
+    with pytest.raises(PipelineError, match="run config"):
+        speech_pii.build(load_profile("execution", "laptop"))
     found = {f["name"]: f for f in sl.packaged_pipelines()}
     assert found[speech_pii.NAME]["inputs"] == {"video": "Video"}
     assert set(found[speech_pii.NAME]["outputs"]) == {"audio", "masked", "spans", "transcript"}
+    assert found[speech_pii.NAME]["listing"] == speech_pii.build().listing()
 
 
 @pytest.mark.logic
@@ -349,7 +372,7 @@ class _Placing(aligner_worker.StubModel):
     def __init__(self) -> None:
         self.languages: list[str] = []
 
-    def align(self, samples: numpy.ndarray, text: str, language: str) -> list[tuple[str, float, float]]:
+    def align(self, samples: numpy.ndarray, text: str, language: str) -> list[tuple[str, float, float, bool]]:
         """Place `text` as the stub does."""
         self.languages.append(language)
         return super().align(samples, text, language)
@@ -430,8 +453,8 @@ class _Collapses:
 
     step_ns = 20_000_000
 
-    def align(self, samples: numpy.ndarray, text: str, language: str) -> list[tuple[str, float, float]]:  # noqa: ARG002
-        return [("call", 0.1, 0.4), ("me", 1.2, 1.2), ("1234", 1.2, 1.2)]
+    def align(self, samples: numpy.ndarray, text: str, language: str) -> list[tuple[str, float, float, bool]]:  # noqa: ARG002
+        return [("call", 0.1, 0.4, True), ("me", 1.2, 1.2, True), ("1234", 1.2, 1.2, True)]
 
 
 @pytest.mark.logic
@@ -538,11 +561,14 @@ class _NameFirst:
 
     step_ns = 20_000_000
 
-    def align(self, samples: numpy.ndarray, text: str, language: str) -> list[tuple[str, float, float]]:  # noqa: ARG002
+    def align(self, samples: numpy.ndarray, text: str, language: str) -> list[tuple[str, float, float, bool]]:  # noqa: ARG002
         words = text.split()
         if words[0] == "4721":
-            return [("4721", 0.5, 2.5), *[(w, 2.5 + 0.2 * i, 2.7 + 0.2 * i) for i, w in enumerate(words[1:])]]
-        return [(w, 0.5 + 0.5 * i, 1.0 + 0.5 * i) for i, w in enumerate(words)]
+            return [
+                ("4721", 0.5, 2.5, True),
+                *[(w, 2.5 + 0.2 * i, 2.7 + 0.2 * i, True) for i, w in enumerate(words[1:])],
+            ]
+        return [(w, 0.5 + 0.5 * i, 1.0 + 0.5 * i, True) for i, w in enumerate(words)]
 
 
 @pytest.mark.logic
@@ -618,23 +644,32 @@ def _canned() -> dict[str, dict[str, Any]]:
 
 
 @pytest.mark.logic
+@pytest.mark.parametrize("changed", [{}, {"pad_s": 1.0, "expand_to_neighbors": False}], ids=["defaults", "changed"])
 def test_a_recording_without_speech_gives_an_empty_transcript_no_spans_and_the_sound_as_stored(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed: dict[str, Any]
 ) -> None:
-    """The recognizer hears nothing: nothing is found or masked, and an event of the run says so."""
+    """The recognizer hears nothing: nothing is found or masked, an event says so.
+
+    The lineage has the settings, the session's among them.
+    """
     monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
     monkeypatch.setenv("PYTHONPATH", os.pathsep.join(p for p in sys.path if p))
-    built, ports = speech_pii.build(_config()), ("audio", "masked", "spans", "transcript")
+    with sl.use(config=sl.RunConfig(settings={"pipelines": {speech_pii.NAME: changed}})):
+        built, ports = speech_pii.build(), ("audio", "masked", "spans", "transcript")
     with silent_recording(built, ports, tmp_path, canned_silent_fixture.__name__, _canned()) as (pipeline, records):
         results = sl.run(pipeline, records)
         assert results.run is not None and not results.failures, results.failures
         [note] = [e.unplaced for e in results.run.events() if e.kind == "unplaced"]
+        made = results.lineage("audio", "a").nodes[0]
+    assert isinstance(made, EntryNode) and made.call.task == "audio.redact"
+    given = {name: made.call.params[name] for name in ("pad_s", "expand_to_neighbors", "fill")}
+    assert given == {"pad_s": 0.3, "expand_to_neighbors": True, "fill": "silence", **changed}
     assert note is not None and note.message == "no word to place: the transcript has no words"
     found: dict[str, Any] = {port: from_wire_form(cast(dict[str, Any], results.outputs(port)["a"])) for port in ports}
     assert found["transcript"].segments == () and not len(found["spans"].start) and not len(found["masked"].start_ns)
     size = (tmp_path / "recording.avi").stat().st_size
-    given = pcm.held(canned_cut_off_fixture.tone(size)[None])
-    assert numpy.array_equal(numpy.asarray(series.samples_of(found["audio"])), given.samples)
+    held = pcm.held(canned_cut_off_fixture.tone(size)[None])
+    assert numpy.array_equal(numpy.asarray(series.samples_of(found["audio"])), held.samples)
 
 
 @pytest.mark.logic

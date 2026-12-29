@@ -8,7 +8,7 @@ from pydantic import ConfigDict, Field
 from senselab.video.tasks.packaged import SampledSettings, packaged_defaults, video_settings
 
 _FILE = resources.files("senselab").joinpath("video", "data", "face_embeddings.yaml")
-SETTINGS_FORMAT = "face-embeddings-settings@1.0"
+SETTINGS_FORMAT = "face-embeddings-settings@2.0"
 SETTINGS_SOURCE = "video/data/face_embeddings.yaml"
 """The packaged file's path under `senselab`, as a declaration's `data_sources` names it."""
 
@@ -24,14 +24,15 @@ class FaceEmbeddingsSettings(SampledSettings):
         le=1,
         description="The overlap, as intersection over union, above which two boxes are taken for one face.",
     )
-    max_candidates: int = Field(
-        ge=1,
-        description="The most boxes of a tile, by score, that the detector joins into faces: no more faces are found.",
-    )
     close_height: int = Field(
         ge=1,
         description="The height in pixels above which a face counts as close: it is looked for once more in a smaller "
         "copy of its tile. A tile that is not higher is read once.",
+    )
+    unseen_height: int = Field(
+        ge=1,
+        description="The height in pixels above which a face that only the copy shows is added though it is not close. "
+        "A lower one would be seen in the tile too, so it is taken for no face.",
     )
     close_reduction: int = Field(ge=2, description="How many times smaller that copy is, each way.")
     close_share: float = Field(

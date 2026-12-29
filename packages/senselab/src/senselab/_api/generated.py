@@ -24,6 +24,7 @@ import senselab.signal.tasks.above_background
 import senselab.signal.tasks.activity
 import senselab.signal.tasks.background_level
 import senselab.signal.tasks.track_movement
+import senselab.signal.tasks.select_rows
 import senselab.signal.tasks.spans
 import senselab.signal.tasks.qc
 import senselab.signal.tasks.summarize
@@ -87,6 +88,8 @@ import senselab.video.tasks.face_landmarks.mediapipe_backend
 import senselab.video.tasks.gaze
 import senselab.video.tasks.face_embeddings.api
 import senselab.video.tasks.face_embeddings.sface_backend
+import senselab.video.tasks.face_boxes.api
+import senselab.video.tasks.face_boxes.yunet_backend
 import senselab.video.tasks.facial_affect.api
 import senselab.video.tasks.facial_affect.pyfeat_backend
 import senselab.labels.tasks.membership
@@ -126,7 +129,7 @@ from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Dataset
 from senselab_core.kernel.identity import ModelRef
 from senselab_core.kernel.media import Video
-from senselab_core.kernel.results import Embedding, Events, Intervals, TextSpans, Transcript, Trials
+from senselab_core.kernel.results import Embedding, EmbeddingRows, Events, Intervals, TextSpans, Transcript, Trials
 from senselab_core.kernel.signals import Audio, Recording, RegularSeries, Sequenced, Text
 from senselab_core.runtime.call import Result, TaskCall
 from senselab_core.runtime.execution.results import ResultSet
@@ -4477,7 +4480,7 @@ class signal:
         )(series, within)
 
     class Activity(ConfiguredTask):
-        """The configured, immutable task signal.activity v3 (transform): series -> spans."""
+        """The configured, immutable task signal.activity v4 (transform): series -> spans."""
 
         name = "signal.activity"
 
@@ -4793,6 +4796,247 @@ class signal:
             backend_params=backend_params,
         )(track, spans)
 
+    class SelectRows(ConfiguredTask):
+        """The configured, immutable task signal.select_rows v1 (transform): rows -> rows."""
+
+        name = "signal.select_rows"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            labels: tuple[str, ...] | None = None,
+            column: str | None = None,
+            op: Literal[">", ">=", "<", "<=", "=="] | None = None,
+            value: float | None = None,
+            unit: str | None = None,
+            if_missing: bool = False,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "labels": labels,
+                    "column": column,
+                    "op": op,
+                    "value": value,
+                    "unit": unit,
+                    "if_missing": if_missing,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            labels: tuple[str, ...] | None = UNSET,
+            column: str | None = UNSET,
+            op: Literal[">", ">=", "<", "<=", "=="] | None = UNSET,
+            value: float | None = UNSET,
+            unit: str | None = UNSET,
+            if_missing: bool = UNSET,
+        ) -> "signal.SelectRows":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "labels": labels,
+                    "column": column,
+                    "op": op,
+                    "value": value,
+                    "unit": unit,
+                    "if_missing": if_missing,
+                },
+            )
+
+        def call(
+            self,
+            rows: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "rows": rows,
+                },
+            )
+
+        def __call__(
+            self,
+            rows: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "rows": rows,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.select_rows")
+    def select_rows(
+        rows: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        labels: tuple[str, ...] | None = None,
+        column: str | None = None,
+        op: Literal[">", ">=", "<", "<=", "=="] | None = None,
+        value: float | None = None,
+        unit: str | None = None,
+        if_missing: bool = False,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `signal.SelectRows` on the inputs: exactly `signal.SelectRows(model, **params)(...)`.
+
+        The rows that fulfill one rule, whole and in their order: `labels`, or a comparison of a `column` with a `value`.
+        """
+        return _signal_SelectRows(
+            model,
+            labels=labels,
+            column=column,
+            op=op,
+            value=value,
+            unit=unit,
+            if_missing=if_missing,
+            backend_params=backend_params,
+        )(rows)
+
+    class SelectEmbeddings(ConfiguredTask):
+        """The configured, immutable task signal.select_embeddings v1 (transform): rows, embeddings -> rows, embeddings."""
+
+        name = "signal.select_embeddings"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            labels: tuple[str, ...] | None = None,
+            column: str | None = None,
+            op: Literal[">", ">=", "<", "<=", "=="] | None = None,
+            value: float | None = None,
+            unit: str | None = None,
+            if_missing: bool = False,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "labels": labels,
+                    "column": column,
+                    "op": op,
+                    "value": value,
+                    "unit": unit,
+                    "if_missing": if_missing,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            labels: tuple[str, ...] | None = UNSET,
+            column: str | None = UNSET,
+            op: Literal[">", ">=", "<", "<=", "=="] | None = UNSET,
+            value: float | None = UNSET,
+            unit: str | None = UNSET,
+            if_missing: bool = UNSET,
+        ) -> "signal.SelectEmbeddings":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "labels": labels,
+                    "column": column,
+                    "op": op,
+                    "value": value,
+                    "unit": unit,
+                    "if_missing": if_missing,
+                },
+            )
+
+        def call(
+            self,
+            rows: Intervals | str | PathLike[str],
+            embeddings: EmbeddingRows | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "rows": rows,
+                    "embeddings": embeddings,
+                },
+            )
+
+        def __call__(
+            self,
+            rows: Intervals | str | PathLike[str],
+            embeddings: EmbeddingRows | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "rows": rows,
+                    "embeddings": embeddings,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.select_embeddings")
+    def select_embeddings(
+        rows: Intervals | str | PathLike[str],
+        embeddings: EmbeddingRows | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        labels: tuple[str, ...] | None = None,
+        column: str | None = None,
+        op: Literal[">", ">=", "<", "<=", "=="] | None = None,
+        value: float | None = None,
+        unit: str | None = None,
+        if_missing: bool = False,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `signal.SelectEmbeddings` on the inputs: exactly `signal.SelectEmbeddings(model, **params)(...)`.
+
+        The rows that fulfill one rule, as `signal.select_rows` finds them, and their embeddings.
+        """
+        return _signal_SelectEmbeddings(
+            model,
+            labels=labels,
+            column=column,
+            op=op,
+            value=value,
+            unit=unit,
+            if_missing=if_missing,
+            backend_params=backend_params,
+        )(rows, embeddings)
+
     class Spans(ConfiguredTask):
         """The configured, immutable task signal.spans v2 (transform): spans -> spans."""
 
@@ -5018,7 +5262,7 @@ class signal:
         )(series)
 
     class Summarize(ConfiguredTask):
-        """The configured, immutable task signal.summarize v3 (transform): measures -> summary, counts."""
+        """The configured, immutable task signal.summarize v4 (transform): measures -> summary, counts."""
 
         name = "signal.summarize"
 
@@ -5028,6 +5272,7 @@ class signal:
             *,
             stats: tuple[Stat, ...],
             over: Literal["label"] | None = None,
+            over_column: str | None = None,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -5036,6 +5281,7 @@ class signal:
                 {
                     "stats": stats,
                     "over": over,
+                    "over_column": over_column,
                 },
                 backend_params,
             )
@@ -5045,12 +5291,14 @@ class signal:
             *,
             stats: tuple[Stat, ...] = UNSET,
             over: Literal["label"] | None = UNSET,
+            over_column: str | None = UNSET,
         ) -> "signal.Summarize":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
                 {
                     "stats": stats,
                     "over": over,
+                    "over_column": over_column,
                 },
             )
 
@@ -5098,16 +5346,18 @@ class signal:
         model: ModelRef | str | None = None,
         stats: tuple[Stat, ...],
         over: Literal["label"] | None = None,
+        over_column: str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Run `signal.Summarize` on the inputs: exactly `signal.Summarize(model, **params)(...)`.
 
-        Statistics of each value column of intervals, over all rows or the rows of each label.
+        Statistics of each value column of intervals, over all rows or those of each label or of each value of a column.
         """
         return _signal_Summarize(
             model,
             stats=stats,
             over=over,
+            over_column=over_column,
             backend_params=backend_params,
         )(measures)
 
@@ -7112,7 +7362,7 @@ class video:
         )(video)
 
     class FaceLandmarks(ConfiguredTask):
-        """The configured, immutable task video.face_landmarks v2 (transform): video, tiles -> faces."""
+        """The configured, immutable task video.face_landmarks v3 (transform): video, tiles -> faces."""
 
         name = "video.face_landmarks"
 
@@ -7121,7 +7371,6 @@ class video:
             model: ModelRef | str | None = None,
             *,
             fps: int | float | str | None = None,
-            face: Literal["tracked", "largest", "all"] = "tracked",
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -7129,7 +7378,6 @@ class video:
                 model,
                 {
                     "fps": fps,
-                    "face": face,
                 },
                 backend_params,
             )
@@ -7138,13 +7386,11 @@ class video:
             self,
             *,
             fps: int | float | str | None = UNSET,
-            face: Literal["tracked", "largest", "all"] = UNSET,
         ) -> "video.FaceLandmarks":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
                 {
                     "fps": fps,
-                    "face": face,
                 },
             )
 
@@ -7196,22 +7442,20 @@ class video:
         *,
         model: ModelRef | str | None = None,
         fps: int | float | str | None = None,
-        face: Literal["tracked", "largest", "all"] = "tracked",
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Run `video.FaceLandmarks` on the inputs: exactly `video.FaceLandmarks(model, **params)(...)`.
 
-        Measure the face in each tile of a video: head pose, eyes, mouth and expression, frame by frame.
+        Measure each face in each tile of a video: head pose, eyes, mouth and expression, frame by frame.
         """
         return _video_FaceLandmarks(
             model,
             fps=fps,
-            face=face,
             backend_params=backend_params,
         )(video, tiles)
 
     class Gaze(ConfiguredTask):
-        """The configured, immutable task video.gaze v1 (transform): faces -> gaze."""
+        """The configured, immutable task video.gaze v2 (transform): faces -> gaze."""
 
         name = "video.gaze"
 
@@ -7323,7 +7567,7 @@ class video:
         )(faces)
 
     class FaceEmbeddings(ConfiguredTask):
-        """The configured, immutable task video.face_embeddings v2 (transform): video, tiles -> faces, embeddings."""
+        """The configured, immutable task video.face_embeddings v3 (transform): video, tiles -> faces, embeddings."""
 
         name = "video.face_embeddings"
 
@@ -7332,7 +7576,6 @@ class video:
             model: ModelRef | str | None = None,
             *,
             fps: int | float | str | None = None,
-            face: Literal["all", "largest"] = "all",
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -7340,7 +7583,6 @@ class video:
                 model,
                 {
                     "fps": fps,
-                    "face": face,
                 },
                 backend_params,
             )
@@ -7349,13 +7591,11 @@ class video:
             self,
             *,
             fps: int | float | str | None = UNSET,
-            face: Literal["all", "largest"] = UNSET,
         ) -> "video.FaceEmbeddings":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
                 {
                     "fps": fps,
-                    "face": face,
                 },
             )
 
@@ -7407,7 +7647,6 @@ class video:
         *,
         model: ModelRef | str | None = None,
         fps: int | float | str | None = None,
-        face: Literal["all", "largest"] = "all",
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Run `video.FaceEmbeddings` on the inputs: exactly `video.FaceEmbeddings(model, **params)(...)`.
@@ -7417,21 +7656,19 @@ class video:
         return _video_FaceEmbeddings(
             model,
             fps=fps,
-            face=face,
             backend_params=backend_params,
         )(video, tiles)
 
-    class FacialAffect(ConfiguredTask):
-        """The configured, immutable task video.facial_affect v2 (transform): video, tiles -> affect."""
+    class FaceBoxes(ConfiguredTask):
+        """The configured, immutable task video.face_boxes v1 (transform): video, tiles -> faces."""
 
-        name = "video.facial_affect"
+        name = "video.face_boxes"
 
         def __init__(
             self,
             model: ModelRef | str | None = None,
             *,
             fps: int | float | str | None = None,
-            face: Literal["largest", "all"] = "largest",
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -7439,7 +7676,6 @@ class video:
                 model,
                 {
                     "fps": fps,
-                    "face": face,
                 },
                 backend_params,
             )
@@ -7448,13 +7684,104 @@ class video:
             self,
             *,
             fps: int | float | str | None = UNSET,
-            face: Literal["largest", "all"] = UNSET,
+        ) -> "video.FaceBoxes":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "fps": fps,
+                },
+            )
+
+        def call(
+            self,
+            video: Video | str | PathLike[str],
+            tiles: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "video": video,
+                    "tiles": tiles,
+                },
+            )
+
+        def __call__(
+            self,
+            video: Video | str | PathLike[str],
+            tiles: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "video": video,
+                    "tiles": tiles,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("video.face_boxes")
+    def face_boxes(
+        video: Video | str | PathLike[str],
+        tiles: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        fps: int | float | str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `video.FaceBoxes` on the inputs: exactly `video.FaceBoxes(model, **params)(...)`.
+
+        Find every face in each tile of a video, frame by frame: how many there are, where, and the detector's score.
+        """
+        return _video_FaceBoxes(
+            model,
+            fps=fps,
+            backend_params=backend_params,
+        )(video, tiles)
+
+    class FacialAffect(ConfiguredTask):
+        """The configured, immutable task video.facial_affect v3 (transform): video, tiles -> affect."""
+
+        name = "video.facial_affect"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            fps: int | float | str | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "fps": fps,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            fps: int | float | str | None = UNSET,
         ) -> "video.FacialAffect":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
                 {
                     "fps": fps,
-                    "face": face,
                 },
             )
 
@@ -7506,17 +7833,15 @@ class video:
         *,
         model: ModelRef | str | None = None,
         fps: int | float | str | None = None,
-        face: Literal["largest", "all"] = "largest",
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Run `video.FacialAffect` on the inputs: exactly `video.FacialAffect(model, **params)(...)`.
 
-        Score the expression of a face in each tile of a video: emotions, valence, arousal, action units.
+        Score the expression of each face in each tile of a video: emotions, valence, arousal, action units.
         """
         return _video_FacialAffect(
             model,
             fps=fps,
-            face=face,
             backend_params=backend_params,
         )(video, tiles)
 
@@ -7571,6 +7896,8 @@ _signal_Qc = signal.Qc
 _signal_Regularize = signal.Regularize
 _signal_Resample = signal.Resample
 _signal_Rescale = signal.Rescale
+_signal_SelectEmbeddings = signal.SelectEmbeddings
+_signal_SelectRows = signal.SelectRows
 _signal_Spans = signal.Spans
 _signal_Spectrum = signal.Spectrum
 _signal_Summarize = signal.Summarize
@@ -7586,6 +7913,7 @@ _text_Turns = text.Turns
 _text_Valence = text.Valence
 _video_DescribeScene = video.DescribeScene
 _video_Embeddings = video.Embeddings
+_video_FaceBoxes = video.FaceBoxes
 _video_FaceEmbeddings = video.FaceEmbeddings
 _video_FaceLandmarks = video.FaceLandmarks
 _video_FacialAffect = video.FacialAffect

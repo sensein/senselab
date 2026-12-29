@@ -30,6 +30,8 @@ from senselab.evaluation.conditions import recordings_of
 from senselab.reference import _site, _specs
 from senselab.signal.tasks.group_embeddings import GroupEmbeddingsParams, group
 from senselab.video.tasks.face_embeddings import sface
+from senselab.video.tasks.facial_affect import pyfeat
+from senselab.video.tasks.gaze import KEPT
 from senselab.video.tile_rows import BOX
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Record
@@ -199,9 +201,9 @@ SAMPLES = {
         label=numpy.array(["T0"] * 80),
         clock_id="sample",
         time_step_ns=1,
-        value_names=("gaze_pitch", "gaze_yaw", "toward_camera"),
-        value_units=("deg", "deg", "1"),
-        values=numpy.zeros((80, 3)),
+        value_names=("gaze_pitch", "gaze_yaw", "toward_camera", *KEPT),
+        value_units=("deg", "deg", "1", "1", *("px",) * 4),
+        values=numpy.zeros((80, 3 + len(KEPT))),
     ),
     ("video.tiles", "tiles"): Intervals(
         start_ns=[0],
@@ -213,16 +215,23 @@ SAMPLES = {
         value_units=("px",) * 4,
         values=[[0.0, 0.0, 1280.0, 720.0]],
     ),
-    ("video.face_embeddings", "faces"): Intervals(
-        start_ns=numpy.arange(INTERVALS, dtype=numpy.int64) * 500_000_000,
-        end_ns=numpy.arange(1, INTERVALS + 1, dtype=numpy.int64) * 500_000_000,
-        label=numpy.array(["T0"] * INTERVALS),
-        clock_id="sample",
-        time_step_ns=1,
-        value_names=tuple(sface.COLUMNS),
-        value_units=tuple(sface.COLUMNS.values()),
-        values=numpy.array([[100.0 if unit == "px" else 0.2 for unit in sface.COLUMNS.values()]] * INTERVALS),
-    ),
+    **{
+        output: Intervals(
+            start_ns=numpy.arange(INTERVALS, dtype=numpy.int64) * 500_000_000,
+            end_ns=numpy.arange(1, INTERVALS + 1, dtype=numpy.int64) * 500_000_000,
+            label=numpy.array(["T0"] * INTERVALS),
+            clock_id="sample",
+            time_step_ns=1,
+            value_names=tuple(columns),
+            value_units=tuple(columns.values()),
+            values=numpy.array([[100.0 if unit == "px" else 0.2 for unit in columns.values()]] * INTERVALS),
+        )
+        for output, columns in (
+            (("video.face_boxes", "faces"), sface.COLUMNS),
+            (("video.face_embeddings", "faces"), sface.COLUMNS),
+            (("video.facial_affect", "affect"), pyfeat.COLUMNS),
+        )
+    },
 }
 """The sample output of a task whose example reads rows and columns that a contract value does not have."""
 
