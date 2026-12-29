@@ -3,6 +3,9 @@ format: invariants@1.0
 # invariants: declared `NAME: Final = ...  # invariant: <why>`; each entry's reason says why it cannot vary.
 # pending: fixed parameters still in code; each names the register entry that moves it to config. None is pending.
 invariants:
+- path: packages/senselab-core/src/senselab_core/runtime/sound_files.py
+  name: WAV_BYTES
+  reason: a WAV file states its size in 32 bits, less room for its header; the format fixes it, not a site.
 - path: packages/senselab/src/senselab/audio/tasks/turn_taking/maai.py
   name: CONTEXT_S
   reason: The attention span the MaAI checkpoints were trained with; another value reads them wrongly.

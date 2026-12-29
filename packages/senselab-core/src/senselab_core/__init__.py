@@ -18,7 +18,8 @@ def _is_editable(distribution: metadata.Distribution) -> bool:
 def _require_matching_worker() -> None:
     """Raise ``ImportError`` naming both versions when two non-editable installs of core and worker differ.
 
-    An editable workspace install is pinned by the lock, not by version, so it is exempt.
+    The worker is imported before that, which raises on native Windows. An editable workspace
+    install is pinned by the lock, not by version, so it is exempt.
     """
     core = metadata.distribution("senselab-core")
     try:
@@ -27,6 +28,8 @@ def _require_matching_worker() -> None:
         raise ImportError(
             f"senselab-core {core.version} needs senselab-worker {core.version}, which is not installed"
         ) from None
+    import senselab_worker  # noqa: F401, PLC0415 - refuses a platform senselab does not run on
+
     if _is_editable(core) or _is_editable(worker):
         return
     if worker.version != core.version:

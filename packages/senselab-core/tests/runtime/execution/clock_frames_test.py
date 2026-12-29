@@ -66,6 +66,33 @@ def test_co_timed_spans_are_relabelled_onto_the_recordings_identity() -> None:
     assert presented(_windows(RATED), clocks.relabel["spans"]) == _windows(AUDIO.identity)
 
 
+def _envelope(unbound: bool = False) -> InputClocks:
+    """Return a stored copy of the recording on `RATED`, a clip of unknown start, read by reference."""
+    clocks = ValueClocks(names=(RATED,), recording=AUDIO.identity)
+    return InputClocks(clocks, unbound=frozenset({RATED}) if unbound else frozenset())
+
+
+@pytest.mark.logic
+def test_a_copy_of_a_clip_of_unknown_start_stays_on_the_clips_clock() -> None:
+    """The worker sees the copy on its identity; what it finds there agrees with the clip, and with no other."""
+    clip = InputClocks(ValueClocks(names=(RATED,), recording=RATED))
+    found = job_clocks(_spec(), {"series": [_envelope()]})
+    assert found.frame.live_clock(AUDIO.identity) == RATED and not found.unbound
+    spans = InputClocks(ValueClocks(names=(AUDIO.identity,)), found.frame)
+    spec = _spec(("series", "spans"))
+    assert job_clocks(spec, {"series": [clip], "spans": [spans]}).relabel == {"spans": {AUDIO.identity: RATED}}
+    other = InputClocks(ValueClocks(names=("content:" + "2" * 64,), recording="content:" + "2" * 64))
+    with pytest.raises(InconsistentInputs):
+        job_clocks(spec, {"series": [other], "spans": [spans]})
+
+
+@pytest.mark.logic
+def test_a_copy_on_a_clock_left_unbound_is_left_unbound() -> None:
+    """A clock its givers bound to two anchors names no one timeline."""
+    found = job_clocks(_spec(), {"series": [_envelope(unbound=True)]})
+    assert found.frame == ClockFrame() and found.unbound == {RATED, AUDIO.identity}
+
+
 @pytest.mark.logic
 def test_an_agreeing_pair_on_two_live_clocks_is_refused_by_reference() -> None:
     """Stored inputs alike, but the spans independent of the recording in this run: refused before any lookup."""

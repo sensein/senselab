@@ -31,6 +31,7 @@ __all__ = [
     "Spectrum",
     "Summarize",
     "Synchronize",
+    "TrackMovement",
     "Windows",
     "activity",
     "background_level",
@@ -53,6 +54,7 @@ __all__ = [
     "spectrum",
     "summarize",
     "synchronize",
+    "track_movement",
     "windows",
 ]
 
@@ -80,6 +82,7 @@ if TYPE_CHECKING:
     Spectrum = _namespace.Spectrum
     Summarize = _namespace.Summarize
     Synchronize = _namespace.Synchronize
+    TrackMovement = _namespace.TrackMovement
     Windows = _namespace.Windows
     activity = _namespace.activity
     background_level = _namespace.background_level
@@ -102,6 +105,7 @@ if TYPE_CHECKING:
     spectrum = _namespace.spectrum
     summarize = _namespace.summarize
     synchronize = _namespace.synchronize
+    track_movement = _namespace.track_movement
     windows = _namespace.windows
 
 
