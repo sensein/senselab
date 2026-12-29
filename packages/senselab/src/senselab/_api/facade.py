@@ -84,15 +84,22 @@ PIPELINES = "pipelines"
 
 
 def pipeline_sections(config: RunConfig | None) -> dict[str, Any]:
-    """Return the settings of each packaged pipeline in the run config `config`, by name.
+    """Return the settings of each packaged pipeline in the run config `config`, by name; one that is None has none.
 
     Raises:
-        PipelineError: `pipelines` is not a mapping.
+        PipelineError: `pipelines` is not a mapping, or a packaged pipeline's name is outside it.
     """
-    found = {} if config is None else thawed(config.settings).get(PIPELINES, {})
+    settings = {} if config is None else thawed(config.settings)
+    if misplaced := sorted(settings.keys() & _packaged_names()):
+        name = misplaced[0]
+        raise PipelineError(
+            f"settings of the pipelines {misplaced} are outside {PIPELINES!r} in the run config: give them as "
+            f'{{"{PIPELINES}": {{"{name}": {{...}}}}}}'
+        )
+    found = settings.get(PIPELINES) or {}
     if not isinstance(found, dict):
         raise PipelineError(f"{PIPELINES} of the run config is a mapping, not {type(found).__name__}")
-    return found
+    return {name: section for name, section in found.items() if section is not None}
 
 
 def _check_built(target: Graph | TaskCall | ConfiguredTask | Pipeline, config: RunConfig | None) -> None:
@@ -396,7 +403,8 @@ def resume(
     """Resume a run by its plan hash (`senselab_core.runtime.planner.resume`), wait and return its results.
 
     The run is read from its directory: its plan, its input sources and its result store, so jobs the store serves
-    are not recomputed. It is placed afresh under the session's execution profile and run on the session's pool and
+    are not recomputed. A run keeps the settings its pipelines were built with: those of the session's run config are
+    not read. It is placed afresh under the session's execution profile and run on the session's pool and
     store. `placement` and `placement_hook` are as in `plan`: a run a site refused continues from the store with
     corrected values.
 

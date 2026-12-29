@@ -29,7 +29,7 @@ def run_config_section(
     if isinstance(given, LoadedProfile):
         if given.kind != "run":
             raise PipelineError(f"{name} reads a run config, not a {given.kind} profile")
-        given = RunConfig(settings={PIPELINES: given.document.get(PIPELINES) or {}})
+        given = RunConfig(settings=given.document)
     found = pipeline_sections(given).get(name)
     if found is None:
         if required:

@@ -1,5 +1,6 @@
 """A setting of a packaged pipeline, given in the run config of the session or to `build`, is the one that runs."""
 
+import re
 import warnings
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -68,6 +69,21 @@ def test_a_wrong_setting_of_the_session_is_refused() -> None:
     profile: Any = load_profile("run", "default")
     with pytest.raises(TypeError, match="RunConfig"):
         sl.use(config=profile)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("pipelines", [{}, {"pipelines": {"speech_pii": {"pad_s": 1.0}}}], ids=["alone", "beside"])
+def test_settings_outside_pipelines_are_refused(tmp_path: Path, pipelines: dict[str, Any]) -> None:
+    """The name of a packaged pipeline at the top level would change nothing: `build` and the run name the form."""
+    config = sl.RunConfig(settings={**pipelines, "speech_pii": {"pad_s": 1.0}})
+    form = re.escape('{"pipelines": {"speech_pii": {...}}}')
+    built = speech_pii.build()
+    with pytest.raises(PipelineError, match=form):
+        speech_pii.build(config)
+    with pytest.raises(PipelineError, match=form):
+        _planned(built, tmp_path, config=config)
+    with sl.use(config=config), pytest.raises(PipelineError, match=form):
+        _planned(built, tmp_path)
 
 
 GPU = GpuInfo(name="a100", memory_bytes=80 * 10**9, driver="570.0", compute_capability="8.0")
@@ -167,6 +183,8 @@ def test_a_pipeline_of_ones_own_that_reads_no_settings_is_refused_them(tmp_path:
 @pytest.mark.logic
 def test_a_setting_of_none_is_the_default(tmp_path: Path) -> None:
     """A pipeline is accepted with the run config it was built with, also when that sets nothing."""
+    empty = sl.RunConfig(settings={"pipelines": {"speech_pii": None}})
+    assert _planned(speech_pii.build(empty), tmp_path, config=empty)
     config = _run_config("voice_activity", model=None)
     soundfile.write(tmp_path / "a.flac", np.zeros((16_000, 1), np.float32), 16_000)
     dataset = sl.Dataset.from_records([{"id": "a", "inputs": {"audio": str(tmp_path / "a.flac")}}])
