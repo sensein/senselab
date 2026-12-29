@@ -1079,7 +1079,8 @@ def start(
     (`Plan.roots`). The input values are bound (`bind_sources`) before anything is written, after its license policy is
     checked: from their paths or JSON values, or from the values the plan holds in memory; `values` gives them already
     bound. The sources are merged into `inputs.json` under its lease (`record_sources`), also before anything else is
-    written. The run claims its attempt (`prepare`); its thread then runs the plan.
+    written. The run claims its attempt (`prepare`); its thread then runs the plan. The run holds the values in mappings
+    of its own and empties them when it ends, so no reference cycle of the run keeps one in memory.
 
     Raises:
         LicenseRefused: the plan's license policy refuses a model or tool it uses (`Plan.refusals`).
@@ -1105,7 +1106,8 @@ def start(
     store, run_root = placed.roots(store, run_root) if session is None else chosen_roots(store, run_root, session)
     run_dir = run_dir_of(placed.hash, run_root)
     store = Path(store) if store is not None else results_root()
-    values = bind_sources(placed) if values is None else values
+    values = dict(bind_sources(placed) if values is None else values)
+    placed = dataclasses.replace(placed, live=dict(placed.live))
     refuse_missing(placed, profile, functools.partial(_computed, placed, values, store, run_root, profile))
     store.mkdir(parents=True, exist_ok=True)
     request = functools.partial(placed.placement_request, values=values, store=store, root=run_root)
@@ -1132,6 +1134,8 @@ def start(
                 run.fail(err)
         finally:
             close_placements()
+            values.clear()
+            cast(dict[InputIdentity, object], placed.live).clear()
         try:
             provenance.write(run_dir)
         except Exception as err:  # noqa: BLE001 - held for `wait`

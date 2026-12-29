@@ -968,6 +968,22 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
   as before. `SENSELAB_CACHE` names the cache root, in which senselab chooses the folder, so it is not such a case.
 - The number makes no order: two versions on one machine each keep their folder, whichever is newer.
 
+## Amendment 2026-12-29: results that another run may not give again (#871)
+
+- `execution-context@4.4` adds `reproducibility`: what the backend declares of another run on the device and with the
+  backend params of the call (`BackendSpec.varies`), else null, as in every older record. Null makes no promise. It is
+  `may not be reproducible on GPU` where nobody measured it, and `not reproducible on GPU: runs were measured to differ`
+  where runs differed. It is not fingerprinted and in no key: such a result is stored and reused like any other.
+- Measured to differ: `video.describe_scene` with `transformers` on cuda and `deterministic: false`, 10 of 16 frames (#870).
+  With its default none of the 16 did, so nothing is declared for it.
+- Measured to be equal on cuda, and not declared: `text.pii_spans` with `transformers` and with `vllm` (jobs 27661205 and
+  27661206), and `audio.speech_to_text` with `crisperwhisper` (27661305, 27661306, 27661308, and 27663217).
+- Not settled, and declared as "may": `audio.speech_to_text` with `transformers`, whose words and times were equal, while a
+  confidence moved by up to 0.0004 in repeats on a CPU and a GPU taken together (27661289 and 27661304); and
+  `video.localize_events` with `vllm`, whose counts of matched events were equal in three runs, not its answers.
+- Not measured, and declared as "may": `qwen-asr`, `canary-qwen`, `text.dialogue_acts` and `video.describe_scene` with
+  `vllm`, `video.localize_events` with `glimmer`, and on mps `crisperwhisper` and `video.describe_scene`.
+
 ## Amendment 2026-12-29: stored sound has 24 bits below its peak (#1108)
 
 - `audio@3.0` → `audio@5.0`: every `Audio` a job gives is rounded in `as_stored`, before its identity is taken, so the
@@ -999,3 +1015,15 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
 
 - Identity tag `prov-job@1` (new): the first 32 hex digits of `identity_digest("prov-job@1", {"node", "element"})` start
   the name of a provenance document about one job (ADR-010).
+
+## Amendment 2026-12-29: which stream of a container was read (#1051)
+
+- `senselab-vocab@3.4` adds `senselab:decoded`: the index of the sound stream `multimodal.demux` read, whether the file
+  has a moving picture too, and the decoder with its version. The stored entry holds it under `decoded`, and a lineage
+  shows it. It is not keyed: the stream is chosen by the content of the file and the param `stream`.
+- `sl.Dataset.files(where, demux=True)` runs `multimodal.demux` over the files with a sound suffix that soundfile does
+  not open, before the dataset is returned. A record then names a stored output (`StoredInput`). The other way, a step
+  in the graph that hands sound files on unchanged, was tried: the output of such a route cannot feed a whole pipeline,
+  and a record with one of two inputs is refused at planning.
+- The sound of a file with a sound suffix is taken also where the file has a picture: the user asked for it, and
+  `other-kind` would leave it out without stopping the run.

@@ -1,6 +1,6 @@
 """What a placed plan's jobs would do over the run's store, read by pydra's `GraphRunner.plan` (`store_counts`).
 
-The plan's workflow (`compile_plan`) is driven over a `SenselabStore` whose `expected_hits` asks the run's
+The plan's workflow (`compiled_plan`) is driven over a `SenselabStore` whose `expected_hits` asks the run's
 `PortableStore` of each job (`PortableStore.verdict`) in the context it would run in. A served job whose entry the
 store names is settled with that entry's context and `scalar_`/`elements_` members, so its readers' keys are known and
 asked in turn. Nothing is served, recorded, built or started, and no `port_` member is read.
@@ -18,7 +18,7 @@ from senselab_core.kernel.identity import InputIdentity
 from senselab_core.kernel.rounds import round_of
 from senselab_core.runtime.call import RunConfig, packaged
 from senselab_core.runtime.execution.absence import ABSENT_SETTLED, refuse_absent_nodes
-from senselab_core.runtime.execution.compiler import compile_plan, graph_node, hoisted_paths, job_node, own_outputs
+from senselab_core.runtime.execution.compiler import compiled_plan, graph_node, hoisted_paths, job_node, own_outputs
 from senselab_core.runtime.execution.executor import JobRef, ResultRef
 from senselab_core.runtime.execution.fragments import fragment_jobs, node_call, node_fragment, waits
 from senselab_core.runtime.execution.nodes import NODE_NAME, NodeOutputs, input_refs
@@ -442,10 +442,11 @@ def store_counts(  # noqa: PLR0913 - the plan and its values, the store and run,
         with (
             Submitter(worker="debug", store=held, providers=providers, telemetry=False) as on_graph,
             Submitter(worker="debug", store=store, providers=providers, telemetry=False) as on_store,
+            compiled_plan(placed, walk.graph_inputs) as task,
         ):
             walk.submitter = on_store
             walk.graph = graph = GraphRunner(
-                compile_plan(placed, walk.graph_inputs),
+                task,
                 held,
                 on_error="raise_at_end",
                 lookup_before_dispatch=False,
