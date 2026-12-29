@@ -25,6 +25,7 @@ LOCALIZE_MODEL = "Qwen/Qwen3-Omni-30B-A3B-Instruct"
 GLIMMER_MODEL = "meta-models/Muse-Glimmer-1.5-30B"
 DESCRIBE_MODEL = "Qwen/Qwen3-VL-4B-Instruct"
 FACE_MODELS = (
+    "litert-community/MediaPipe-FaceDetector-BlazeFace-Full-Range",
     "litert-community/MediaPipe-FaceLandmarker",
     "py-feat/face_multitask_v2",
     "py-feat/retinaface_r34",

@@ -1,0 +1,8 @@
+format: uv@1.0
+# How an env build waits for another install; UvPolicy.load_default() reads it.
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+
+# Whole seconds uv waits for a lock on its cache where UV_LOCK_TIMEOUT gives none.
+lock_wait_s: 3600
+# Seconds a build waits for another process before the log says so, once.
+say_after_s: 30

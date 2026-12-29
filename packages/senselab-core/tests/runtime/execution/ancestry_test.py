@@ -17,6 +17,7 @@ from routes_fixture import ONE_CASE, edge, route_plan, task
 from senselab_core.runtime.call import Result, TaskCall
 from senselab_core.runtime.execution import portable
 from senselab_core.runtime.execution.ancestry import (
+    NOT_KNOWN,
     AbsentNode,
     EntryNode,
     Lineage,
@@ -339,9 +340,30 @@ def test_a_result_gives_its_lineage(tmp_path: Path) -> None:
         again = call(_title("x"), profile=POOL_PROFILE, session=session)
     top, source = made.lineage().nodes
     assert isinstance(top, EntryNode) and top.stored.entry == made.entry and top.call.task == TITLE.name
-    assert isinstance(source, SourceNode) and source.name == "a value given to the call"
+    assert isinstance(source, SourceNode) and source.name == NOT_KNOWN
     assert top.inputs[0].node == 1 and top.first_inputs is None
     assert again.reused is not None and again.lineage() == made.lineage()
+
+
+def test_an_item_of_a_list_a_call_gave_names_its_place_there(tmp_path: Path) -> None:
+    """One segment handed on is read as that item of the stored list."""
+    with served(tmp_path / "pool") as (session, _):
+        split = call(
+            TaskCall.model_validate({"task": SPLIT.name, "inputs": {"spans": "a,b"}}),
+            profile=POOL_PROFILE,
+            session=session,
+        )
+        segments = split.outputs["segments"]
+        assert isinstance(segments, list)
+        heard = call(
+            TaskCall.model_validate({"task": HEAR.name, "inputs": {"audio": segments[1]}}),
+            profile=POOL_PROFILE,
+            session=session,
+        )
+    top, behind, *_ = heard.lineage().nodes
+    assert isinstance(top, EntryNode) and isinstance(behind, EntryNode) and behind.stored.entry == split.entry
+    [read] = top.inputs
+    assert (read.node, read.port, read.output, read.item) == (1, "audio", "segments", 1)
 
 
 def test_a_result_sent_to_another_process_gives_its_lineage(tmp_path: Path) -> None:
@@ -374,6 +396,6 @@ def test_a_served_result_gives_the_calls_own_values_beside_the_first_history(tmp
     assert made.reused is not None and isinstance(top, EntryNode) and top.first_inputs is not None and found.reused
     [own], [first] = top.inputs, top.first_inputs
     source, stored = found.nodes[own.node], found.nodes[first.node]
-    assert isinstance(source, SourceNode) and source.name == "a value given to the call"
+    assert isinstance(source, SourceNode) and source.name == NOT_KNOWN
     assert isinstance(stored, EntryNode) and stored.node == "t"
     assert "the same content was first made from:" in str(found) and found.complete

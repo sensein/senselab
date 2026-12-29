@@ -53,7 +53,6 @@ DEFAULTS = {
     "audio.enhance",
     "audio.scene_quality",
     "audio.turn_taking",
-    "video.face_boxes",
     "video.face_embeddings",
     "video.facial_affect",
 }

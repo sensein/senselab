@@ -18,13 +18,14 @@ from senselab_core.kernel.declare import Env
 from senselab_core.kernel.identity import Attestation
 from senselab_core.runtime import locks
 from senselab_core.runtime.bep028 import LabelMap
-from senselab_core.runtime.envs import Uv, ensure_env
+from senselab_core.runtime.envs import ensure_env
 from senselab_core.runtime.execution.services import ServiceRegistry
 from senselab_core.runtime.execution.workers import loaded
 from senselab_core.runtime.measures import MeasureRoots, PeerProbing, Unleased
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.revision import record_resolution
 from senselab_core.runtime.storage import StorePolicy
+from senselab_core.runtime.uv import Uv
 from senselab_core.testing.calibration_samples import UNIT
 from senselab_core.testing.leases import packaged_lease
 
@@ -42,7 +43,8 @@ FRESH_BUILD = textwrap.dedent(
     import sys
     from pathlib import Path
     from senselab_core.kernel.declare import Env
-    from senselab_core.runtime.envs import Uv, ensure_env
+    from senselab_core.runtime.envs import ensure_env
+    from senselab_core.runtime.uv import Uv
     from senselab_core.runtime.execution_settings import LeaseBoundError
     from senselab_core.runtime.profiles import ExecutionProfile
     from senselab_core.vendor.pydra.workers.pool import probe as probes

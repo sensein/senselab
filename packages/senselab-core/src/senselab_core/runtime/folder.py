@@ -82,6 +82,11 @@ def _refused(path: Path, kind: Kind) -> IgnoredReason | None:
         return "unreadable"
 
 
+def holds_contained_sound(path: Path) -> bool:
+    """Return whether the file at `path` is sound that soundfile does not open and `multimodal.demux` may, as M4A is."""
+    return _refused(path, "audio") == CONTAINER_SOUND
+
+
 def _matches(parts: Sequence[str], pattern: Sequence[str], *, below: bool = False) -> bool:
     """Return whether the path `parts` matches `pattern`, or with `below` whether a path below it can."""
     if not parts:
