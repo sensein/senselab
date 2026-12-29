@@ -40,6 +40,12 @@ class SpeechToTextParams(TaskParams):
     replaces=("speech_to_text",),
     data_sources=_PROFILE,
     reply_changes={"cut_off_windows": "windows whose text ended at `max_new_tokens`, so the rest is missing"},
+    other_counts={
+        "doubtful_times": "places where a time cannot be right, of the three kinds that follow",
+        "crowded_segments": "segments too short for their text",
+        "unordered_segments": "segments out of order with the one beside them",
+        "speech_outside_segments": "stretches of speech that are in no segment",
+    },
 )
 class SpeechToText:
     """Transcribe mono speech to a `Transcript`: segments, each dividing into words when `timestamps` is `word`."""

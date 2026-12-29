@@ -23,8 +23,8 @@ def load(init: Mapping[str, Any]) -> None:  # noqa: ARG001 - each step loads its
 
 
 def tone(size: int) -> numpy.ndarray:
-    """Return the `size` samples of the canned soundtrack."""
-    return numpy.sin(numpy.arange(size) / 7.0).astype(numpy.float32)
+    """Return the `size` samples of the canned soundtrack, a tone that fades to half."""
+    return (numpy.sin(numpy.arange(size) / 7.0) * numpy.linspace(1, 0.5, size)).astype(numpy.float32)
 
 
 def _sound(video: Mapping[str, Any]) -> dict[str, Any]:

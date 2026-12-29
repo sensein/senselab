@@ -262,6 +262,8 @@ class ResultSet:
 
         A line for each task follows whose models' replies had something left out or changed.
         """
+        if not self._entries:
+            return "<results of 0 records: there were none to run over>"
         unread, cut = len({gone.record for gone in self._unread()}), len({short.record for short in self._cut_inputs})
         said = [f"{unread} unreadable: see results.left_out"] * bool(unread)
         said += [f"{cut} cut short: see results.cut_inputs"] * bool(cut)
@@ -308,9 +310,9 @@ class ResultSet:
     @property
     def groups(self) -> Mapping[str, list[tuple[Group, Given]]]:
         """What each group gave, per grouping key, in key value order."""
-        found: dict[str, list[tuple[Group, Given]]] = {}
+        found: dict[str, list[tuple[Group, Given]]] = {key: [] for key in self._groups}
         for group, held in self._each_group():
-            found.setdefault(group.key, []).append((group, held))
+            found[group.key].append((group, held))
         return found
 
     def __iter__(self) -> Iterator[Item]:

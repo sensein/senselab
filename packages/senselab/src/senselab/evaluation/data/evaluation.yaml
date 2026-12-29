@@ -19,6 +19,10 @@ min_differing: 2
 # Which way each metric task is better.
 better:
   metrics.wer: lower
+  metrics.mer: lower
+  metrics.wil: lower
+  metrics.wip: higher
+  metrics.cer: lower
   metrics.der: lower
   metrics.span_f1: higher
   metrics.interval_detection: higher

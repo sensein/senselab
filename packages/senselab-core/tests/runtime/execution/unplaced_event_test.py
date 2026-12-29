@@ -29,7 +29,7 @@ from senselab_core.runtime.execution.executor import (
 )
 from senselab_core.runtime.execution.providers import open_worker
 from senselab_core.runtime.execution.records import add_plan_entity
-from senselab_core.runtime.execution.results import ReplyNote, ResultSet, read_results
+from senselab_core.runtime.execution.results import Output, ReplyNote, ResultSet, read_results
 from senselab_core.runtime.licenses import license_record
 from senselab_core.runtime.planner import Plan, plan
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -283,8 +283,9 @@ def test_a_job_of_several_records_is_counted_once_when_printed() -> None:
     """Each of its records has the note; the counts of other jobs are added."""
     shared = [ReplyNote(record, "a", (0,), "t", {"unparsed": 1}, 1) for record in ("r0", "r1")]
     other = ReplyNote("r2", "b", (2,), "t", {"unparsed": 1, "clamped": 40}, 0)
-    assert repr(ResultSet([], reply_notes=lambda: [*shared, other])) == (
-        "<results of 0 records\n  t: part of a model's reply was left out or changed (clamped 40, unparsed 2) for "
+    held = [(Record(id=f"r{i}"), Output({})) for i in range(3)]
+    assert repr(ResultSet(held, reply_notes=lambda: [*shared, other])) == (
+        "<results of 3 records\n  t: part of a model's reply was left out or changed (clamped 40, unparsed 2) for "
         "3 records: see results.reply_notes\n  t: counts that are not described (1) for 2 records: "
         "see results.reply_notes>"
     )
