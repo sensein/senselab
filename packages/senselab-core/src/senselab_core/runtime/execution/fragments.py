@@ -86,7 +86,7 @@ def node_fragment(
     inputs: list[dict[str, str]] = []
     held_reads: list[dict[str, tuple[Read, ...]]] = []
     for element in chosen:
-        held_inputs = rows[element[0] if per_record else 0].inputs
+        held_inputs = rows[element[0] if per_record else 0].inputs if given else {}
         entry: dict[str, str] = {p: held_inputs[g] for p, g in given.items() if g in held_inputs}
         read = {p: tuple((reads or {})[element].get(p, ())) for p in upstream}
         for port, refs in read.items():
