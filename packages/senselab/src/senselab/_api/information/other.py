@@ -668,8 +668,11 @@ ABOUT: dict[str, About] = {
         limits=(
             "Only places are compared. A face on the wrong track stays there: check the tracks first, and read the "
             "limits of `video.track`.",
-            "Two people whose boxes overlap, such as a child on a lap, are often both left without a track. That is "
-            "more often so for boxes of whole bodies than for those of faces, so follow faces where you can.",
+            "Two people whose boxes overlap, such as a child on a lap, are often both left without a track, so follow "
+            "faces where you can. On made clips of moving people, at 10 frames a second, 99 of 100 faces or more got "
+            "their person's track, but of whole bodies 87 of 100 in a room and 67 in a crowd.",
+            "If the person's own box was missed, the row can take a neighbor's track: up to 4 of 1,000 such faces and "
+            "19 of 1,000 such bodies did on those clips. Recorded video was not tried.",
             '`overlap="union"` fits better where both sides are boxes of faces, and finds nothing where one side is '
             "of whole bodies.",
             "Read both at 10 frames a second or more. A row takes the track of the nearest frame, up to 0.1 s away, "
