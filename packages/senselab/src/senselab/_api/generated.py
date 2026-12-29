@@ -90,6 +90,7 @@ import senselab.video.tasks.track
 import senselab.video.tasks.face_embeddings.api
 import senselab.video.tasks.face_embeddings.sface_backend
 import senselab.video.tasks.face_boxes.api
+import senselab.video.tasks.face_boxes.mediapipe_backend
 import senselab.video.tasks.face_boxes.yunet_backend
 import senselab.video.tasks.facial_affect.api
 import senselab.video.tasks.facial_affect.pyfeat_backend
@@ -266,6 +267,10 @@ class audio:
               sentences joined to 1 to 2 minutes it was left open in 1 of 104 and never wrong. Disordered
               speech and children who are native speakers of English were not tried, so give `language` when
               you know it.
+            - On cuda, `transformers`, `qwen-asr` and `canary-qwen` may not be reproducible: another run may
+              answer the same input differently, which was not measured.
+            - On mps, `crisperwhisper` may not be reproducible: another run may answer the same input
+              differently, which was not measured.
 
         Args:
             audio: The speech to transcribe, one channel.
@@ -7682,6 +7687,8 @@ class text:
             - The rules, word lists and sentence-final marks are for English. A transcript that names no
               language is read as English, which the run says; `rules` refuses one in another language, and
               `vllm` until `lexicon` gives its lists.
+            - On cuda, `vllm` may not be reproducible: another run may answer the same input differently,
+              which was not measured.
 
         Args:
             transcript: The transcript with one segment per turn, as `text.turns` gives it.
@@ -8626,8 +8633,7 @@ class video:
             - Do not use the `glimmer` backend for event counts or times without checking them. It was
               tested on those 24 videos only (17 to 29 seconds, one label each, some of them from the train
               split), not on long recordings, clinic or lab video, or `points`.
-            - Each clip must fit the model; a long video is windowed and cropped first (the
-              `localize_events` pipeline does this).
+            - Each clip must fit the model; the `localize_events` pipeline cuts a long video to fit.
             - Needs a GPU served by vLLM.
             - With the default model, in 54 public landscape clips at 640x360, 49 of 140 starts were within
               a second (23 to 24 by chance), 54 events had no answer, and 24 of 98 answers were made up:
@@ -8646,18 +8652,19 @@ class video:
               too early, by a few seconds; the packaged rate and window length were not measured for this.
             - The `glimmer` backend hears no sound and is slow. In `sweep_events` it is asked about one
               window at a time: 49 GPU seconds for a window of 14 seconds, about 3.5 GPU minutes for a
-              minute of video, and up to two minutes to start. The default backend takes 6 GPU seconds for a
-              minute of video.
+              minute of video (default backend: 6 seconds), and up to two minutes to start.
             - The same video can give clearly different events with another `seed`: only 12 of the 24 videos
               got the same answers in all four runs. 26 of the 59 starts were found in every run, 18 in some
-              and 15 in none, and 9 of the 25 places where an event was made up came back in every run. So a
-              second run finds a few more events, but an event that both runs give can still be made up.
+              and 15 in none, and 9 of the 25 places where an event was made up came back in every run. A
+              second run finds a few more, and what both give can still be made up.
             - The `glimmer` backend needs a GPU with about 79 GB of memory, such as an H100, and an NVIDIA
               driver for CUDA 13 (580 or later; tested with 620 only). A smaller GPU is refused. It uses a
               development build of vLLM; if its environment can no longer be built, see
               [#995](https://github.com/sensein/senselab/issues/995).
             - Muse Glimmer comes with a use policy besides its license: read the model's entry in the
               catalogue first.
+            - On cuda, `vllm` and `glimmer` may not be reproducible: another run may answer the same input
+              differently, which was not measured.
 
         Args:
             video: The clip to search: a video, or a part of one, short enough for the model.
@@ -9085,11 +9092,16 @@ class video:
             - The values are a language model's judgment and carry no confidence; check them against your
               own coding.
             - Only the first frame of the clip given is described.
-            - One frame gets one reply in every run only from `transformers` on an NVIDIA GPU, on one kind
-              of card; its backend param `deterministic: false` gives that up for speed and memory. `vllm`,
-              Apple silicon and a CPU promise no repeatable answer.
+            - From `transformers` on an NVIDIA GPU, a frame gets the same reply in every run, on one kind of
+              card; its backend param `deterministic: false` gives that up for speed and memory.
             - A frame with no valid reply is absent in every output, never filled in.
             - The remark may describe a person; `notes=False` leaves it out.
+            - On cuda, `transformers` with `deterministic=False` is not reproducible: 10 of 16 frames,
+              chosen as hard to decide, did not get one reply in four runs.
+            - On mps, `transformers` may not be reproducible: another run may answer the same input
+              differently, which was not measured.
+            - On cuda, `vllm` may not be reproducible: another run may answer the same input differently,
+              which was not measured.
 
         Args:
             video: A clip of the recorded call, usually of one frame: its first frame is described.
@@ -9894,14 +9906,26 @@ class video:
 
         Limits:
             - `n_faces` is the number of faces the detector found: people who turn away or stand far off are
-              not in it. Of one portrait, faces were found from 30 pixels high in a picture 960 wide, from
-              22 in an upright one, none at 10 or 20.
-            - Faces that overlap can be given as one: two boxes that share more than 0.3 of the area they
-              cover together, the backend's `face_overlap`, are taken for one face, and `n_faces` does not
-              say so. Of a face close to the camera, higher than 480 pixels, and one in front of it, a wrong
-              box can stand in the place of the one in front, and one in front that is found in the large
-              picture only is left out, without a sign. A row whose `face_height_read` is well above 480 is
-              normally a box that the smaller copy of the tile did not confirm: look at it.
+              not in it. Of one portrait, `yunet` found faces from 30 pixels high in a picture 960 wide,
+              from 22 in an upright one, none at 10 or 20.
+            - Found in 4,469 labeled pictures of Open Images V7 (4,812 faces, 1,347 of them of children), by
+              the height of the face in pixels, below 32, to 64, to 128, to 256, and above: `mediapipe` 6,
+              48, 76, 84, and 81 %, with 447 boxes where no face is labeled; `yunet` at its
+              `score_threshold` of 0.6 51, 76, 86, 88, and 90 %, with 1,072; `yunet` at 0.8 29, 65, 77, 82,
+              and 85 %, with 352. Some of these boxes are faces that nobody labeled. Children's faces were
+              found as often as adults'. Of faces cut by the border of the picture, from 64 pixels high,
+              `mediapipe` found 36 %, `yunet` 63 % at 0.6 and 52 % at 0.8.
+            - For small, distant, or turned-away faces take YuNet: give its line of the table of models as
+              `model=`. In 25 videos of dancers, whose faces are small and often turned away, `mediapipe`
+              gave the least usable tracks in `video.track`: 9,039 new tracks in 40,488 boxes, where `yunet`
+              gave 3,978 in 50,127 at 0.8, and 8,486 in 91,633 at 0.6.
+            - A low `score_threshold` keeps more true faces and more wrong boxes. `signal.select_rows` drops
+              rows by `face_score` later; a face that was not found cannot be brought back.
+            - In both backends two boxes that share more than 0.3 of the area they cover together
+              (`face_overlap`) are taken for one face, and in `mediapipe` a box of which more than 0.6 lies
+              in another (`face_share`) too: a face in front of a much larger one can be left out. `n_faces`
+              does not say so. With `yunet`, a face close to the camera, higher than 480 pixels, can also
+              hide one in front of it: a row whose `face_height_read` is well above 480 is worth a look.
             - A face on a poster, a screen or a photograph in the room is a face, and a box need not be a
               face: look at `face_score`.
             - Nothing says who a face is, and the order of the rows says nothing about it.
@@ -9909,8 +9933,9 @@ class video:
               positions or sizes between tiles, and do not conclude that two people look at each other. The
               tiles share the recording's clock, but each picture came with a delay of its own, which is not
               known. A tile is not a person: several can be in it.
-            - The model's card points to training data with non-commercial terms, so it is refused until you
-              allow it.
+            - `yunet` is refused until you allow it. Its file has the MIT license, but it was trained on
+              WIDER FACE, pictures with non-commercial terms. `mediapipe` has the Apache 2.0 license, was
+              trained on pictures whose people agreed, and runs without a permission.
 
         Args:
             video: The video that shows the faces.
@@ -9918,8 +9943,9 @@ class video:
                 the whole frame.
 
         Outputs:
-            faces: Each face found in each tile: its box, the detector's score, and the places of the eyes,
-                the nose and the corners of the mouth, with the number of faces found (`n_faces`).
+            faces: Each face found in each tile: its box, the detector's score, and the places of the eyes
+                and the nose, with the number of faces found (`n_faces`). `yunet` also gives the corners of
+                the mouth, `mediapipe` its middle and the ears.
 
         `senselab.describe("video.face_boxes")` has every setting, with its default and range.
 

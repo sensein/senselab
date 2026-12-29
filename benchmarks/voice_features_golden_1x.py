@@ -159,7 +159,7 @@ def _at_range(
         "std_f0_hertz": pitch["stdev_f0_hertz"],
         "mean_intensity_db": intensity["mean_db"],
         "std_intensity_db": intensity["std_db"],
-        "range_ratio_intensity_db": intensity["range_db_ratio"],
+        "range_ratio_intensity": intensity["range_db_ratio"],
         "mean_hnr_db": harmonicity["hnr_db_mean"],
         "std_hnr_db": harmonicity["hnr_db_std_dev"],
         **tilt,
