@@ -1,5 +1,7 @@
 """Samples as 24-bit whole numbers times a power of two: the smallest power that holds a sound, and the rounding."""
 
+import tracemalloc
+
 import numpy
 import pytest
 from hypothesis import given
@@ -64,6 +66,18 @@ def test_a_long_sound_is_held_by_blocks_with_one_exponent() -> None:
     held = pcm.held(samples)
     assert held.exponent == 1 and held.moved == abs(float(held.samples[0, 0]) - float(samples[0, 0])) > 0
     assert held.samples[0, -1] == 1 and numpy.unique(held.samples[0, :-1]).size == 1
+
+
+def test_what_holding_a_sound_needs_beside_it_does_not_grow_with_its_length() -> None:
+    """Beside the stored samples, no more than some blocks of 64-bit numbers are held at a time."""
+    samples = numpy.full((1, 100 * pcm.BLOCK), 1 / 3, dtype=numpy.float32)
+    tracemalloc.start()
+    try:
+        held = pcm.held(samples)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak - held.samples.nbytes < 8 * pcm.BLOCK * numpy.dtype(numpy.float64).itemsize < samples.nbytes
 
 
 @given(SOUNDS)
