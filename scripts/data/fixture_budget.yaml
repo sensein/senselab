@@ -11,3 +11,5 @@ exempt:
 - packages/senselab/src/senselab/data/env_locks/
 # The generated code-version record.
 - packages/senselab/src/senselab/data/code_versions.json
+# The generated task API.
+- packages/senselab/src/senselab/_api/generated.py

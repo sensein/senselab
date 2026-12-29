@@ -623,7 +623,8 @@ ABOUT: dict[str, About] = {
                 measures="An estimate of where each face looks, from its head pose and iris offset, and a score of "
                 "how near that is to the camera. The score, `toward_camera`, depends on where the person sits: someone "
                 "20 degrees off the middle of the picture who looks at the camera scores about 0.6 at best.",
-                units=f"{_NS} on the video's clock; degrees up and to the person's right; a score from 0 to 1.",
+                units=f"{_NS} on the video's clock; degrees up and to the person's right; a score from 0 to 1; "
+                "the face's box in pixels of the upright video, as `video.face_landmarks` gives it.",
                 resolution="The rows of `video.face_landmarks`.",
             )
         },

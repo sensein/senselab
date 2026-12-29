@@ -12,22 +12,24 @@ from senselab.video.params import TileParams
     version="1",
     kind="transform",
     constraints=(InputsAgree(ports=("video", "tiles"), property="clock_id"),),
+    input_forms={"tiles": "senselab.video.tasks.forms:timed"},
 )
 class FaceBoxes:
     """Find every face in each tile of a video, frame by frame: how many there are, where, and the detector's score.
 
     `tiles` says where to look and when: the output of `video.tiles`, or any `Intervals` on the video's clock, a row
-    without a box being the whole frame. `faces` has a row per face, tile, and analyzed frame, labeled by the tile, from
-    the frame's time to the next one's. A tile with no face found is one row with `face_present` and `n_faces` 0 and
-    the rest missing (NaN); a frame that was not analyzed has no row. The frames looked at are the first at or after
-    each instant of the rate `fps`, 2 frames a second when none is given, or every frame of a slower video.
+    without columns being the whole frame. Rows with columns, but not `x`, `y`, `width` and `height`, are refused.
+    `faces` has a row per face, tile, and analyzed frame, labeled by the tile, from the frame's time to the next one's.
+    A tile with no face found is one row with `face_present` and `n_faces` 0 and the rest missing (NaN); a frame that
+    was not analyzed has no row. The frames looked at are the first at or after each instant of the rate `fps`, 2 frames
+    a second when none is given, or every frame of a slower video.
 
-    These are the rows of `faces` that `video.face_embeddings` gives, without its embeddings: `face_present`;
-    `n_faces`, the number of faces found in the tile; `face_score`, the detector's score; the face's box (`face_x`,
-    `face_y`, `face_width`, `face_height`), and the points of its `right_eye`, `left_eye`, `nose`, `mouth_right` and
-    `mouth_left`, right and left being the person's, in pixels of the video, as the boxes in `tiles`; and
-    `face_height_read`, the height of the face in the picture it was found in, in pixels of that picture. A box can pass
-    the edge of its tile.
+    These are the rows of `faces` that `video.face_embeddings` gives, without its embeddings: `face_present`; `n_faces`,
+    the number of faces found in the tile; `face_score`, the detector's score; the face's box (`face_x`, `face_y`,
+    `face_width`, `face_height`), and the points of its `right_eye`, `left_eye`, `nose`, `mouth_right` and `mouth_left`,
+    right and left being the person's, in pixels of the video at the size of its first frame, as the boxes in `tiles`;
+    and `face_height_read`, the height of the face in the picture it was found in, in pixels of that picture. A box can
+    pass the edge of its tile.
 
     Nothing says who a face is: the rows of a tile are in the detector's order, which can change from frame to frame,
     and rows of one tile overlap in time when it has several faces.

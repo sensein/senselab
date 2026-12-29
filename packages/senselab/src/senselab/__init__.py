@@ -3,6 +3,7 @@
 from senselab_core.kernel.pipeline import Pipeline
 from senselab_core.runtime.call import RunConfig, packaged
 from senselab_core.runtime.licenses import LicensePolicy
+from senselab_core.runtime.sound_files import write_audio
 
 from senselab import audio, evaluation, labels, metrics, multimodal, signal, text, video
 from senselab._api.describe import describe, models, packaged_pipelines, tasks, validate
@@ -16,6 +17,7 @@ from senselab._api.facade import (
     unregister_identity_policy,
     use,
 )
+from senselab._api.sound_files import write_audios
 
 __all__ = [
     "Dataset",
@@ -42,6 +44,8 @@ __all__ = [
     "use",
     "validate",
     "video",
+    "write_audio",
+    "write_audios",
 ]
 
 packaged()
