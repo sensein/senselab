@@ -895,7 +895,7 @@ def _drifting(audio: Audio) -> Audio:
 
 def _constant(audio: Audio) -> Audio:  # noqa: ARG001 - a form that ignores its input
     """Return one fixed audio whatever the input: a form that makes every item the same."""
-    fixed = from_wire_form(contracts._audio("fixed", "pair"))  # noqa: SLF001
+    fixed = from_wire_form(WIRE_INPUTS["Audio"]("fixed", "pair"))
     assert isinstance(fixed, Audio)
     return fixed
 
@@ -932,12 +932,12 @@ def test_an_audio_beside_a_video_keeps_its_declared_form() -> None:
 
 
 @pytest.mark.logic
-@pytest.mark.parametrize("kind", ["intervals", "events"])
+@pytest.mark.parametrize("kind", ["Intervals", "Events"])
 def test_generated_times_survive_quantising_to_100_ms(kind: str) -> None:
     """The time an item sets spans the range it is drawn from, so 100 ms frames keep most of 8 items apart."""
     frames = set()
     for n in range(8):
-        value = from_wire_form(getattr(contracts, f"_{kind}")(f"i{n}", "pair"))
+        value = from_wire_form(WIRE_INPUTS[kind](f"i{n}", "pair"))
         if isinstance(value, Intervals):
             frames.add(int(_frames_100ms(value).end_ns[0]))
         else:
