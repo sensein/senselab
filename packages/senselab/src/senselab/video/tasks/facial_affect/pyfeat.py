@@ -17,7 +17,6 @@ from senselab_worker.precision import check_module
 from senselab.item_faults import init_companion, init_model, per_item
 from senselab.multimodal.frames import PyAvFrames, StubFrames
 from senselab.stand_ins import stand_in
-from senselab.video.faces import LARGEST, by_size, several
 from senselab.video.tile_frames import Rows, Sample, Sampling, each
 from senselab.video.tile_rows import Box, in_video, lengths_in_video
 
@@ -43,7 +42,7 @@ _ANGLES = {
 DETECTED = ("FaceScore", *_BOX, *_ANGLES, *EMOTIONS, "valence", "arousal", *ACTION_UNITS)
 """The columns read from py-feat's table of faces: the box in pixels, the angles in radians."""
 COLUMNS = {
-    **dict.fromkeys(("face_present", "n_faces", "face", "face_score"), "1"),
+    **dict.fromkeys(("face_present", "n_faces", "face_score"), "1"),
     **dict.fromkeys(("face_x", "face_y", "face_width", "face_height"), "px"),
     **dict.fromkeys(_ANGLES.values(), "deg"),
     **dict.fromkeys((*(e.lower() for e in EMOTIONS), "valence", "arousal", *ACTION_UNITS), "1"),
@@ -74,23 +73,23 @@ def batch_of(shape: Sequence[int], settings: Mapping[str, Any]) -> int:
     return max(1, min(int(settings["batch_size"]), int(settings["batch_pixels"]) // (shape[0] * shape[1])))
 
 
-def rows_of(found: numpy.ndarray, shape: tuple[int, ...], region: Box, face: str) -> list[list[float]]:
+def rows_of(found: numpy.ndarray, shape: tuple[int, ...], region: Box) -> list[list[float]]:
     """Return the rows of `COLUMNS` of a crop of `shape` (height, width), `region` in the video, with faces `found`.
 
-    `found` has a row of `DETECTED` per face, one of no box when there is none. `face` is `LARGEST` or `ALL`, as
-    `by_size`; with no face the one row has no measures.
+    `found` has a row of `DETECTED` per face, one of no box when there is none. The rows are in the detector's order;
+    with no face the one row has no measures.
     """
     box = [DETECTED.index(n) for n in _BOX]
     faces = found[numpy.isfinite(found[:, box]).all(axis=1)]
     if not len(faces):
         return [[0.0, 0.0] + [numpy.nan] * (len(COLUMNS) - 2)]
-    taken = faces[by_size(faces[:, box[2:]], face)].astype(numpy.float64)
+    taken = faces.astype(numpy.float64)
     size = (shape[1], shape[0])
     taken[:, box[:2]] = in_video(taken[:, box[:2]], size, region)
     taken[:, box[2:]] = lengths_in_video(taken[:, box[2:]], size, region)
     angles = [DETECTED.index(n) for n in _ANGLES]
     taken[:, angles] = numpy.degrees(taken[:, angles])
-    return [[1.0, float(len(faces)), float(rank), *row] for rank, row in enumerate(taken.tolist())]
+    return [[1.0, float(len(faces)), *row] for row in taken.tolist()]
 
 
 class StubModel:
@@ -193,8 +192,8 @@ def load(init: dict[str, Any]) -> State:
 class _Batches:
     """The rows of one item's crops, detected in batches of one size, so that no crop's pixels depend on another's."""
 
-    def __init__(self, model: Any, settings: Mapping[str, Any], face: str) -> None:  # noqa: ANN401 - as `State.model`
-        self._model, self._settings, self._face = model, settings, face
+    def __init__(self, model: Any, settings: Mapping[str, Any]) -> None:  # noqa: ANN401 - as `State.model`
+        self._model, self._settings = model, settings
         self._held: dict[tuple[int, ...], list[tuple[int, Box, numpy.ndarray]]] = {}
         self.rows = Rows()
 
@@ -215,33 +214,22 @@ class _Batches:
         for shape, group in self._held.items():
             faces = self._model.detect([crop for *_, crop in group], self._settings)
             for (position, region, _), each_crop in zip(group, faces, strict=True):
-                found[position] = rows_of(each_crop, shape, region, self._face)
+                found[position] = rows_of(each_crop, shape, region)
         for position in sorted(found):
             self.rows.add(*found[position])
         self._held = {}
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"affect": <intervals@3.0 wire form>}}` per item, or its typed fault.
-
-    With `params["face"]` the task's default, `LARGEST`, an item with several faces in a tile has the note `several`.
-    """
+    """Return one `{"outputs": {"affect": <intervals@3.0 wire form>}}` per item, or its typed fault."""
     settings = params["backend_params"]["settings"]
     sampling = Sampling(params["fps"], settings["max_fps"], settings["tile_width"])
 
     def measure(item: dict[str, Any]) -> dict[str, Any]:
         video = item["inputs"]["video"]
-        batches = _Batches(state.model, settings, params["face"])
+        batches = _Batches(state.model, settings)
         found = each(state.frames, video, item["inputs"]["tiles"], sampling, batches.visit)
         batches.flush()
         return {"affect": found.wire(COLUMNS, batches.rows, video["anchor"]["clock_id"])}
 
-    results = per_item(items, injected(params), measure, ("affect",))
-    for result in results:
-        if (
-            params["face"] == LARGEST
-            and "outputs" in result
-            and (note := several(BACKEND, result["outputs"]["affect"]))
-        ):
-            result["notes"] = note
-    return results
+    return per_item(items, injected(params), measure, ("affect",))

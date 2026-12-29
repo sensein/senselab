@@ -36,8 +36,7 @@ LOCK_RECORDS = packaged_lock_records("senselab")
 SETTINGS = packaged_settings().model_dump(mode="json")
 STEP = 1_000_000_000 // AVI_FPS
 NAMES = list(worker.COLUMNS)
-NOTE = {"backend": "mediapipe", "counts": {"frames_with_several_faces": 1}}
-PARAMS = {"fps": str(AVI_FPS), "face": "tracked", "backend_params": {"settings": SETTINGS}}
+PARAMS: dict[str, Any] = {"fps": str(AVI_FPS), "backend_params": {"settings": SETTINGS}}
 
 
 def _rotation(axis: int, degrees: float) -> numpy.ndarray:
@@ -90,7 +89,7 @@ def test_a_face_has_the_same_measures_in_a_tile_of_any_shape(tile: tuple[int, in
     pixels = _points(iris=(0.2, -0.075), gap=0.05) * 200
     shares = pixels / [*tile, 1]
     face = worker.Face(shares, None, dict.fromkeys(worker.BLENDSHAPES, 0.5))
-    [row] = worker.rows_of([face], 1, 0.0, "tracked", (0, 0, *tile))
+    [row] = worker.rows_of([face], 1, 0.0, (0, 0, *tile))
     found = dict(zip(NAMES, row, strict=True))
     assert [found[n] for n in ("eye_horizontal", "eye_vertical", "mouth_aspect")] == pytest.approx([0.2, -0.075, 0.25])
     assert found["face_width"] == pytest.approx(float(numpy.ptp(pixels[:, 0])))
@@ -161,12 +160,11 @@ def _column(out: Intervals, name: str) -> list[float]:
 def test_a_frame_with_no_face_is_a_row_and_a_frame_not_analyzed_is_none() -> None:
     """A row with `face_present` 0 has its counts and motion, every measure missing; an unread frame has no row."""
     out = _faces(_run([_item("a", [("T0", (0, 3 * STEP), (0, 0, 16, 16))])], _Model([1, 0, 2]))[0])
-    assert (out.start_ns // STEP).tolist() == [0, 1, 2] and out.label.tolist() == ["T0"] * 3
-    assert _column(out, "face_present") == [1, 0, 1] and _column(out, "n_faces") == [1, 0, 2]
+    assert (out.start_ns // STEP).tolist() == [0, 1, 2, 2] and out.label.tolist() == ["T0"] * 4
+    assert _column(out, "face_present") == [1, 0, 1, 1] and _column(out, "n_faces") == [1, 0, 2, 2]
     assert out.values is not None
-    assert numpy.isnan(_column(out, "face")).all()
     measures = out.values[:, NAMES.index("motion_energy") + 1 :]
-    assert numpy.isnan(measures[1]).all() and numpy.isfinite(measures[[0, 2]]).all()
+    assert numpy.isnan(measures[1]).all() and numpy.isfinite(measures[[0, 2, 3]]).all()
     motion = _column(out, "motion_energy")
     assert numpy.isnan(motion[0]) and 0 < motion[1] <= 1
 
@@ -181,24 +179,28 @@ def test_a_face_counted_but_not_measured_shows_in_its_row() -> None:
 
 
 @logic
-def test_the_face_measured_is_the_one_asked_for() -> None:
-    """`tracked` looks for one face and takes the first; `largest` and `all` look for the set number, by size."""
-    item = _item("a", [("T0", (0, 2 * STEP), (0, 0, 16, 16))])
-    found = {}
-    for face, most in (("tracked", 1), ("largest", SETTINGS["num_faces"]), ("all", SETTINGS["num_faces"])):
-        model = _Model([2, 1])
-        [result] = _run([item], model, face=face)
-        out = found[face] = _faces(result)
-        assert model.most == [most] and _column(out, "n_faces")[0] == 2
-        assert result.get("notes", []) == ([NOTE] if face == "tracked" else [])
-    widths = {face: [round(w, 3) for w in _column(out, "face_width")] for face, out in found.items()}
-    one, two = (float(numpy.ptp(_points()[:, 0])) * s * 16 for s in (0.5, 1.0))
-    assert widths["tracked"] == pytest.approx([one, one], abs=1e-3)
-    assert widths["largest"] == pytest.approx([two, one], abs=1e-3)
-    assert widths["all"] == pytest.approx([two, one, one], abs=1e-3)
-    assert _column(found["largest"], "face") == [0, 0] and _column(found["all"], "face") == [0, 1, 0]
-    motion = _column(found["all"], "motion_energy")
-    assert numpy.isnan(motion[:2]).all() and motion[2] == _column(found["largest"], "motion_energy")[1]
+def test_every_face_is_a_row_in_the_models_order() -> None:
+    """Each has the tile's count and motion; nothing is left out, so nothing is noted."""
+    [result] = _run([_item("a", [("T0", (0, 2 * STEP), (0, 0, 16, 16))])], _Model([3, 1]))
+    out = _faces(result)
+    one = float(numpy.ptp(_points()[:, 0])) * 16
+    assert "notes" not in result and _column(out, "n_faces") == [3, 3, 3, 1]
+    assert _column(out, "face_width") == pytest.approx([one * s for s in (0.5, 1.0, 1.5, 0.5)])
+    assert numpy.isnan(_column(out, "motion_energy")).tolist() == [True, True, True, False]
+
+
+@logic
+def test_a_limit_is_the_models_and_the_frames_over_it_are_noted() -> None:
+    """A frame with more faces than the limit counts, with none measured too; without a limit there is no note."""
+    rows = [(tile, (0, 4 * STEP), (0, 0, 16, 16)) for tile in ("T0", "T1")]
+    item, limited = _item("a", rows), {"backend_params": {"settings": SETTINGS | {"num_faces": 2}}}
+    found, counted = [2, 0, 2, 1], [3, 4, 2, 3]
+    model = _Model(found, counted)
+    [over] = _run([item], model, **limited)
+    assert over["notes"] == [{"backend": "mediapipe", "counts": {"frames_over_num_faces": 3}}]
+    assert model.most == [2, 2] and SETTINGS["num_faces"] is None
+    assert "notes" not in _run([item], _Model([2, 1, 0, 1], [2, 2, 1, 1]), **limited)[0]
+    assert "notes" not in _run([item], _Model(found, counted))[0]
 
 
 @logic
@@ -306,7 +308,7 @@ def test_an_injected_fault_and_a_missing_blendshape_are_typed() -> None:
     [result] = _run([_item("a", [])], None, **{FAULT_KEY: {"fail_items": ["a"]}})
     assert isinstance(result["error"], ContentFault)
     with pytest.raises(ValueError, match="blendshapes"):
-        worker.rows_of([worker.Face(_points(), None, {"jawOpen": 1.0})], 1, 0.0, "tracked", (0, 0, 8, 8))
+        worker.rows_of([worker.Face(_points(), None, {"jawOpen": 1.0})], 1, 0.0, (0, 0, 8, 8))
 
 
 @logic

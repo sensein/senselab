@@ -1,6 +1,7 @@
 """What the `audio.align` workers share: regions of a transcript and the aligned transcript's wire form."""
 
 import importlib
+import itertools
 from collections.abc import Callable
 from types import ModuleType
 from typing import Any
@@ -411,6 +412,22 @@ def test_a_word_of_no_length_and_the_words_that_share_its_boundaries_have_no_spa
     assert sorted(left) == ["AMIDST", "ITS", "PLACE"]
     far = confine([Word("a", 100, 200), Word("b", 500, 500), Word("c", 600, 700)], region, "aligner")[0]
     assert [w.start for w in far] == [100, None, 600]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("own", list(itertools.product((True, False), repeat=3)))
+def test_the_neighbors_of_a_word_of_no_length_keep_their_spans_when_the_model_gave_both_times(
+    own: tuple[bool, bool, bool],
+) -> None:
+    """ITS and AMIDST keep the times the model gave beside PLACE, which the model gave no length."""
+    words = [
+        Word(text, start, end, own=mine)
+        for (text, start, end), mine in zip((("ITS", 200, 500), ("PLACE", 500, 500), ("AMIDST", 500, 800)), own)
+    ]
+    kept, left = confine(words, Region("x", 100, 1000), "aligner")
+    stand = [own[0] and own[1], False, own[1] and own[2]]
+    assert [w.start is not None for w in kept] == stand
+    assert left == [w.text for w, stands in zip(words, stand) if not stands]
 
 
 @pytest.mark.logic

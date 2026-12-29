@@ -4,43 +4,37 @@ from senselab_core.kernel.declare import InputsAgree, task
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Intervals
 
-from senselab.video.params import AffectParams
+from senselab.video.params import TileParams
 
 
 @task(
     name="video.facial_affect",
-    version="2",
+    version="3",
     kind="transform",
     constraints=(InputsAgree(ports=("video", "tiles"), property="clock_id"),),
     input_forms={"tiles": "senselab.video.tasks.forms:timed"},
 )
 class FacialAffect:
-    """Score the expression of a face in each tile of a video: emotions, valence, arousal, action units.
+    """Score the expression of each face in each tile of a video: emotions, valence, arousal, action units.
 
     `tiles` says where to look and when: the output of `video.tiles`, or any `Intervals` on the video's clock, a row
     without columns being the whole frame. Rows with columns, but not `x`, `y`, `width` and `height`, are refused.
-    `affect` has a row per tile and analyzed frame, labeled by the tile, from the frame's time to the next one's. A tile
-    with no face found is a row with `face_present` 0 and its measures missing (NaN); a frame that was not analyzed has
-    no row. The frames looked at are the first at or after each instant of the rate `fps`, 2 frames a second when none
-    is given, or every frame of a slower video.
+    `affect` has a row per face, tile, and analyzed frame, labeled by the tile, from the frame's time to the next one's.
+    A tile with no face found is one row with `face_present` 0 and its measures missing (NaN); a frame that was not
+    analyzed has no row. The frames looked at are the first at or after each instant of the rate `fps`, 2 frames a
+    second when none is given, or every frame of a slower video.
 
-    `face` says which face is measured: the largest in each frame, or each (`all`), when rows of a tile overlap in time.
-    With two people in a tile the largest can be another person from one frame to the next. `video.face_landmarks`
-    follows a face by default, which need not be the largest, so the two tasks may measure different people in the same
-    frame. Whenever a result under the default has frames with more than one face in a tile, its record says in how many
-    (`frames_with_several_faces`, under `senselab:validation`), also when `largest` was asked for. In those frames the
-    expression here and the head pose there can be of two people, so do not join the two results by tile and time alone,
-    unless both took the `largest`. With `largest` in both tasks they take the same face of a tile when both find it and
-    one is clearly larger. Each task has the boxes of its own model, so of two nearly equal faces they can take
-    different ones.
+    Nothing says who a face is: the rows of a tile are in the detector's order, which can change from frame to frame,
+    and rows of one tile overlap in time when it has several faces. To take one of them, choose by its box. Joining
+    these rows with those of `video.face_landmarks` by tile and time alone can mix two people: each task has the boxes
+    of its own model.
 
-    The columns are `face_present`, `n_faces`, `face` (the rank of the measured one by the longer side of its box in
-    pixels, 0 the largest; a rank is not a person), `face_score` (the detector's, 0 to 1), the box of the square crop
-    the face was read from in pixels of the video at the size of its first frame, as the boxes in `tiles`, `head_pitch`
-    (up), `head_yaw` (to the person's right), `head_roll` (to their right), `gaze_pitch` (up) and `gaze_yaw` (to the
-    person's right) in degrees, the probabilities of seven emotions, which sum to 1, `valence` and `arousal` (-1 to 1),
-    and 20 facial action units by their FACS number, 0 to 1. They score what a face shows, as raters labeled other
-    faces; they do not measure what a person feels.
+    The columns are `face_present`, `n_faces`, the number of faces found in the tile, `face_score` (the detector's, 0 to
+    1), the box of the square crop the face was read from in pixels of the video at the size of its first frame, as the
+    boxes in `tiles`, `head_pitch` (up), `head_yaw` (to the person's right), `head_roll` (to their right), `gaze_pitch`
+    (up) and `gaze_yaw` (to the person's right) in degrees, the probabilities of seven emotions, which sum to 1,
+    `valence` and `arousal` (-1 to 1), and 20 facial action units by their FACS number, 0 to 1. They score what a face
+    shows, as raters labeled other faces; they do not measure what a person feels.
 
     A rotation that the file states, as many phone videos do, is applied: frames are upright, and the boxes in `tiles`
     are read in its pixels. A file that states a mirroring, an angle that is no multiple of 90 degrees or a rotation
@@ -94,4 +88,4 @@ class FacialAffect:
 
     inputs = {"video": Video, "tiles": Intervals}
     outputs = {"affect": Intervals}
-    Params = AffectParams
+    Params = TileParams

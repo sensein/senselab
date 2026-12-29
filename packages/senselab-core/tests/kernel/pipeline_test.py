@@ -583,3 +583,24 @@ def test_default_ids_are_distinct() -> None:
     audio = p.input("audio", "Audio")
     ids = [p.add(FakeTask("audio.diarize"), audio=audio).id for _ in range(3)]
     assert ids == ["diarize", "diarize_2", "diarize_3"]
+
+
+@pytest.mark.logic
+def test_a_graph_carries_what_its_pipeline_was_built_with_outside_its_value() -> None:
+    """The settings reach the graph at every depth; the digest, equality and the document are those without them."""
+    found = []
+    for settings in ({"gap_s": 1.0}, {"gap_s": 2.0}):
+        inner = Pipeline("inner", registry=REGISTRY, settings=settings, defaults={"gap_s": 0.5})
+        turns = inner.add(FakeTask("audio.diarize"), audio=inner.input("audio", "Audio"))
+        inner.output(turns=turns.out.turns)
+        outer = _pipeline("outer")
+        outer.add(inner, id="n", audio=outer.input("audio", "Audio"))
+        [node] = outer.graph().nodes
+        assert isinstance(node, PipelineNode) and node.graph.built is not None
+        assert node.graph.built.name == "inner" and node.graph.built.settings == settings
+        assert node.graph.built.agrees(settings) and not node.graph.built.agrees({})
+        found.append(outer.graph())
+    first, second = found
+    assert first == second and graph_digest(first) == graph_digest(second)
+    assert first.model_dump_json() == second.model_dump_json() and "gap_s" not in first.model_dump_json()
+    assert read_graph(first.model_dump_json()).built is None

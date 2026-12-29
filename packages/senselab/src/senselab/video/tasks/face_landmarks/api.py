@@ -4,48 +4,46 @@ from senselab_core.kernel.declare import InputsAgree, task
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Intervals
 
-from senselab.video.params import LandmarksParams
+from senselab.video.params import TileParams
 
 
 @task(
     name="video.face_landmarks",
-    version="2",
+    version="3",
     kind="transform",
     constraints=(InputsAgree(ports=("video", "tiles"), property="clock_id"),),
     input_forms={"tiles": "senselab.video.tasks.forms:timed"},
 )
 class FaceLandmarks:
-    """Measure the face in each tile of a video: head pose, eyes, mouth and expression, frame by frame.
+    """Measure each face in each tile of a video: head pose, eyes, mouth and expression, frame by frame.
 
     `tiles` says where to look and when: the output of `video.tiles`, or any `Intervals` on the video's clock, a row
     without columns being the whole frame. Rows with columns, but not `x`, `y`, `width` and `height`, are refused.
-    `faces` has a row per tile and analyzed frame, labeled by the tile, from the frame's time to the next one's. A tile
-    with no face measured is a row with `face_present` 0 and its measures missing (NaN); a frame that was not analyzed
-    has no row. The frames looked at are the first at or after each instant of the rate `fps`, 8 frames a second when
-    none is given, or every frame of a slower video.
+    `faces` has a row per face, tile, and analyzed frame, labeled by the tile, from the frame's time to the next one's.
+    A tile with no face measured is one row with `face_present` 0 and its measures missing (NaN); a frame that was not
+    analyzed has no row. The frames looked at are the first at or after each instant of the rate `fps`, 8 frames a
+    second when none is given, or every frame of a slower video.
 
-    `face` says which face is measured. By default it is the one the model follows (`tracked`), smoothed over time: it
-    stays on the face it found first while that one is seen, even beside a larger one, and then takes another without a
-    sign but its box. So with a parent and a child in one tile it may measure either, and `video.facial_affect`, whose
-    default is the largest face, may measure the other in the same frame. Whenever a result under the default has frames
-    with more than one face in a tile, its record says in how many (`frames_with_several_faces`, under
-    `senselab:validation`). In those frames the head pose here and the expression there can be of two people, so do not
-    join the two results by tile and time alone. A result without that count can still have two people in view: a face
-    the model could not find is not counted. With `largest` in both tasks they take the same face of a tile when both
-    find it and one is clearly larger. Each task has the boxes of its own model, so of two nearly equal faces they can
-    take different ones. And this model misses small faces that the other finds, as said below, and looks for at most
-    `num_faces` (2).
+    Nothing says who a face is: the rows of a tile are in the model's order, which can change from frame to frame, and
+    rows of one tile overlap in time when it has several faces. To take one of them, choose by its box. Joining these
+    rows with those of `video.facial_affect` by tile and time alone can mix two people: each task has the boxes of its
+    own model, and this one misses small faces that the other finds, as said below.
+
+    Every face the model finds is measured, and nothing is smoothed over time. The backend's `num_faces` sets a limit.
+    The model then follows the faces it found first and looks for no other while it has that many, even beside larger
+    ones; it takes others afterwards without a sign but their boxes, and a frame in which it loses them can have no face
+    measured although `n_faces` counts some. With 1 it also smooths the measures over time, which assumes that a tile
+    has one person. When a tile had more faces than the limit, the result's record says in how many frames
+    (`frames_over_num_faces`, under `senselab:validation`).
 
     The columns are `face_present`; `n_faces`, the number of faces the model could find in the tile, measured or not, so
-    that 1 does not mean that one person is in view, and a row with `face_present` 0 can have some; `face`, the rank of
-    the measured one by the longer side of its box in pixels, 0 the largest, missing with `tracked`; `motion_energy`
-    (the tile's mean change in brightness since its frame before, 0 to 1; missing where it has none before), the head's
+    that 1 does not mean that one person is in view, and a row with `face_present` 0 can have some; `motion_energy` (the
+    tile's mean change in brightness since its frame before, 0 to 1; missing where it has none before), the head's
     `head_pitch` (up), `head_yaw` (to the person's right) and `head_roll` (to their right) in degrees and position
     `head_x` (to the image's right), `head_y` (up), `head_z` (negative in front) in cm from the camera, the face's box
     in pixels of the video at the size of its first frame, as the boxes in `tiles`, the iris offset in eye widths
     (`eye_horizontal` to the image's right, `eye_vertical` down), `mouth_aspect` (opening over width), and the model's
-    52 blendshapes, 0 to 1, by their own names. The rank is not a person: two people who change size change rank. With
-    `all`, rows of a tile overlap in time, one for each face measured.
+    52 blendshapes, 0 to 1, by their own names.
 
     A rotation that the file states, as many phone videos do, is applied: frames are upright, and the boxes in `tiles`
     are read in its pixels. A file that states a mirroring, an angle that is no multiple of 90 degrees or a rotation
@@ -82,4 +80,4 @@ class FaceLandmarks:
 
     inputs = {"video": Video, "tiles": Intervals}
     outputs = {"faces": Intervals}
-    Params = LandmarksParams
+    Params = TileParams

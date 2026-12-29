@@ -14,9 +14,9 @@ from senselab_core.kernel.signals import Recording, RegularGroup
 from senselab_worker.faults import ContentFault, UnsupportedInput
 
 from senselab.signal.tasks import series
+from senselab.signal.tasks.columns import LEVEL_UNITS
 from senselab.signal.tasks.floor import unmeasured
 from senselab.signal.tasks.regularize import grid_ns
-from senselab.signal.tasks.summarize import LEVEL_UNITS
 
 WORKER_MODULE = "senselab.signal.tasks.track_movement"
 HERTZ = "Hz"
