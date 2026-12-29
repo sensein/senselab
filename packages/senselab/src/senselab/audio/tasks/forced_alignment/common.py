@@ -33,13 +33,17 @@ class Region:
 
 @dataclass(frozen=True)
 class Word:
-    """One placed unit: its text, its span in samples of the region (None: not placed), and its confidence."""
+    """One placed unit: its text, its span in samples of the region (None: not placed), and its confidence.
+
+    `own` says that the model itself gave both times, and no later step changed them.
+    """
 
     text: str
     start: int | None
     end: int | None
     confidence: float | None = None
     children: tuple["Word", ...] = ()
+    own: bool = False
 
 
 def ns_of(samples: int, rate: int) -> int:
@@ -153,6 +157,7 @@ def shifted(word: Word, origin: int) -> Word:
         None if word.end is None else word.end + origin,
         word.confidence,
         tuple(shifted(c, origin) for c in word.children),
+        word.own,
     )
 
 
@@ -170,19 +175,20 @@ def _unspanned(word: Word, region: Region) -> Word:
 
 
 def unspan_collapsed(words: Sequence[Word]) -> tuple[list[Word], list[str]]:
-    """Return `words` with no span on a word of no length and on the neighbours that share a boundary with it.
+    """Return `words` with no span on a word of no length, nor on a neighbor that may be stretched over it.
 
-    An aligner that gives a word no length has not placed it, and the word before it that ends where it is, and the
-    word after it that starts there, were stretched over it. The second value is the text of each word changed.
+    An aligner that gives a word no length has not placed it. The word before it that ends where it is, and the word
+    after it that starts there, keep their span only when the times of both are the model's `own`. The second value is
+    the text of each word changed.
     """
     spanned = [w.start is not None and w.end is not None for w in words]
     collapsed = {i for i, w in enumerate(words) if spanned[i] and w.end <= w.start}  # type: ignore[operator]
     for i in sorted(collapsed):
         w = words[i]
         before, after = i - 1, i + 1
-        if before >= 0 and spanned[before] and words[before].end == w.start:
+        if before >= 0 and spanned[before] and words[before].end == w.start and not (w.own and words[before].own):
             collapsed.add(before)
-        if after < len(words) and spanned[after] and words[after].start == w.end:
+        if after < len(words) and spanned[after] and words[after].start == w.end and not (w.own and words[after].own):
             collapsed.add(after)
     out = [Word(w.text, None, None, w.confidence, w.children) if i in collapsed else w for i, w in enumerate(words)]
     return out, [words[i].text for i in sorted(collapsed)]
@@ -194,8 +200,8 @@ def confine(words: Sequence[Word], region: Region, kind: Kind) -> tuple[list[Wor
     A word inside the region is in its samples. One that reaches across its edge, or has no length, keeps its text and
     has no span; the parts of it that lie inside keep theirs. One wholly outside it is context: an aligner's word is
     the transcript's, so it stays with no span, and a recogniser's is dropped. A word given no span stays as it is.
-    An aligner's word of no length, and the neighbours that share its boundaries, have none (`unspan_collapsed`). The
-    second value is the text of each word left without a span.
+    An aligner's word of no length has none, nor has a neighbor that may be stretched over it (`unspan_collapsed`).
+    The second value is the text of each word left without a span.
     """
     kept: list[Word] = []
     left: list[str] = []
