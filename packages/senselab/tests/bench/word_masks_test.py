@@ -4,7 +4,7 @@ import importlib.util
 import sys
 import zipfile
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import numpy
@@ -12,7 +12,7 @@ import pytest
 from senselab_core.kernel.results import Transcript, TranscriptNode
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.time import Span
-from senselab_core.kernel.wire import wire_form
+from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.fetch import DataManifest
 
 pytestmark = pytest.mark.logic
@@ -131,6 +131,29 @@ def test_the_report_masks_each_word_alone_with_the_tool() -> None:
     assert ["m", "table, turns", "3", "33.3 %", "0.25, 0.47 s", "0.00, 0.00 s"] in rows
     assert ["m", "table, turns", "no", "33.3 %", "0.0 %", "1.00 s", "0.3"] in rows
     assert ["m", "table, turns", "yes", "0.0 %", "0.0 %", "6.00 s", "1.0"] in rows
+
+
+@pytest.mark.usefixtures("one_meeting")
+def test_the_words_are_placed_in_the_segments_of_the_reference_and_saved_for_the_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`place` gives the tool the text and the time of each segment, and no word; `report` reads what it saved."""
+    given = []
+
+    def align(audio: Audio, found: Transcript, model: str) -> Any:  # noqa: ANN401 - a result
+        given.append((model, [(s.text, s.children) for s in found.segments], found.segments[1].span))
+        return SimpleNamespace(transcript=from_wire_form(_placed("a", "b", "c")["transcript"]))
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(bench, "fetch", lambda manifest, **asked: {})
+    monkeypatch.setattr(bench.sl.audio, "align", align)
+    bench.main(["place", "some/model"])
+    [(model, segments, span)] = given
+    assert (model, segments) == ("some/model", [("a b", ()), ("c", ())])
+    assert span is not None and (span.start_ns, span.end_ns) == (5_800_000_000, 7_200_000_000)
+    capsys.readouterr()
+    bench.main(["report", "word_masks-some--model.jsonl", "--pad", "0", "--processes", "1"])
+    assert "| some/model | table, turns | 3 | 33.3 % |" in capsys.readouterr().out
 
 
 @pytest.mark.usefixtures("one_meeting")

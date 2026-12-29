@@ -66,6 +66,8 @@ EDGE_S = 0.2
 """How far a segment reaches beyond its first and last word."""
 LEAST_S = 0.05
 """How much of its last word a segment holds at least when the next segment starts before that word ends."""
+STEP_NS = NS // 100
+"""The step of the times in the reference."""
 HEARD_S = 0.005
 NETWORK: Mapping[str, Literal["online", "offline"]] = {"fetch": "online", "place": "offline", "report": "offline"}
 MASK_RATE = 1000.0
@@ -156,7 +158,7 @@ def transcript(segments: Segments, audio: Audio, *, apart: bool) -> Transcript:
     clock, seconds = audio.anchor.clock_id, audio.frames / audio.sampling_rate
     placed = zip(segments, spans(segments, seconds, apart=apart), strict=True)
     nodes = tuple(TranscriptNode(text=" ".join(w.text for w in s), span=_span(*at, clock)) for s, at in placed)
-    return Transcript(segments=nodes, extent=_span(0, seconds, clock), language="en")
+    return Transcript(segments=nodes, extent=_span(0, seconds, clock), time_step_ns=STEP_NS, language="en")
 
 
 def recordings(files: Mapping[str, Path]) -> Iterator[tuple[str, str, str, Audio, Segments]]:
