@@ -92,7 +92,8 @@ def call(
     held = dict(bound.values())
     run = start(placed, session, values=held)
     run.wait()
-    [(_, gave)] = list(run.results())
+    results = run.results()
+    [(_, gave)] = list(results)
     if isinstance(gave, FaultRecord):
         raise CallFailed(gave)
     if isinstance(gave, NotRun):
@@ -119,4 +120,5 @@ def call(
         lineage_digest=found.lineage,
         given=given,
         language=event.language,
+        reply_notes=tuple(results.reply_notes),
     )

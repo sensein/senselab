@@ -29,8 +29,19 @@ if TYPE_CHECKING:
     from senselab._api.information import About
 
 
-def limits_of(about: "About", backends: Sequence[BackendSpec]) -> list[str]:
-    """Return the limits of the task of `about`, and where the answers of its `backends` may vary between runs."""
+def counts_of(spec: TaskSpec) -> list[str]:
+    """Return a line for each kind of count in the notes of `spec`'s results, with what each count says."""
+    said = {
+        "`results.reply_notes` counts what was left out of the model's replies, or changed in them": spec.reply_changes,
+        "The result's record, under `senselab:validation`, counts": spec.other_counts,
+    }
+    return [
+        f"{line}: {'; '.join(f'`{n}`, {what}' for n, what in held.items())}." for line, held in said.items() if held
+    ]
+
+
+def limits_of(about: "About", spec: TaskSpec, backends: Sequence[BackendSpec]) -> list[str]:
+    """Return the limits of the task `spec` of `about`, where its `backends` may vary between runs, and its counts."""
     unmeasured: dict[str, list[str]] = {}
     lines = []
     for backend in backends:
@@ -47,7 +58,7 @@ def limits_of(about: "About", backends: Sequence[BackendSpec]) -> list[str]:
             f"On {kind}, {listed} may not be reproducible: another run may answer the same input differently, which "
             "was not measured."
         )
-    return [*about.limits, *lines]
+    return [*about.limits, *lines, *counts_of(spec)]
 
 
 class _KernelSchema(FrozenJsonSchema):
@@ -319,7 +330,7 @@ def describe(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | No
         "version": spec.version,
         "kind": spec.kind,
         "description": task_text(name, registry),
-        "limits": [] if about is None else limits_of(about, backends),
+        "limits": [] if about is None else limits_of(about, spec, backends),
         "call": _envelope(spec, schema, backends, [f"{m['id']}@{m['revision']}" for m in model_list], default),
         **schema,
         "params": _with_defaults(schema["params"], spec.params),

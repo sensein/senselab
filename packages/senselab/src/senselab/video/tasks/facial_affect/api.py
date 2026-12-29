@@ -4,13 +4,14 @@ from senselab_core.kernel.declare import InputsAgree, task
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Intervals
 
-from senselab.video.params import TileParams
+from senselab.video.params import READ_COUNTS, TileParams
 
 
 @task(
     name="video.facial_affect",
     version="4",
     kind="transform",
+    other_counts=READ_COUNTS,
     constraints=(InputsAgree(ports=("video", "tiles"), property="clock_id"),),
     input_forms={"tiles": "senselab.video.tasks.forms:timed"},
 )
