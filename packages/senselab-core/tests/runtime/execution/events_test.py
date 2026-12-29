@@ -352,3 +352,6 @@ def test_not_run_records_are_neither_outputs_nor_faults() -> None:
     cancelled = NotRun("cancelled")
     results = ResultSet([(Record(id="a"), Output({"v": 1})), (Record(id="b"), cancelled)])
     assert results.outputs("v") == {"a": 1, "b": cancelled} and results.failures == []
+    with pytest.raises(KeyError, match=r"no output 'w'; there are \['v'\]"):
+        results.outputs("w")
+    assert ResultSet([]).outputs("v") == {}

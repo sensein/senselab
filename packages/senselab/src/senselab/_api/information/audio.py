@@ -242,6 +242,9 @@ ABOUT: dict[str, About] = {
             "A vector describes the model's view of the recording, not a named acoustic property.",
             "Vectors from different models, or different layers, cannot be compared.",
             "Short recordings (under a few seconds) give unstable speaker vectors.",
+            "The default model reads the recording in one pass, so a long one needs much GPU memory: a minute fits, "
+            "and an hour ran out of memory on an NVIDIA H100. Lengths between were not measured. Cut a long recording "
+            "first; one vector of an hour also mixes everyone who speaks in it.",
             "The default model's vectors are made to tell people apart, so they are identifying data. Whether another "
             "model's vectors identify a person is not known: treat them the same way.",
         ),
@@ -495,6 +498,10 @@ ABOUT: dict[str, About] = {
             "A segment can have a wrong time, and a name in it is then masked at the wrong place. "
             "`mask_doubtful_times` finds segments too short for their text, segments out of order, and speech in no "
             "segment, and masks more there. A segment with a wrong time that is long enough is not found.",
+            "A name with a word that has no time is masked over its whole segment. `untimed_within=3` masks from the "
+            "third word with a time before it to the third after it, which silences less. It hid as much where each "
+            "segment had one speaker, but in segments of 30 s with several speakers up to 7 % of such words were "
+            "audible in part, and up to 6 % wholly.",
             "It also masks the silence beside a word, however long, and speech there that has no word times. A "
             "transcript without word times is masked whole, so align it first.",
             "The voice itself still identifies the speaker.",
