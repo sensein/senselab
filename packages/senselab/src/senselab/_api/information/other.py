@@ -680,7 +680,8 @@ ABOUT: dict[str, About] = {
             "in a row, at 10 boxes a second, people got 3,130 new tracks in 19,721 boxes, and a track went over to "
             "someone else 75 times.",
             "Set the finder's `fps` to 10 or more: at its packaged 2 frames a second a track went over about four "
-            "times as often as at 6. The result's record counts the tiles with fewer than 6 boxes a second.",
+            "times as often as at 6, and half of the tracks were a single box. The log and the result's record say how "
+            "many tiles had fewer than 6 boxes a second.",
             "A cut, or another camera in the same tile, is not noticed, and can join two people in one track.",
             "Where the finder gives two boxes for one face, the track ends each time.",
         ),

@@ -1,6 +1,7 @@
 """`video.track`: the boxes of one person get one number, and not those of two."""
 
 import inspect
+import pathlib
 from collections.abc import Callable
 from typing import Any
 
@@ -27,6 +28,8 @@ from track_cases_fixture import (
     swaps_and_breaks,
     turning,
 )
+
+import senselab as sl
 
 logic = pytest.mark.logic
 DRAWS = 10
@@ -290,6 +293,23 @@ def test_a_low_rate_is_noted(fps: float, counted: int) -> None:
     result = _run(rows_of(numpy.arange(10) / fps, _still((0, 0), frames=10))[0])
     [note] = result["notes"]
     assert note["counts"] == {track.SLOW_TILES: counted} and "outputs" in result
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize(("fps", "lines"), [(10, 0), (2, 1)])
+def test_a_low_rate_is_logged(fps: float, lines: int, tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture) -> None:
+    """A run says it in one line for all its recordings, and so does a call, also when its result was stored."""
+    rows, _ = rows_of(numpy.arange(10) / fps, _still((0, 0), frames=10))
+    with sl.use(store=tmp_path / "store"):
+        run = sl.video.Track().map(sl.Dataset.from_mapping({name: {"boxes": rows} for name in ("a", "b")}))
+        assert not run.failures
+        said = [r.getMessage() for r in caplog.records if "boxes a second" in r.getMessage()]
+        assert len(said) == lines and all("2 tiles" in line and "`fps`" in line for line in said)
+        caplog.clear()
+        for _ in range(2):
+            sl.video.track(rows)
+    said = [r.getMessage() for r in caplog.records if "boxes a second" in r.getMessage()]
+    assert len(said) == 2 * lines and all("1 tile " in line for line in said)
 
 
 @logic

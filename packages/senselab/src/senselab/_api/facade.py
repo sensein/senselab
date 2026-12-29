@@ -33,6 +33,7 @@ from senselab_core.runtime.planner import resume as resume_runtime
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.site_placement import PlacementHook
 
+from senselab._api import slow_tiles
 from senselab._api.call import ApiError, ConfiguredTask, reraise
 from senselab._api.languages import warn_of_run
 from senselab.unread import unread_windows
@@ -356,14 +357,15 @@ def results_on(current: Session, planned: Plan) -> ResultSet:
 
 
 def _ended(started: Run) -> ResultSet:
-    """Wait for `started` and return its results; log what was assumed and how many answers could not be read."""
+    """Wait for `started` and return its results; log what was assumed and what may be missing or wrong."""
     started.wait()
     results = started.results()
     try:
         warn_of_run(results)
+        slow_tiles.warn_of_run(started)
         unread = len(unread_windows(results))
     except (OSError, ValueError, LookupError) as err:
-        logger.warning("what was assumed and the answers that could not be read were not counted: %s", err)
+        logger.warning("what was assumed, the tiles with few boxes, and the answers not read were not counted: %s", err)
         return results
     if unread:
         logger.warning(

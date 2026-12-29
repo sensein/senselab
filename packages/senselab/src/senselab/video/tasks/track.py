@@ -111,8 +111,9 @@ class Track:
     The finder's rate matters, and the packaged one of the face tools, 2 frames a second, is too low: in
     1,000 boxes a track went over about 2 times at 6 boxes a second, 5 at 4, and 8 at 2. Set the finder's `fps` to 10 or
     more. The result's record counts the tiles with fewer than 6 boxes a second (`tiles_with_few_boxes_a_second`, under
-    `senselab:validation`); they are followed all the same. With frames further apart than `lost_s` each box is a track
-    of its own.
+    `senselab:validation`), and the log says how many there were; they are followed all the same. At 2 a second half
+    of the tracks of the made clips were a single box. With frames further apart than `lost_s` each box is a track of
+    its own.
     """
 
     inputs = {"boxes": Intervals}
