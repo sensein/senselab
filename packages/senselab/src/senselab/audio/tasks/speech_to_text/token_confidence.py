@@ -1,8 +1,8 @@
 """Per-token ASR confidence: the log-probability of each decoded token, read off the decoder's own logits.
 
-`capture_token_confidence` wraps `pipe.model.generate` for one call and scores its raw logits;
-`word_confidences` turns the scored tokens into one probability per word. `torch` is imported only where logits
-are scored, so importing this module loads no framework.
+`capture_token_confidence` wraps `pipe.model.generate` for one call and scores its raw logits. The scored tokens give
+one probability per word: `word_confidences` divides them at the spaces of their text, `spelled_confidences` by the
+words they spell. `torch` is imported only where logits are scored, so importing this module loads no framework.
 """
 
 from __future__ import annotations
@@ -26,12 +26,15 @@ __all__ = [
     "merge_confidence_blocks",
     "token_confidence_from_logits",
     "special_token_ids",
+    "spelled_confidences",
     "word_confidences",
     "word_prefix",
 ]
 
 _CONTROL_TOKEN = re.compile(r"<\|.*\|>")
 """A control token's text: language, task and timestamp markers, which no word contains."""
+_INCOMPLETE = "\N{REPLACEMENT CHARACTER}"
+"""What a letter is decoded to while some of its tokens are missing."""
 _LOGIT_DIMS = 2
 _BLOCK_KEYS = ("avg_logprob", "tokens", "token_logprob")
 
@@ -144,6 +147,60 @@ def word_confidences(
             sums.append(0.0)
         sums[-1] += token_logprob[index]
     return [min(1.0, math.exp(total)) for total in sums]
+
+
+def spelled_confidences(
+    words: Sequence[str],
+    tokens: Sequence[int],
+    token_logprob: Sequence[float],
+    decode: Callable[[Sequence[int]], str],
+    special_token_ids: Optional[set[int]] = None,
+) -> list[Optional[float]]:
+    """Return the joint probability of the tokens that spell each of `words`; None for each when they spell others.
+
+    Spaces and incomplete letters are not compared. Control tokens, `special_token_ids`, and tokens without text, such
+    as times, belong to no word and end a letter. A letter that takes several tokens is one with all of them, and a
+    token across two words counts for both. A word with an incomplete letter, or beside one in its tokens, has None.
+
+    Args:
+        words: The words of one transcript, in order.
+        tokens: Its scored token ids, in order.
+        token_logprob: The log-probability of each of `tokens`.
+        decode: The text of token ids; a letter that is not complete is U+FFFD.
+        special_token_ids: Ids that belong to no word.
+    """
+    parts: list[tuple[str, Optional[float]]] = []
+    held: list[int] = []
+    total, text = 0.0, ""
+    for token, logprob in zip(tokens, token_logprob, strict=True):
+        alone = decode([token])
+        if token in (special_token_ids or ()) or not alone or _CONTROL_TOKEN.fullmatch(alone.strip()):
+            parts.append((_letters(text), None))
+            held, total, text = [], 0.0, ""
+            continue
+        held.append(token)
+        total += logprob
+        text = alone if len(held) == 1 else decode(held)
+        if not text.endswith(_INCOMPLETE):
+            parts.append((_letters(text), None if _INCOMPLETE in text else total))
+            held, total, text = [], 0.0, ""
+    parts.append((_letters(text), None))
+    spelled = [_letters(word) for word in words]
+    if "".join(text for text, _ in parts) != "".join(spelled):
+        return [None] * len(words)
+    owner = [k for k, (text, _) in enumerate(parts) for _ in text]
+    ends = list(itertools.accumulate(map(len, spelled)))
+    found: list[Optional[float]] = []
+    for word, letters, end in zip(words, spelled, ends, strict=True):
+        own = [parts[k][1] for k in sorted(set(owner[end - len(letters) : end]))]
+        known = [p for p in own if p is not None]
+        whole = own and len(known) == len(own) and _INCOMPLETE not in word
+        found.append(min(1.0, math.exp(sum(known))) if whole else None)
+    return found
+
+
+def _letters(text: str) -> str:
+    return "".join(text.split()).replace(_INCOMPLETE, "")
 
 
 def token_confidence_from_logits(
@@ -265,7 +322,7 @@ def capture_token_confidence(
 
     def _record(args: tuple[Any, ...], kwargs: dict[str, Any], result: Any) -> None:  # noqa: ANN401 - a ModelOutput
         captured.cut_off.extend(_cut_off(result, config))
-        blocks = _harvest(result, _score)
+        blocks = _harvest(result, _score, special_token_ids)
         captured.missed += not blocks
         captured.extend(blocks)
 
@@ -325,21 +382,42 @@ def generate_with_logits(
                 del model.generate
 
 
-def _harvest(result: Any, score: Callable[[Any, Any], list[dict[str, Any]]]) -> list[dict[str, Any]]:  # noqa: ANN401
-    """Return the blocks of a generate output: its own, or one per batch item merged over that item's windows."""
+def _harvest(
+    result: Any,  # noqa: ANN401 - a ModelOutput
+    score: Callable[[Any, Any], list[dict[str, Any]]],
+    special_token_ids: Optional[set[int]],
+) -> list[dict[str, Any]]:
+    """Return the blocks of a generate output: its own, or one per batch item merged over that item's decodes."""
     step_logits, sequences = _get(result, "logits"), _get(result, "sequences")
     if step_logits is not None and sequences is not None:
         return score(step_logits, sequences)
     merged: list[dict[str, Any]] = []
     for item in _get(result, "segments") or []:
-        blocks: list[dict[str, Any]] = []
-        for window in item or []:
-            inner = window.get("result") if isinstance(window, dict) else None
+        decodes: dict[int, list[dict[str, Any]]] = {}
+        for segment in item or []:
+            inner = segment.get("result") if isinstance(segment, dict) else None
             if inner is not None and _get(inner, "logits") is not None and _get(inner, "sequences") is not None:
-                blocks.extend(score(_get(inner, "logits"), _get(inner, "sequences")))
-        if blocks:
-            merged.append(merge_confidence_blocks(blocks))
+                decodes.setdefault(id(inner), []).append(segment)
+        if decodes:
+            merged.append(merge_confidence_blocks([_used(of, score, special_token_ids) for of in decodes.values()]))
     return merged
+
+
+def _used(
+    segments: Sequence[dict[str, Any]],
+    score: Callable[[Any, Any], list[dict[str, Any]]],
+    special_token_ids: Optional[set[int]],
+) -> dict[str, Any]:
+    """Return the block of the tokens that `segments`, cut from one Whisper decode, hold; the decode is scored once.
+
+    Tokens after its last segment are left out: Whisper decodes them again.
+    """
+    inner = segments[0]["result"]
+    [block] = score(_get(inner, "logits"), _get(inner, "sequences"))
+    tokens, logprobs = block["tokens"] or [], block["token_logprob"] or []
+    prompt = int(_get(inner, "sequences").shape[-1]) - len(tokens)
+    kept = [k for s in segments for k in range(s["idxs"][0] - prompt, s["idxs"][1] - prompt)]
+    return logprob_block([tokens[k] for k in kept], [logprobs[k] for k in kept], special_token_ids)
 
 
 def _cut_off(result: Any, config: Any) -> list[bool]:  # noqa: ANN401 - a ModelOutput and a GenerationConfig

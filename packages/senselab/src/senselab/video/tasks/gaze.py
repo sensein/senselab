@@ -78,6 +78,7 @@ class GazeParams(TaskParams):
     kind="transform",
     data_sources=(_SETTINGS_FILE,),
     input_forms={"faces": "senselab.video.tasks.forms:posed"},
+    other_counts={"tiles_with_a_face": "tiles that had a face: more than one is more than one camera"},
 )
 class Gaze:
     """Estimate where each face looks, from head pose and iris offset, and score how near that is to the camera.
