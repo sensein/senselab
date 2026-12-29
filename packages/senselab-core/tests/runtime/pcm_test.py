@@ -107,3 +107,13 @@ def test_whole_numbers_of_a_file_keep_their_values(bits: int) -> None:
     whole = numpy.array([[-full, -1, 0, 1, full - 1]]) if bits == pcm.LONG else numpy.arange(-full, full)[None]
     samples = (whole / full).astype(numpy.float32)
     assert pcm.rounded(samples, pcm.LONG, exponent=pcm.fitted_exponent(samples))[1] == 0
+
+
+@pytest.mark.parametrize("bad", [numpy.nan, numpy.inf, -numpy.inf])
+@pytest.mark.parametrize("at", [0, pcm.BLOCK])
+def test_a_sample_that_is_not_finite_has_no_exponent(bad: float, at: int) -> None:
+    """It is refused in whichever block it is."""
+    samples = numpy.full((1, pcm.BLOCK + 1), 0.5, dtype=numpy.float32)
+    samples[0, at] = bad
+    with pytest.raises(ValueError, match="sound samples"):
+        pcm.fitted_exponent(samples)
