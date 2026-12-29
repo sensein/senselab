@@ -12,7 +12,7 @@ import unittest
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import numpy
@@ -371,6 +371,38 @@ def test_contract_cases_load_the_declared_stub() -> None:
     weights = {**stub, "model": {**model, "id": "weights"}}
     with pytest.raises(WorkerFatal, match="weights"):
         _case(_registry({}, {**worker, "load_stub": weights}), "fake::content_fault_isolated")()
+
+
+def _reader(monkeypatch: pytest.MonkeyPatch, read: Callable[[Any], object]) -> dict[str, Any]:
+    """Return the worker of a toy backend whose `handle` answers what `read` makes of an item's audio."""
+    module = ModuleType("toy_reader")
+    vars(module).update(
+        load=lambda init: None,
+        handle=lambda state, items, params: [
+            {"outputs": {"value": str(read(item["inputs"]["audio"]))}} for item in items
+        ],
+    )
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    return {"worker": module.__name__}
+
+
+GIVEN = "fake::reads_the_values_of_a_call"
+
+
+@pytest.mark.contract
+def test_a_host_backend_that_reads_only_the_wire_form_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A host backend is given the recording itself, as a call gives it; the failure names the backend."""
+    audio = {"inputs": {"audio": "Audio"}}
+    _case(_registry(audio, _reader(monkeypatch, lambda v: v.anchor.clock_id)), GIVEN)()
+    with pytest.raises(AssertionError, match=r"'fake' cannot read .*{'audio': 'Audio'}.*not subscriptable"):
+        _case(_registry(audio, _reader(monkeypatch, lambda v: v["anchor"]["clock_id"])), GIVEN)()
+
+
+@pytest.mark.logic
+def test_a_backend_of_an_env_of_its_own_is_given_the_wire_form_alone() -> None:
+    """Its cases are what they were: a call sends it the wire form."""
+    own = _registry({}, {"stack": "torch", "env": {"kind": "isolated", "name": "torch-env"}})
+    assert GIVEN not in dict(contract_cases(own)) and GIVEN in dict(contract_cases(_registry({})))
 
 
 @pytest.mark.contract

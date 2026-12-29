@@ -10,7 +10,9 @@ with `key_builder` (default `call_identity_of`): `key_deterministic`; `key_chang
 `CallIdentity` field, except that a batch formation or chunk grid the backend does not declare output-affecting gets
 `key_ignores_<field>`; `key_ignores_<field>` for every other `Placement` field and every
 `ExecutionContext` field (none is a `CallIdentity` field); `key_independent_of_hash_seed`; and
-`content_fault_isolated`, which runs the backend's worker on its load stub. Each param of the task or the backend whose
+`content_fault_isolated`, which runs the backend's worker on its load stub. That case sends each input in its wire form;
+a host backend (`Env.host()`) also gets `reads_the_values_of_a_call`, which gives its worker the values themselves, as a
+call does. Each param of the task or the backend whose
 default is a `DeclaredParams` adds `block_<param>_given`.
 
 `backend_license` derives the backend's code license from `lock_records(backend)` and checks every package record
@@ -77,6 +79,7 @@ from senselab_core.kernel.time import Span, TimeAnchor
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.blobs import video_ports
 from senselab_core.runtime.compare import RunConfigFile, Thresholds, compare, holds_content
+from senselab_core.runtime.host_worker import HostWorker
 from senselab_core.runtime.keys import Call, Placement, call_identity_of, request_components
 from senselab_core.runtime.licenses import LockRecords, backend_license, check_license
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -690,6 +693,8 @@ def _backend_cases(
         ("key_independent_of_hash_seed", functools.partial(_key_independent_of_hash_seed, build, hash_seed_timeout_s))
     )
     cases.append(("content_fault_isolated", _content_fault_isolated))
+    if backend.env.kind == "host":
+        cases.append(("reads_the_values_of_a_call", _reads_the_values_of_a_call))
     cases.append(("like_keeps_class", _like_keeps_class))
     if backend.min_input_ns is not None:
         cases.append(("input_below_declared_minimum_is_content_fault", _input_below_minimum))
@@ -1105,6 +1110,25 @@ def _content_fault_isolated(task: TaskSpec, backend: BackendSpec) -> None:
     assert faulted[1].get("error", {}).get("fault") is FaultClass.CONTENT, f"item b did not fail as content: {faulted}"
     assert _comparable((faulted[0], faulted[2])) == _comparable((clean[0], clean[2])), (
         "a content fault on b changed its batch-mates"
+    )
+
+
+def _reads_the_values_of_a_call(task: TaskSpec, backend: BackendSpec) -> None:
+    """Run the host backend in this process on its load stub, on the values a call gives it, not on their wire form."""
+
+    def given(value: object) -> object:
+        return [_kernel(v) for v in value] if isinstance(value, list) else _kernel(value)
+
+    wired = contract_items(task, backend=backend)
+    items = [{**item, "inputs": {p: given(v) for p, v in item["inputs"].items()}} for item in wired]
+    worker = HostWorker(backend.worker, init=thawed(backend.load_stub), size_of=lambda _: 0)
+    try:
+        failed = [r["error"] for r in worker.run(items, probe_request(task, backend)) if "error" in r]
+    finally:
+        worker.close()
+    assert not failed, (
+        f"{backend.name!r} cannot read the values a call gives it, objects of {dict(backend.inputs_for(task))}: "
+        f"{failed[0]['type']}: {failed[0]['message']}"
     )
 
 
