@@ -229,8 +229,7 @@ def _read(rule: Rule, measure: Intervals | Absent) -> tuple[float, int]:
         )
     level = unit in LEVEL_UNITS
     measured = int(statistic(readings, Stat.COUNT, level))
-    has_value = measured > 0 or rule.statistic is Stat.COUNT
-    return statistic(readings, rule.statistic, level) if has_value else math.nan, readings.size - measured
+    return statistic(readings, rule.statistic, level), readings.size - measured
 
 
 def _work(inputs: Mapping[str, Any], params: CheckRulesParams) -> dict[str, Any]:

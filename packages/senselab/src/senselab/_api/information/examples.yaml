@@ -99,14 +99,14 @@ signal.background_level: |
   cut = one.add(sl.signal.Crop(), series=level.out.envelope, spans=pauses.out.spans)
   found = one.add(sl.signal.BackgroundLevel(window_s=0.5), series=one.map(cut.out.clips))
   placed = one.add(sl.signal.Place(), elements=one.gather(found.out.background), spans=cut.out.extents)
-  lowest = one.add(sl.signal.Summarize(stats=["min", "count"], over="label"), measures=placed.out.placed)
+  lowest = one.add(sl.signal.Summarize(stats=["min"], over="label"), measures=placed.out.placed)
   one.output(by_pause=placed.out.placed, lowest=lowest.out.summary)
 
   batch = sl.Pipeline("background_of_recordings")
   each = batch.add(one, audio=batch.map(batch.input("audio", "list[Audio]")))
   batch.output(by_pause=each.out.by_pause, lowest=each.out.lowest)
   results = sl.run(batch, sl.Dataset.from_records([{"id": "rec", "inputs": {"audio": "rec.wav"}}]))
-  print(results.outputs("lowest")["rec"])  # a count of 0: no pause was long enough, and its min is no level
+  print(results.outputs("lowest")["rec"])  # a count of 0: no pause was long enough, and min is NaN
 signal.group_embeddings: |
   import numpy
   import senselab as sl

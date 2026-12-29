@@ -85,7 +85,7 @@ def test_each_column_keeps_its_own_statistics_whatever_the_order_of_stats_and_ro
     """Columns differ, so a statistic under another column's name or another group's row shows."""
     out = run(summarize, {"stats": ["median", "mean"], "over": "label"}, measures=_windows())["summary"]
     got = _columns(out)
-    assert out.value_names == ("a.median", "a.mean", "b.median", "b.mean")
+    assert out.value_names == ("a.median", "a.mean", "a.count", "b.median", "b.mean", "b.count")
     assert got["a.median"] == [6.0, 2.0] and got["b.median"] == [32.5, 20.0]
     assert got["a.mean"][1] == pytest.approx(7 / 3) and got["b.mean"][0] == 32.5
 
@@ -124,13 +124,17 @@ def test_missing_values_are_in_no_statistic_and_a_column_with_none_measured_is_m
 
 
 @pytest.mark.logic
-def test_a_group_with_no_measured_reading_reads_the_floor_and_a_zero_count(run: Run) -> None:
-    """Nothing measured in a `dB` column reads `FLOOR_DBFS` for a level, 0 for a spread and a count; never NaN."""
-    source = _valued([0, 1], [1, 2], [0, 0], [[FLOOR_DBFS], [FLOOR_DBFS]], ("level",), ("dB",))
-    out = run(summarize, {"stats": ["mean", "median", "std", "iqr", "count"]}, measures=source)["summary"]
+@pytest.mark.parametrize("unit", ["dB", "dBFS", "Hz"])
+@pytest.mark.parametrize("stat", [s for s in summarize.Stat if s is not summarize.Stat.COUNT])
+def test_a_statistic_of_nothing_measured_is_missing_with_a_count_of_zero(run: Run, stat: str, unit: str) -> None:
+    """In a column of any unit, a missing reading and one of a level column at the floor measure nothing."""
+    unmeasured = numpy.nan if unit == "Hz" else FLOOR_DBFS
+    source = _valued([0, 1, 2], [1, 2, 3], [0, 0, 1], [[unmeasured], [numpy.nan], [5.0]], ("x",), (unit,))
+    out = run(summarize, {"stats": [stat], "over": "label"}, measures=source)["summary"]
+    assert out.value_names == (f"x.{stat}", "x.count") and out.value_units == (unit, "1")
     got = _columns(out)
-    assert (got["level.mean"], got["level.median"]) == ([FLOOR_DBFS], [FLOOR_DBFS])
-    assert (got["level.std"], got["level.iqr"], got["level.count"]) == ([0.0], [0.0], [0.0])
+    assert numpy.isnan(got[f"x.{stat}"][0]) and got[f"x.{stat}"][1] == (0.0 if stat in ("std", "iqr") else 5.0)
+    assert got["x.count"] == [0.0, 1.0]
 
 
 @pytest.mark.logic
@@ -212,11 +216,11 @@ def test_params_refuse_no_statistics_repeated_ones_and_other_keys() -> None:
 
 @pytest.mark.logic
 def test_min_and_max_leave_out_missing_readings_and_the_floor(run: Run) -> None:
-    """The smallest and largest measured readings; with none, the floor in a level column and missing in another."""
+    """The smallest and largest measured readings; with none, missing in a column of any unit."""
     rows = [[3.0, FLOOR_DBFS], [numpy.nan, -20.0], [1.0, -30.0]]
     out = [_extremes(run, numpy.array(part)) for part in (rows, [[numpy.nan, FLOOR_DBFS]])]
     assert out[0] == [1.0, 3.0, -30.0, -20.0]
-    assert numpy.isnan(out[1][:2]).all() and out[1][2:] == [FLOOR_DBFS] * 2
+    assert numpy.isnan(out[1]).all()
 
 
 def _extremes(run: Run, values: numpy.ndarray) -> list[float]:
@@ -233,8 +237,8 @@ def _extremes(run: Run, values: numpy.ndarray) -> list[float]:
     )
     summary = run(summarize, {"stats": ["min", "max"]}, measures=measures)["summary"]
     assert isinstance(summary, Intervals) and summary.values is not None
-    found: list[float] = summary.values[0].tolist()
-    return found
+    columns = _columns(summary)
+    return [columns[name][0] for name in ("count.min", "count.max", "level.min", "level.max")]
 
 
 @pytest.mark.contract

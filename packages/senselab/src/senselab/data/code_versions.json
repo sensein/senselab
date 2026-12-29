@@ -75,7 +75,7 @@
         "senselab.label_names": "dab8f3244def3ba4b76e57700040c44f2811e80d64f9f4fb0778c905dcb70539",
         "senselab.labels.tasks._settings": "e332e54e0293e3f6ebada117c66fe4fd5c6d76fc11bf4be35e7b87972ccd8f15",
         "senselab.labels.tasks._table": "4da9e41c3c3fd1fbc4e90f2796b99c0fb26c71a121d6543f92f88754d3f236c3",
-        "senselab.labels.tasks.check_rules": "9cd231008f24d4efbac1112012dee31a0ccf25e41f85b7877b3db1bb173dd947",
+        "senselab.labels.tasks.check_rules": "c4673313e347fa9836c1d5375a2561503fb4bbb098e7964c2420862f20e6cc08",
         "senselab.labels.tasks.entrainment": "7e8ffdb03307a650442cffe6f69932f09706ed3fec5a91d59bc7782ff81c2cf7",
         "senselab.labels.tasks.floor_transfers": "71059a327135ac5a7f665ad6a14fed20fc86e89f0c2e392c7b3ec1bd88ec6c21",
         "senselab.labels.tasks.membership": "afe64aa770ba70c9c37a976c29e2d1d04822c34200dcd73ef81ca2b27cfee08f",
@@ -125,9 +125,9 @@
         "senselab.signal.tasks.series": "5b5eb22c4ea06027eae215aa443e46cbf1b76289bd131bc601c2b32bf29d43ad",
         "senselab.signal.tasks.spans": "0b8cf3fb8c106cfb73ae42e039fa0afb1ed46d2a12f1af85a3124b2a488aa7db",
         "senselab.signal.tasks.spectrum": "29888cb0b1a43e7ada38d1edada853fd91b0c9a10bf6f946937a78832139cd5d",
-        "senselab.signal.tasks.summarize": "dd43716b380347b0c1ef6f160f67030f775a116be882e3a6f4f73fdeb150bef2",
+        "senselab.signal.tasks.summarize": "ebe48150d8f58f22c1381e50258d8374db878cc12b4539f5224fde9b19013fab",
         "senselab.signal.tasks.synchronize": "465cce076eecda3c2f99269ccc34577cc4dfa5f1c45dbdf16c74b89602664a82",
-        "senselab.signal.tasks.window_sums": "f953b940f56b9cfd55ac66f70789134c091a99633bef147a747574e3a2b54192",
+        "senselab.signal.tasks.window_sums": "fdf09ebb7429612227d749f2354b5407465dd6496556604b825f292c093465a9",
         "senselab.signal.tasks.windowing": "cb89e718f6a48ef95927103a6a0876053e622e0e3c70c1f33b6d334af1fd639d",
         "senselab.signal.tasks.windows": "c080d8ae1c3c42877cb8c5bb293233999b3489680b74507c6e58d6cae99a0f21",
         "senselab.signal.tasks.windows_pyav_backend": "9d183485e401a34a64c6c809b3dc44882caf0cf276f6959cf842e48a02a1dc52",
@@ -2864,7 +2864,7 @@
             ]
         },
         "signal.summarize": {
-            "version": "2",
+            "version": "3",
             "sources": [
                 "senselab.signal.tasks.floor",
                 "senselab.signal.tasks.series",
@@ -2888,7 +2888,7 @@
             ]
         },
         "signal.summarize/numpy": {
-            "version": "2",
+            "version": "3",
             "sources": [
                 "senselab.signal.tasks.floor",
                 "senselab.signal.tasks.series",

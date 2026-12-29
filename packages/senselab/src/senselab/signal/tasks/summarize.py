@@ -14,7 +14,7 @@ from senselab_core.kernel.results import Intervals
 from senselab_worker.faults import ContentFault
 
 from senselab.signal.tasks import series
-from senselab.signal.tasks.floor import FLOOR_DBFS
+from senselab.signal.tasks.floor import unmeasured
 
 WORKER_MODULE = "senselab.signal.tasks.summarize"
 LEVEL_UNITS = frozenset({"dB", "dBFS"})
@@ -38,7 +38,7 @@ class SummarizeParams(TaskParams):
 
     stats: tuple[Stat, ...] = Field(
         description="`mean`, `median`, `min`, `max`, `std` (population), `iqr` (75th less 25th percentile, linear) and "
-        "`count`, in the order given.",
+        "`count`, in the order given; `count` follows them when not named.",
         examples=[["mean", "std"]],
         json_schema_extra={"contract_probe": ["mean"]},
     )
@@ -56,15 +56,15 @@ class SummarizeParams(TaskParams):
         return value
 
 
-@task(name="signal.summarize", version="2", kind="transform")
+@task(name="signal.summarize", version="3", kind="transform")
 class Summarize:
     """Statistics of each value column of intervals, over all rows or the rows of each label.
 
     The result is one `Intervals` with a row per group, from the group's first start to its last end, labeled by the
     group (0 with no key), and a value column `<column>.<stat>` for each column, then each statistic in the order given,
-    in the column's unit and `1` for `count`. A missing reading (NaN) is left out of every statistic and of `count`,
-    and so is a reading of a `dB` or `dBFS` column at `FLOOR_DBFS`, which has no power. A group with none measured
-    reads `FLOOR_DBFS` for `mean`, `median`, `min` and `max` and 0 for the rest in such a column, and NaN in any other.
+    in the column's unit and `1` for `count`. `<column>.count` is always there: the number of measured readings. A
+    missing reading (NaN) is left out of every statistic and of `count`, and so is a reading of a `dB` or `dBFS` column
+    at `FLOOR_DBFS`, which has no power. A group with none measured reads NaN, and 0 for `count`, in any column.
     """
 
     inputs = {"measures": Intervals}
@@ -72,15 +72,9 @@ class Summarize:
     Params = SummarizeParams
 
 
-@series.host_backend("signal.summarize", WORKER_MODULE, requirements=("numpy",), version="2")
+@series.host_backend("signal.summarize", WORKER_MODULE, requirements=("numpy",), version="3")
 class Numpy:
     """The statistics in numpy."""
-
-
-LOCATIONS = frozenset({Stat.MEAN, Stat.MEDIAN, Stat.MIN, Stat.MAX})
-"""The statistics that are a value of the column's scale, not a spread or a count."""
-_EMPTY = {(False, True): float("nan"), (False, False): float("nan"), (True, True): FLOOR_DBFS, (True, False): 0.0}
-"""What a statistic reads over no measured reading, by whether the column is a `level` and the statistic a location."""
 
 
 _REDUCTIONS: Mapping[Stat, Callable[[numpy.ndarray], Any]] = {
@@ -94,17 +88,14 @@ _REDUCTIONS: Mapping[Stat, Callable[[numpy.ndarray], Any]] = {
 
 
 def statistic(x: numpy.ndarray, stat: Stat, level: bool) -> float:
-    """Return `stat` of `x`, missing readings and floor-valued ones of a `level` column left out.
-
-    With none left, a `level` column reads `FLOOR_DBFS` for a `LOCATIONS` statistic and 0 for the rest; another is NaN.
-    """
+    """Return `stat` of `x`, missing readings and floor-valued ones of a `level` column left out; NaN of none left."""
     x = x[~numpy.isnan(x)]
     if level:
-        x = x[x != FLOOR_DBFS]
+        x = x[~unmeasured(x)]
     if stat is Stat.COUNT:
         return float(x.size)
     if not x.size:
-        return _EMPTY[level, stat in LOCATIONS]
+        return float("nan")
     if stat in _REDUCTIONS:
         return float(_REDUCTIONS[stat](x))
     low, high = numpy.percentile(x, [25, 75])
@@ -144,15 +135,16 @@ def _work(inputs: Mapping[str, Any], params: SummarizeParams) -> dict[str, Any]:
     if not source.label.size:
         raise ContentFault("the intervals have no rows to summarise")
     groups = _groups(source, params.over)
+    stats = params.stats if Stat.COUNT in params.stats else (*params.stats, Stat.COUNT)
     rows = [
         [
             statistic(source.values[rows_of_group, j], stat, source.value_units[j] in LEVEL_UNITS)
             for j in range(len(source.value_names))
-            for stat in params.stats
+            for stat in stats
         ]
         for _, rows_of_group in groups
     ]
-    columns = _columns(source.value_names, source.value_units, params.stats)
+    columns = _columns(source.value_names, source.value_units, stats)
     return {
         "summary": Intervals(
             start_ns=numpy.array([source.start_ns[g].min() for _, g in groups], dtype=numpy.int64),

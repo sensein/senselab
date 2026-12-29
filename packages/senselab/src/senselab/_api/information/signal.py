@@ -186,8 +186,8 @@ ABOUT: dict[str, About] = {
             "Digital silence is left out only where the track reads the lowest level. Measure the level with `rms`: a "
             "`hilbert` envelope reads other low levels there, and they would be taken for the background.",
             "On a linear track digital silence reads 0.0 and does count as background.",
-            "`signal.summarize` gives the lowest pause with `min`. Ask for `count` too: with a count of 0 no pause was "
-            "as long as `window_s`, and the `min` beside it (-138.47 dBFS) is no measurement.",
+            "`signal.summarize` gives the lowest pause with `min`: NaN, with a `count` of 0, when no pause was as "
+            "long as `window_s`.",
             "The `rms` level falls within `smooth_s` of digital silence, so keep `smooth_s` well below `window_s`.",
             "Full-scale dB depends on recording gain; it is not sound pressure level.",
         ),
@@ -339,7 +339,7 @@ ABOUT: dict[str, About] = {
             )
         },
         use="One number per recording or per speaker from frame-by-frame measures.",
-        limits=("Missing readings are left out, so check `count`.",),
+        limits=("Missing readings are left out. `count` says how many were measured; with 0, a statistic is NaN.",),
         backends=_NO_MODEL,
     ),
     "signal.synchronize": About(

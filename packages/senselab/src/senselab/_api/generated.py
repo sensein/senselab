@@ -4686,7 +4686,7 @@ class signal:
         )(series)
 
     class Summarize(ConfiguredTask):
-        """The configured, immutable task signal.summarize v2 (transform): measures -> summary."""
+        """The configured, immutable task signal.summarize v3 (transform): measures -> summary."""
 
         name = "signal.summarize"
 
