@@ -201,7 +201,7 @@ def test_overlapping_quotes_of_two_categories_are_a_content_fault() -> None:
     [
         ("no json at all", "span object"),
         ('{"spans": [{"quote": "Ann"}]}', "span object"),
-        (_answer(("Ann", "COLOUR", 0.5)), "COLOUR"),
+        (_answer(("Ann", "COLOUR", 0.5)), "category of span 1"),
         (_answer(("Bob", "PERSON", 0.5)), "does not occur"),
         (_answer(("Ann", "PERSON", '"high"')), "not a number"),
     ],
@@ -211,6 +211,23 @@ def test_malformed_answers_are_content_faults(completion: str, match: str) -> No
     """An answer that is not the object asked for, or names a span it cannot locate, fails loudly."""
     with pytest.raises(ContentFault, match=match):
         engine.parse_completion(completion, "Ann", NAMES)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "completion",
+    [
+        _answer(("Zebulon", "PERSON", 0.9)),
+        _answer(("Ann Lee", "PERSON", 0.9), ("Lee Park", "LOCATION", 0.9)),
+        _answer(("Ann", "Ann", 0.9)),
+        _answer(("Ann", "PERSON", '"high"')),
+    ],
+)
+def test_a_fault_quotes_nothing_of_the_text_or_the_answer(completion: str) -> None:
+    """Faults go into the run's log: they give the category and the position or the length, no words."""
+    with pytest.raises(ContentFault) as raised:
+        engine.parse_completion(completion, "Ann Lee Park", NAMES)
+    assert not any(word in str(raised.value) for word in ("Zebulon", "Ann", "Lee", "Park"))
 
 
 @pytest.mark.logic

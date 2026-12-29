@@ -124,10 +124,26 @@ ABOUT: dict[str, About] = {
             "A language model finds most but not all identifiers; review before releasing data.",
             "The packaged guidance is written for English and for the speech tasks it names.",
             "Needs a GPU with about 43 GB (vLLM) or 77 GB (transformers) of memory.",
+            "The clairic backends need about 63 GB (`clairic`) or 24 GB (`clairic-flash`) of GPU memory, and `nvcc` "
+            "of a CUDA 13 toolkit named by `CUDA_HOME`; they were run on an H100.",
+            'Only text written the same way is marked again: "MARIA" is not marked where only "Maria" is found. '
+            "Names that are not English are untested, and text that holds instructions to the model can change what "
+            "it finds.",
+            "The clairic backends take up to 32 values of a category from a text, repeats included; more than 32 "
+            "names, or other values of one category, fail it. Raise the limit with "
+            '`backend_params={"clairic": {"max_items": 100}}` (`"clairic-flash"` for the other). '
+            "Every query holds the whole text, so time and memory grow with its length and with `max_items`; long "
+            "texts are not measured.",
         ),
         backends={
             "vllm": "Gemma 4 31B served by vLLM, the faster choice when the GPU has room.",
             "transformers": "The same model through transformers, without a server.",
+            "clairic": (
+                "Cloudflare's Clairic (27B), an extraction model asked for a list of values per category. It runs "
+                "the code of its own repository at the pinned commit. Words listed under two categories are one "
+                "span, under the higher score."
+            ),
+            "clairic-flash": "Cloudflare's Clairic Flash (9B), asked the same way, in less memory.",
         },
     ),
     "labels.membership": About(
