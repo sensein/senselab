@@ -122,6 +122,8 @@ ABOUT: dict[str, About] = {
         limits=(
             "A swap mixes the data of two people, and a break only splits that of one. `idf1` does not say which of "
             "the two went wrong: read `swaps` and `breaks` beside it.",
+            "A break is counted once for each new track. Somebody who goes back and forth between two tracks shows "
+            "only in `idf1`.",
             "Boxes that the finder missed count as boxes without a track, and lower `idf1`. To compare trackers alone, "
             "give all of them the same boxes.",
             "The fewer frames a second, the harder it is to follow somebody: compare trackers at one rate.",

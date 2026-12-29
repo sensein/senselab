@@ -102,7 +102,7 @@
         "senselab.metrics.tasks.pose_similarity": "612a00d932bac8196c7794a06eddc4f88c0c272db1653745c1a300ce905c35b5",
         "senselab.metrics.tasks.resample_error": "3679d5dc6dd90a55d2cf28e81e3c47d8b98bda8bc793a45d71420463aa762fd0",
         "senselab.metrics.tasks.span_f1": "86f98e7d6c78a5ea11a0d7069ae7d30951ffcda2b4d3c8ed3d0e17a79c6317f5",
-        "senselab.metrics.tasks.tracking": "32571d4a4583689ae54bf46e57b711fa5e104fbaca066b1acd8403cdd43eab8a",
+        "senselab.metrics.tasks.tracking": "edfd055081ffb00a1655a489031ec6d94a1a3ebe5fe29e1a25194a716681cc72",
         "senselab.metrics.tasks.wer": "efbe7ba583ca5c1481f265da9789b818f53d6c88f15ddbcd0824a07c6a6a74cb",
         "senselab.metrics.tasks.wil": "744c4b722a8282c5ce718c0d6d460612ce490169602429566ed9fd3a0593182d",
         "senselab.metrics.tasks.wip": "5303be954aa7df1cebdab18e496e7a6ca30db5cb8565f07e82a76b24c838cfa5",
