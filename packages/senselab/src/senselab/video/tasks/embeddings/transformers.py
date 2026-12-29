@@ -21,9 +21,11 @@ from senselab_worker.faults import UnsupportedInput
 from senselab_worker.precision import EXACT, check_module, computing
 
 from senselab.item_faults import absent, init_model, per_item
+from senselab.multimodal.frame_notes import all_frames, first_of, noted, read_note
 from senselab.multimodal.frames import PyAvFrames, StubFrames, at_rate
 
 WORKER_MODULE = "senselab.video.tasks.embeddings.transformers"
+BACKEND = "transformers"
 VJEPA2_VITL = "facebook/vjepa2-vitl-fpc64-256"
 VJEPA2_VITG = "facebook/vjepa2-vitg-fpc64-256"
 STUB_DIMENSION = 192
@@ -133,6 +135,8 @@ def state_bytes(state: State) -> int:
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"embedding": <embedding@1.0 wire form or absent@1.0>}}` per item, or its typed fault.
 
+    Its note counts the instants of the clip without a frame of their own (`counted`) and the time it covers.
+
     `params` holds the task's `fps`, `frames_per_clip`, `layers` and `pool`; the backend takes no other param.
 
     Raises:
@@ -145,13 +149,14 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         raise ValueError("the model states no frames_per_clip; give the call's")
     fps = None if params["fps"] is None else Fraction(params["fps"])
 
+    notes: dict[str, dict[str, Any]] = {}
+
     def embed(item: dict[str, Any]) -> dict[str, Any]:
         video = item["inputs"]["video"]
         line = state.frames.timeline(video)
-        taken = numpy.arange(line.times_ns.size)
-        if fps is not None:
-            chosen = at_rate(line, fps)
-            taken = chosen.frames[chosen.instants < chosen.whole]
+        chosen = all_frames(line) if fps is None else at_rate(line, fps)
+        taken = chosen.frames[chosen.instants < chosen.whole]
+        notes[item["id"]] = read_note(BACKEND, line, first_of(chosen, min(count, max(taken.size, 1))), fps)
         if taken.size < count:
             return {"embedding": TOO_SHORT}
         if taken.size > count + 1:
@@ -162,4 +167,4 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         vector = state.model.embed(state.frames.pixels(video, taken[:count]))
         return {"embedding": {"format": "embedding@1.0", "vector": vector, "space": state.space}}
 
-    return per_item(items, injected(params), embed, ("embedding",))
+    return noted(items, per_item(items, injected(params), embed, ("embedding",)), notes)

@@ -1531,6 +1531,18 @@ class audio:
         Limits:
             - Jitter, shimmer and HNR assume a sustained, periodic voice; in connected speech, and in rough
               or breathy disordered voice, they are less reliable and should be read with the recording.
+            - Praat leaves the most irregular periods out of jitter and shimmer, so a very rough voice can
+              get a lower value than a less rough one. `jitter_periods_left_out` and
+              `shimmer_periods_left_out` are the shares that `local_jitter` and `local_shimmer` leave out of
+              the pairs of neighboring periods (a pause counts as one long period). The measures over
+              several periods, such as `ppq5_jitter`, leave out more.
+            - `time_without_periods` is the share of the recording where Praat found no periods: voiceless
+              sounds, pauses, and breaks of the voice alike. Read it with the shares above, which can fall
+              in the roughest voice as fewer periods are found.
+            - HNR leaves out the frames that are quiet beside the loudest part of the recording, and more of
+              them when the voice is breathy, which makes the HNR look better. `hnr_frames_left_out` is
+              their share.
+            - `opensmile` leaves out frames by rules of its own and does not say how many.
             - Measure on the raw recording, not on enhanced audio, and at a consistent microphone distance.
             - `praat` takes mono 16 kHz audio and `opensmile` mono audio; convert other recordings first
               with `signal.channels` and `signal.resample`.
@@ -6549,6 +6561,8 @@ class signal:
 
         Limits:
             - It reports where and how much; deciding what to exclude is yours.
+            - `snr_db` takes the quietest tenth of the frames as noise, so it reads too low for speech
+              without pauses. It ignores silent frames; `snr_frames_left_out` is their share.
 
         Args:
             series: The sound or other evenly sampled series to check.
@@ -6559,8 +6573,8 @@ class signal:
             flatline: Runs of one repeated non-zero value.
             discontinuities: Sudden steps between two samples.
             measures: Per window, the measures named in `measures`: by default the shares of samples out of
-                range and at the range limit; on request the signal-to-noise ratio, mains hum level and
-                clipped share.
+                range and at the range limit; on request the signal-to-noise ratio, the share of frames it
+                ignores, mains hum level and clipped share.
 
         `senselab.describe("signal.qc")` has every setting, with its default and range.
 
@@ -8338,7 +8352,7 @@ class video:
     class Embeddings(ConfiguredTask):
         """Embed one clip of a video in the space of the model that produced it.
 
-        The configured, immutable task video.embeddings v1 (transform): video -> embedding.
+        The configured, immutable task video.embeddings v2 (transform): video -> embedding.
         `help(senselab.video.embeddings)` says what it takes and gives and where it fails.
         """
 
@@ -8437,6 +8451,8 @@ class video:
         Limits:
             - Each clip must be the model's length; window and crop a longer video first.
             - A clip with too few frames, as a gap in its frame times leaves, is absent.
+            - An `fps` above the video's own rate takes every frame, so 64 frames cover more time than asked
+              for: the result's record has the time (`covered_ns`, under `senselab:validation`).
             - Whether a vector can identify a person in the clip is not known: treat it as if it can.
 
         Args:
@@ -8680,7 +8696,7 @@ class video:
     class SampleFrames(ConfiguredTask):
         """Choose still frames of a video by content: one at each scene cut, and one per interval between them.
 
-        The configured, immutable task video.sample_frames v1 (transform): video -> frames.
+        The configured, immutable task video.sample_frames v2 (transform): video -> frames.
         `help(senselab.video.sample_frames)` says what it takes and gives and where it fails.
         """
 
@@ -8791,6 +8807,8 @@ class video:
               not been checked on recorded calls.
             - Cuts are found at the rate frames are compared (`analysis_fps`), and a cross-fade gives one
               frame.
+            - An interval in a gap of the frame times has no frame; the result's record says where
+              (`held_frames`, under `senselab:validation`).
 
         Args:
             video: The video to take still frames from.
@@ -8817,7 +8835,7 @@ class video:
     class FrameMetrics(ConfiguredTask):
         """Measure the light, sharpness, color and dark area of frames of a video; no model.
 
-        The configured, immutable task video.frame_metrics v1 (transform): video -> measures, tiles.
+        The configured, immutable task video.frame_metrics v2 (transform): video -> measures, tiles.
         `help(senselab.video.frame_metrics)` says what it takes and gives and where it fails.
         """
 
@@ -8925,6 +8943,10 @@ class video:
 
         Limits:
             - `laplacian_variance` (sharpness) compares only between frames measured at one size.
+            - A gap in the frame times has no row of its own: the row before it lasts until the next frame,
+              so a row much longer than the others is a gap. With `fps` the result's record also says where
+              (`held_frames`, under `senselab:validation`); without it `held_frames` is 0. `covered_ns`
+              there runs from the first frame to the end of the last, gaps included.
             - The dark-area, bar and camera-off thresholds come from senselab 1.x and are not fitted.
             - Tiles are not detected: without boxes you give, `tiles` is absent.
 
@@ -9207,7 +9229,7 @@ class video:
     class FaceLandmarks(ConfiguredTask):
         """Measure each face in each tile of a video: head pose, eyes, mouth and expression, frame by frame.
 
-        The configured, immutable task video.face_landmarks v3 (transform): video, tiles -> faces.
+        The configured, immutable task video.face_landmarks v4 (transform): video, tiles -> faces.
         `help(senselab.video.face_landmarks)` says what it takes and gives and where it fails.
         """
 
@@ -9636,7 +9658,7 @@ class video:
         """Find the faces in each tile of a video, frame by frame, and give for each a vector made to tell
         people apart.
 
-        The configured, immutable task video.face_embeddings v3 (transform): video, tiles -> faces, embeddings.
+        The configured, immutable task video.face_embeddings v4 (transform): video, tiles -> faces, embeddings.
         `help(senselab.video.face_embeddings)` says what it takes and gives and where it fails.
         """
 
@@ -9786,7 +9808,7 @@ class video:
         """Find every face in each tile of a video, frame by frame: how many there are, where, and the
         detector's score.
 
-        The configured, immutable task video.face_boxes v1 (transform): video, tiles -> faces.
+        The configured, immutable task video.face_boxes v2 (transform): video, tiles -> faces.
         `help(senselab.video.face_boxes)` says what it takes and gives and where it fails.
         """
 
@@ -9915,7 +9937,7 @@ class video:
     class FacialAffect(ConfiguredTask):
         """Score the expression of each face in each tile of a video: emotions, valence, arousal, action units.
 
-        The configured, immutable task video.facial_affect v3 (transform): video, tiles -> affect.
+        The configured, immutable task video.facial_affect v4 (transform): video, tiles -> affect.
         `help(senselab.video.facial_affect)` says what it takes and gives and where it fails.
         """
 

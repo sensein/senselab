@@ -9,7 +9,7 @@ from typing import Any
 import numpy
 import pytest
 from senselab._api.packaged import CATALOGUE
-from senselab.multimodal import frames
+from senselab.multimodal import frame_notes, frames
 from senselab.video.tasks.embeddings import transformers as worker
 from senselab.video.tasks.embeddings import transformers_backend  # noqa: F401 - declares the backend
 from senselab.video.tasks.embeddings.api import EmbeddingsParams
@@ -36,6 +36,7 @@ DATA = Path(__file__).parent / "data"
 MARK_1X = "5807154f8cb21f676d2a61e23038b3128a61e492"
 NS = 1_000_000_000
 STEP = NS // AVI_FPS
+MS = 1_000_000
 CLIP = worker.StubModel.frames_per_clip
 
 
@@ -84,7 +85,7 @@ def test_the_task_is_a_video_to_embedding_transform_with_the_declared_params() -
     """`video.embeddings` takes a `Video`, gives an `Embedding`, and its geometry defaults are the model's."""
     spec = REGISTRY.spec(TASK)
     assert (spec.version, spec.kind, dict(spec.inputs), dict(spec.outputs)) == (
-        "1",
+        "2",
         "transform",
         {"video": "Video"},
         {"embedding": "Embedding"},
@@ -241,9 +242,28 @@ def test_an_uneven_clip_is_embedded_by_its_frames_times_and_one_with_too_few_is_
     """A clip's frames are those at its instants; a gap leaves instants without a frame, and no frame stands in."""
     engine = _GridClips(Fraction(25), 0, 1)
     engine.line = frames.timeline_of([t * 1_000_000 for t in (0, 40, 130, 220, 380, 430, 610, 800)], None)
-    assert "outputs" in _on_clip(engine, 5, 4) and engine.asked == [0, 3, 5, 6]
+    [note] = _on_clip(engine, 5, 4)["notes"]
+    assert engine.asked == [0, 3, 5, 6] and note["counts"] == _counts(0, 810 * MS)
+    assert note["spans_ns"] == {frame_notes.COVERED_NS: [[0, 810 * MS]]}
     engine.line = frames.timeline_of([t * 1_000_000 for t in (0, 40, 130, 220, 640, 800)], None)
-    assert _on_clip(engine, 5, 4)["outputs"]["embedding"]["cause"] == "too-short"
+    short = _on_clip(engine, 5, 4)
+    assert short["outputs"]["embedding"]["cause"] == "too-short"
+    assert short["notes"][0]["counts"][frame_notes.HELD_FRAMES] == 1
+    assert short["notes"][0]["spans_ns"][frame_notes.HELD_FRAMES] == [[400 * MS, 600 * MS]]
+
+
+@logic
+def test_a_rate_above_the_frames_own_covers_more_time_than_asked_for() -> None:
+    """64 frames of 25 a second at 50 are every frame, over 2.56 s and not 1.28 s: each second instant has none."""
+    [note] = _on_clip(_GridClips(Fraction(25), 0, 64), 50, 64)["notes"]
+    assert note["counts"] == _counts(64, 2560 * MS)
+
+
+@logic
+def test_without_a_rate_the_time_of_the_frames_embedded_is_recorded() -> None:
+    """Every frame is taken, so no instant is without one; the frame after the clip is not in its time."""
+    [note] = _run([_item("a", _video("own", CLIP + 1))], fps=None)[0]["notes"]
+    assert note["counts"] == _counts(0, CLIP * NS // AVI_FPS)
 
 
 @logic
@@ -342,6 +362,15 @@ class _GridClips:
     def pixels(self, video: Any, indices: numpy.ndarray) -> numpy.ndarray:  # noqa: ANN401, ARG002
         self.asked = indices.tolist()
         return numpy.zeros((len(indices), 2, 2, 3), dtype=numpy.uint8)
+
+
+def _counts(held: int, covered_ns: int) -> dict[str, int]:
+    return {
+        frame_notes.HELD_FRAMES: held,
+        frame_notes.LATE_FRAMES: 0,
+        frame_notes.PASSED_OVER: 0,
+        frame_notes.COVERED_NS: covered_ns,
+    }
 
 
 def _on_clip(engine: _GridClips, fps: Fraction | float | str, per_clip: int) -> dict[str, Any]:
