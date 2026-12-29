@@ -747,8 +747,8 @@ ABOUT: dict[str, About] = {
             "picture, from 64 pixels high, `mediapipe` found 36 %, `yunet` 63 % at 0.6 and 52 % at 0.8.",
             "For small, distant, or turned-away faces take YuNet: give its line of the table of models as `model=`. "
             "In 25 videos of dancers, whose faces are small and often turned away, `mediapipe` gave the least usable "
-            "tracks in `video.track`: 9,039 new tracks in 40,488 boxes, where `yunet` gave 3,978 in 50,127 at 0.8, "
-            "and 8,486 in 91,633 at 0.6.",
+            "tracks in `video.track`: 8,471 new tracks in 40,488 boxes, where `yunet` gave 3,874 in 50,127 at 0.8, "
+            "and 8,059 in 91,633 at 0.6.",
             "A low `score_threshold` keeps more true faces and more wrong boxes. `signal.select_rows` drops rows by "
             "`face_score` later; a face that was not found cannot be brought back.",
             "In both backends two boxes that share more than 0.3 of the area they cover together (`face_overlap`) are"
@@ -871,20 +871,29 @@ ABOUT: dict[str, About] = {
         limits=(
             "A person normally has several tracks: one ends when the person is not found for `lost_s`, and when two "
             "people could be exchanged. Join them by other means, such as `video.face_embeddings`.",
-            "A track can still go over to someone else, and nothing says so. In 100 made clips of a room, at 12 boxes "
-            "a second, that was 61 times in 49,091 boxes, and people got 1,895 new tracks. With `margin=0`, which "
-            "always takes the best match, it was 91 and 1,560. Real videos were not tried yet.",
+            "`margin` trades swaps against breaks. A lower value gives longer tracks, and in a crowd more of them go "
+            "over to someone else, which nothing shows. A higher one ends more tracks where people come close.",
+            "Children and adults who play, 95,747 labeled heads, about 10 a second: a track went over to someone else "
+            "0 times and people got 45 new tracks with a `margin` of 0.5, 0 and 35 with 0.1 and with 0, and 1 "
+            "and 70 with SORT, a known tracker.",
+            "Pedestrians, 23,653 boxes of a detector, counted the same way: 225 and 1,797 with 0.5, 323 and 927 with "
+            "0.1, 354 and 867 with 0, 463 and 618 with SORT. Dancers who overlap, 112,654 labeled bodies: 64 and "
+            "14,178, 223 and 2,330, 376 and 1,705, and 706 and 496. SORT left 1 to 4 % of the boxes without a track.",
+            "It is made for a few people, as in videos of a home, a playroom, or a talk. In crowds SORT did better.",
+            "0.1 was chosen on the videos above. On 98 others with many people (PersonPath22, 292,588 boxes, 5 frames "
+            "a second), read once after, a track went over 4,395 times and people got 16,307 new tracks; with 0.5 it "
+            "was 1,720 and 41,900, and with SORT, which left 6 % of the boxes without a track, 3,525 and 7,492.",
             "A camera that turns fast ends many tracks. With a turn of 40 degrees a second, in 40 made clips of people "
-            "in a row, at 10 boxes a second, people got 5,766 new tracks in 19,280 boxes, and a track went over to "
-            "someone else 94 times. At 6 boxes a second and 60 degrees it was 418 times in 11,057 "
-            "boxes; a separate check on its own clips of a fast turn counted 657 in 10,507.",
+            "in a row, at 10 boxes a second, people got 5,729 new tracks in 19,280 boxes, and a track went over to "
+            "someone else 93 times. At 6 boxes a second and 60 degrees it was 431 times in 11,057 boxes.",
             "When the camera turns fast while people enter or leave, or with one or two people in view, tracks go over "
             "to someone else often, and the boxes do not show it. Look at the video before you use a track there.",
             "Set the finder's `fps` to 10 or more: at its packaged 2 frames a second a track went over about four "
             "times as often as at 6, and half of the tracks were a single box. The log and the result's record say how "
             "many tiles had fewer than 6 boxes a second.",
             "A cut, or another camera in the same tile, is not noticed, and can join two people in one track.",
-            "Where the finder gives two boxes for one face, the track ends each time.",
+            "Where the finder gives two boxes for one face, the track goes on with the better one, or ends where "
+            "they fit about alike.",
             "Many people in one tile take long: an hour at 10 frames a second about 20 seconds with 5 people, and "
             "about 20 minutes with 30.",
         ),
