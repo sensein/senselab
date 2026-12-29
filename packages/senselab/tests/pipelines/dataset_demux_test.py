@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy
 import pytest
 import soundfile
+from senselab._api.call import ApiError
 from senselab_core.kernel.dataset import FileInput, StoredInput
 from senselab_core.runtime.execution.ancestry import EntryNode, SourceNode
 from senselab_core.runtime.execution.calls import CallFailed
@@ -116,3 +117,22 @@ def test_where_an_output_is_stored_is_said_of_outputs_per_record(folder: Path) -
     assert isinstance(stored, StoredInput) and stored.port == "audio"
     with pytest.raises(LookupError, match="sound"):
         results.stored("sound")
+
+
+def test_a_call_on_a_path_to_an_m4a_reads_its_sound(folder: Path) -> None:
+    """The sound is taken out first, and the lineage goes back through that to the file."""
+    made = sl.signal.resample(folder / "memo.m4a", target_rate=16000)
+    lineage = made.lineage()
+    assert [n.call.task for n in lineage.nodes if isinstance(n, EntryNode)] == ["signal.resample", "multimodal.demux"]
+    file = sl.multimodal.demux(folder / "memo.m4a").lineage().nodes[-1]
+    assert lineage.complete and lineage.nodes[-1] == file
+
+
+@pytest.mark.parametrize(
+    ("held", "said"), [(b"none", "gives no sound: no-audio"), (b"bad", "no decoder for its sound")]
+)
+def test_a_call_on_an_m4a_without_sound_is_refused(folder: Path, held: bytes, said: str) -> None:
+    """The error says what is wrong with the file."""
+    (folder / "x.m4a").write_bytes(M4A + held)
+    with pytest.raises(ApiError, match=said):
+        sl.signal.resample(folder / "x.m4a", target_rate=16000)
