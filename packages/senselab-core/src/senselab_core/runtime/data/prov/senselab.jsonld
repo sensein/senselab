@@ -310,7 +310,7 @@
             "rdfs:range": {
                 "@id": "rdf:JSON"
             },
-            "rdfs:comment": "The execution context the activity ran in, as an execution-context@4.2 record."
+            "rdfs:comment": "The execution context the activity ran in, as an execution-context@4.3 record."
         },
         {
             "@id": "senselab:executionProfile",
@@ -332,7 +332,7 @@
             "rdfs:range": {
                 "@id": "rdf:JSON"
             },
-            "rdfs:comment": "The execution context the served result was computed in, as an execution-context@4.2 record."
+            "rdfs:comment": "The execution context the served result was computed in, as an execution-context@4.3 record."
         },
         {
             "@id": "senselab:reusePolicy",

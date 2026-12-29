@@ -13,8 +13,8 @@ from senselab_core.kernel.declare import BackendParams, TaskSpec, kernel_types, 
 from senselab_core.kernel.results import EmbeddingRows, Intervals
 from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.call import packaged
-from senselab_core.testing.contracts import WIRE_INPUTS
 from senselab_core.testing.values import samples_of
+from senselab_core.testing.wire_inputs import WIRE_INPUTS
 from senselab_worker.files import OUTPUT_DIR_KEY, video_wire
 
 READ: list[tuple[str, dict[str, Any]]] = []
