@@ -422,6 +422,16 @@ ABOUT: dict[str, About] = {
         limits=(
             "Jitter, shimmer and HNR assume a sustained, periodic voice; in connected speech, and in rough or "
             "breathy disordered voice, they are less reliable and should be read with the recording.",
+            "Praat leaves the most irregular periods out of jitter and shimmer, so a very rough voice can get a lower "
+            "value than a less rough one. `jitter_periods_left_out` and `shimmer_periods_left_out` are the shares "
+            "that `local_jitter` and `local_shimmer` leave out of the pairs of neighboring periods (a pause counts as "
+            "one long period). The measures over several periods, such as `ppq5_jitter`, leave out more.",
+            "`time_without_periods` is the share of the recording where Praat found no periods: voiceless sounds, "
+            "pauses, and breaks of the voice alike. Read it with the shares above, which can fall in the roughest "
+            "voice as fewer periods are found.",
+            "HNR leaves out the frames that are quiet beside the loudest part of the recording, and more of them when "
+            "the voice is breathy, which makes the HNR look better. `hnr_frames_left_out` is their share.",
+            "`opensmile` leaves out frames by rules of its own and does not say how many.",
             "Measure on the raw recording, not on enhanced audio, and at a consistent microphone distance.",
             "`praat` takes mono 16 kHz audio and `opensmile` mono audio; convert other recordings first with "
             "`signal.channels` and `signal.resample`.",
