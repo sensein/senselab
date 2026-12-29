@@ -727,3 +727,14 @@ def test_a_record_one_run_cannot_keep_apart_from_another_is_left_out() -> None:
     }
     with pytest.raises(InputMismatch, match="b is no audio"):
         plan_readable(functools.partial(plan, alone="b"), RecordSet(records[:4]), records[:4])
+
+
+def test_a_difference_has_a_p_value_and_agreement_has_none() -> None:
+    """It comes from the draws of the interval: over half of the draws of two people reach 0 or cross it."""
+    settings = CompareSettings(intervals=FEW.intervals, between_tools=True)
+    result = _compare({"a": _says(r0="x b c d"), "b": TEXTS}, settings=settings)
+    [row], [alike] = result.differences, result.agreement
+    assert row.p_value is not None and 0 < row.p_value <= 1 and alike.p_value is None
+    assert " p  recordings" in str(result)
+    few = _compare({"a": _says(r0="x b c d"), "b": TEXTS}, settings=CompareSettings()).differences[0]
+    assert few.p_value is None and few.reason

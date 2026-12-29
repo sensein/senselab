@@ -275,20 +275,21 @@ def _item_row(tool: str, item: str, group: str, answer: Answer, scored: Metric |
     )
 
 
-def _estimate(columns: Sequence[Mapping[str, Sequence[Metric]]], people: _People) -> Estimate:
+def _estimate(columns: Sequence[Mapping[str, Sequence[Metric]]], people: _People) -> tuple[Estimate, float | None]:
     """Return the pooled value of one column of metrics by item, or the first's minus the second's, and its interval.
 
-    All columns are of the same items, and a draw of people is the same for both.
+    With two columns the second result is the p-value of no difference, else None. All columns are of the same items,
+    and a draw of people is the same for both.
     """
     items = list(columns[0])
     if not items:
-        return Estimate(None, None, None, "no recording has a value", 0, 0, None)
+        return Estimate(None, None, None, "no recording has a value", 0, 0, None), None
     codes, groups = group_codes([people.of[i] for i in items])
     flat = [[m for i in items for m in column[i]] for column in columns]
     try:
         held = parts([m for column in flat for m in column], by_items=False)
     except MixedRatios as error:
-        return Estimate(None, None, None, str(error), groups, len(items), None)
+        return Estimate(None, None, None, str(error), groups, len(items), None), None
     sums = []
     for column, own in zip(columns, numpy.split(held, numpy.cumsum([len(f) for f in flat])[:-1]), strict=True):
         sums.append(numpy.zeros((groups, 2)))
@@ -300,14 +301,15 @@ def _estimate(columns: Sequence[Mapping[str, Sequence[Metric]]], people: _People
 
     value = float(pooled([s.sum(axis=0) for s in sums]))
     if numpy.isnan(value):
-        return Estimate(None, None, None, "the recordings have nothing to count", groups, len(items), None)
+        return Estimate(None, None, None, "the recordings have nothing to count", groups, len(items), None), None
     bounds = (
         interval(pooled(sums), lambda drawn: pooled([s[drawn].sum(axis=1) for s in sums]), people.how)
         if people.known
         else Interval(None, None, people.ask)
     )
     share = _largest_share(sums) if people.known and flat[0][0].numerator is not None else None
-    return Estimate(value, bounds.low, bounds.high, bounds.reason, groups, len(items), share)
+    p_value = bounds.p_value if len(columns) > 1 else None
+    return Estimate(value, bounds.low, bounds.high, bounds.reason, groups, len(items), share), p_value
 
 
 def _largest_share(sums: Sequence[numpy.ndarray]) -> float | None:
@@ -336,8 +338,8 @@ def _scores(names: Sequence[str], items: Sequence[ItemRow], scores: Scores, peop
     return tuple(
         ScoreRow(
             name,
-            _estimate([{i: held[i] for i in shared if held}], people),
-            _estimate([held], people),
+            _estimate([{i: held[i] for i in shared if held}], people)[0],
+            _estimate([held], people)[0],
             **{o: outcomes[name, o] for o in OUTCOMES},
         )
         for name, held in valued.items()
@@ -345,8 +347,9 @@ def _scores(names: Sequence[str], items: Sequence[ItemRow], scores: Scores, peop
 
 
 def _pair_row(pair: tuple[str, str], columns: Sequence[Mapping[str, Sequence[Metric]]], people: _People) -> PairRow:
-    found = _estimate(columns, people)
-    return PairRow(**vars(found), first=pair[0], second=pair[1], left_out=len(people.of) - found.items)
+    found, p_value = _estimate(columns, people)
+    left_out = len(people.of) - found.items
+    return PairRow(**vars(found), first=pair[0], second=pair[1], left_out=left_out, p_value=p_value)
 
 
 def _difference(pair: tuple[str, str], scores: Scores, people: _People) -> PairRow:
