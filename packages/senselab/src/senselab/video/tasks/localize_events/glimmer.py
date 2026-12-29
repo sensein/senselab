@@ -383,7 +383,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
             name = engine.ask(asked, given)
         except Refused:
             name = None
-        sound = not str(audio["format"]).startswith("absent@")
+        sound = audio is not None and not str(audio["format"]).startswith("absent@")
         step = time_step_ns(1, fps, params["reply_resolution_s"])
         return _Asked(
             name, asked, video["anchor"]["clock_id"], step, {**shown.counts, AUDIO_UNUSED: int(sound)}, shown.spans_ns

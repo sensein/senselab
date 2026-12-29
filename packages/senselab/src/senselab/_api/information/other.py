@@ -6,6 +6,9 @@ _METRIC_ONLY = "The only backend: the standard computation, no model."
 _NS = "`start_ns`/`end_ns`, integer nanoseconds"
 _FACES_IN = "The video that shows the faces."
 _TILES_IN = "Where to look and when: the output of `video.tiles`, or any spans of the video to look at the whole frame."
+_TILES_OR_FRAME = (
+    f"Without it, the whole frame is one tile: right for one camera, wrong for a recorded call. {_TILES_IN}"
+)
 _AGREEMENT_COLUMNS = {"numpy-asr-agreement": "senselab.metrics.tasks._agreement:MEASURES"}
 _FRAMES = "senselab.video.tasks.frame_metrics.pyav"
 
@@ -405,8 +408,8 @@ ABOUT: dict[str, About] = {
         questions=("events-in-video",),
         inputs={
             "video": "The clip to search: a video, or a part of one, short enough for the model.",
-            "audio": "The sound of the whole video, from `multimodal.demux`, made one channel at the model's rate. "
-            "An `Absent` one sends the video alone. `glimmer` does not use it.",
+            "audio": "Without it, the video goes alone. The sound of the whole video, from `multimodal.demux`, "
+            "made one channel at the model's rate. `glimmer` does not use it.",
         },
         outputs={
             "segments": Output(
@@ -717,7 +720,7 @@ ABOUT: dict[str, About] = {
         questions=("emotion-and-affect", "events-in-video"),
         inputs={
             "video": _FACES_IN,
-            "tiles": _TILES_IN,
+            "tiles": _TILES_OR_FRAME,
         },
         outputs={
             "faces": Output(
@@ -903,7 +906,7 @@ ABOUT: dict[str, About] = {
         questions=("emotion-and-affect",),
         inputs={
             "video": _FACES_IN,
-            "tiles": _TILES_IN,
+            "tiles": _TILES_OR_FRAME,
         },
         outputs={
             "affect": Output(

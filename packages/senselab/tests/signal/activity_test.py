@@ -177,6 +177,28 @@ def test_a_relative_track_with_nothing_measurable_is_refused_not_read_as_quiet(r
 
 
 @pytest.mark.logic
+def test_a_floor_track_gives_the_floor_of_a_part_or_of_several_channels(run: Run, refused: Refused) -> None:
+    """A part that is loud throughout has no span over its own floor and one over that of the whole recording."""
+    whole = [-60.0] * 9 + [-30.0] * 3
+    part, relative = _track(whole[-3:], units="dBFS"), {"on_level": 20.0, "relative": True, "floor_percentile": 10.0}
+    assert _seconds(_spans(run, part, **relative)) == []
+
+    def over(floor: Any) -> Intervals:  # noqa: ANN401
+        out = run(activity, relative, series=part, floor=floor)["spans"]
+        assert isinstance(out, Intervals)
+        return out
+
+    found = over(_track(whole, units="dBFS"))
+    assert _seconds(found) == [(0.0, 0.3)] and found.values is not None and found.values[0, 0] == 30.0
+    named = tuple(ChannelInfo(name=f"b{i}", type="level", units="dBFS") for i in range(2))
+    bands = numpy.array([whole[-3:], [FLOOR_DBFS, -60.0, -60.0]], dtype=numpy.float32)
+    assert _seconds(over(RegularGroup(channels=named, sampling_rate=10.0, data=bands))) == [(0.0, 0.3)]
+    for asked, floor, said in (({"on_level": -40.0}, part, "set relative"), (relative, _track(whole), "in one unit")):
+        error = refused(activity, asked, series=part, floor=floor)
+        assert isinstance(error, UnsupportedInput) and said in str(error)
+
+
+@pytest.mark.logic
 def test_floor_valued_samples_of_a_float64_track_are_unmeasured(run: Run) -> None:
     """`FLOOR_DBFS` held in float64 is not the float32 value nearest to it, and does not set the floor either."""
     channel = ChannelInfo(name="level", type="level", units="dBFS")
@@ -211,7 +233,9 @@ def test_params_refuse_levels_and_floors_that_contradict() -> None:
 def _direct(track: Any, **params: Any) -> Intervals:  # noqa: ANN401
     """Return the spans of one call, without the `run` fixture, which hypothesis cannot take."""
     [result] = activity.handle(
-        None, [{"id": "a", "inputs": {"series": wire_form(track, READER)}}], {**params, "backend_params": {}}
+        None,
+        [{"id": "a", "inputs": {"series": wire_form(track, READER), "floor": None}}],
+        {**params, "backend_params": {}},
     )
     assert "error" not in result, result.get("error")
     out = from_wire_form(result["outputs"]["spans"])
