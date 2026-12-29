@@ -22,7 +22,7 @@ punctuation (`ami-plain`). A mention of a person counts only for its words that 
 
 A labeled span is missed when the marks, of any category, leave one of its letters or digits uncovered. A mark is
 false when it touches no labeled span. A document that failed has no marks. Intervals resample documents of `gretel`
-and meetings of `ami`.
+and meetings of `ami`. The numbers are those of `senselab.evaluation.compare`.
 """
 
 import argparse
@@ -36,13 +36,13 @@ import time
 import xml.etree.ElementTree as ET
 import zipfile
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import numpy
-from senselab.evaluation.resampling import Interval, Resampling, bounds, group_draws, refusal
+from senselab.evaluation import compare
+from senselab_core.kernel.results import Metric
 from senselab_core.kernel.signals import PlainText
 from senselab_core.runtime.fetch import DataManifest, default_cache_root, fetch
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -323,62 +323,75 @@ def run(finder: str, found: Sequence[Document], out: Path, profile: ExecutionPro
                 print(finder, number, document.id, row["seconds"], row.get("error", ""), flush=True)
 
 
-def _rate(values: numpy.ndarray, over: numpy.ndarray, scale: float) -> str:
-    """Return `scale * sum(values) / sum(over)` and its interval over units."""
-    if not over.sum():
-        return "-"
-    settings = Resampling()
-    each = numpy.divide(values, over, out=numpy.full(len(values), numpy.nan), where=over > 0)
-    if refusal(each, settings) is None:
-        drawn = [
-            scale * values[block].sum(axis=1) / numpy.maximum(over[block].sum(axis=1), 1)
-            for block in group_draws(len(values), settings)
-        ]
-        interval = bounds(numpy.concatenate(drawn), settings)
-    else:
-        interval = Interval(None, None, "too few")
-    held = "" if interval.low is None else f" [{interval.low:.1f}, {interval.high:.1f}]"
-    return f"{scale * values.sum() / over.sum():.1f}{held}"
+def missed(category: str) -> Callable[[Any, Any], Metric]:
+    """Return the metric of the share of one text's labels of `category` that the marks miss."""
+
+    def metric(reference: Any, marks: Any) -> Metric:  # noqa: ANN401 - the values given to `compare`
+        lost = [m for c, m in counts(reference["text"], reference["labels"], marks)[0] if c == category]
+        return _ratio(f"missed_{category}", "fraction", sum(lost), len(lost))
+
+    return metric
+
+
+def false_marks(category: str) -> Callable[[Any, Any], Metric]:
+    """Return the metric of the false marks of `category` per 1,000 words of one text."""
+
+    def metric(reference: Any, marks: Any) -> Metric:  # noqa: ANN401 - the values given to `compare`
+        wrong = counts(reference["text"], reference["labels"], marks)[1].count(category)
+        return _ratio(f"false_{category}", "per 1,000 words", wrong, len(reference["text"].split()) / 1000)
+
+    return metric
+
+
+def _ratio(name: str, unit: str, numerator: float, denominator: float) -> Metric:
+    value = numerator / denominator if denominator else 0.0
+    return Metric(name=name, unit=unit, value=value, items=1, numerator=numerator, denominator=denominator)
+
+
+def _person_first(categories: set[str]) -> list[str]:
+    return sorted(categories, key=lambda c: (c != "PERSON", c))
 
 
 def table(found: Sequence[Document], saved: Mapping[str, Mapping[str, Mapping[str, Any]]], name: str) -> str:
-    """Return the table of one set: per category, the missed and the false marks of each finder and pair."""
+    """Return the tables of one set: per category, the missed and the false marks of each finder and pair."""
     held = [d for d in found if d.set == name]
     ready = [f for f, rows in saved.items() if all(d.id in rows for d in held)]
-    units = {unit: n for n, unit in enumerate(sorted({d.unit for d in held}))}
-    words = numpy.zeros(len(units))
-    for d in held:
-        words[units[d.unit]] += len(d.text.split())
-    rows = []
-    for group in [(f,) for f in ready] + list(itertools.combinations(ready, 2)):
-        missed: dict[str, numpy.ndarray] = {}
-        total: dict[str, numpy.ndarray] = {}
-        false: dict[str, numpy.ndarray] = {}
-        for d in held:
-            marks = [(a, b, c) for f in group for a, b, c in saved[f][d.id]["spans"]]
-            labeled, wrong = counts(d.text, d.labels, marks)
-            at = units[d.unit]
-            for category, lost in labeled:
-                total.setdefault(category, numpy.zeros(len(units)))[at] += 1
-                missed.setdefault(category, numpy.zeros(len(units)))[at] += lost
-            for category in wrong:
-                false.setdefault(category, numpy.zeros(len(units)))[at] += 1
-        rows.append((" + ".join(group), missed, total, false))
-    zero = numpy.zeros(len(units))
-    rows.sort(key=lambda r: r[1].get("PERSON", zero).sum())
-    labels = sorted({c for d in held for *_, c in d.labels}, key=lambda c: (c != "PERSON", c))
-    marks = sorted({c for r in rows for c in r[3]}, key=lambda c: (c != "PERSON", c))
-    lines = [f"## {name}: {len(held)} documents, {len(units)} units", "", "Missed, % of labels:", ""]
+    groups = [(f,) for f in ready] + list(itertools.combinations(ready, 2))
+    tools = {" + ".join(g): {d.id: [mark for f in g for mark in saved[f][d.id]["spans"]] for d in held} for g in groups}
+    records = sl.Dataset.from_records([{"id": d.id, "sidecar": {"unit": d.unit}} for d in held])
+    references = {d.id: {"text": d.text, "labels": d.labels} for d in held}
+    labels = _person_first({c for d in held for *_, c in d.labels})
+    marks = _person_first({m[2] for t in tools.values() for spans in t.values() for m in spans})
+
+    def scored(metric: Callable[[Any, Any], Metric]) -> dict[str, Any]:
+        compared = compare(tools, records, metric, references, group="unit")
+        return {row.tool: row.own for row in compared.scores}
+
+    lost = {c: scored(missed(c)) for c in labels}
+    false = {c: scored(false_marks(c)) for c in marks}
+    first = lost.get("PERSON", {})
+    order = sorted(tools, key=lambda t: first[t].value if t in first else 0.0)
+    totals = Counter(c for d in held for *_, c in d.labels)
+    lines = [f"## {name}: {len(held)} documents, {len({d.unit for d in held})} units", "", "Missed, % of labels:", ""]
     lines += [f"| finder | {' | '.join(labels)} |", "|---" * (len(labels) + 1) + "|"]
-    for finder, missed, total, _ in rows:
-        cells = [_rate(missed[c], total[c], 100) for c in labels]
-        lines.append(f"| {finder} | {' | '.join(cells)} |")
+    for tool in order:
+        cells = [_cell(lost[c][tool], 100, totals[c]) for c in labels]
+        lines.append(f"| {tool} | {' | '.join(cells)} |")
     lines += ["", "False marks per 1,000 words:", "", f"| finder | {' | '.join(marks)} |"]
     lines.append("|---" * (len(marks) + 1) + "|")
-    for finder, _, _, false in rows:
-        cells = [_rate(false.get(c, zero), words, 1000) for c in marks]
-        lines.append(f"| {finder} | {' | '.join(cells)} |")
+    for tool in order:
+        cells = [_cell(false[c][tool], 1) for c in marks]
+        lines.append(f"| {tool} | {' | '.join(cells)} |")
     return "\n".join(lines) + "\n"
+
+
+def _cell(estimate: Any, scale: float, total: int = 0) -> str:  # noqa: ANN401 - an `Estimate` of `compare`
+    """Return a value of `compare`, the labels behind a share, and its interval if it has one."""
+    if estimate.value is None:
+        return "-"
+    of = f" ({round(estimate.value * total)} of {total})" if total else ""
+    held = "" if estimate.low is None else f" [{scale * estimate.low:.1f}, {scale * estimate.high:.1f}]"
+    return f"{scale * estimate.value:.1f}{of}{held}"
 
 
 def report(found: Sequence[Document], out: Path) -> str:

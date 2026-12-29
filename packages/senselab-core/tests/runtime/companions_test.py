@@ -10,8 +10,9 @@ from typing import Any
 import pytest
 import senselab_core.runtime.fake_backend as fake
 from senselab_core.kernel.companions import Companion
-from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec
+from senselab_core.kernel.declare import BackendParams, BackendSpec, Env, Registry, TaskParams, TaskSpec
 from senselab_core.kernel.identity import CallIdentity, ExecutionContext, ModelRef, ResolvedModel
+from senselab_core.kernel.variations import DIFFERED, MAY_DIFFER, Variation
 from senselab_core.runtime.call import Packaged, RunConfig, TaskCall, host_hardware, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.datasets import from_records
@@ -268,6 +269,53 @@ def test_a_result_records_the_processor_it_was_computed_on() -> None:
     assert context_record(here)["cpu"] == cpu_record(host_hardware().cpu) and context(declared=True).cpu is None
     stored = {k: v for k, v in here.model_dump(mode="json").items() if k != "cpu"}
     assert ExecutionContext.model_validate(stored).cpu is None
+
+
+@pytest.mark.parametrize(
+    ("device", "steady", "said"),
+    [
+        ("cuda:0", False, DIFFERED),
+        ("cuda:0", True, None),
+        ("mps", False, MAY_DIFFER),
+        ("mps", True, MAY_DIFFER),
+        ("cpu", False, None),
+    ],
+)
+def test_a_result_says_whether_another_run_may_differ(device: str, steady: bool, said: str | None) -> None:
+    """It is what the backend declares for the device kind and the params of the call: measured, or not."""
+
+    class Steady(BackendParams):
+        steady: bool = True
+
+    kinds = ("cuda", "mps", "cpu")
+    backend = BackendSpec.model_validate(
+        {
+            **{n: getattr(BACKEND, n) for n in BackendSpec.model_fields},
+            "devices": kinds,
+            "precision": dict.fromkeys(kinds, "float32"),
+            "params": Steady,
+            "varies": (Variation(on="cuda", measured="2 of 3", when={"steady": (False,)}), Variation(on="mps")),
+        }
+    )
+    placed = Placement(backend=backend, backend_params=Steady(steady=steady), device=device)
+    context = job_context(placed, ENV, None, ExecutionProfile.load(), _call(), None, None, declared=True)
+    assert context.reproducibility == said and context_record(context)["reproducibility"] == said
+
+
+@pytest.mark.parametrize(
+    ("variation", "error"),
+    [
+        (Variation(on="cuda"), r"varies names \['cuda'\]"),
+        (Variation(on="mps", when={"steady": (False,)}), r"varies with \['steady'\]"),
+    ],
+    ids=["device", "param"],
+)
+def test_a_backend_varies_on_a_device_and_with_a_param_it_has(variation: Variation, error: str) -> None:
+    """Another one is refused with the declaration."""
+    fields = {n: getattr(BACKEND, n) for n in BackendSpec.model_fields}
+    kinds = {"devices": ("mps", "cpu"), "precision": {"mps": "float32", "cpu": "float32"}}
+    with pytest.raises(ValueError, match=error):
+        BackendSpec.model_validate({**fields, **kinds, "varies": (variation,)})
 
 
 def test_a_lineage_names_the_companions_of_each_result() -> None:

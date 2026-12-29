@@ -56,3 +56,17 @@ def test_a_stopped_run_goes_on_after_its_last_whole_line(tmp_path: Path) -> None
     saved.write_text('{"id": "a", "spans": []}\n{"id": "b", "sp', encoding="utf-8")
     assert [row["id"] for row in bench.saved_rows(saved)] == ["a"]
     assert saved.read_text(encoding="utf-8") == '{"id": "a", "spans": []}\n'
+
+
+def test_the_tables_are_scored_by_compare_over_meetings() -> None:
+    """Missed labels and false marks of each finder and pair, pooled over the documents."""
+    labels = [(0, 4, "PERSON"), (9, 12, "PERSON")]
+    found = [bench.Document("ami", f"d{i}", f"m{i}", "Dana met Lee", labels) for i in range(2)]
+    saved = {
+        "gemma": {d.id: {"spans": [[0, 4, "PERSON"]]} for d in found},
+        "clairic": {d.id: {"spans": [[5, 8, "LOCATION"], [9, 12, "PERSON"]]} for d in found},
+    }
+    text = bench.table(found, saved, "ami")
+    assert "| gemma + clairic | 0.0 (0 of 4)" in text
+    assert "| gemma | 50.0 (2 of 4)" in text
+    assert "| clairic | 0.0 | 333.3 |" in text, "one false place in three words, and no false person"

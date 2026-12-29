@@ -59,14 +59,14 @@ _GLIMMER_UNTESTED = (
 )
 _GLIMMER_COST = (
     "The `glimmer` backend hears no sound and is slow. In `sweep_events` it is asked about one window at a time: 49 "
-    "GPU seconds for a window of 14 seconds, about 3.5 GPU minutes for a minute of video, and up to two minutes to "
-    "start. The default backend takes 6 GPU seconds for a minute of video."
+    "GPU seconds for a window of 14 seconds, about 3.5 GPU minutes for a minute of video (default backend: 6 "
+    "seconds), and up to two minutes to start."
 )
 _GLIMMER_RUNS = (
     "The same video can give clearly different events with another `seed`: only 12 of the 24 videos got the same "
     "answers in all four runs. 26 of the 59 starts were found in every run, 18 in some and 15 in none, and 9 of the 25 "
-    "places where an event was made up came back in every run. So a second run finds a few more events, but an event "
-    "that both runs give can still be made up."
+    "places where an event was made up came back in every run. A second run finds a few more, and what both give can "
+    "still be made up."
 )
 _GLIMMER_NEEDS = (
     "The `glimmer` backend needs a GPU with about 79 GB of memory, such as an H100, and an NVIDIA driver for CUDA 13 "
@@ -446,8 +446,7 @@ ABOUT: dict[str, About] = {
             "events; check them against human annotation before use.",
             _GLIMMER,
             _GLIMMER_UNTESTED,
-            "Each clip must fit the model; a long video is windowed and cropped first (the `localize_events` "
-            "pipeline does this).",
+            "Each clip must fit the model; the `localize_events` pipeline cuts a long video to fit.",
             "Needs a GPU served by vLLM.",
             _missed(starts="49", chance="23 to 24", made_up="24 of 98", first="27", later="22"),
             "In 14 public upright clips, 24 of 42 starts were within a second (10 to 12 by chance) and no answer was "
@@ -660,9 +659,8 @@ ABOUT: dict[str, About] = {
         limits=(
             "The values are a language model's judgment and carry no confidence; check them against your own coding.",
             "Only the first frame of the clip given is described.",
-            "One frame gets one reply in every run only from `transformers` on an NVIDIA GPU, on one kind of card; its "
-            "backend param `deterministic: false` gives that up for speed and memory. `vllm`, Apple silicon and a CPU "
-            "promise no repeatable answer.",
+            "From `transformers` on an NVIDIA GPU, a frame gets the same reply in every run, on one kind of card; its "
+            "backend param `deterministic: false` gives that up for speed and memory.",
             "A frame with no valid reply is absent in every output, never filled in.",
             "The remark may describe a person; `notes=False` leaves it out.",
         ),

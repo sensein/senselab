@@ -148,10 +148,15 @@ def test_describe_and_help_say_what_a_task_does_takes_gives_and_where_it_fails(n
     """`describe` gives the description, the limits and each port's meaning; `help` its short form, of the same text."""
     described, about = senselab.describe(name), ABOUT[name]
     assert described["description"] and about.limits and all(about.limits)
-    assert described["limits"] == list(about.limits)
+    varying = {(b.name, v.on): v.measured for b in PACKAGED_REGISTRY.backends(name) for v in b.varies}
+    own, added = described["limits"][: len(about.limits)], described["limits"][len(about.limits) :]
+    assert own == list(about.limits) and bool(added) == bool(varying)
+    for (backend, kind), measured in varying.items():
+        [line] = [t for t in added if t.startswith(f"On {kind}, ") and f"`{backend}`" in t]
+        assert ("may not be reproducible" if measured is None else f"is not reproducible: {measured}") in line
     function = operator.attrgetter(described["callable"]["function"])(senselab)
     shown = " ".join(str(function.__doc__).split())
-    limits = " ".join(["Limits:", *(f"- {limit}" for limit in about.limits)])
+    limits = " ".join(["Limits:", *(f"- {limit}" for limit in described["limits"])])
     assert shown.startswith(" ".join([*described["description"].split("\n\n")[0].split(), limits]))
     for port, meaning in about.inputs.items():
         assert meaning and described["inputs"]["properties"][port]["description"].startswith(meaning)
