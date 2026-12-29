@@ -142,7 +142,8 @@ def check_runnable(graph: Graph) -> None:
     That is a route or loop not at the root or one `leaf_graph` refuses, a pipeline in a pipeline or one reading
     its input by other than a plain edge or passing it through, an `input_absent` mode, a task's `fill` absent mode,
     an element split of any but the one shape run (one `map` edge, from a list port of a node not split per element),
-    a pipeline whose nodes read a per-record input beside a node split less than it (`_check_hoisted`), the reads
+    a gather over a per-element node not itself split over a list that reads several split nodes, a pipeline whose
+    nodes read a per-record input beside a node split less than it (`_check_hoisted`), the reads
     `_check_groups` refuses, a route whose splits do not pair (`_check_routes`), and a loop `_check_loops` refuses. A
     pipeline's, route's and loop's nodes are checked inlined (`leaf_graph`).
 
@@ -163,11 +164,17 @@ def check_runnable(graph: Graph) -> None:
     except ValueError as err:
         raise NotRunYet(None, f"a pipeline, route or loop the runner does not inline ({err})") from err
     axes = node_splits(flat)
-    _check_element_splits(flat, axes)
+    element_splits = _check_element_splits(flat, axes)
     for e in flat.edges:
         target, source = split(e.target)[0], split(e.source)[0]
         if e.kind == "collect" and source == INPUT:
             raise NotRunYet(target, f"a collect of graph input {e.source}")
+        while e.kind == "gather" and any(map(element_axis, axes.get(source, ()))) and source not in element_splits:
+            read = {split(f.source)[0] for f in flat.edges if split(f.target)[0] == source}
+            stateful = [n for n in read if n == INPUT or axes[n]]
+            if len(stateful) > 1:
+                raise NotRunYet(target, f"a gather over {source}, a per-element node that reads several split nodes")
+            [source] = stateful
     _check_groups(graph, axes)
     _check_hoisted(graph, axes)
     _check_routes(graph, flat, axes)
@@ -319,8 +326,8 @@ def _check_hoisted(graph: Graph, axes: Mapping[str, tuple[str, ...]]) -> None:
             )
 
 
-def _check_element_splits(graph: LeafGraph, axes: Mapping[str, tuple[str, ...]]) -> None:
-    """Refuse an element split of `graph` over any but one `map`, from a node not split per element.
+def _check_element_splits(graph: LeafGraph, axes: Mapping[str, tuple[str, ...]]) -> set[str]:
+    """Return the element splits of `graph`; refuse any but one `map`, from a node not split per element.
 
     Raises:
         NotRunYet: naming the first such element split.
@@ -333,6 +340,7 @@ def _check_element_splits(graph: LeafGraph, axes: Mapping[str, tuple[str, ...]])
             raise NotRunYet(
                 node, f"an element split over {over}; one runs over one list of a node not split per element"
             )
+    return element_splits
 
 
 class InvalidGraph(ValueError):

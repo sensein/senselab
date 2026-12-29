@@ -246,6 +246,11 @@ def _maker(build: Build, spec: TaskSpec, wiring: _Wiring) -> Callable[[], Any]:
     )
     gates = _gates(build)
     upstream = _split_nodes([*wiring.read(), *gates])
+    if len(upstream) > 1 and not wiring.items and not gates and build.split_of(upstream) is not None:
+        raise PipelineError(
+            f"{spec.name} reads several steps' outputs for each item, which is not run yet; "
+            "read one of them with each(...), or gather them first"
+        )
     names = tuple(f"_{n}" for n in upstream)
     # pydra pairs steps of one split itself, and an explicit pair of them stops a later gather
     paired = bool(_split_nodes(gates)) or any(

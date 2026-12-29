@@ -25,7 +25,7 @@ from senselab_core.kernel.identity import EXACT_SLICE
 from senselab_core.runtime.call import RunConfig, bind_input
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import compiler, fragments, reads, runner
-from senselab_core.runtime.execution.events import EventLog
+from senselab_core.runtime.execution.events import EventLog, read_events
 from senselab_core.runtime.execution.executor import EntryAddress, JobRef, ResultRef
 from senselab_core.runtime.execution.nodes import input_refs, port_input
 from senselab_core.runtime.execution.portable import read_outputs
@@ -65,6 +65,12 @@ CHAINED_ELEMENTS = [
     ("hear.value", "both.right", "plain"),
     ("both.value", "pair.left", "plain"),
     ("hear.value", "pair.right", "plain"),
+]
+CHAINED_GATHER = [
+    *HEARD,
+    ("hear.value", "both.left", "plain"),
+    ("hear.value", "both.right", "plain"),
+    ("both.value", "join.values", "gather"),
 ]
 GROUPED = [*SPLITS, ("title.value", "group.values", "plain"), ("group.value", "gtitle.title", "plain")]
 OVER_RECORDS_AND_GROUP = [
@@ -280,19 +286,49 @@ def test_gather_of_an_empty_list_is_an_empty_group(
         [*SIBLINGS, ("both.value", "join.values", "gather")],
         [*ELEMENT_AND_RECORD, ("both.value", "join.values", "gather")],
         [
-            *HEARD,
-            ("hear.value", "both.left", "plain"),
-            ("hear.value", "both.right", "plain"),
-            ("both.value", "join.values", "gather"),
+            *SIBLINGS,
+            ("both.value", "pair.left", "plain"),
+            ("both.value", "pair.right", "plain"),
+            ("pair.value", "join.values", "gather"),
         ],
     ],
-    ids=["siblings", "element-and-record", "chained"],
+    ids=["siblings", "element-and-record", "after-siblings"],
 )
-def test_gather_over_a_per_element_node_not_split_itself_is_refused(edges: list[tuple[str, str, str]]) -> None:
-    """Its gather copy has no group for a record with no items, so the plan is refused before it runs."""
-    with pytest.raises(NotRunYet, match="not itself split") as raised:
+def test_gather_over_a_per_element_node_of_several_split_nodes_is_refused(edges: list[tuple[str, str, str]]) -> None:
+    """Its gather copy cannot be combined over a pair, so the plan is refused before it runs."""
+    with pytest.raises(NotRunYet, match="reads several split nodes") as raised:
         _plan(edges, EMPTY)
     assert raised.value.node == "join"
+
+
+@pytest.mark.contract
+def test_gather_of_a_second_step_per_element_is_per_record(tmp_path: Path) -> None:
+    """Two steps an element over lists of unequal lengths, gathered: each record's elements in order."""
+    outcome, values = _run(*_plan(CHAINED_GATHER), tmp_path)
+    both = values["both"]
+    assert outcome.done
+    assert values["join"] == {(r,): "+".join(both[e] for e in ITEMS if e[0] == r) for r in range(len(ROWS))}
+
+
+@pytest.mark.contract
+def test_gather_of_an_element_split_that_reads_an_element_node(tmp_path: Path) -> None:
+    """An element split fed by a step over the same items is gathered per record, an empty record's too."""
+    outcome, values = _run(
+        *_plan([*ELEMENT_SIDE, ("tag.value", "join.values", "gather")], [*ROWS, ("", "z")]), tmp_path
+    )
+    tag = values["tag"]
+    assert outcome.done
+    assert values["join"] == {(r,): "+".join(tag[e] for e in ITEMS if e[0] == r) for r in range(3)}
+
+
+@pytest.mark.contract
+def test_gather_of_a_second_step_per_element_fails_for_an_empty_list(tmp_path: Path) -> None:
+    """Pydra forms no group for the record with no items: its job, and a reader of it, fail and say so."""
+    outcome, values = _run(*_plan([*CHAINED_GATHER, ("join.value", "gtitle.title", "plain")], EMPTY), tmp_path)
+    assert not outcome.done and set(values["join"]) == set(values["gtitle"]) == {(0,)}
+    assert {n: held for n, held in outcome.blocked.items() if held} == {"join": ((1,),), "gtitle": ((1,),)}
+    failed = {(e.job.node, e.failure.type) for e in read_events(tmp_path / "run") if e.job and e.failure}
+    assert failed == {("join", "EmptyList"), ("gtitle", "EmptyList")}
 
 
 @pytest.mark.contract

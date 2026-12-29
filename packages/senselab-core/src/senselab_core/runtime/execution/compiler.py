@@ -241,6 +241,23 @@ def own_outputs(placed: Plan, task: object, refs: InputRefs) -> dict[str, object
     return {"out": task.function(**inputs)}  # type: ignore[attr-defined]
 
 
+def record_elements(placed: Plan) -> list[tuple[str, tuple[int, ...]]]:
+    """Return the jobs known before any runs, in node order: one per record or group, or one.
+
+    None is per element or of a loop's round.
+    """
+    graph = placed.graph
+    axes = node_splits(graph)
+    groups, rows = placed.groups, len(placed.manifest.rows)
+    counts = {n: len(groups[k]) if (k := group_key(a)) is not None else rows for n, a in axes.items()}
+    return [
+        (n, (i,) if axes[n] else ())
+        for n in order(graph)
+        if not any(map(element_axis, axes[n])) and n.split(PATH_SEPARATOR, 1)[0] not in graph.loops
+        for i in (range(counts[n]) if axes[n] else (0,))
+    ]
+
+
 def graph_node(names: Sequence[str], *, copies: bool = False) -> str | None:
     """Return the graph node (its path) of the pydra node at `names`: its enclosing workflow nodes', then its own.
 
@@ -617,8 +634,8 @@ class _Level:
         if items:
             names = tuple(f"_{u}" for u in sorted(paired))
             return task.split((*names, *items) if names else next(iter(items)), **items)
-        # pydra pairs upstreams of one axis itself; an explicit pair of them stops a later gather
-        plain = not gated and all(p == RECORDS or p.startswith(NODE) for p in paired)
+        # pydra pairs upstreams split over the records alone; items need the explicit pair, as lists differ in length
+        plain = not gated and self.axes[node] == (INPUT,) and all(p == RECORDS or p.startswith(NODE) for p in paired)
         return task if plain else _paired(task, paired)
 
     def _read(self, feed: Feed, key: str | None) -> tuple[Any, str | None]:

@@ -300,6 +300,25 @@ def test_a_pipeline_runs_on_each_item_of_a_list(tmp_path: Path) -> None:
     assert {element for node, element in keys(results) if node == "who__prepared__mono"} == clips
 
 
+def test_two_steps_on_each_item_of_an_empty_list_fail_and_say_so(tmp_path: Path) -> None:
+    """The recording with no items gives the reason, not a missing result; the other recording gives its output."""
+
+    @sl.pipeline
+    def twice(audio: Audio) -> Any:  # noqa: ANN401
+        long = sl.signal.Spans(op="min_duration", duration_s=1.2)(spans=[sl.audio.Diarize()(audio=audio).turns])
+        cut = sl.signal.Crop()(series=audio, spans=long.spans)
+        mono = sl.signal.Channels(op="mean")(series=sl.each(cut.clips))
+        heard = sl.audio.Diarize()(audio=mono.channels)
+        return {"placed": sl.signal.Place()(elements=sl.gather(heard.turns), spans=cut.extents).placed}
+
+    for name, seconds in (("some", 3), ("none", 2)):
+        recording(tmp_path / "r" / f"{name}.wav", seconds=seconds)
+    results = sl.run(twice, sl.Dataset.files(tmp_path / "r"))
+    [(record, failure)] = results.failures
+    assert getattr(record, "id", None) == "none.wav" and "is empty here" in str(failure)
+    assert {n: v == failure for n, v in results.outputs("placed").items()} == {"none.wav": True, "some.wav": False}
+
+
 def test_gather_joins_the_recordings_of_a_participant(tmp_path: Path) -> None:
     """`gather(by=)` gives one output for each participant, of all their recordings in order."""
 
@@ -393,6 +412,11 @@ def _joined_twice(audio: Any) -> dict[str, Any]:  # noqa: ANN401
     return {"elements": sl.gather(heard), "spans": sl.gather(cut.extents, by="participant")}
 
 
+def _paired(audio: Any) -> Any:  # noqa: ANN401
+    clips = sl.each(_crop(audio).clips)
+    return sl.signal.Crop()(series=sl.signal.Channels(op="mean")(series=clips).channels, spans=_a_step(clips))
+
+
 def _routed(audio: Any) -> Any:  # noqa: ANN401
     return sl.route(LongEnough()(audio).ok, then=sl.audio.Diarize(), audio=audio).turns
 
@@ -415,6 +439,7 @@ MISTAKES: dict[str, tuple[Callable[[Any], Any], str]] = {
     "no output": (lambda a: {"x": sl.audio.Diarize()(audio=a).turn}, "diarize has no output 'turn'; .*mean 'turns'"),
     "each of an item": (lambda a: {"x": _a_step(sl.each(_a_step(a)))}, "takes a list, and .* is a Intervals"),
     "each of an input": (lambda a: {"x": _a_step(sl.each(a))}, "of the input 'audio' is not run yet"),
+    "two steps an item": (lambda a: {"x": _paired(a).extents}, "reads several steps' outputs for each item"),
     "each of a value": (lambda a: {"x": _a_step(sl.each([1]))}, "takes what a step gave, not a plain list"),
     "gather of one": (
         lambda a: {"x": sl.signal.Spans(op="union")(spans=sl.gather(_a_step(a))).spans},
