@@ -22,9 +22,14 @@ def load(init: Mapping[str, Any]) -> None:  # noqa: ARG001 - each step loads its
     """Hold nothing."""
 
 
+def tone(size: int) -> numpy.ndarray:
+    """Return the `size` samples of the canned soundtrack."""
+    return numpy.sin(numpy.arange(size) / 7.0).astype(numpy.float32)
+
+
 def _sound(video: Mapping[str, Any]) -> dict[str, Any]:
     """Return a tone of a sample per byte of the video's file, on the video's clock."""
-    samples = numpy.sin(numpy.arange(video["stamp"]["size"]) / 7.0).astype(numpy.float32)
+    samples = tone(video["stamp"]["size"])
     return {"outputs": {"audio": audio_wire(samples[None], float(RATE), video["anchor"])}}
 
 

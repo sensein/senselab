@@ -25,6 +25,7 @@ for_children:
 - metrics.resample_error
 - metrics.wer
 - signal.activity
+- signal.background_level
 - signal.channels
 - signal.crop
 - signal.detect_peaks
