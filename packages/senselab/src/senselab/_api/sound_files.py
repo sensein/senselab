@@ -87,12 +87,12 @@ def _key(path: Path) -> str:
 
 def _checked(
     results: ResultSet, outputs: Sequence[str] | None, folder: Path, how: Mapping[str, Any], *, wav_if_needed: bool
-) -> dict[str, tuple[str, Writing]]:
-    """Return the identity of each sound and how it is to be written, by name, after every check of `write_audios`.
+) -> dict[Path, tuple[str, Writing]]:
+    """Return the identity of each sound and how it is to be written, by path, after every check of `write_audios`.
 
     `how` is as `prepared` takes it.
     """
-    writings: dict[str, tuple[str, Writing]] = {}
+    writings: dict[Path, tuple[str, Writing]] = {}
     paths: list[Path] = []
     gave: set[str] = set()
     with_sound: set[str] = set()
@@ -109,7 +109,7 @@ def _checked(
             sound = sound_of(value)
             path = _path(folder, name, sound, wav_if_needed=wav_if_needed)
             paths.append(path)
-            writings[name] = sound.identity, prepared(sound, path, **how)
+            writings[path] = sound.identity, prepared(sound, path, **how)
     if lacking := [o for o in outputs or () if o not in gave]:
         raise ValueError(f"the run gave no sound as {lacking}; it gave some as {sorted(gave)}")
     if not gave:
@@ -151,14 +151,15 @@ def write_audios(  # noqa: PLR0913 - what to write, then how
     reports: list[AudioWriteReport] = []
     for name, value in ((name, value) for _, found in _given(results, outputs) for _, name, value in found or ()):
         sound = sound_of(value)
-        identity, writing = writings.get(name, (None, None))
+        path = _path(Path(folder), name, sound, wav_if_needed=wav_if_needed)
+        identity, writing = writings.get(path, (None, None))
         if writing is None or sound.identity != identity:
             continue
-        writing.path.parent.mkdir(parents=True, exist_ok=True)
+        path.parent.mkdir(parents=True, exist_ok=True)
         reports.append(written(sound, writing))
-        del writings[name]
+        del writings[path]
     if writings:
-        gone = [str(writing.path) for _, writing in writings.values()]
+        gone = [str(path) for path in writings]
         raise OSError(
             f"the sounds of {gone} could not be read again and have no file; {len(reports)} others are written"
         )

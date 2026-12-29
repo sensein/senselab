@@ -226,3 +226,13 @@ def test_a_folder_may_have_a_backslash_in_its_name(tmp_path: Path) -> None:
     """The file's own name may not."""
     sl.write_audios(_results(**{"a\\b/c": {"x": _sound()}}), tmp_path)
     assert _names(tmp_path) == ["a\\b/c_x.flac"]
+
+
+@pytest.mark.logic
+def test_sounds_whose_names_differ_in_the_suffix_alone_are_all_written(tmp_path: Path) -> None:
+    """A WAV and a FLAC file may share the rest of their name; there is a report for each sound."""
+    given = {"a": {"b_x": _sound(0.25, channels=9)}, "a_b": {"x": _sound(0.5)}}
+    reports = sl.write_audios(_results(**given), tmp_path, wav_if_needed=True)
+    assert len(reports) == len(given)
+    assert _names(tmp_path) == ["a_b_x.flac", "a_b_x.wav"]
+    assert [soundfile.read(tmp_path / n, always_2d=True)[0][0, 0] for n in _names(tmp_path)] == [0.5, 0.25]
