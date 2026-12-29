@@ -1,16 +1,20 @@
 """What pydra hashes of a compiled plan's workflows: their inputs, never the code or process state behind them."""
 
+import gc
 import logging
+import weakref
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+import numpy
 import pytest
 from elements_fixture import TITLE, packaged_here
 from loops_fixture import BODY, looped
 from routes_fixture import edge, task
 from runs_fixture import run_served
-from senselab_core.kernel import _base
+from senselab_core.kernel._base import frozen_array, held_npy_digest
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.graph import Graph
 from senselab_core.runtime.call import RunConfig
@@ -37,11 +41,30 @@ READS_NOW = "%r is mutable and is hashed by the value it holds now"
 """What pydra logs of a mutable value a walked function reads."""
 
 
-class _Vanishing(dict[int, str]):
-    """A cache one of whose keys a garbage collection removes while it is iterated."""
+class _LettingGo(logging.Handler):
+    """Lets its frozen arrays go, their digests with them, once pydra logs the hash of one of those digests."""
 
-    def __iter__(self) -> Iterator[int]:
-        yield from [*super().__iter__(), 0]
+    def __init__(self) -> None:
+        super().__init__(logging.DEBUG)
+        self.arrays = [frozen_array(numpy.full(2, i)) for i in range(2)]
+        self.digests = {held_npy_digest(a) for a in self.arrays}
+        self.reached = False
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if isinstance(record.args, tuple) and any(isinstance(a, str) and a in self.digests for a in record.args):
+            self.reached = True
+            self.arrays.clear()
+
+
+@contextmanager
+def _letting_go() -> Iterator[_LettingGo]:
+    """Yield a `_LettingGo` that hears pydra's log within the block."""
+    logger, handler = logging.getLogger("pydra"), _LettingGo()
+    logger.addHandler(handler)
+    try:
+        yield handler
+    finally:
+        logger.removeHandler(handler)
 
 
 def _mutable_reads(caplog: pytest.LogCaptureFixture) -> set[object]:
@@ -75,23 +98,30 @@ def _constructed(compiled: Any) -> list[str]:  # noqa: ANN401 - a pydra workflow
 
 @pytest.mark.logic
 @pytest.mark.parametrize("graph", GRAPHS)
-def test_a_plan_is_constructed_while_the_digests_held_lose_an_entry(
-    graph: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """No hash of a workflow iterates `_NPY_DIGESTS`, which a garbage collection changes at any moment."""
-    monkeypatch.setattr(_base, "_NPY_DIGESTS", _Vanishing())
-    assert _constructed(_compiled(graph))
+def test_a_plan_is_constructed_while_arrays_are_let_go(graph: str, caplog: pytest.LogCaptureFixture) -> None:
+    """Hashing a workflow reads no digest held for a live array, which goes with the array at any moment."""
+    compiled = _compiled(graph)
+    with caplog.at_level(logging.DEBUG, logger="pydra"):
+        with _letting_go() as planted:
+            hash_function(list(planted.digests))
+        with _letting_go() as held:
+            _constructed(compiled)
+    assert planted.reached and not held.reached
 
 
 @pytest.mark.logic
 @pytest.mark.parametrize("graph", GRAPHS)
-def test_a_constructor_hashes_alike_whatever_digests_are_held(graph: str, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_constructor_hashes_alike_after_an_array_is_let_go(graph: str) -> None:
     """A loop finds a repeated round by its body's checksum, which holds its constructor's hash."""
     compiled = _compiled(graph)
-    monkeypatch.setattr(_base, "_NPY_DIGESTS", {})
-    empty = _constructed(compiled)
-    monkeypatch.setattr(_base, "_NPY_DIGESTS", {1: "npy@1:held"})
-    assert _constructed(compiled) == empty
+    array = frozen_array(numpy.arange(3))
+    held_npy_digest(array)
+    gone = weakref.ref(array)
+    held = _constructed(compiled)
+    del array
+    gc.collect()
+    assert gone() is None
+    assert _constructed(compiled) == held
 
 
 @pytest.mark.contract
