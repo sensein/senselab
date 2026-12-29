@@ -29,14 +29,14 @@ DETECTOR = "face_detector"
 """The companion that finds the faces."""
 DETECTOR_FILE = "face_detection_yunet_2023mar.onnx"
 SIZE = 128  # invariant: the components of an SFace embedding
-_BOX = ("face_x", "face_y", "face_width", "face_height")
+BOX = ("face_x", "face_y", "face_width", "face_height")
 _POINTS = ("right_eye", "left_eye", "nose", "mouth_right", "mouth_left")
 """The detector's five points in its order, right and left being the person's."""
 SEEN = "face_height_read"
 """The column with the height of the face in the picture it was found in, in pixels of that picture."""
 COLUMNS = {
     **dict.fromkeys(("face_present", "n_faces", "face_score"), "1"),
-    **dict.fromkeys((*_BOX, SEEN, *(f"{point}_{axis}" for point in _POINTS for axis in "xy")), "px"),
+    **dict.fromkeys((*BOX, SEEN, *(f"{point}_{axis}" for point in _POINTS for axis in "xy")), "px"),
 }
 """The columns of `faces` and their units."""
 OUTPUTS = ("faces", "embeddings")
@@ -75,9 +75,13 @@ class Model(Detector, Protocol):
 class StubModel:
     """The fake stack's model: one face made from the digest of the tile, none in a black one."""
 
+    def __init__(self, points: int = len(_POINTS)) -> None:
+        """Give each face `points` points."""
+        self._points = points
+
     def detect(self, pixels: numpy.ndarray, settings: Mapping[str, Any]) -> list[Face]:  # noqa: ARG002 - a Model
         """Return the face of `pixels`."""
-        return [Face(self._drawn(pixels, len(_BOX) + 2 * len(_POINTS)), 1.0)] if pixels.any() else []
+        return [Face(self._drawn(pixels, len(BOX) + 2 * self._points), 1.0)] if pixels.any() else []
 
     def embed(self, pixels: numpy.ndarray, face: Face) -> numpy.ndarray:  # noqa: ARG002 - as above
         """Return a vector made from `pixels`."""
@@ -170,6 +174,12 @@ def overlap(one: Face, other: Face) -> float:
     return shared / (first + second - shared)
 
 
+def shares(one: Face, other: Face) -> float:
+    """Return the share of the smaller of the two boxes that lies in the other one."""
+    shared, *areas = _areas(one, other)
+    return shared / min(areas)
+
+
 def _repeats(face: Face, close: Face, settings: Mapping[str, Any]) -> bool:
     """Return whether `face`, found in the tile, is the face `close` of the copy, at times with too low a box."""
     shared, area, _ = _areas(face, close)
@@ -180,8 +190,7 @@ def _repeats(face: Face, close: Face, settings: Mapping[str, Any]) -> bool:
 def _shown(face: Face, kept: Sequence[Face], settings: Mapping[str, Any]) -> bool:
     """Return whether `face`, of the copy and not close, is one of the faces `kept` of the tile, at times cut short."""
     for one in kept:
-        shared, *areas = _areas(face, one)
-        if overlap(face, one) > settings["face_overlap"] or shared > settings["close_share"] * min(areas):
+        if overlap(face, one) > settings["face_overlap"] or shares(face, one) > settings["close_share"]:
             return True
     return False
 
@@ -220,19 +229,21 @@ def unit(vector: numpy.ndarray) -> numpy.ndarray | None:
 
 def _cause(face: Face) -> str:
     """Return why the model gave no vector for `face`: `TOO_SMALL` when its five points lie within one pixel."""
-    points = face.placed[len(_BOX) :].reshape(-1, 2)
+    points = face.placed[len(BOX) :].reshape(-1, 2)
     one_pixel = 1.0  # invariant: points this close leave nothing to turn upright
     return TOO_SMALL if (numpy.ptp(points, axis=0) < one_pixel).all() else INVALID
 
 
-def rows_of(faces: Sequence[Face], shape: Sequence[int], region: Box) -> list[list[float]]:
-    """Return the rows of `COLUMNS` of a tile in which `faces` were found, in their order.
+def rows_of(
+    faces: Sequence[Face], shape: Sequence[int], region: Box, columns: Mapping[str, str] = COLUMNS
+) -> list[list[float]]:
+    """Return the rows of `columns` of a tile in which `faces` were found, in their order.
 
     `shape` (height, width) is the tile's as it was read, `region` its part of the video's frame. With no face, the one
     row has no measures.
     """
     if not faces:
-        return [[0.0, 0.0] + [numpy.nan] * (len(COLUMNS) - 2)]
+        return [[0.0, 0.0] + [numpy.nan] * (len(columns) - 2)]
     size = (shape[1], shape[0])
     rows = []
     for found in faces:

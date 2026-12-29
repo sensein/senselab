@@ -30,4 +30,4 @@ class YunetParams(BackendParams):
     params=YunetParams,
 )
 class YunetBoxes:
-    """The detector that `video.face_embeddings` finds faces with, on the CPU."""
+    """The detector that `video.face_embeddings` finds faces with, on the CPU: more small and distant ones."""

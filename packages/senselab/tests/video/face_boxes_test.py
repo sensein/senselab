@@ -70,12 +70,15 @@ def test_every_face_is_a_row_with_its_box_in_the_video() -> None:
 
 @logic
 def test_the_model_is_refused_until_its_terms_are_accepted(tmp_path: Path) -> None:
-    """The refusal names it, and the model of the embeddings is not in it."""
+    """The refusal names it and the backend that runs without, and not the model of the embeddings."""
     video = synth_video(tmp_path / "one.avi", frames=2)
     whole = Intervals(start_ns=[0], end_ns=[STEP], label=["camera"], clock_id=video.anchor.clock_id, time_step_ns=1)
     with sl.use(config=sl.RunConfig()), pytest.raises(ApiError) as refused:
-        sl.video.face_boxes(video, whole)
+        sl.video.face_boxes(video, whole, backend="yunet")
     assert refused.value.envelope.code == "license_refused"
+    assert "Allowed for video.face_boxes: litert-community/MediaPipe-FaceDetector-BlazeFace-Full-Range (mediapipe)" in (
+        str(refused.value)
+    )
     assert 'accept={"opencv/face_detection_yunet"}' in str(refused.value).splitlines()[-1]
 
 

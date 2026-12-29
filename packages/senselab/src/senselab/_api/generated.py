@@ -90,6 +90,7 @@ import senselab.video.tasks.track
 import senselab.video.tasks.face_embeddings.api
 import senselab.video.tasks.face_embeddings.sface_backend
 import senselab.video.tasks.face_boxes.api
+import senselab.video.tasks.face_boxes.mediapipe_backend
 import senselab.video.tasks.face_boxes.yunet_backend
 import senselab.video.tasks.facial_affect.api
 import senselab.video.tasks.facial_affect.pyfeat_backend
@@ -9878,14 +9879,23 @@ class video:
 
         Limits:
             - `n_faces` is the number of faces the detector found: people who turn away or stand far off are
-              not in it. Of one portrait, faces were found from 30 pixels high in a picture 960 wide, from
-              22 in an upright one, none at 10 or 20.
-            - Faces that overlap can be given as one: two boxes that share more than 0.3 of the area they
-              cover together, the backend's `face_overlap`, are taken for one face, and `n_faces` does not
-              say so. Of a face close to the camera, higher than 480 pixels, and one in front of it, a wrong
-              box can stand in the place of the one in front, and one in front that is found in the large
-              picture only is left out, without a sign. A row whose `face_height_read` is well above 480 is
-              normally a box that the smaller copy of the tile did not confirm: look at it.
+              not in it. Of one portrait, `yunet` found faces from 30 pixels high in a picture 960 wide,
+              from 22 in an upright one, none at 10 or 20.
+            - Found in 4,469 labeled pictures of Open Images V7 (4,812 faces, 1,347 of them of children), by
+              the height of the face in pixels, below 32, to 64, to 128, to 256, and above: `mediapipe` 6,
+              49, 76, 84, and 81 %, with 434 boxes where no face is labeled; `yunet` at its
+              `score_threshold` of 0.6 51, 76, 86, 88, and 89 %, with 1,049; `yunet` at 0.8 29, 65, 76, 82,
+              and 83 %, with 343. Some of these boxes are faces that nobody labeled. Children's faces were
+              found as often as adults'. Of faces cut by the border of the picture, from 64 pixels high,
+              `mediapipe` found 35 %, `yunet` 61 % at 0.6 and 51 % at 0.8.
+            - For small or distant faces take `backend="yunet"`.
+            - A low `score_threshold` keeps more true faces and more wrong boxes. `signal.select_rows` drops
+              rows by `face_score` later; a face that was not found cannot be brought back.
+            - In both backends two boxes that share more than 0.3 of the area they cover together
+              (`face_overlap`) are taken for one face, and in `mediapipe` a box of which more than 0.6 lies
+              in another (`face_share`) too: a face in front of a much larger one can be left out. `n_faces`
+              does not say so. With `yunet`, a face close to the camera, higher than 480 pixels, can also
+              hide one in front of it: a row whose `face_height_read` is well above 480 is worth a look.
             - A face on a poster, a screen or a photograph in the room is a face, and a box need not be a
               face: look at `face_score`.
             - Nothing says who a face is, and the order of the rows says nothing about it.
@@ -9893,8 +9903,9 @@ class video:
               positions or sizes between tiles, and do not conclude that two people look at each other. The
               tiles share the recording's clock, but each picture came with a delay of its own, which is not
               known. A tile is not a person: several can be in it.
-            - The model's card points to training data with non-commercial terms, so it is refused until you
-              allow it.
+            - `yunet` is refused until you allow it. Its file has the MIT license, but it was trained on
+              WIDER FACE, pictures with non-commercial terms. `mediapipe` has the Apache 2.0 license, was
+              trained on pictures whose people agreed, and runs without a permission.
 
         Args:
             video: The video that shows the faces.
@@ -9902,8 +9913,9 @@ class video:
                 the whole frame.
 
         Outputs:
-            faces: Each face found in each tile: its box, the detector's score, and the places of the eyes,
-                the nose and the corners of the mouth, with the number of faces found (`n_faces`).
+            faces: Each face found in each tile: its box, the detector's score, and the places of the eyes
+                and the nose, with the number of faces found (`n_faces`). `yunet` also gives the corners of
+                the mouth, `mediapipe` its middle and the ears.
 
         `senselab.describe("video.face_boxes")` has every setting, with its default and range.
 

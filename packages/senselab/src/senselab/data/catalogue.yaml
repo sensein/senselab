@@ -404,6 +404,17 @@ entries:
     source: Qwen/Qwen3-VL-4B-Instruct README.md at ebb281ec70b05090aa6165b016eac8ec08e71b17 (license apache-2.0; the repository ships no license file)
     verified: {date: 2026-12-26, how: hf-card}
     gated: false
+- id: litert-community/MediaPipe-FaceDetector-BlazeFace-Full-Range
+  revision: 6bc74b6a14695b84caafcfb763b14ee633f02f60
+  tasks: [video.face_boxes]
+  backends: [mediapipe]
+  stacks: [mediapipe]
+  default_for: [video.face_boxes]
+  license:
+    expression: Apache-2.0
+    source: litert-community/MediaPipe-FaceDetector-BlazeFace-Full-Range README.md and "MediaPipe BlazeFace Model Card (Full Range).pdf" at 6bc74b6a14695b84caafcfb763b14ee633f02f60 (Apache License, Version 2.0; trained on consented images of people using a mobile application)
+    verified: {date: 2026-12-29, how: manual}
+    gated: false
 - id: litert-community/MediaPipe-FaceLandmarker
   revision: cfb66f449dc5cb9f8dada3d52174d4cdae1c9ef1
   tasks: [video.face_landmarks]
@@ -443,7 +454,7 @@ entries:
   tasks: [video.face_boxes]
   backends: [yunet]
   stacks: [opencv-face]
-  default_for: [video.face_boxes]
+  default_for: []
   license:
     expression: MIT
     source: opencv/face_detection_yunet README.md and LICENSE at 3cc26e7f1014a5ee5d74a42acee58bafc9d0a310
