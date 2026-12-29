@@ -85,6 +85,7 @@ import senselab.video.tasks.tiles.opencv_backend
 import senselab.video.tasks.face_landmarks.api
 import senselab.video.tasks.face_landmarks.mediapipe_backend
 import senselab.video.tasks.gaze
+import senselab.video.tasks.track
 import senselab.video.tasks.face_embeddings.api
 import senselab.video.tasks.face_embeddings.sface_backend
 import senselab.video.tasks.face_boxes.api
@@ -7318,6 +7319,112 @@ class video:
             backend_params=backend_params,
         )(faces)
 
+    class Track(ConfiguredTask):
+        """The configured, immutable task video.track v1 (transform): boxes -> boxes, tracks."""
+
+        name = "video.track"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            box: str | None = None,
+            min_score: float | None = None,
+            lost_s: float | None = None,
+            margin: float | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "box": box,
+                    "min_score": min_score,
+                    "lost_s": lost_s,
+                    "margin": margin,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            box: str | None = UNSET,
+            min_score: float | None = UNSET,
+            lost_s: float | None = UNSET,
+            margin: float | None = UNSET,
+        ) -> "video.Track":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "box": box,
+                    "min_score": min_score,
+                    "lost_s": lost_s,
+                    "margin": margin,
+                },
+            )
+
+        def call(
+            self,
+            boxes: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "boxes": boxes,
+                },
+            )
+
+        def __call__(
+            self,
+            boxes: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "boxes": boxes,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("video.track")
+    def track(
+        boxes: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        box: str | None = None,
+        min_score: float | None = None,
+        lost_s: float | None = None,
+        margin: float | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `video.Track` on the inputs: exactly `video.Track(model, **params)(...)`.
+
+        Give each box a number, the same for the boxes of one person as long as that is clear, by their places alone.
+        """
+        return _video_Track(
+            model,
+            box=box,
+            min_score=min_score,
+            lost_s=lost_s,
+            margin=margin,
+            backend_params=backend_params,
+        )(boxes)
+
     class FaceEmbeddings(ConfiguredTask):
         """The configured, immutable task video.face_embeddings v3 (transform): video, tiles -> faces, embeddings."""
 
@@ -7673,3 +7780,4 @@ _video_LocalizeEvents = video.LocalizeEvents
 _video_SampleFrames = video.SampleFrames
 _video_Standardize = video.Standardize
 _video_Tiles = video.Tiles
+_video_Track = video.Track

@@ -201,3 +201,4 @@ ports:
   video.facial_affect.tiles: tiles
   video.face_embeddings.tiles: tiles
   video.gaze.faces: faces
+  video.track.boxes: faces

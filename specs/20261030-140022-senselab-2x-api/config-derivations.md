@@ -2591,6 +2591,80 @@ The seven of YuNet in the video's first frame at 1920 are the seven faces. Media
 the Face Landmarker: `n_faces` of `video.face_landmarks` has its count. YuNet's own license is MIT, but its training data
 has non-commercial terms, so it is refused until allowed: a refusal is seen, a count of 0 for three people is not.
 
+## packages/senselab/src/senselab/video/data/track.yaml
+
+The tracker is our own, on one more rule than the known ones have: where the next best match is nearly as good as the
+best, both tracks end. All numbers rest on made boxes with known people, of three sets of rules in
+`packages/senselab/tests/video/track_cases_fixture.py`; no real video was tried. The settings were fitted by hand on the
+first two sets. The third was written before the last fit, read once after it, and
+used for `usual_rate_hz` alone. (The second was meant
+for that: there the first version had 137 swaps at 25 frames a second, against 10 of SORT, as it took wrong boxes far off for
+someone it had just lost. So `reach` came to grow with time, lost people came to be remembered, and a third set was made.)
+
+Swaps, breaks, and boxes without a track in the third set, 100 clips of 30 s for each rate. A swap is a track that goes over to
+another person, or to a wrong box and back; a break is a person who gets a new track. The known trackers are those of
+`trackers` 2.7.1 (Apache-2.0), and Norfair 2.3.0 (BSD-3-Clause), told to give a track from the first box they can, and to
+wait 1 s for a person:
+
+| Tracker | 30 fps | 12 | 6 | 4 | 2 | 1 |
+|---|---|---|---|---|---|---|
+| Boxes | 126738 | 49091 | 26630 | 16925 | 7675 | 3884 |
+| SORT | 64/1123/1642 | 107/1956/4897 | 45/1997/6699 | 57/1605/5958 | 9/618/3658 | 3/354/2383 |
+| ByteTrack | 95/938/1367 | 120/1183/2261 | 97/1494/4091 | 124/1407/4504 | 32/778/3214 | 15/383/2231 |
+| OC-SORT | 88/1010/1533 | 127/1517/4427 | 58/1628/6117 | 71/1468/5715 | 11/606/3609 | 7/342/2358 |
+| BoT-SORT, boxes only | 86/1052/1294 | 138/1791/3681 | 90/1926/5365 | 88/1638/5064 | 21/788/3229 | 8/448/2073 |
+| C-BIoU | 93/905/1098 | 126/1140/1659 | 107/1469/3017 | 123/1447/3516 | 37/894/2776 | 17/506/1952 |
+| Norfair | 88/1883/0 | 145/7023/0 | 83/7099/0 | 107/5748/0 | 37/3143/0 | 24/1772/0 |
+| `margin` 0 | 62/920/0 | 92/1539/0 | 78/2015/0 | 155/2193/0 | 76/2185/0 | 40/1689/0 |
+| `margin` 0.25 | 52/1029/0 | 68/1676/0 | 62/2175/0 | 117/2330/0 | 69/2219/0 | 36/1701/0 |
+| `margin` 0.5 | 63/1173/0 | 65/1864/0 | 56/2297/0 | 103/2432/0 | 63/2261/0 | 35/1709/0 |
+
+So at 12 a second it swaps least, at 30 as often as SORT, and from 6 on less than every tracker that gives nearly all boxes a
+track; SORT and OC-SORT swap about as little at 6, and leave a quarter of the boxes out. At 4 and less it is not better
+than they are. In the first set, of people who cross, meet, turn back, hide each other, and leave, at 10 a second:
+14 swaps and 543 breaks; `margin` 0 83 and 168; the known ones 96 to 119 and 169 to 304.
+
+### lost_s
+
+1 s. In the first set, with the first version, 2 s had 18 swaps and 459 breaks at 10 a second where 1 s had 2 and 577: someone
+who sits down in the place of another is taken for them. 0.5 s bridges no missed box at 2 a second.
+
+### margin
+
+0.5 of the size of a box. In the third set 0.25 is about as good; it swaps more where people meet and turn back (first
+set at 2 to 3 a second, 24 against 11).
+
+### remembered_s
+
+5 s. Someone missed beside a person who was lost before got that person's new boxes: 7 swaps in the first set at 10 a second and 14 at 5,
+against 2 and 6 with 3 s or 5 s.
+
+### reach_at_once
+
+0.5 of the size of a box. The three `reach` settings were fitted together. A fixed 2 took wrong boxes and neighbors for
+someone missed for one frame: 42 swaps in 40 clips of the second set at 25 a second, against 8.
+
+### reach_per_s
+
+3 sizes of a box for each second without one; 2 lost more people who walk at 3 a second, 4 swapped a little more.
+
+### reach
+
+1.5, the most, whatever the time; 2 swapped more in the second set (16 against 8 at 25 a second).
+
+### motion_s
+
+0.5 s; 0.3 s changed the counts little.
+
+### motion_boxes
+
+3; with 2, the first set had 8 swaps instead of 11 at 3 a second and 3 instead of 2 at 2, and more breaks.
+
+### usual_rate_hz
+
+6. Swaps in 1,000 boxes of the third set: 0.5 at 30 a second, 1.3 at 12, 2.1 at 6, 6.1 at 4, 8.2 at 2, and 9.0 at 1. The step
+is between 6 and 4.
+
 ## packages/senselab/src/senselab/video/data/face_embeddings.yaml
 
 Inherited from 1.x's face identity pass and unfitted.

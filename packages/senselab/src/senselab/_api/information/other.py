@@ -654,6 +654,36 @@ ABOUT: dict[str, About] = {
         backends={"numpy": "The only backend: geometry, no model."},
         example=CODE_EXAMPLES["video.gaze"],
     ),
+    "video.track": About(
+        questions=("events-in-video",),
+        outputs={
+            "boxes": Output(
+                measures="The rows given, with the number of each box's track in the column `track`.",
+                units=f"{_NS} on the video's clock; `track` without a unit; the other columns as they were given.",
+                resolution="The rows given, in their order. A row without a box has no track (NaN).",
+            ),
+            "tracks": Output(
+                measures="Each track: the number of its boxes, the longest time without one, and whether it ended "
+                "because two people could be exchanged (`ended_unclear`).",
+                units=f"{_NS} on the video's clock; `longest_gap` in seconds; the rest without a unit.",
+                resolution="One row per track, from its first box to the end of its last.",
+            ),
+        },
+        use="Following each person in view, or each object, from frame to frame, to measure one of them alone.",
+        limits=(
+            "A person normally has several tracks: one ends when the person is not found for `lost_s`, and when two "
+            "people could be exchanged. Join them by other means, such as `video.face_embeddings`.",
+            "A track can still go over to someone else, and nothing says so. In 100 made clips of a room, at 12 boxes "
+            "a second, that was 65 times in 49,091 boxes, and people got 1,864 new tracks. With `margin=0`, which "
+            "always takes the best match, it was 92 and 1,539. Real videos were not tried yet.",
+            "Set the finder's `fps` to 10 or more: at its packaged 2 frames a second a track went over about four "
+            "times as often as at 6. The result's record counts the tiles with fewer than 6 boxes a second.",
+            "A cut, or another camera in the same tile, is not noticed, and can join two people in one track.",
+            "Where the finder gives two boxes for one face, the track ends each time.",
+        ),
+        backends={"numpy": "The only backend: the places of the boxes, no model."},
+        example=CODE_EXAMPLES["video.track"],
+    ),
     "video.face_embeddings": About(
         questions=("events-in-video",),
         outputs={

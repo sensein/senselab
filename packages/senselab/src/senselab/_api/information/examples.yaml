@@ -432,6 +432,24 @@ video.face_landmarks: |
   # A recorded call: a tile per participant. Look at the tiles before you use them.
   tiles = sl.video.tiles("call.mp4").outputs["tiles"]
   faces = sl.video.face_landmarks("call.mp4", tiles).outputs["faces"]
+video.track: |
+  import numpy
+
+  import senselab as sl
+
+  # Faces 10 times a second: at the packaged 2 a person who walks is lost, or taken for another.
+  tiles = sl.video.tiles("call.mp4").outputs["tiles"]
+  faces = sl.video.face_boxes("call.mp4", tiles, fps=10).outputs["faces"]
+  result = sl.video.track(faces)
+  boxes, tracks = result.outputs["boxes"], result.outputs["tracks"]
+
+  # The track with the most boxes. Look at the video to see who it is: a person can have several.
+  count = tracks.values[:, tracks.value_names.index("boxes")]
+  if not len(count):
+      raise ValueError("no face was found")
+  longest = tracks.values[numpy.argmax(count), tracks.value_names.index("track")]
+  mine = boxes.values[:, boxes.value_names.index("track")] == longest
+  seconds = (boxes.end_ns - boxes.start_ns)[mine].sum() / 1e9
 video.gaze: |
   import numpy
 
