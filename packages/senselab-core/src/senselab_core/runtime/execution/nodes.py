@@ -18,7 +18,7 @@ each element's `{identity, hasher}` (`NodeOutputs.of_call`). A port whose whole 
 
 import typing
 import warnings
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Annotated, Any
 
@@ -140,22 +140,43 @@ def record_row(**inputs: object) -> Any:  # noqa: ANN401 - the outputs are the r
     raise RuntimeError(f"the records node is given its row by the runner, not called; got {sorted(inputs)}")
 
 
-def plan_class(construct: Callable[..., Any], nodes: Sequence[str]) -> Any:  # noqa: ANN401 - a pydra workflow class
-    """Return the plan workflow's class: `construct(scope, rows)` builds it, with an output per node of `nodes`.
+class _Constructor:
+    """A compiled workflow's constructor, which pydra hashes as one constant: the workflow's `scope` input names it."""
 
-    Its record holds its `GraphScope` and rows and a declared version, never the constructor's code.
+    def __init__(self, build: Callable[..., Any]) -> None:
+        self.build = build
+
+    def __bytes_repr__(self, cache: object) -> Iterator[bytes]:
+        """Yield what pydra hashes in place of `build`, whose code reaches process-wide caches."""
+        yield b"senselab.constructor"
+
+
+def _workflow_class(build: Callable[..., Any], inputs: Mapping[str, Any], outputs: Mapping[str, Any], name: str) -> Any:  # noqa: ANN401 - a pydra workflow class
+    """Return the workflow class `name`, which `build(**inputs)` constructs.
+
+    Its record holds its `inputs`, a `GraphScope` as `scope` among them, and a declared version, never what `build` is.
     """
+    constructor = _Constructor(build)
+
+    def construct(**given: Any) -> Any:  # noqa: ANN401 - the lazy outputs pydra reads
+        return constructor.build(**given)
+
     with warnings.catch_warnings():
         # the constructor is local to its plan, which its `scope` input names
         warnings.filterwarnings("ignore", category=UserWarning, message="version=")
         return workflow.define(
             construct,
-            inputs={"scope": GraphScope, "rows": list[int]},
-            outputs={f"n_{node}": Any for node in nodes},
-            name="plan",
+            inputs={"scope": Any, **inputs},  # not `GraphScope`: a loop hashes its body's declared types by their code
+            outputs=dict(outputs),
+            name=name,
             version=NODE_VERSION,
             code_hash=CODE_HASH,
         )
+
+
+def plan_class(construct: Callable[..., Any], nodes: Sequence[str]) -> Any:  # noqa: ANN401 - a pydra workflow class
+    """Return the plan workflow's class: `construct(scope, rows)` builds it, with an output per node of `nodes`."""
+    return _workflow_class(construct, {"rows": list[int]}, {f"n_{node}": Any for node in nodes}, "plan")
 
 
 def pipeline_class(
@@ -163,21 +184,14 @@ def pipeline_class(
 ) -> Any:  # noqa: ANN401 - a pydra workflow class
     """Return a pipeline node's nested workflow class: `construct(**inputs)` builds it, with `outputs` in order.
 
-    Each of `inputs` takes an `Absent` in its mode (None propagates); a `scalar_` output is a `bool`. Its record holds
-    its `GraphScope` (the plan hash and the pipeline's path), the references of `inputs` and a declared version, never
-    the constructor's code.
+    Each of `inputs` takes an `Absent` in its mode (None propagates); a `scalar_` output is a `bool`.
     """
-    with warnings.catch_warnings():
-        # the constructor is local to its plan, which its `scope` input names
-        warnings.filterwarnings("ignore", category=UserWarning, message="version=")
-        return workflow.define(
-            construct,
-            inputs={"scope": GraphScope, **{n: workflow.arg(type=Any, absent=m) for n, m in inputs.items()}},
-            outputs={name: bool if name.startswith(SCALAR) else Any for name in outputs},
-            name="pipeline",
-            version=NODE_VERSION,
-            code_hash=CODE_HASH,
-        )
+    return _workflow_class(
+        construct,
+        {n: workflow.arg(type=Any, absent=m) for n, m in inputs.items()},
+        {name: bool if name.startswith(SCALAR) else Any for name in outputs},
+        "pipeline",
+    )
 
 
 @dataclass(frozen=True)
