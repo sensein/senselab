@@ -10,6 +10,8 @@
 
     python benchmarks/word_masks.py place Qwen/Qwen3-ForcedAligner-0.6B@c7cbfc2048c462b0d63a45797104fc9db3ad62b7
 
+   `--profile FILE` is an execution profile, which says where the tools' environments are built.
+
 3. Report on the saved files:
 
     python benchmarks/word_masks.py report word_masks-*.jsonl
@@ -49,6 +51,7 @@ from senselab_core.kernel.signals import Audio, PlainText
 from senselab_core.kernel.time import Span
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.fetch import DataManifest, default_cache_root, fetch
+from senselab_core.runtime.profiles import ExecutionProfile
 
 import senselab as sl
 
@@ -292,7 +295,9 @@ def main(given: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     steps = parser.add_subparsers(dest="step", required=True)
     steps.add_parser("fetch", help="download the meetings")
-    steps.add_parser("place", help="place the words").add_argument("model", help="org/name@revision")
+    placing = steps.add_parser("place", help="place the words")
+    placing.add_argument("model", help="org/name@revision; you accept its license by naming it")
+    placing.add_argument("--profile", type=Path, help="an execution profile file; else the packaged default")
     reporting = steps.add_parser("report", help="compare the saved transcripts")
     reporting.add_argument("saved", nargs="+", type=Path)
     reporting.add_argument("--pad", type=float, default=0.3, help="the `pad_s` of the masks, in seconds")
@@ -302,7 +307,9 @@ def main(given: Sequence[str] | None = None) -> None:
     files = fetch(manifest, cache_root=default_cache_root(), verify="full", network=NETWORK[args.step])
     if args.step == "place":
         out = Path(f"word_masks-{args.model.replace('/', '--')}.jsonl")
-        with out.open("w", encoding="utf-8") as lines:
+        profile = ExecutionProfile.load(args.profile) if args.profile else None
+        config = sl.RunConfig(licenses=sl.LicensePolicy(accept=frozenset({args.model.partition("@")[0]})))
+        with out.open("w", encoding="utf-8") as lines, sl.use(execution=profile, config=config):
             for case, _, way, audio, segments in recordings(files):
                 placed = sl.audio.align(audio, transcript(segments, audio, apart=way == "stream"), model=args.model)
                 row = {"model": args.model, "case": case, "transcript": wire_form(placed.transcript)}

@@ -1,5 +1,6 @@
 """`benchmarks/word_masks.py`: how the words are cut to segments, and the numbers of its two tables."""
 
+import contextlib
 import importlib.util
 import sys
 import zipfile
@@ -14,10 +15,13 @@ from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.time import Span
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.fetch import DataManifest
+from senselab_core.runtime.profiles import ExecutionProfile
 
 pytestmark = pytest.mark.logic
 
-BENCHMARKS = Path(__file__).resolve().parents[4] / "benchmarks"
+REPOSITORY = Path(__file__).resolve().parents[4]
+BENCHMARKS = REPOSITORY / "benchmarks"
+CLUSTER_FIXTURE = REPOSITORY / "packages" / "senselab-core" / "tests" / "data" / "profiles" / "cluster.yaml"
 
 
 def _module() -> ModuleType:
@@ -139,6 +143,11 @@ def test_the_words_are_placed_in_the_segments_of_the_reference_and_saved_for_the
 ) -> None:
     """`place` gives the tool the text and the time of each segment, and no word; `report` reads what it saved."""
     given = []
+    asked: dict[str, Any] = {}
+
+    def use(**settings: Any) -> contextlib.AbstractContextManager[None]:  # noqa: ANN401 - as `sl.use`
+        asked.update(settings)
+        return contextlib.nullcontext()
 
     def align(audio: Audio, found: Transcript, model: str) -> Any:  # noqa: ANN401 - a result
         given.append((model, [(s.text, s.children) for s in found.segments], found.segments[1].span))
@@ -147,13 +156,16 @@ def test_the_words_are_placed_in_the_segments_of_the_reference_and_saved_for_the
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(bench, "fetch", lambda manifest, **asked: {})
     monkeypatch.setattr(bench.sl.audio, "align", align)
-    bench.main(["place", "some/model"])
+    monkeypatch.setattr(bench.sl, "use", use)
+    bench.main(["place", "some/model@main", "--profile", str(CLUSTER_FIXTURE)])
+    assert asked["execution"] == ExecutionProfile.load(CLUSTER_FIXTURE)
+    assert asked["config"].licenses.accept == {"some/model"}
     [(model, segments, span)] = given
-    assert (model, segments) == ("some/model", [("a b", ()), ("c", ())])
+    assert (model, segments) == ("some/model@main", [("a b", ()), ("c", ())])
     assert span is not None and (span.start_ns, span.end_ns) == (5_800_000_000, 7_200_000_000)
     capsys.readouterr()
-    bench.main(["report", "word_masks-some--model.jsonl", "--pad", "0", "--processes", "1"])
-    assert "| some/model | table, turns | 3 | 33.3 % |" in capsys.readouterr().out
+    bench.main(["report", "word_masks-some--model@main.jsonl", "--pad", "0", "--processes", "1"])
+    assert "| some/model@main | table, turns | 3 | 33.3 % |" in capsys.readouterr().out
 
 
 @pytest.mark.usefixtures("one_meeting")
