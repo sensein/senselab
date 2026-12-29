@@ -666,7 +666,7 @@ ABOUT: dict[str, About] = {
             "tracks": Output(
                 measures="Each track: the number of its boxes, the longest time without one, and whether it ended "
                 "because two people could be exchanged (`ended_unclear`).",
-                units=f"{_NS} on the video's clock; `longest_gap` in seconds; the rest without a unit.",
+                units=f"{_NS} on the video's clock; `longest_gap` in s; the rest without a unit.",
                 resolution="One row per track, from its first box to the end of its last.",
             ),
         },
