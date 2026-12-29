@@ -35,7 +35,8 @@ class Region:
 class Word:
     """One placed unit: its text, its span in samples of the region (None: not placed), and its confidence.
 
-    `own` says that the model itself gave both times, and no later step changed them.
+    `own` is True when the model itself gave both times, False when a later step changed one, and None when the backend
+    does not say.
     """
 
     text: str
@@ -43,7 +44,7 @@ class Word:
     end: int | None
     confidence: float | None = None
     children: tuple["Word", ...] = ()
-    own: bool = False
+    own: bool | None = None
 
 
 def ns_of(samples: int, rate: int) -> int:
@@ -222,7 +223,7 @@ def confine(words: Sequence[Word], region: Region, kind: Kind) -> tuple[list[Wor
 
 
 MAX_NAMED = 5
-"""The words a note of words left without a span names."""
+"""The words that each message of a note names."""
 INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 """The keys of the `init` a worker of `audio.align` takes."""
 Read = Callable[[dict[str, Any], FakeFaults], tuple[numpy.ndarray, str]]
@@ -279,11 +280,22 @@ def model_bytes(state: State) -> int:
 
 def left_message(left: Sequence[str]) -> str:
     """Return the message of a note of the words `left` without a span: their count and the first `MAX_NAMED`."""
-    shown = ", ".join(left[:MAX_NAMED])
     return (
         f"{len(left)} word(s) left without a span, being outside the segment, across its edge or of no length: "
-        f"{shown}{', ...' if len(left) > MAX_NAMED else ''}"
+        f"{_named(left)}"
     )
+
+
+def _changed_message(changed: Sequence[str]) -> str:
+    """Return the message of a note of the words `changed`, whose span has a time that is not the model's own."""
+    return (
+        f"{len(changed)} word(s) have a changed time, as the model's was before the one of another word or past the "
+        f"end of the audio, so they may be in the wrong place: {_named(changed)}"
+    )
+
+
+def _named(words: Sequence[str]) -> str:
+    return ", ".join(words[:MAX_NAMED]) + (", ..." if len(words) > MAX_NAMED else "")
 
 
 def _no_words(regions_: Sequence[Region], backend: str) -> dict[str, Any]:
@@ -315,8 +327,9 @@ def serve(  # noqa: PLR0913 - the items and faults, how to read and place them, 
 
     Each segment of an item's transcript is placed alone. One that cannot be (a content fault of its own) keeps its
     words with no span, and the item carries a note of it beside its outputs: its index, `backend`, and why. A segment
-    whose words `confine` left without a span, or in which a recogniser heard none, has a note too. The item fails when
-    no segment is placed, and when a segment with no span is longer than the backend places.
+    whose words `confine` left without a span or whose spans have a changed time, or in which a recogniser heard none,
+    has a note too. The item fails when no segment is placed, and when a segment with no span is longer than the backend
+    places.
     """
     results: list[dict[str, Any]] = []
     for item in items:
@@ -336,8 +349,13 @@ def serve(  # noqa: PLR0913 - the items and faults, how to read and place them, 
                 try:
                     text, placed = place(samples, region, code)
                     placed, left = confine(placed, region, kind)
-                    if left:
-                        notes.append(unplaced(index, backend, ContentFault(left_message(left))))
+                    changed = [w.text for w in placed if w.start is not None and w.own is False]
+                    if left or changed:
+                        said = [
+                            *([left_message(left)] if left else []),
+                            *([_changed_message(changed)] if changed else []),
+                        ]
+                        notes.append(unplaced(index, backend, ContentFault("; ".join(said))))
                     if not text.split():
                         notes.append(unplaced(index, backend, ContentFault("no word heard in the segment")))
                 except ContentFault as fault:

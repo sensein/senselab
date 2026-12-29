@@ -139,6 +139,11 @@ ABOUT: dict[str, About] = {
             "in a language the backend does not take always is.",
             "A transcript without words (no segment or, for `qwen-aligner` and `mms`, only segments without a word) "
             "gives an empty transcript, whatever its language, and a note that says so.",
+            "`qwen-aligner` can give words times that are out of order. Those are changed to fit the words around them "
+            "and can be wrong: in meetings at a table microphone 4 % of the words had such a time, and 15 % of these "
+            "were wholly outside it by more than 0.3 seconds. The run's note of a segment counts and names them. A "
+            "word that this leaves with no length has no time (34 % of the words of those meetings, 2 % in read "
+            "English).",
             "`pasketti-phonetic` listens inside segments: with no segment at all it hears nothing, even when there is "
             "speech.",
             "Words of `mms` start late and end early. In read English the start is 60 ms late at the median and more "
@@ -403,7 +408,9 @@ ABOUT: dict[str, About] = {
             "transcript first for word-precise masks.",
             "The times of an aligned word can miss its first and last sounds, which then stay audible unless `pad_s` "
             "covers them. With `mms`, 0.3 covers 99.7 % of words of read English to within 5 ms, but only 85 to 86 % "
-            "in meetings, and 79 to 85 % when people talk at once.",
+            "in meetings, and 79 to 85 % when people talk at once. With `qwen-aligner`, the words of all speakers of "
+            "meetings in one transcript, and a table microphone, 0.3 left 10.5 % of words audible in part and 1.6 % "
+            "wholly outside the mask; with `expand_to_neighbors` it was 2.4 and 0.7 %.",
             "With `expand_to_neighbors`, a mask runs from the end of the word before to the start of the word after, "
             "in time and whoever speaks, widened by `pad_s`. The first and the last word are masked to the start and "
             "the end of the recording. It leaves less of a name audible than `pad_s` alone, but it is no guarantee. "

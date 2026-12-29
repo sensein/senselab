@@ -174,9 +174,9 @@ def _place(model: Any, samples: numpy.ndarray, region: Region, language: str) ->
     found = model.align(around.samples, region.text, language)
     if not found:
         raise ContentFault("the aligner placed no word of a segment")
-    size = around.samples.size
+    size, whole = around.samples.size, around.samples.size / EXPECTED_RATE
     return [
-        shifted(Word(text, _clamped(start, size), _clamped(end, size), own=own), around.origin)
+        shifted(Word(text, _clamped(start, size), _clamped(end, size), own=own and end <= whole), around.origin)
         for text, start, end, own in found
     ]
 
