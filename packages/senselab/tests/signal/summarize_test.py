@@ -1,5 +1,6 @@
 """`signal.summarize`: statistics of the value columns of intervals, over all rows or per label."""
 
+import math
 from typing import Any
 
 import numpy
@@ -69,6 +70,33 @@ def test_summarize_per_group(run: Run) -> None:
     assert got["a.mean"] == [6.0, pytest.approx(7 / 3)] and got["a.count"] == [2.0, 3.0]
     assert got["a.iqr"] == [3.0, 1.5] and got["b.mean"] == [32.5, pytest.approx(70 / 3)]
     assert out.clock_id == "clock:a" and out.time_step_ns == NS // 10
+
+
+@pytest.mark.logic
+def test_rows_are_grouped_by_the_value_of_a_column(run: Run) -> None:
+    """Each track has one row, whatever the labels, and the rows without a track are the last group, not lost."""
+    values = [[2.0, 10.0], [1.0, 20.0], [math.nan, 5.0], [2.0, 40.0], [1.5, 60.0]]
+    rows = _valued([0, 1, 2, 3, 4], [1, 2, 3, 4, 5], [7, 8, 7, 8, 7], values, ("track", "b"), ("1", "Hz"))
+    out = run(summarize, {"stats": ["mean", "max"], "over_column": "track"}, measures=rows)
+    summary, counts = out["summary"], out["counts"]
+    assert summary.label.tolist() == counts.label.tolist() == ["1", "1.5", "2", "missing"]
+    assert summary.value_names == ("track", "b.mean", "b.max") and summary.value_units == ("1", "Hz", "Hz")
+    expected = [[1.0, 20.0, 20.0], [1.5, 60.0, 60.0], [2.0, 25.0, 40.0], [math.nan, 5.0, 5.0]]
+    numpy.testing.assert_array_equal(summary.values, expected)
+    assert counts.value_names == ("track", "b.count") and counts.value_units == ("1", "count")
+    assert _columns(counts)["b.count"] == [1.0, 1.0, 2.0, 1.0]
+    assert (summary.start_ns // NS).tolist() == [1, 4, 0, 2] and (summary.end_ns // NS).tolist() == [2, 5, 4, 3]
+
+
+@pytest.mark.logic
+def test_a_key_that_is_no_column_or_the_only_one_is_refused(refused: Refused) -> None:
+    """Grouping by a column that is not there, or with nothing left to summarize; and by two keys."""
+    params = {"stats": ["mean"], "over_column": "track"}
+    for names in (("a",), ("track",)):
+        error = refused(summarize, params, measures=_valued([0], [1], [0], [[1.0]], names, ("1",)))
+        assert isinstance(error, ContentFault) and "track" in str(error)
+    with pytest.raises(ValidationError):
+        summarize.SummarizeParams(stats=("mean",), over="label", over_column="track")
 
 
 @pytest.mark.logic

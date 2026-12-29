@@ -1,7 +1,7 @@
 """A placed plan compiled to a pydra workflow (`compile_plan`).
 
 The workflow is a `records` node split over the manifest's rows, one node per graph node (a `map` edge reads the row,
-so every mapped node shares the one record axis, and a node is split over its stateful upstreams paired by state key),
+so every mapped node shares the one record axis, and a node reads its stateful upstreams paired by state key, `paired`),
 and, for each node a `gather` edge reads, a copy of it combined over its last split. Each task node is a compiled node
 (`nodes`) and each pipeline node a nested workflow of them (`nodes.pipeline_class`), so pydra computes every job's
 checksum from its record. An inner node split less than its pipeline (`hoisted_nodes`) runs beside it at the root. A
@@ -63,6 +63,7 @@ from senselab_core.runtime.execution.nodes import (
 from senselab_core.runtime.planner import Plan, check_runnable
 from senselab_core.vendor.pydra.compose import workflow
 from senselab_core.vendor.pydra.compose.select import select
+from senselab_core.vendor.pydra.engine.state import State
 from senselab_core.vendor.pydra.utils.general import get_fields
 from senselab_core.vendor.pydra.utils.resources import ComputeResources
 
@@ -118,14 +119,14 @@ def compile_plan(placed: Plan, refs: InputRefs) -> Any:  # noqa: ANN401 - a pydr
 
     A `map` edge from a graph input reads the `records` node's `input_<port>` output; a broadcast graph input is the
     one identity every row holds; a `map` edge from a node's list port is a split over that node's `elements_<port>`
-    output; a node names every stateful upstream in one scalar splitter, beside its element field when it has one
-    (`_wired`); a `gather` edge reads a copy of its source combined over its last split (`_combined_over`). A pipeline
-    node is a nested workflow taking its scope (`GraphScope` with its path) and its ports' references, whose outputs
-    are its inner nodes' (`_Level`); an inner node split less than its pipeline is added beside it, and the pipeline
-    reads its outputs as inputs paired by state key. A route's branch nodes are added at the root at their paths, case
-    `k`'s with `when=` its gate and `unless=` the earlier gates, `otherwise`'s with `unless=` every gate; each route
-    output is `select(n)` over the gates and the branches' outputs (`merged_name`). Each
-    task node carries its resource class as a routing tag.
+    output; a node reads every stateful upstream paired by state key, beside its element field when it has one
+    (`_wired`, `paired`); a `gather` edge reads a copy of its source combined over its last split (`_combined_over`).
+    A pipeline node is a nested workflow taking its scope (`GraphScope` with its path) and its ports' references,
+    whose outputs are its inner nodes' (`_Level`); an inner node split less than its pipeline is added beside it, and
+    the pipeline reads its outputs as inputs paired by state key. A route's branch nodes are added at the root at
+    their paths, case `k`'s with `when=` its gate and `unless=` the earlier gates, `otherwise`'s with `unless=` every
+    gate; each route output is `select(n)` over the gates and the branches' outputs (`merged_name`). Each task node
+    carries its resource class as a routing tag.
 
     Raises:
         ValueError: the graph has a nested fan-out (`fan_out_issues`).
@@ -174,13 +175,31 @@ def compile_plan(placed: Plan, refs: InputRefs) -> Any:  # noqa: ANN401 - a pydr
     )
 
 
-def _paired(task: Any, paired: Collection[str]) -> Any:  # noqa: ANN401 - a pydra task
-    """Return `task` split over the scalar pairing of its stateful upstream nodes `paired`, when there are two or more.
+def paired(task: Any, upstream: Mapping[str, State]) -> Any:  # noqa: ANN401 - a pydra task
+    """Return `task` paired by state key over its stateful `upstream` nodes, given as the pydra state of each.
 
-    pydra pairs them by state key and adds no axis; one upstream's state is taken as it is.
+    When all are split over the records alone, the splitter names one of them, and pydra reads the others at its
+    elements, on one record axis. A splitter of them all, or none for a list of them, holds that axis once per
+    upstream, and pydra expands no reader of such a node per element.
     """
-    names = tuple(f"_{u}" for u in sorted(paired))
-    return task.split(names) if len(names) > 1 else task
+    names = tuple(f"_{u}" for u in sorted(upstream))
+    return task.split(names[0] if _of_records(upstream) else names) if len(names) > 1 else task
+
+
+def _of_records(states: Mapping[str, State]) -> bool:
+    """Return whether each of `states`, by node, is a split over the records alone, with no gather or group before it.
+
+    Each node before them is looked at once, whatever number of nodes read it.
+    """
+    seen, left = set(states), list(states.values())
+    while left:
+        state = left.pop()
+        if state.splitter_rpn != [f"{RECORDS}.{RECORD_FIELD}"] or state.combiner:
+            return False
+        before = {name: held for name, (held, _) in state.other_states.items() if name not in seen}
+        seen |= before.keys()
+        left += before.values()
+    return True
 
 
 def _positions(groups: Sequence[Sequence[int]]) -> list[int]:
@@ -583,14 +602,14 @@ class _Level:
 
         A stateful upstream is the records, a split node, a gather copy still split, or an `over` node's grouped copy
         of a per-record source. The splitter is the scalar `(_u, ..., field)`, `field` the element field of a `map`
-        from a node's list port; with no element field it is `(_u, ...)` over two or more. pydra pairs them by state
+        from a node's list port; with no element field it is that of `paired`. pydra pairs them by state
         key and adds no axis. A port fed by `collect` edges is one list of its sources' outputs in position order. A
         pipeline's own input is its workflow's input, read whole, as is a hoisted node's output it holds; a pipeline at
         the root is also given each hoisted node's output its nodes read (`HOISTED_READ`). `gated` are the stateful
         nodes its gates read (`_gating`).
         """
-        values, paired = self._hoisted_reads(node)
-        paired |= set(gated)
+        values, upstream = self._hoisted_reads(node)
+        upstream |= set(gated)
         items: dict[str, Any] = {}
         held = next((n for n in self.graph.nodes if n.id == node), None)
         collected: dict[str, list[tuple[int, Any]]] = {}
@@ -607,7 +626,7 @@ class _Level:
             else:
                 value, pair = self._read(feed, over if over is not None and self._reads_grouped(node, feed) else None)
             if pair is not None:
-                paired.add(pair)
+                upstream.add(pair)
             if feed.edge.kind == "collect":
                 collected.setdefault(name, []).append((feed.edge.position or 0, value))
             else:
@@ -615,9 +634,9 @@ class _Level:
         values |= {name: [v for _, v in sorted(read, key=lambda r: r[0])] for name, read in collected.items()}
         task = make(values)
         if items:
-            names = tuple(f"_{u}" for u in sorted(paired))
+            names = tuple(f"_{u}" for u in sorted(upstream))
             return task.split((*names, *items) if names else next(iter(items)), **items)
-        return _paired(task, paired)
+        return paired(task, self._states(upstream))
 
     def _read(self, feed: Feed, key: str | None) -> tuple[Any, str | None]:
         """Return the lazy source of `feed`, not a node's element split, and the stateful upstream it reads, if any.
@@ -701,19 +720,20 @@ class _Level:
         """
         for port in sorted(route.cases[0].graph.outputs):
             inputs: dict[str, Any] = {}
-            paired: set[str] = set()
+            upstream: set[str] = set()
             for k, (_, ref) in enumerate(self._branch_outputs(route, port)):
                 if k < len(route.cases):
                     inputs[f"when_{k}"], held = self._scalar(route.cases[k].when)
-                    paired |= held
+                    upstream |= held
                 else:
                     inputs[f"when_{k}"] = True
                 source, output = split(ref)
                 inputs[f"value_{k}"] = getattr(self.added[node_name(source)], f"{PORT}{output}")
                 if self.axes[source]:
-                    paired.add(node_name(source))
+                    upstream.add(node_name(source))
             name = merged_name(route.id, port)
-            self.added[name] = workflow.add(_paired(select(len(inputs) // 2)(**inputs), paired), name=name)
+            task = paired(select(len(inputs) // 2)(**inputs), self._states(upstream))
+            self.added[name] = workflow.add(task, name=name)
 
     def _stopped(self, loop: LoopNode) -> None:
         """Add a `select(2)` node per output of `loop`: its last round's value, or its `Absent` `until` when it is one.
@@ -726,6 +746,10 @@ class _Level:
             value = getattr(added, f"{PORT}{port}")
             settled = select(2)(when_0=added.converged, value_0=value, when_1=True, value_1=value)
             self.added[merged_name(loop.id, port)] = workflow.add(settled, name=merged_name(loop.id, port))
+
+    def _states(self, upstream: Collection[str]) -> dict[str, State]:
+        """Return the pydra state of each of the added nodes `upstream`."""
+        return {name: self.added[name]._node.state for name in upstream}
 
     def _hoisted_reads(self, node: str) -> tuple[dict[str, Any], set[str]]:
         """Return the `HOISTED_READ` inputs of pipeline `node` at the root, and the split nodes they read."""

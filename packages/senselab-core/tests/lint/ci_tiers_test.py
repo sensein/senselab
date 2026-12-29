@@ -520,7 +520,7 @@ def test_a_job_without_a_timeout_or_with_a_short_one_is_found() -> None:
 
 
 CORE_SHARDS = ["lint", "other", "execution-1", "execution-2"]
-LEAN_SHARDS = ["media", "other"]
+LEAN_SHARDS = ["media", "pipelines", "other"]
 SHARD_IF = re.compile(r"^matrix\.shard == '([a-z0-9-]+)'$")
 TEST_FILES = ("*_test.py", "test_*.py")
 """The file patterns pytest collects in this repository."""
@@ -708,7 +708,7 @@ def test_a_label_call_runs_only_the_tier_its_label_adds() -> None:
     assert (
         jobs["core-required"]["if"] == "always() && github.event.pull_request.draft != true && inputs.label != 'limits'"
     )
-    for name in ("pre-commit", "core-env", "licenses", "worker-floor"):
+    for name in ("pre-commit", "core-env", "worker-floor"):
         assert UNLABELED in str(jobs[name]["if"]), name
     extra = 'fromJSON(\'["3.11","3.12","3.14","3.15"]\')'
     for name in ("core", "senselab-lean"):
@@ -753,4 +753,25 @@ def test_every_test_command_records_durations_and_every_test_job_keeps_its_junit
         runs = [argv for argv in commands if any(Path(a).name == "pytest" for a in argv)]
         assert all("--durations=50" in argv and "--junitxml=junit.xml" in argv for argv in runs), name
         uploads = [s for s in jobs[name]["steps"] if str(s.get("uses", "")).startswith("actions/upload-artifact@")]
-        assert [(s["if"].split(" && ")[0], s["with"]["path"]) for s in uploads] == [("always()", "junit.xml")], name
+        kept = [s["if"].split(" && ")[0] for s in uploads if s["with"]["path"] == "junit.xml"]
+        assert kept == ["always()"], name
+
+
+@pytest.mark.logic
+def test_the_licenses_are_checked_whatever_the_release_gate_tests_gave() -> None:
+    """The license steps of `core-env` run after a failed test too, so one failure does not hide the other."""
+    steps = yaml.safe_load(WORKFLOW.read_text())["jobs"]["core-env"]["steps"]
+    at = next(i for i, s in enumerate(steps) if "release_gate_test.py" in s.get("run", ""))
+    after = [s for s in steps[at + 1 :] if ".licenses" in str(s) or "check_licenses.py" in s.get("run", "")]
+    assert len(after) == 2 and all(s["if"] == "!cancelled()" for s in after)
+
+
+@pytest.mark.logic
+def test_a_task_branch_is_tested_through_its_pull_request_and_not_by_the_push_as_well() -> None:
+    """A push starts the tests of the integration and phase branches alone; a pull request's commit runs once."""
+    on = yaml.safe_load(WORKFLOW.read_text())
+    on = on.get("on", on.get(True))
+    pushed = [b for b in on["push"]["branches"] if not b.startswith("!")]
+    assert pushed == ["2.x", "senselab-2x-api", "2x/phase-[0-9]+"]
+    assert "2x/**" in on["pull_request"]["branches"] and "workflow_dispatch" in on
+    assert set(on["pull_request"]["types"]) == {"opened", "synchronize", "reopened", "ready_for_review"}

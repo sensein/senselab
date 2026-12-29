@@ -17,11 +17,11 @@ from senselab_core.kernel.graph_form import read_graph
 from senselab_core.kernel.identity import TEXT_IDENTITY_FORMS, text_identity_fields
 from senselab_core.kernel.pipeline import Pipeline
 from senselab_core.kernel.schemas import json_schema
-from senselab_core.runtime.call import env_license, input_binding, input_model, packaged, takes
+from senselab_core.runtime.call import RunConfig, env_license, input_binding, input_model, packaged, takes
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry, UnknownModel
-from senselab_core.runtime.layers import load_profile
 
 from senselab._api.call import ApiError, callable_names, task_spec
+from senselab._api.facade import use
 
 
 class _KernelSchema(FrozenJsonSchema):
@@ -107,20 +107,23 @@ def _text_identity_schema(prop: dict[str, Any]) -> dict[str, Any]:
 
 
 def _params_note(params: dict[str, Any]) -> str:
-    """Return how a call gives `params`: omittable when every param has a default, else naming those it must give."""
+    """Return how a call gives `params`: omittable when every param has a default, else naming those it must give.
+
+    Params of which one set or another must be given have the sets under `anyOf`, each as `{"required": [...]}`.
+    """
     if required := sorted(params.get("required", ())):
         return f"the `params` schema; {required} must be given, any other param takes its default"
+    if either := " or ".join(str(way["required"]) for way in params.get("anyOf", ())):
+        return f"the `params` schema; {either} must be given, any other param takes its default"
     return "the `params` schema; every param has a default, so `params` may be omitted or {}"
 
 
 def _example(spec: TaskSpec, params: dict[str, Any], default_model: str | None) -> dict[str, Any]:
-    """Return a call of `spec` with a placeholder per input and an example per required param."""
+    """Return a call of `spec` with a placeholder per input and an example per param of the first way to give them."""
     placeholders = {"path": "<path>", "text": "<text>", "value": "<object>"}
-    required = {
-        n: p.get("examples", ["<example>"])[0]
-        for n, p in params["properties"].items()
-        if n in params.get("required", ())
-    }
+    ways: list[dict[str, Any]] = [params] if params.get("required") else params.get("anyOf", [{}])
+    names = ways[0].get("required", ())
+    required = {n: p.get("examples", ["<example>"])[0] for n, p in params["properties"].items() if n in names}
     return {
         "task": spec.name,
         "inputs": {port: placeholders[input_binding(t)] for port, t in spec.inputs.items()},
@@ -310,8 +313,8 @@ def validate(
 def packaged_pipelines(package: str = "senselab.pipelines") -> list[dict[str, Any]]:
     """Return the pipelines the modules of `package` build, by module name, as `{name, inputs, outputs, listing}`.
 
-    Each module's `build()` is called with no config, or with the run config of its `EXAMPLE` overrides when it
-    declares one (a pipeline whose settings have no default); `listing` is the pipeline's `listing()`, nothing runs.
+    Each module's `build()` is called under an empty run config, or one with its `EXAMPLE` settings when it
+    declares some (a pipeline whose settings have no default); `listing` is the pipeline's `listing()`, nothing runs.
 
     Raises:
         PipelineError: a module's pipeline is not valid.
@@ -321,7 +324,8 @@ def packaged_pipelines(package: str = "senselab.pipelines") -> list[dict[str, An
     for module in sorted(pkgutil.iter_modules(root.__path__), key=lambda m: m.name):
         found_module = importlib.import_module(f"{package}.{module.name}")
         example = getattr(found_module, "EXAMPLE", None)
-        built = found_module.build(None if example is None else load_profile("run", "default", overrides=example))
+        with use(config=RunConfig(settings=example or {})):
+            built = found_module.build()
         graph = built.graph()
         found.append(
             {

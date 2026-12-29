@@ -24,6 +24,7 @@ from senselab_core.kernel.declare import (
 )
 from senselab_core.kernel.identity import ModelRef
 from senselab_core.kernel.license import LicenseConflict
+from senselab_core.kernel.signals import RegularSeries
 from senselab_core.kernel.time import AmbiguousClock
 from senselab_core.kernel.wire import WireFormatRetired
 from senselab_core.runtime.call import Result, TaskCall
@@ -397,8 +398,9 @@ class ConfiguredTask:
             if not accepted and not _is_data(value, types.get(spec.inputs[port])):
                 raise ApiError(
                     "wrong_input_type",
-                    f"input {port!r} of {spec.name!r} is a {spec.inputs[port]}, got {type(value).__name__}",
-                    f"pass a {spec.inputs[port]}, a path or a URI",
+                    f"input {port!r} of {spec.name!r} is of type {spec.inputs[port]}, got {type(value).__name__}",
+                    f"pass {spec.inputs[port]}, a path or a URI"
+                    + ("; the `signal` tasks take any series" if isinstance(value, RegularSeries) else ""),
                     field=port,
                 )
         return TaskCall(
