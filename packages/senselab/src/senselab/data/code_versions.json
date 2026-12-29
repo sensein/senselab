@@ -35,10 +35,10 @@
         "senselab.audio.tasks.scene_quality.brouhaha": "912984514e5ece1bfbdd6fee5587f621d1f1f5b462c475f4e4a4a2ee0cb0cf2d",
         "senselab.audio.tasks.scene_quality.brouhaha_backend": "88aefeed21b1a9c615f78bd7e29a45eaff5fc5aab9b45f1ce6910864ab24237a",
         "senselab.audio.tasks.segment_times": "45abf48d1b86335b065af138984fc7975a88dca333123cd956469a164b931a1f",
-        "senselab.audio.tasks.speaker_diarization.pyannote": "b24b829c01a33d312e541f0cbb92814c9aa1759104854455b2687e5a9e95916e",
-        "senselab.audio.tasks.speaker_diarization.pyannote_backend": "97d60ef28776b4528bb1182d66800027161e9ba98b42a3fe69ffc5610ac41bb9",
-        "senselab.audio.tasks.speaker_diarization.sortformer": "c82ede1c1235e12d0a500bb9c1d1b43f23e357566cf16e3eeb64b4bb3248e130",
-        "senselab.audio.tasks.speaker_diarization.sortformer_backend": "bbd4e3925e95b946f8ec19bf099b95a28057a9596cbaa9f37beaf7118bf238e4",
+        "senselab.audio.tasks.speaker_diarization.pyannote": "d821032f5519a1becc2f1a20b7b883041463f320f09eecaa0b91aad64b897a16",
+        "senselab.audio.tasks.speaker_diarization.pyannote_backend": "62ce20dcb4be30e40f3c5f760739c049293cab8bc830bae7b24ca1b75428918b",
+        "senselab.audio.tasks.speaker_diarization.sortformer": "36426920fdc03557dcb73f4370e04f90887b87ead3cabf0990f199e5ee65a5ad",
+        "senselab.audio.tasks.speaker_diarization.sortformer_backend": "5d9a4fd34a43202471c600b9c5c160dce16c5f8dbfb1c2ce65e733b584b502ed",
         "senselab.audio.tasks.speaker_diarization.turns": "32308ec4a4e06d0299e21832968fe8c8b56d0319f7725aa7c02eebacd9cd5a17",
         "senselab.audio.tasks.speaker_enrollment.centroid": "ba0230381f910ae2c44f26eb9b55673d0a3b5e6548947c16c5e9e77814e4c9f5",
         "senselab.audio.tasks.speaker_similarity.similarity": "372d66933eea768e37bd1283cb586d597c594fee0ad170fed3aaf5e2ec95e0e6",
@@ -603,6 +603,7 @@
                 "senselab_worker.codec",
                 "senselab_worker.container",
                 "senselab_worker.fake",
+                "senselab_worker.notes",
                 "senselab_worker.ownership"
             ]
         },
@@ -618,6 +619,7 @@
                 "senselab_worker.codec",
                 "senselab_worker.container",
                 "senselab_worker.fake",
+                "senselab_worker.notes",
                 "senselab_worker.ownership"
             ]
         },
