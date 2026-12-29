@@ -1,7 +1,9 @@
 """Every field pattern of the comparison table and every precision of an identity policy meets a field of its type."""
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
+from typing import Any, cast
 
+import numpy
 import pytest
 from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.content import canonical_form, content_identity
@@ -34,6 +36,18 @@ def _values(tag: str) -> Iterator[Frozen]:
         yield cls.model_validate({**{k: v for k, v in dict(held[0]).items() if k != "identity"}, **clip})
 
 
+def _raised(node: object) -> object:
+    """`node` with every number 3 higher, so none is 0."""
+    if isinstance(node, Mapping):
+        return {k: _raised(v) for k, v in node.items()}
+    if isinstance(node, list | tuple):
+        return [_raised(v) for v in node]
+    number = isinstance(node, int | float) and not isinstance(node, bool)
+    if number or (isinstance(node, numpy.ndarray) and node.dtype.kind in "iuf"):
+        return cast(Any, node) + 3
+    return node
+
+
 @pytest.mark.parametrize("tag", sorted(COMPARISONS))
 def test_every_comparison_pattern_is_the_rule_of_a_field(tag: str) -> None:
     """Each pattern is the first to match some field of a value of its type, and `holds` matches one."""
@@ -48,20 +62,15 @@ def test_every_comparison_pattern_is_the_rule_of_a_field(tag: str) -> None:
 @pytest.mark.parametrize(
     ("policy", "tag"), [(p, tag) for p in POLICIES.values() for tag in p.types], ids=lambda v: getattr(v, "name", v)
 )
-def test_every_precision_rounds_a_field(policy: IdentityPolicy, tag: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Each precision matches some number the canonical form of a value of its type asks a grid for."""
-    asked: set[str] = set()
-    grid = TypeHasher.grid
-
-    def spy(self: TypeHasher, path: str, time_step_ns: int | None = None) -> Grid | None:
-        asked.add(index_free(path))
-        return grid(self, path, time_step_ns)
-
-    monkeypatch.setattr(TypeHasher, "grid", spy)
-    hasher = policy.hasher(tag)
-    for value in _values(tag):
-        canonical_form(value, hasher)
-    unmet = {p for p in hasher.precision if not any(field_pattern(p).fullmatch(path) for path in asked)}
+def test_every_precision_rounds_a_field(policy: IdentityPolicy, tag: str) -> None:
+    """Each precision, alone and coarse, changes the canonical form of a value of its type whose numbers are not 0."""
+    forms = [_raised(wire_form(value, READER)) for value in _values(tag)]
+    unmet = {
+        pattern
+        for pattern in policy.hasher(tag).precision
+        for coarse in [TypeHasher(canonical="quantised", precision={pattern: Grid(step=1e30, relative=0)})]
+        if all(repr(canonical_form(form, coarse)) == repr(canonical_form(form)) for form in forms)
+    }
     assert unmet == NOT_HELD.get(tag, set())
 
 
