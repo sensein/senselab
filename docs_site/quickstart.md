@@ -121,9 +121,9 @@ group that takes the first one's absent result.
 
 | The step runs | Such as | Read it with |
 |---|---|---|
-| once for each recording | `sl.audio.Diarize()` over a folder | `results.outputs("turns")["visit1"]`, by the record's id |
-| once for each group | a step added with `over="family"` | `results.outputs("groups")["f1"]`, by the group's value |
-| once for all recordings | a step that gathers the outputs of every recording, such as `sl.audio.EmbeddingMean()` with `pipeline.gather(...)` | `results.outputs("embedding")["all records"]` |
+| once for each recording | `sl.audio.Diarize()` over a folder | `results.outputs("turns")["visit1.wav"]`, by the record's id |
+| once for each group | `sl.signal.GroupEmbeddings(...)` added with `over="family"` | `results.outputs("groups")["f1"]`, by the group's value |
+| once for all recordings | a step that gathers the outputs of every recording, such as `sl.audio.EmbeddingMean()` with `pipeline.gather(...)` | `results.outputs("mean")["all records"]` |
 
 A step that gathers the pieces of one recording, such as its clips, runs once for each recording. `results.table` has the
 same keys in its first column. A name the run does not have raises an error that lists the outputs there are.
