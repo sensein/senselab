@@ -17,7 +17,7 @@ from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution import runner
 from senselab_core.runtime.execution.events import Event, EventLog, read_events, run_dir_of, status_from
-from senselab_core.runtime.execution.executor import JobRef, Unplaced
+from senselab_core.runtime.execution.executor import JobRef, LanguageNote, Unplaced
 from senselab_core.runtime.execution.providers import open_worker
 from senselab_core.runtime.execution.records import add_plan_entity
 from senselab_core.runtime.licenses import license_record
@@ -207,11 +207,22 @@ def test_the_language_of_an_item_is_on_its_event_whether_it_ran_or_was_served_fr
     for name, kind in (("first", "finished"), ("second", "cache_hit")):
         _, events = _run(placed, values, tmp_path, name)
         ends = {e.job.element: e for e in events if e.kind == kind}
-        assert set(ends) == {(0,), (1,)} and ends[(0,)].language is None
-        noted = ends[(1,)].language
-        assert noted is not None and noted.backend == "noting"
+        assert set(ends) == {(0,), (1,)} and ends[(0,)].language == ()
+        [noted] = ends[(1,)].language
+        assert noted.backend == "noting"
         assert (noted.language_from, noted.languages) == ("assumed", ("en",))
-        assert [e.kind for e in events if e.language is not None] == [kind]
+        assert [e.kind for e in events if e.language] == [kind]
+
+
+@pytest.mark.logic
+def test_an_event_written_before_an_item_had_several_language_notes_is_read() -> None:
+    """Its one note, or none, becomes the notes."""
+    entry = {"checksum": "n-" + "1" * 64, "fingerprint": "2" * 64}
+    line = _event("finished", key=entry["checksum"], entry=entry).model_dump(mode="json")
+    older = {**line, "format": "run-event@11.2"}
+    note = {"backend": "mms", "language_from": "assumed", "languages": ["en"]}
+    assert Event.model_validate({**older, "language": None}).language == ()
+    assert Event.model_validate({**older, "language": note}).language == (LanguageNote.model_validate(note),)
 
 
 @pytest.mark.logic

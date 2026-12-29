@@ -334,6 +334,6 @@ def test_an_entry_names_the_languages_its_model_was_made_for() -> None:
         and Catalogue.load(_text(_entry())).entries[0].languages == ()
     )
     with pytest.raises(ValueError, match="languages"):
-        Catalogue.load(text.replace("eng", "English"))
+        Catalogue.load(text.replace("eng", "Klingon"))
     with pytest.raises(ValueError, match="catalogue@2.6"):
         Catalogue.load(text.replace("catalogue@2.6", "catalogue@2.5"))

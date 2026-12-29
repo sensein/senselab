@@ -41,9 +41,9 @@ def test_a_three_letter_code_is_held_as_the_two_letter_one() -> None:
     """`eng` is English to every later step; a language without a two-letter code keeps its own, and `und` stays."""
     held = {code: Transcript(segments=(), language=code).language for code in ("eng", "ger", "deu", "en", "yue", "und")}
     assert held == {"eng": "en", "ger": "de", "deu": "de", "en": "en", "yue": "yue", "und": "und"}
-    for name in ("audio.speech_to_text", "audio.align"):
+    for name in ("audio.speech_to_text", "audio.align", "audio.turn_taking", "text.classify"):
         params = REGISTRY.spec(name).params
-        assert [params(language=x).language for x in ("eng", "english", None)] == ["en", "english", None]  # type: ignore[call-arg, attr-defined]
+        assert [params(language=x).language for x in ("eng", "English", "en-US", None)] == ["en", "en", "en", None]  # type: ignore[call-arg, attr-defined]
 
 
 TAKES_LANGUAGE = [b for name in ("audio.speech_to_text", "audio.align") for b in REGISTRY.backends(name)]

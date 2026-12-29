@@ -1,12 +1,11 @@
 """The task `audio.turn_taking` and its backend `maai`, MaAI in its locked isolated env."""
 
 from pathlib import Path
-from typing import Annotated
 
-from pydantic import AfterValidator, Field
+from pydantic import Field
 from senselab_core.kernel.companions import Companion
 from senselab_core.kernel.declare import BackendParams, Env, TaskParams, backend, task
-from senselab_core.kernel.languages import short_code
+from senselab_core.kernel.languages import LANGUAGE_FORMS, LanguageCode
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio
 
@@ -35,10 +34,10 @@ _WORKER_SOURCES = {
 class TurnTakingParams(TaskParams):
     """Params of `audio.turn_taking`: the `language` spoken, and whether to predict `backchannel`s."""
 
-    language: Annotated[str, AfterValidator(short_code)] | None = Field(
+    language: LanguageCode | None = Field(
         default=None,
         description=(
-            "The ISO 639-1 code of the language the two speak. One the model is not for is refused; with none given, "
+            f"The language the two speak: {LANGUAGE_FORMS}. One the model is not for is refused; with none given, "
             "the result says which was assumed."
         ),
         examples=["en"],

@@ -942,7 +942,11 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
   catalogue is never refused.
 - `run-event@11.3` adds `not-stated` to `language_from`: the item was read by a model that is not in the catalogue. It holds
   the language of the item, `und` when nobody said. The runtime writes this note, and the one that a language was assumed,
-  when the worker gave none, for the tasks with the param `language`.
+  for the tasks with the param `language`. A worker's own note stays beside them: `language` is now a list of notes, and
+  a line before `@11.3`, with one note or none, is read as such a list.
+- A language is given as a code in either case, with or without a region, or by its English name, and held as its code
+  (`language_code`), in params, transcripts, and the catalogue: no packaged model tells regions apart, so `en-US` and
+  `en` are one key. A model that does would need its own param. An unknown word is refused.
 
 ## Amendment 2026-12-29: the cache has a result store for each identity
 

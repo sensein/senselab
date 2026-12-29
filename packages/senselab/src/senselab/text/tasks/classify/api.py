@@ -1,11 +1,11 @@
 """The task `text.classify`: the scores of a text over a model's labels."""
 
 from collections.abc import Mapping
-from typing import Annotated, Any, Literal
+from typing import Any, Literal
 
-from pydantic import AfterValidator, Field, model_validator
+from pydantic import Field, model_validator
 from senselab_core.kernel.declare import TaskParams, task
-from senselab_core.kernel.languages import short_code
+from senselab_core.kernel.languages import LANGUAGE_FORMS, LanguageCode
 from senselab_core.kernel.results import TextSpans
 from senselab_core.kernel.signals import Text
 
@@ -16,10 +16,10 @@ OVERLAP_TOKENS = 64
 class TextClassifyParams(TaskParams):
     """Params of `text.classify`: the `language`, and how a text longer than the model takes is read."""
 
-    language: Annotated[str, AfterValidator(short_code)] | None = Field(
+    language: LanguageCode | None = Field(
         default=None,
         description=(
-            "The ISO 639-1 code of the text's language. Left out, it is the transcript's, if the text is one that "
+            f"The language of the text: {LANGUAGE_FORMS}. Left out, it is that of a transcript that "
             "names it. A language the model is not for is refused; with none known, the result says which was assumed."
         ),
         examples=["en"],

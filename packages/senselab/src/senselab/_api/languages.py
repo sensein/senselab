@@ -2,6 +2,7 @@
 
 import logging
 from collections import Counter
+from collections.abc import Iterable
 
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Transcript
@@ -41,7 +42,7 @@ def noted(results: ResultSet, how: str = ASSUMED) -> dict[str, int]:
     jobs = results.run.jobs().by_node
     for node in nodes:
         events = jobs.get(node.id, {}).values()
-        found[node.task] += sum(e.language is not None and e.language.language_from == how for e in events)
+        found[node.task] += sum(any(n.language_from == how for n in e.language) for e in events)
     return dict(+found)
 
 
@@ -52,10 +53,9 @@ def warn_of_run(results: ResultSet) -> None:
             logger.warning(line, ", ".join(f"{count} of {task}" for task, count in sorted(found.items())))
 
 
-def warn_of_call(task: str, note: LanguageNote | None) -> None:
-    """Log what `note` says of a call of `task`, once per task and process: a loop makes many calls."""
-    if note is None or note.language_from not in _LINES or (task, note.language_from) in _SAID:
-        return
-    if _can_be_told(task):
-        _SAID.add((task, note.language_from))
-        logger.warning(_LINES[note.language_from], f"a call of {task}")
+def warn_of_call(task: str, notes: Iterable[LanguageNote]) -> None:
+    """Log what each of `notes` says of a call of `task`, once per task and process: a loop makes many calls."""
+    for how in (n.language_from for n in notes):
+        if how in _LINES and (task, how) not in _SAID and _can_be_told(task):
+            _SAID.add((task, how))
+            logger.warning(_LINES[how], f"a call of {task}")

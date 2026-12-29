@@ -652,7 +652,7 @@ class ResultRef(Frozen):
         FrozenMapping({})
     )
     notes: tuple[Unplaced, ...] = ()
-    language: LanguageNote | None = None
+    language: tuple[LanguageNote, ...] = ()
     cut: tuple[CutFile, ...] = ()
     port_clocks: Annotated[Mapping[str, ValueClocks], AfterValidator(FrozenMapping), PlainSerializer(dict)] = (
         FrozenMapping({})
