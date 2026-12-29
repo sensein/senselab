@@ -45,11 +45,11 @@ def speech_pii(  # noqa: PLR0913 - its settings
         sound.audio,
         found.spans,
         placed.transcript,
+        expand_to_neighbors=expand_to_neighbors,
+        mask_doubtful_times=mask_doubtful_times,
         pad_s=pad_s,
         fill=fill,
         bleep_hz=bleep_hz,
-        expand_to_neighbors=expand_to_neighbors,
-        mask_doubtful_times=mask_doubtful_times,
     )
     return {
         "audio": masked.audio,

@@ -31,9 +31,9 @@ def mask_all(  # noqa: PLR0913 - its settings
             audio,
             found.spans,
             heard.transcript,
-            pad_s=pad_s,
             fill=fill,
             bleep_hz=bleep_hz,
+            pad_s=pad_s,
             expand_to_neighbors=expand_to_neighbors,
             mask_doubtful_times=mask_doubtful_times,
         )
