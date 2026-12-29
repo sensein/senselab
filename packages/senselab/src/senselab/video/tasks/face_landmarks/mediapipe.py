@@ -371,6 +371,6 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
 
     results = per_item(items, injected(params), measure, ("faces",))
     for item, result in zip(items, results, strict=True):
-        if "outputs" in result and over[item["id"]]:
+        if "outputs" in result and over.get(item["id"]):
             result["notes"] = [validation(BACKEND, {OVER: over[item["id"]]})]
     return results

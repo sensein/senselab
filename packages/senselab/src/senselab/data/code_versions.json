@@ -179,7 +179,7 @@
         "senselab.video.tasks.face_embeddings.sface": "79a01983b088158b7037d0b3be38ff65b4f4a1fabcc58281b4e56a03befc4ddb",
         "senselab.video.tasks.face_embeddings.sface_backend": "01a97da9e7d693a4765e3a7108e6dfb6abd64edab31d8f2cab1ce204b1751c26",
         "senselab.video.tasks.face_landmarks.api": "1c0390aac187f9d1c70f648bbee58bb056f49b3b9515c59727cc4041287712d9",
-        "senselab.video.tasks.face_landmarks.mediapipe": "d7c3ff5f9f026c1137479b05ab9f68c1e53cbdf91d203b974ebc93ab9ba397d3",
+        "senselab.video.tasks.face_landmarks.mediapipe": "f23ed839785174336e89c62448086f6f4742af5424e73cf0f20f2639be0268d2",
         "senselab.video.tasks.face_landmarks.mediapipe_backend": "9bf209624fe3b31424c07f1e541ca05dd660f0250ca00ada81f74488556ac726",
         "senselab.video.tasks.face_landmarks.settings": "15d51a52cf3eaad010a24e86cdbd8e0b53c1be208e44602ecd3578dfd5fb8acd",
         "senselab.video.tasks.facial_affect.api": "5a843d89d7173e0fec477336e6c4c9c3f9d38e7e94a232bdd7156153ed0c0869",
