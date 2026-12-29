@@ -5,7 +5,12 @@ from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio
 
 
-@task(name="audio.speaker_roles", version="1", kind="transform")
+@task(
+    name="audio.speaker_roles",
+    version="1",
+    kind="transform",
+    other_counts={"voice_without_sound": "stretches where a voice was heard and all samples are 0"},
+)
 class SpeakerRoles:
     """Find when a child and when an adult is heard in mono speech: a voice type for each span, and never who it is.
 

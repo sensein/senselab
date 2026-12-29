@@ -5075,9 +5075,9 @@ and speed, and the scores by rounding only.
 
 ### vtc
 
-`kchi_cutoff`, `och_cutoff`, `mal_cutoff`, and `fem_cutoff` are the ones the makers of VTC-2 publish for the highest F1 on
+`kchi_cutoff`, `och_cutoff`, `mal_cutoff`, and `fem_cutoff` are the ones the makers of VTC 2.1 publish for the highest F1 on
 their validation set. They publish a second set for fewer false finds: 0.8, 0.52, 0.75, and 0.8. `window_step_s`, `min_gap_s`,
-and `min_span_s` are those of the makers' documentation: windows of 10 s every 2.5 s, whose scores are averaged; gaps under
+and `min_duration_s` are those of the makers' documentation: windows of 10 s every 2.5 s, whose scores are averaged; gaps under
 0.1 s are filled and then spans under 0.1 s are dropped.
 
 With these values the scores are those of the original on 23 recordings of 32 to 60 s, to 0.000005: three examples of the docs

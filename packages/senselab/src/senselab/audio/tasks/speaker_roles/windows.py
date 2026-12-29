@@ -3,6 +3,7 @@
 Both models take 16 kHz audio in windows of `WINDOW_SAMPLES` and score frames of `FRAME_SAMPLES`.
 """
 
+import math
 from collections.abc import Callable
 from typing import Annotated, Any, Final
 
@@ -18,6 +19,8 @@ FRAME_SAMPLES: Final = 320  # invariant: the strides of both encoders, 160 * 2 o
 WINDOW_FRAMES: Final = 500  # invariant: the 10 s that both models were trained on
 WINDOW_SAMPLES = WINDOW_FRAMES * FRAME_SAMPLES
 STEP_NS = FRAME_SAMPLES * NS_PER_S // EXPECTED_RATE
+VOICE_WITHOUT_SOUND = "voice_without_sound"
+"""The count, in a note of the item, of the stretches where a voice was heard and every sample of a window is 0."""
 WINDOW_S = WINDOW_SAMPLES / EXPECTED_RATE
 
 
@@ -28,9 +31,10 @@ def step_frames(seconds: float) -> int:
         ValueError: `seconds` is not from one frame to a whole window, or no whole number of frames.
     """
     frames = seconds * NS_PER_S / STEP_NS
-    if not 1 <= round(frames) <= WINDOW_FRAMES or abs(frames - round(frames)) * STEP_NS >= 1:
+    whole = round(frames) if math.isfinite(frames) else 0
+    if not 1 <= whole <= WINDOW_FRAMES or abs(frames - whole) * STEP_NS >= 1:
         raise ValueError(f"window_step_s is a multiple of {STEP_NS / NS_PER_S:g} up to {WINDOW_S:g}, got {seconds:g}")
-    return round(frames)
+    return whole
 
 
 def _whole_frames(seconds: float) -> float:
@@ -75,37 +79,28 @@ def averaged(
     return (total / numpy.maximum(seen, 1))[: -(-samples.size // FRAME_SAMPLES)]
 
 
-def without_sound(samples: numpy.ndarray, step: int) -> list[tuple[int, int]]:
-    """Return the `[start, end)` spans, in ns, of the windows of `averaged` whose samples of 1-D `samples` are all 0."""
-    hop = step * FRAME_SAMPLES
-    spans: list[tuple[int, int]] = []
-    for start in range(0, samples.size, hop):
-        window = samples[start : start + WINDOW_SAMPLES]
-        if not window.any():
-            joined = spans.pop()[0] if spans and spans[-1][1] >= start else start
-            spans.append((joined, start + window.size))
-    return [(a * NS_PER_S // EXPECTED_RATE, b * NS_PER_S // EXPECTED_RATE) for a, b in spans]
+def without_sound(samples: numpy.ndarray, step: int) -> numpy.ndarray:
+    """Return, for each frame, whether a window of `averaged` holds it whose samples of 1-D `samples` are all 0."""
+    silent = numpy.zeros(-(-samples.size // FRAME_SAMPLES), dtype=bool)
+    for first in range(0, silent.size, step):
+        if not samples[first * FRAME_SAMPLES :][:WINDOW_SAMPLES].any():
+            silent[first : first + WINDOW_FRAMES] = True
+    return silent
 
 
 def answers(
     items: list[dict[str, Any]],
     params: dict[str, Any],
     who: str,
-    outputs: Callable[[numpy.ndarray, str, int], dict[str, Any]],
-    notes: Callable[[numpy.ndarray], list[dict[str, Any]]] = lambda _: [],
+    result: Callable[[numpy.ndarray, str, int], dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Return one `{"outputs": outputs(samples, clock_id, duration_ns)}` per item, or its typed fault.
-
-    A result has the `notes` of its samples too, when there are any.
-    """
+    """Return one `result(samples, clock_id, duration_ns)` per item, or its typed fault."""
     faults = injected(params)
     results: list[dict[str, Any]] = []
     for item in items:
         try:
             samples, clock_id = mono_item_samples(item, faults, EXPECTED_RATE, who, STEP_NS)
-            result = {"outputs": outputs(samples, clock_id, samples.size * NS_PER_S // EXPECTED_RATE)}
-            said = notes(samples)
-            results.append({**result, "notes": said} if said else result)
+            results.append(result(samples, clock_id, samples.size * NS_PER_S // EXPECTED_RATE))
         except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's typed fault
             results.append({"error": exc})
     return results

@@ -1,4 +1,4 @@
-"""Worker of backend `vtc` of `audio.speaker_roles`: the four voice types of VTC-2 in each frame of a recording.
+"""Worker of backend `vtc` of `audio.speaker_roles`: the four voice types of VTC 2.1 in each frame of a recording.
 
 `load` takes the pinned model in `init["model"]` (or `"stub": True` for the stub model); `handle` answers the wire
 forms of `spans` and `roles`, or one typed fault, per item. The network is HuBERT base with a linear layer and a sigmoid
@@ -16,9 +16,10 @@ from senselab_worker.precision import check_module
 from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.speaker_roles.settings import SETTINGS
-from senselab.audio.tasks.speaker_roles.spans import ADULT, CHILD, outputs, tidy
+from senselab.audio.tasks.speaker_roles.spans import ADULT, CHILD, outputs, runs, tidy
 from senselab.audio.tasks.speaker_roles.windows import (
     STEP_NS,
+    VOICE_WITHOUT_SOUND,
     WINDOW_FRAMES,
     WindowStep,
     answers,
@@ -34,8 +35,6 @@ CHECKPOINT = "model/best.ckpt"
 LABELS = ("KCHI", "OCH", "MAL", "FEM")
 """The model's voice types: the child who wears the recorder, another child, a man, and a woman."""
 MEMBERS = {CHILD: ("KCHI", "OCH"), ADULT: ("MAL", "FEM")}
-NO_SOUND = "stretches_without_sound"
-"""The count, in a note of the item, of the stretches of digital silence that filled a window."""
 _DEFAULT = SETTINGS["vtc"]
 
 
@@ -52,10 +51,16 @@ class VtcParams(BackendParams):
     fem_cutoff: float = _cutoff("fem_cutoff", "a woman (`FEM`)")
     window_step_s: WindowStep = Field(default=_DEFAULT["window_step_s"], examples=[_DEFAULT["window_step_s"]])
     min_gap_s: float = Field(
-        default=_DEFAULT["min_gap_s"], ge=0, description="Gaps within a voice type shorter than this are filled."
+        default=_DEFAULT["min_gap_s"],
+        ge=0,
+        allow_inf_nan=False,
+        description="Gaps within a voice type shorter than this are filled.",
     )
-    min_span_s: float = Field(
-        default=_DEFAULT["min_span_s"], ge=0, description="Spans shorter than this are dropped, after gaps are filled."
+    min_duration_s: float = Field(
+        default=_DEFAULT["min_duration_s"],
+        ge=0,
+        allow_inf_nan=False,
+        description="Spans shorter than this are dropped, after gaps are filled.",
     )
 
 
@@ -154,7 +159,7 @@ def state_bytes(state: State) -> int:
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"spans", "roles"}}` of `intervals@3.0` wire forms per item, or its typed fault.
 
-    An item with windows of digital silence has a note that says where they are, as the model hears a woman in them.
+    A note of the item has the spans in which a voice was heard in windows of digital silence.
     `params` holds `backend_params` (`VtcParams`).
 
     Raises:
@@ -162,16 +167,19 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     """
     given = VtcParams.model_validate(params.get("backend_params", {}))
     cutoffs = {label: getattr(given, f"{label.lower()}_cutoff") for label in LABELS}
-    gap, span = (round(s * NS_PER_S) for s in (given.min_gap_s, given.min_span_s))
+    gap, span = (round(s * NS_PER_S) for s in (given.min_gap_s, given.min_duration_s))
 
     def heard(samples: numpy.ndarray, clock_id: str, duration_ns: int) -> dict[str, Any]:
         found = averaged(state.model.scores, samples, step_frames(given.window_step_s), SETTINGS["windows_at_once"])
         scores = dict(zip(LABELS, found.T, strict=True))
         active = {label: tidy(scores[label] >= cutoffs[label], STEP_NS, gap, span) for label in LABELS}
-        return outputs(active, scores, MEMBERS, lambda s: s.max(axis=0), clock_id, STEP_NS, duration_ns)
+        made = {"outputs": outputs(active, scores, MEMBERS, lambda s: s.max(axis=0), clock_id, STEP_NS, duration_ns)}
+        silent = without_sound(samples, step_frames(given.window_step_s))
+        spans = [
+            (first * STEP_NS, min(stop * STEP_NS, duration_ns))
+            for first, stop in runs(silent & numpy.any(list(active.values()), axis=0))
+        ]
+        note = validation("vtc", {VOICE_WITHOUT_SOUND: len(spans)}, {VOICE_WITHOUT_SOUND: spans})
+        return {**made, "notes": [note]} if spans else made
 
-    def notes(samples: numpy.ndarray) -> list[dict[str, Any]]:
-        spans = without_sound(samples, step_frames(given.window_step_s))
-        return [validation("vtc", {NO_SOUND: len(spans)}, {NO_SOUND: spans})] if spans else []
-
-    return answers(items, params, "vtc", heard, notes)
+    return answers(items, params, "vtc", heard)

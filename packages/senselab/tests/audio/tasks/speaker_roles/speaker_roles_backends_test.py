@@ -124,12 +124,22 @@ def test_vtc_settings_change_what_is_heard() -> None:
     item = [_item("a", _audio(10))]
     script = Scripted("KOMF", "K" * 10 + "-" * 4 + "K" * 10 + "-" * 10 + "K" * 4 + "-")
     assert _rows(_run(vtc, item, script, **once)[0], "spans") == [("KCHI", 0, 0.48)]
-    assert _rows(_run(vtc, item, script, **once, min_span_s=0.0)[0], "spans") == [
+    assert _rows(_run(vtc, item, script, **once, min_duration_s=0.0)[0], "spans") == [
         ("KCHI", 0, 0.48),
         ("KCHI", 0.68, 0.76),
     ]
     assert _rows(_run(vtc, item, script, **once, min_gap_s=0.0)[0], "spans") == [("KCHI", 0, 0.2), ("KCHI", 0.28, 0.48)]
     assert _rows(_run(vtc, item, script, **once, kchi_cutoff=0.95)[0], "spans") == []
+
+
+@pytest.mark.logic
+@WORKERS
+@pytest.mark.parametrize("value", [float("inf"), float("nan")])
+def test_a_time_that_is_no_number_of_seconds_is_refused(worker: Any, value: float) -> None:  # noqa: ANN401
+    """Each setting in seconds says so as the setting's fault."""
+    for name in [n for n in ("window_step_s", "min_gap_s", "min_duration_s") if worker is vtc or n == "window_step_s"]:
+        with pytest.raises(ValidationError, match=name):
+            _run(worker, [_item("a", _audio(1))], **{name: value})
 
 
 @pytest.mark.logic
@@ -230,27 +240,33 @@ def test_vtc_builds_from_every_name_of_its_checkpoint() -> None:
     assert scores.shape == (1, windows.WINDOW_FRAMES - 1, len(vtc.LABELS))
 
 
-@pytest.mark.logic
-def test_vtc_notes_where_whole_windows_have_no_sound() -> None:
-    """Digital silence as long as a window is noted with its place; a shorter one, and faint sound, are not."""
-    samples = numpy.full(30 * RATE, 1e-6, dtype=numpy.float32)
-    samples[5 * RATE : 16 * RATE] = 0
-    samples[20 * RATE : 29 * RATE] = 0
-    muted, faint = (Audio.from_array(x[None], RATE) for x in (samples, samples[16 * RATE : 20 * RATE]))
-    found, none = _run(vtc, [_item("muted", muted), _item("faint", faint)], window_step_s=1.0)
-    assert found["notes"] == [
-        {"backend": "vtc", "counts": {vtc.NO_SOUND: 1}, "spans_ns": {vtc.NO_SOUND: [[5 * 10**9, 16 * 10**9]]}}
-    ]
-    assert "notes" not in none
+def _muted(seconds: float, *parts: tuple[float, float]) -> dict[str, Any]:
+    samples = numpy.full(round(seconds * RATE), 1e-6, dtype=numpy.float32)
+    for start, end in parts:
+        samples[round(start * RATE) : round(end * RATE)] = 0
+    return _item("muted", Audio.from_array(samples[None], RATE))
 
 
 @pytest.mark.logic
-def test_vtc_notes_an_end_without_sound() -> None:
-    """The windows that start in it hold zeros alone, however short it is."""
-    samples = numpy.ones(13 * RATE, dtype=numpy.float32)
-    samples[9 * RATE :] = 0
-    [found] = _run(vtc, [_item("a", Audio.from_array(samples[None], RATE))])
-    assert found["notes"][0]["spans_ns"] == {vtc.NO_SOUND: [[10 * 10**9, 13 * 10**9]]}
+@pytest.mark.parametrize(
+    ("item", "script", "where"),
+    [
+        pytest.param(_muted(30, (5, 16), (20, 29)), "F", [[5, 16]], id="a-window-long"),
+        pytest.param(_muted(13, (9.5, 13)), "F", [[10, 13]], id="at-the-end"),
+        pytest.param(_muted(12, (0, 12)), "F" * 50 + "-", [[0, 2]], id="heard-in-a-part"),
+        pytest.param(_muted(30, (5, 16)), "-", None, id="nothing-heard"),
+        pytest.param(_muted(30), "F", None, id="faint-sound"),
+    ],
+)
+def test_vtc_notes_where_it_hears_a_voice_without_sound(
+    item: dict[str, Any], script: str, where: list[list[int]] | None
+) -> None:
+    """The note has the time heard in windows whose samples are all 0; silence that is heard as silence has none."""
+    [found] = _run(vtc, [item], Scripted("KOMF", script), window_step_s=1.0)
+    name = windows.VOICE_WITHOUT_SOUND
+    spans = None if where is None else [[a * 10**9, b * 10**9] for a, b in where]
+    note = {"backend": "vtc", "counts": {name: len(where or [])}, "spans_ns": {name: spans}}
+    assert found.get("notes") == (None if where is None else [note])
 
 
 @pytest.mark.logic

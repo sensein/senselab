@@ -263,20 +263,24 @@ ABOUT: dict[str, About] = {
             "time with `whisper-child-adult` and 44 % with `vtc`. When a child and an adult spoke at once, "
             "`whisper-child-adult` gave both for 59 to 73 % of the time. `vtc` did for 43 % with the youngest "
             "children and 6 % with the oldest.",
+            "`whisper-child-adult` was trained on conversations that its authors put together from AudioSet, short "
+            "pieces of YouTube videos labeled as the speech of a man, a woman, or a child. The children in them are "
+            "mostly young, and its authors presume that this is why it finds older children less well. It saw no real "
+            "conversation of a child and an adult in training.",
             "Not tried here: natural conversations of children and adults, children under 5, children who speak "
             "their first language, a far microphone, and rooms with noise. The authors of `whisper-child-adult` "
             "report results in English only, worse from 8 years on, and false finds in noise. Those of `vtc` made it "
             "for children up to about 5 years in many languages, and `OCH` is its weakest label.",
             "`vtc` gives digital silence, samples of exactly 0 as in a muted part, as a woman (`FEM`) when it lasts "
-            "longer than about 10 seconds. A note of the run, `stretches_without_sound`, counts such parts and says "
-            "where they are.",
+            "longer than about 10 seconds. The run warns of it and says in which recording and when: leave those "
+            "times out.",
         ),
         backends={
-            "whisper-child-adult": "The default. For a child and an adult who talk to each other, best with a child up "
-            "to about 7 years.",
-            "vtc": "VTC-2, for long recordings of a small child at home, made by a recorder the child wears. It states "
-            "no license, and its base, BabyHuBERT, forbids commercial use and surveillance and was not designed or "
-            "validated for clinical use: it does not run until you accept these terms.",
+            "whisper-child-adult": "The default. For a child and an adult who talk to each other, best with a child of "
+            "about 6 years or younger, as its authors say.",
+            "vtc": "VTC 2.1 (`coml/VTC-2`), for long recordings of a small child at home, made by a recorder the "
+            "child wears. It states no license, and its base, BabyHuBERT, forbids commercial use and surveillance "
+            "and was not designed or validated for clinical use: it does not run until you accept these terms.",
         },
     ),
     "audio.embeddings": About(

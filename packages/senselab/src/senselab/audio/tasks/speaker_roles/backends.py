@@ -36,7 +36,7 @@ class WhisperChildAdult:
     **{**_ALIKE, "name": "vtc"},
 )
 class Vtc:
-    """VTC-2: the child who wears the recorder, another child, a man, and a woman, each on its own in each 20 ms.
+    """VTC 2.1: the child who wears the recorder, another child, a man, and a woman, each on its own in each 20 ms.
 
     It was made for day-long home recordings of children up to about 5 years. Its terms forbid commercial use and
     surveillance, and it was not validated for clinical use.

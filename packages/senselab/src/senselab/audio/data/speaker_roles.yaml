@@ -12,7 +12,7 @@ vtc:
   window_step_s: 2.5
   # Gaps in a voice type shorter than this many seconds are filled, and then spans shorter than this are dropped.
   min_gap_s: 0.1
-  min_span_s: 0.1
+  min_duration_s: 0.1
 whisper_child_adult:
   # Seconds from the start of one window of 10 s to the next; the scores of windows that overlap are averaged.
   window_step_s: 10.0

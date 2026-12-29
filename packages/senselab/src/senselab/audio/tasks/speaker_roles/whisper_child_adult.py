@@ -176,6 +176,6 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         best = smoothed(found.argmax(axis=1), len(CLASSES), given.smooth_frames)
         scores = {label: found[:, k] for k, label in enumerate(CLASSES) if k}
         active = {label: best == k for k, label in enumerate(CLASSES) if k}
-        return outputs(active, scores, MEMBERS, lambda s: s.sum(axis=0), clock_id, STEP_NS, duration_ns)
+        return {"outputs": outputs(active, scores, MEMBERS, lambda s: s.sum(axis=0), clock_id, STEP_NS, duration_ns)}
 
     return answers(items, params, "whisper-child-adult", heard)
