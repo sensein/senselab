@@ -56,13 +56,13 @@ class VtcParams(BackendParams):
 
 
 class StubModel:
-    """The fake stack's model: each voice type is heard in one quarter of each window, its score made of the samples."""
+    """The fake stack's model: the voice types take turns, four in each 2.5 s, their scores made of the samples."""
 
     def scores(self, windows: numpy.ndarray) -> numpy.ndarray:
-        """Return `(windows, frames, labels)` scores: 0.5 to 1 in the label's own quarter and 0 elsewhere."""
+        """Return `(windows, frames, labels)` scores: 0.5 to 1 in the label's own turn and 0 elsewhere."""
         level = 1 - 0.5 / (1 + numpy.abs(windows).mean(axis=1))
-        quarter = numpy.arange(WINDOW_FRAMES) * len(LABELS) // WINDOW_FRAMES
-        return level[:, None, None] * numpy.eye(len(LABELS))[quarter]
+        turn = numpy.arange(WINDOW_FRAMES) * len(LABELS) ** 2 // WINDOW_FRAMES % len(LABELS)
+        return level[:, None, None] * numpy.eye(len(LABELS))[turn]
 
 
 ENCODER = "model.encoder."

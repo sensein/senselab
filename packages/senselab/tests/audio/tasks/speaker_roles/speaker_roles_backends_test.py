@@ -78,6 +78,15 @@ def test_every_frame_of_a_recording_is_scored_and_none_after_its_end(seconds: fl
 
 
 @pytest.mark.logic
+@pytest.mark.parametrize(("seconds", "step", "count"), [(10, 10.0, 1), (10.02, 10.0, 2), (10, 2.5, 4), (12.5, 2.5, 5)])
+def test_a_window_starts_at_every_step_within_the_recording(seconds: float, step: float, count: int) -> None:
+    """The original of VTC-2 has the ones that reach beyond the end too, and its scores there are their mean."""
+    script = Scripted("KOMF", "K")
+    windows.averaged(script.scores, numpy.zeros(round(seconds * RATE)), windows.step_frames(step), 3)
+    assert sum(script.batches) == count
+
+
+@pytest.mark.logic
 def test_a_frame_no_window_scores_is_silent() -> None:
     """HuBERT gives one frame fewer than a window holds; only the last window's shows."""
     got = windows.averaged(lambda w: numpy.ones((len(w), 499, 1)), numpy.ones(10 * RATE), 500, 4)
@@ -98,7 +107,7 @@ def test_vtc_labels_are_independent_and_their_roles_overlap() -> None:
     """Each voice type has its own cutoff, a frame can hold several, and the two of a role are one row."""
     script = Scripted("KOMF", "K" * 50 + "O" * 50 + "F" * 50 + "-")
     script.frames[25:75, 3] = 0.9
-    [out] = _run(vtc, [_item("a", _audio(10))], script)
+    [out] = _run(vtc, [_item("a", _audio(10))], script, window_step_s=10.0)
     assert _rows(out, "spans") == [
         ("KCHI", 0, 1.0),
         ("FEM", 0.5, 1.5),
@@ -111,12 +120,16 @@ def test_vtc_labels_are_independent_and_their_roles_overlap() -> None:
 @pytest.mark.logic
 def test_vtc_settings_change_what_is_heard() -> None:
     """A cutoff above the score hears nothing, a gap is filled up to its length, and a short span is dropped."""
+    once = {"window_step_s": 10.0}
     item = [_item("a", _audio(10))]
     script = Scripted("KOMF", "K" * 10 + "-" * 4 + "K" * 10 + "-" * 10 + "K" * 4 + "-")
-    assert _rows(_run(vtc, item, script)[0], "spans") == [("KCHI", 0, 0.48)]
-    assert _rows(_run(vtc, item, script, min_span_s=0.0)[0], "spans") == [("KCHI", 0, 0.48), ("KCHI", 0.68, 0.76)]
-    assert _rows(_run(vtc, item, script, min_gap_s=0.0)[0], "spans") == [("KCHI", 0, 0.2), ("KCHI", 0.28, 0.48)]
-    assert _rows(_run(vtc, item, script, kchi_cutoff=0.95)[0], "spans") == []
+    assert _rows(_run(vtc, item, script, **once)[0], "spans") == [("KCHI", 0, 0.48)]
+    assert _rows(_run(vtc, item, script, **once, min_span_s=0.0)[0], "spans") == [
+        ("KCHI", 0, 0.48),
+        ("KCHI", 0.68, 0.76),
+    ]
+    assert _rows(_run(vtc, item, script, **once, min_gap_s=0.0)[0], "spans") == [("KCHI", 0, 0.2), ("KCHI", 0.28, 0.48)]
+    assert _rows(_run(vtc, item, script, **once, kchi_cutoff=0.95)[0], "spans") == []
 
 
 @pytest.mark.logic

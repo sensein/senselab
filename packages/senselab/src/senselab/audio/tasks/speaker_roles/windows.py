@@ -55,10 +55,11 @@ def averaged(
     """Return `(frames, labels)` scores of 1-D `samples`: the mean over the windows, `step` frames apart, of a frame.
 
     `score` takes `(windows, WINDOW_SAMPLES)` and gives `(windows, frames, labels)`; it gets at most `at_once` windows.
-    The last window is filled with zeros. A frame that no window scores is 0.
+    A window starts at every step within the recording, and is filled with zeros where it reaches beyond the end. A
+    frame that no window scores is 0.
     """
     hop = step * FRAME_SAMPLES
-    count = 1 + -(-max(0, samples.size - WINDOW_SAMPLES) // hop)
+    count = max(1, -(-samples.size // hop))
     total: numpy.ndarray | None = None
     for first in range(0, count, at_once):
         found = [samples[k * hop : k * hop + WINDOW_SAMPLES] for k in range(first, min(count, first + at_once))]
