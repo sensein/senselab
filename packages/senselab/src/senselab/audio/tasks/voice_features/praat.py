@@ -493,9 +493,10 @@ class PraatEngine:
         }
 
     def harmonicity(self, snd: Any, floor: float, hop_s: float) -> dict[str, float]:  # noqa: ANN401
-        """Return the mean and standard deviation of the harmonics-to-noise ratio in dB, and the share of silent frames.
+        """Return the mean and spread of the harmonics-to-noise ratio in dB, and the share of frames without one.
 
-        Praat leaves those out: a frame whose peak is under `HNR_SILENCE_THRESHOLD` of the recording's has no ratio.
+        Praat gives none to a frame that is quiet beside the recording's peak (`HNR_SILENCE_THRESHOLD`), and to a noisy
+        one already at a higher level.
         """
         harmonicity = snd.to_harmonicity_cc(
             time_step=hop_s,
