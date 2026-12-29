@@ -400,6 +400,7 @@ class _Level:
     inputs: Mapping[str, Any] | None
     reads: Mapping[tuple[str, str], Any] = field(default_factory=dict)
     added: dict[str, Any] = field(default_factory=dict)
+    static: set[str] = field(default_factory=lambda: {RECORDS})
 
     def build(self) -> None:
         """Add every node of the level, a combined copy of each node a `gather` edge reads, and each route's selects.
@@ -617,7 +618,18 @@ class _Level:
         if items:
             names = tuple(f"_{u}" for u in sorted(paired))
             return task.split((*names, *items) if names else next(iter(items)), **items)
-        return _paired(task, paired)
+        return self._paired(node_name(node), task, paired)
+
+    def _paired(self, name: str, task: Any, paired: set[str]) -> Any:  # noqa: ANN401 - a pydra task
+        """Return the `task` of the pydra node `name` paired over its stateful upstreams `paired`.
+
+        pydra itself pairs upstreams split over the records alone, on one record axis; a splitter would hold that axis
+        once per upstream, and pydra expands no reader of such a node per element.
+        """
+        if not paired <= self.static:
+            return _paired(task, paired)
+        self.static.add(name)
+        return task
 
     def _read(self, feed: Feed, key: str | None) -> tuple[Any, str | None]:
         """Return the lazy source of `feed`, not a node's element split, and the stateful upstream it reads, if any.
@@ -713,7 +725,8 @@ class _Level:
                 if self.axes[source]:
                     paired.add(node_name(source))
             name = merged_name(route.id, port)
-            self.added[name] = workflow.add(_paired(select(len(inputs) // 2)(**inputs), paired), name=name)
+            task = self._paired(name, select(len(inputs) // 2)(**inputs), paired)
+            self.added[name] = workflow.add(task, name=name)
 
     def _stopped(self, loop: LoopNode) -> None:
         """Add a `select(2)` node per output of `loop`: its last round's value, or its `Absent` `until` when it is one.
