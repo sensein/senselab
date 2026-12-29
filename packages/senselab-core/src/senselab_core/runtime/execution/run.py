@@ -80,7 +80,7 @@ PYDRA_DIR = f"{PRIVATE_DIR}/pydra"
 LICENSES_FILE = "licenses.json"
 """The run's license policy, written once at its first start (`run-licenses@1`)."""
 RESULTS_DIR = "2x/results"
-"""The default result store, `<cache root>/2x/results`."""
+"""What the folder of each default result store under the cache root begins with (`results_root`)."""
 ATTEMPTS_DIR = "attempts"
 POOL_DIRS = ("prov",)
 
@@ -664,8 +664,40 @@ def _end_mark(document: Any) -> dict[str, Any]:  # noqa: ANN401 - any JSON value
 
 
 def results_root(named: object = None) -> Path:
-    """Return the root of the result store at `named` (a manifest's `store`), else the cache's (`RESULTS_DIR`)."""
-    return Path(named) if isinstance(named, str) else cache_root() / RESULTS_DIR
+    """Return the root of the result store at `named` (a manifest's `store`), else the cache's.
+
+    The cache has a folder for each store identity, `<cache root>/2x/results-<its number>`. While that of this senselab
+    is not made yet, a warning names those of others, once in a process.
+    """
+    if isinstance(named, str):
+        return Path(named)
+    from senselab_core.runtime.execution.portable import IDENTITY  # noqa: PLC0415 - needs pydra
+
+    root = cache_root() / f"{RESULTS_DIR}-{IDENTITY.rpartition('@')[2]}"
+    if not root.exists() and (others := _other_roots(root)):
+        _warn_other_results(root, others)
+    return root
+
+
+def _other_roots(root: Path) -> tuple[Path, ...]:
+    """Return the cache's result stores of other identities than the one at `root`."""
+    return tuple(sorted(p for p in root.parent.glob(f"{Path(RESULTS_DIR).name}*") if p != root))
+
+
+@functools.cache
+def _warn_other_results(root: Path, others: tuple[Path, ...]) -> None:
+    named = " and ".join(str(p) for p in others)
+    logger.warning(
+        "results are kept in %s; those of other versions of senselab, in %s, can be removed if none uses them",
+        root,
+        named,
+    )
+
+
+def next_store(run: Run) -> Path:
+    """Return the store for a new attempt of `run`: the one it names, or the cache's for one of `_other_roots`."""
+    named, root = run.manifest().get("store"), results_root()
+    return Path(named) if isinstance(named, str) and Path(named) not in _other_roots(root) else root
 
 
 Resolved = tuple[int, str, Any, Any, Any]
