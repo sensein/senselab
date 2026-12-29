@@ -84,11 +84,16 @@ def fitted_gain(measured: Measured, out_of_range: OutOfRange, what: str) -> floa
 def fitted_exponent(samples: numpy.ndarray) -> int:
     """Return the smallest exponent with which `rounded` cuts no sample of `samples` off at `LONG` bits; 0 for silence.
 
-    `samples` are finite `(channels, frames)` float32 numbers. The exponent stays where every number is a float32
-    number; at the upper end of float32 the highest one is cut off by half a step.
+    `samples` are `(channels, frames)` float32 numbers. The exponent stays where every number is a float32 number; at
+    the upper end of float32 the highest one is cut off by half a step.
+
+    Raises:
+        ValueError: a sample is not finite.
     """
-    highest = max((float(block.max(initial=0.0)) for block in blocks(samples)), default=0.0)
-    lowest = min((float(block.min(initial=0.0)) for block in blocks(samples)), default=0.0)
+    highest = lowest = 0.0
+    for block in blocks(samples):
+        held = require_finite(block, "sound samples")
+        highest, lowest = float(held.max(initial=highest)), float(held.min(initial=lowest))
     if highest == lowest:
         return 0
     full = 2 ** (LONG - 1)
