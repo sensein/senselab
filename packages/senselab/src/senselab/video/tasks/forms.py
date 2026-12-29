@@ -82,6 +82,6 @@ def numbered(turns: Intervals) -> Intervals:
         update={
             "value_names": (*BOX, "person", "track"),
             "value_units": (*rows.value_units, "1", "1"),
-            "values": numpy.column_stack([rows.values, numpy.ones((len(rows.start_ns), 2))]),
+            "values": numpy.pad(numpy.asarray(rows.values), ((0, 0), (0, 2)), constant_values=1),
         }
     )
