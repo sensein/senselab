@@ -265,3 +265,55 @@ def test_hnr_runs_over_the_search_range_where_no_pitch_is_found() -> None:
     _, channels = engine.tracks(SAMPLES, ["hnr_db"], SETTINGS)["hnr"]
     assert engine.snd.asked == [BACKEND["search_floor_hz"]]
     assert channels["hnr_db"][0] == 20.0 and numpy.isnan(channels["hnr_db"][1])
+
+
+@pytest.mark.logic
+def test_a_pair_of_periods_is_left_out_when_one_is_too_long_or_longer_than_the_other_by_the_factor() -> None:
+    """Pulses 10 ms apart, one 14 ms after them, and a pause: Praat compares the pairs of equal periods alone."""
+    pulses = numpy.array([0.0, 0.010, 0.020, 0.030, 0.044, 0.500, 0.510, 0.520])
+    assert pr.regular_pairs(pulses).tolist() == [True, True, False, False, False, True]
+    assert pr.share_left_out(3, 6) == 0.5 and numpy.isnan(pr.share_left_out(0, 0))
+
+
+@pytest.mark.logic
+def test_a_voiced_frame_is_without_pulses_where_no_two_are_near_enough_for_a_period() -> None:
+    """A frame before the first pulse, after the last, or between two 100 ms apart lies in no period."""
+    pulses = numpy.array([0.1, 0.11, 0.12, 0.22])
+    voiced = numpy.array([0.05, 0.105, 0.115, 0.15, 0.3])
+    assert pr.share_without_pulses(voiced, pulses) == pytest.approx(3 / 5)
+    assert pr.share_without_pulses(voiced, numpy.empty(0)) == 1.0
+    assert numpy.isnan(pr.share_without_pulses(numpy.empty(0), pulses))
+
+
+class _Pulses:
+    """Praat's pulses and the amplitudes at all but the first and last, answering what `PraatEngine` asks."""
+
+    def __init__(self, times: Sequence[float], heights: Sequence[float]) -> None:
+        """Script the pulses."""
+        self.values = {"pulses": numpy.array([times]), "tier": numpy.array([times[1:-1], heights]).T}
+
+    def call(self, obj: Any, command: str, *_: Any) -> Any:  # noqa: ANN401
+        """The scripted `parselmouth.praat.call`."""
+        if command == "To Matrix":
+            return SimpleNamespace(values=self.values[obj])
+        if command == "Get number of points":
+            return self.values[obj].size
+        made = {"To PointProcess (periodic, cc)": "pulses", "To AmplitudeTier (period)": "tier"}
+        return made.get(command, "tier" if command.startswith("Down") else 0.01)
+
+
+@pytest.mark.logic
+def test_jitter_and_shimmer_say_what_share_of_the_periods_they_left_out() -> None:
+    """Six equal periods with one amplitude twice its neighbors: jitter compares all, shimmer not the two at it."""
+    library = _Pulses([0.01 * k for k in range(7)], [1.0, 1.0, 2.0, 1.0, 1.0])
+    engine = pr.PraatEngine(SimpleNamespace(praat=library, PraatError=PraatError), ScriptedFcpe())
+    assert engine.jitter(None, 75.0, 500.0)["jitter_periods_left_out"] == 0.0
+    assert engine.shimmer(None, 75.0, 500.0)["shimmer_periods_left_out"] == 0.5
+
+
+@pytest.mark.logic
+def test_hnr_says_what_share_of_the_frames_praat_judged_silent() -> None:
+    """One of the three frames of the scripted sound is."""
+    library = SimpleNamespace(praat=SimpleNamespace(call=lambda *_: 20.0), PraatError=PraatError)
+    found = pr.PraatEngine(library, ScriptedFcpe()).harmonicity(FakeSound(), 75.0, 0.005)
+    assert found["hnr_frames_left_out"] == pytest.approx(1 / 3)

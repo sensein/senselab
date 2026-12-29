@@ -428,13 +428,18 @@ ABOUT: dict[str, About] = {
             "measures": Output(
                 measures="Per window, the measures named in `measures`: by default the shares of "
                 "samples out of range and "
-                "at the range limit; on request the signal-to-noise ratio, mains hum level and clipped share.",
+                "at the range limit; on request the signal-to-noise ratio, the "
+                "share of frames it ignores, mains hum level and clipped share.",
                 units="dB or a fraction from 0 to 1, per column.",
                 resolution="One row per window.",
             ),
         },
         use="Screening recordings for technical faults before analysis, and reporting data quality.",
-        limits=("It reports where and how much; deciding what to exclude is yours.",),
+        limits=(
+            "It reports where and how much; deciding what to exclude is yours.",
+            "`snr_db` takes the quietest tenth of the frames as noise, so it reads too low for speech without pauses. "
+            "It ignores silent frames; `snr_frames_left_out` is their share.",
+        ),
         backends=_NO_MODEL,
     ),
     "signal.changes": About(
