@@ -191,3 +191,140 @@ def test_direct_calls_combine_and_refuse_the_same(tmp_path: Path) -> None:
         inside = signal.windows(clip, length_s=0.5).outputs["windows"]
         with pytest.raises(ApiError, match="different clocks"):
             signal.spans([whole, inside], op="union")
+
+
+BEATS = (0.25, 0.5)
+"""The loud part of each half of `_beats`, in s from the start of the half."""
+HALF_S = 1.5
+
+
+def _beats(path: Path, hz: tuple[float, float], start: int | None) -> Any:  # noqa: ANN401 - an `Audio`
+    """Return two halves of silence with a tone each, of `hz`, from `start`; equal tones make equal halves."""
+    t = numpy.arange(round(HALF_S * RATE)) / RATE
+    loud = (t >= BEATS[0]) & (t < BEATS[1])
+    halves = [numpy.where(loud, 0.3 * numpy.sin(2 * numpy.pi * f * t), 0.0) for f in hz]
+    soundfile.write(path, numpy.concatenate(halves), RATE, subtype="FLOAT")
+    audio = open_audio(str(path))
+    return audio.model_copy(update={"anchor": TimeAnchor(clock_id="session", absolute_start_ns=start)})
+
+
+def _loud(pipeline: sl.Pipeline, series: Any) -> Any:  # noqa: ANN401 - ports
+    """Return the port of the activity of the envelope of `series`."""
+    envelope = pipeline.add(_envelope(), series=series).out.envelope
+    return pipeline.add(sl.signal.Activity(on_level=-40.0), series=envelope).out.spans
+
+
+def _in_batch(cut: sl.Pipeline, *outputs: str) -> sl.Pipeline:
+    """Return `cut` over each recording of `audio`, giving its `outputs`."""
+    batch = sl.Pipeline("batch")
+    out = batch.add(cut, audio=batch.map(batch.input("audio", "list[Audio]"))).out
+    batch.output(**{name: getattr(out, name) for name in outputs})
+    return batch
+
+
+def _halves(cut: sl.Pipeline) -> tuple[Any, Any]:
+    """Return the two halves of the input `audio` of `cut`, one by one, and where each is."""
+    audio = cut.input("audio", "Audio")
+    windows = cut.add(sl.signal.Windows(length_s=HALF_S), id="halves", series=audio).out.windows
+    clips = cut.add(sl.signal.Crop(), id="clips", series=audio, spans=windows).out
+    return cut.map(clips.clips), clips.extents
+
+
+def _beat_and_rest(pipeline: sl.Pipeline, series: Any) -> dict[str, Any]:  # noqa: ANN401 - ports
+    """Return where the loud part of `series` was cut out, and its 0.5 s windows without that part.
+
+    Both are the extents of a cut of `series`: of a chain over clips, a step that reads the clip itself can be gathered.
+    """
+    loud = _loud(pipeline, series)
+    windows = pipeline.add(sl.signal.Windows(length_s=0.5), id="inside", series=series).out.windows
+    rest = pipeline.add(sl.signal.Spans(op="subtract"), spans=[windows, loud]).out.spans
+    parts = {"beat": loud, "rest": rest}
+    return {n: pipeline.add(sl.signal.Crop(), id=n, series=series, spans=p).out.extents for n, p in parts.items()}
+
+
+def _step_by_step(series: Any) -> dict[str, list[tuple[int, int]]]:  # noqa: ANN401 - an `Audio`
+    """Return what `_beat_and_rest` finds in `series`, by direct calls."""
+    signal: Any = sl.signal
+    envelope = signal.envelope(series, method="rms", smooth_s=0.02, units="dbfs").outputs["envelope"]
+    loud = signal.activity(envelope, on_level=-40.0).outputs["spans"]
+    windows = signal.windows(series, length_s=0.5).outputs["windows"]
+    rest = signal.spans([windows, loud], op="subtract").outputs["spans"]
+    found = {n: signal.crop(series, spans).outputs["extents"] for n, spans in (("beat", loud), ("rest", rest))}
+    return {name: list(zip(v.start_ns.tolist(), v.end_ns.tolist(), strict=True)) for name, v in found.items()}
+
+
+STARTS = pytest.mark.parametrize("start", [None, 10**15], ids=["start-unknown", "start-known"])
+HALVES = pytest.mark.parametrize("hz", [(440.0, 660.0), (440.0, 440.0)], ids=["different-halves", "equal-halves"])
+
+
+@STARTS
+@HALVES
+def test_each_clip_is_cut_at_the_activity_of_its_own_envelope(
+    tmp_path: Path, hz: tuple[float, float], start: int | None
+) -> None:
+    """Whether or not the start of the recording is known, a run gives what the steps give one by one."""
+    audio = _beats(tmp_path / "a.wav", hz, start)
+    cut = sl.Pipeline("cut")
+    clip, extents = _halves(cut)
+    found = _beat_and_rest(cut, clip)
+    moved = {n: cut.add(sl.signal.Place(), id=n + "s", elements=cut.gather(p), spans=extents) for n, p in found.items()}
+    cut.output(**{name: node.out.placed for name, node in moved.items()})
+    results = _run(_in_batch(cut, *found), tmp_path / "store", audio=audio)
+    assert not results.failures, results.failures
+
+    signal: Any = sl.signal
+    with sl.use(store=tmp_path / "other"):
+        windows = signal.windows(audio, length_s=HALF_S).outputs["windows"]
+        steps = [_step_by_step(clip) for clip in signal.crop(audio, windows).outputs["clips"]]
+    zeros = windows.start_ns.tolist()
+    for name, spans in _outputs(results).items():
+        assert _pairs(spans) == [(at + a, at + b) for at, step in zip(zeros, steps, strict=True) for a, b in step[name]]
+
+
+@STARTS
+def test_a_recording_is_cut_at_the_activity_of_its_own_envelope(tmp_path: Path, start: int | None) -> None:
+    """The whole recording, and a clip given as one, without and with a start."""
+    audio = _beats(tmp_path / "a.wav", (440.0, 660.0), start)
+    signal: Any = sl.signal
+    with sl.use(store=tmp_path / "store"):
+        windows = signal.windows(audio, length_s=HALF_S).outputs["windows"]
+        _, clip = signal.crop(audio, windows).outputs["clips"]
+        for series in (audio, clip):
+            pipeline = sl.Pipeline("whole")
+            found = _beat_and_rest(pipeline, pipeline.map(pipeline.input("audio", "list[Audio]")))
+            pipeline.output(**found)
+            results = _run(pipeline, tmp_path / "store", audio=series)
+            assert not results.failures, results.failures
+            outputs = _outputs(results)
+            assert {name: _pairs(spans) for name, spans in outputs.items()} == _step_by_step(series)
+            assert {spans["clock_id"] for spans in outputs.values()} == {series.anchor.clock_id}
+
+
+@STARTS
+@HALVES
+def test_the_activity_of_two_clips_is_not_combined(tmp_path: Path, hz: tuple[float, float], start: int | None) -> None:
+    """Clips of equal samples and unknown start are the exception: a clock names the samples, so they share one."""
+    cut = sl.Pipeline("cut")
+    clip, _ = _halves(cut)
+    union = cut.add(sl.signal.Spans(op="union"), spans=cut.gather(_beat_and_rest(cut, clip)["beat"]))
+    cut.output(union=union.out.spans)
+    results = _run(_in_batch(cut, "union"), tmp_path / "store", audio=_beats(tmp_path / "a.wav", hz, start))
+    if hz[0] == hz[1] and start is None:
+        assert not results.failures and len(_pairs(_outputs(results)["union"])) == 1
+    else:
+        assert "two recordings or clips" in _refusal(results)
+
+
+@STARTS
+def test_a_clip_is_not_cut_at_the_activity_of_another(tmp_path: Path, start: int | None) -> None:
+    """Both clips begin at zero on their own clocks."""
+    signal: Any = sl.signal
+    audio = _beats(tmp_path / "a.wav", (440.0, 660.0), start)
+    with sl.use(store=tmp_path / "store"):
+        windows = signal.windows(audio, length_s=HALF_S).outputs["windows"]
+        left, right = signal.crop(audio, windows).outputs["clips"]
+    pipeline = sl.Pipeline("across")
+    sides = {side: pipeline.map(pipeline.input(side, "list[Audio]")) for side in ("left", "right")}
+    cut = pipeline.add(sl.signal.Crop(), series=sides["left"], spans=_loud(pipeline, sides["right"]))
+    pipeline.output(extents=cut.out.extents)
+    assert "two recordings or clips" in _refusal(_run(pipeline, tmp_path / "store", left=left, right=right))

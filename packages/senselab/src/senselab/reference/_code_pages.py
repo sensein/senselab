@@ -12,7 +12,7 @@ from typing import Any, get_args
 from senselab_core.kernel.dataset import Dataset as DatasetProtocol
 from senselab_core.kernel.dataset import InputManifest, Record
 from senselab_core.kernel.plan import LogicalPlan, plan_hash
-from senselab_core.runtime import planner
+from senselab_core.runtime import planner, sound_files
 from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.execution import results as results_module
 from senselab_core.runtime.execution import run as run_module
@@ -28,6 +28,7 @@ import senselab
 from senselab import evaluation
 from senselab._api import facade
 from senselab._api.packaged import CATALOGUE
+from senselab._api.sound_files import write_audios
 from senselab.evaluation.conditions import Kind
 from senselab.evaluation.plausibility import FlagRow
 from senselab.evaluation.resampling import rare_failures
@@ -237,7 +238,7 @@ no reason for no result, or the same answer for every recording. Finding nothing
 for all, such as a language, is not flagged. A tool without flags can still be wrong.
 
 A task's call that never returns is ended by stopping its worker, about a minute after the time limit on this host.
-A function is stopped in this process, on the main thread and not on Windows; one that waits inside compiled code is
+A function is stopped in this process, on the main thread; one that waits inside compiled code is
 stopped when that returns, and one that catches every error and starts over is never stopped.
 
 On recordings of your own, a `Condition` you made among them, the print shows the types of errors, not their messages,
@@ -399,6 +400,12 @@ compile nothing.
 
 {_api.entry("senselab.run", facade.run)}
 {_api.entry("senselab.use", facade.use)}
+## Writing sound to files
+
+{_api.entry("senselab.write_audio", sound_files.write_audio)}
+{_api.entry("senselab.write_audios", write_audios)}
+{_api.doc(sound_files.AudioWriteReport)}
+
 ## `Run`
 
 {_api.doc(run_module.Run)}

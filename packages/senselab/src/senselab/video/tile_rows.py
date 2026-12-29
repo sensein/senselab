@@ -51,16 +51,23 @@ def rows_wire(  # noqa: PLR0913 - the columns of the rows, their clock and their
 def placements(tiles: Mapping[str, Any]) -> list[Placement]:
     """Return the rows of the `intervals@` wire form `tiles`, tile by tile as first given, each tile's in time order.
 
-    A row's box is its `BOX` columns and its name label its `LABEL_BOX` columns; without the columns, or with a NaN in
-    each of them, a row is the whole frame and has no label. A label of no area is none.
+    A row's box is its `BOX` columns and its name label its `LABEL_BOX` columns. Rows without any column, and a row with
+    a NaN in each of the four, are the whole frame. A row without a label's columns, with a NaN in each of them, or with
+    a label of no area has none.
 
     Raises:
-        UnsupportedInput: when some but not all columns of a box are given, a box has no area or a negative corner, or
-            two rows of one tile overlap in time.
+        UnsupportedInput: when the rows have columns but not the four of a box, some but not all of a label's, a box has
+            no area or a negative corner, or two rows of one tile overlap in time.
     """
     names = list(tiles["value_names"])
     starts, ends = (numpy.asarray(tiles[k]).tolist() for k in ("start_ns", "end_ns"))
     labels = numpy.asarray(tiles["label"]).tolist()
+    if names and not set(BOX) <= set(names):
+        raise UnsupportedInput(
+            f"the rows given as tiles have the columns {names}, and a tile's box is the columns {list(BOX)}, in pixels "
+            "of the video. For the whole frame at the times of these rows, give rows without columns, as "
+            '`signal.spans` with `op="union"` makes them'
+        )
     boxes = _boxes(tiles, names, BOX)
     masks = _boxes(tiles, names, LABEL_BOX)
     found = [

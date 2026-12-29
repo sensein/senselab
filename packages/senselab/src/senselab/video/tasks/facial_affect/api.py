@@ -12,15 +12,17 @@ from senselab.video.params import TileParams
     version="3",
     kind="transform",
     constraints=(InputsAgree(ports=("video", "tiles"), property="clock_id"),),
+    input_forms={"tiles": "senselab.video.tasks.forms:timed"},
 )
 class FacialAffect:
     """Score the expression of each face in each tile of a video: emotions, valence, arousal, action units.
 
     `tiles` says where to look and when: the output of `video.tiles`, or any `Intervals` on the video's clock, a row
-    without a box being the whole frame. `affect` has a row per face, tile, and analyzed frame, labeled by the tile,
-    from the frame's time to the next one's. A tile with no face found is one row with `face_present` 0 and its measures
-    missing (NaN); a frame that was not analyzed has no row. The frames looked at are the first at or after each instant
-    of the rate `fps`, 2 frames a second when none is given, or every frame of a slower video.
+    without columns being the whole frame. Rows with columns, but not `x`, `y`, `width` and `height`, are refused.
+    `affect` has a row per face, tile, and analyzed frame, labeled by the tile, from the frame's time to the next one's.
+    A tile with no face found is one row with `face_present` 0 and its measures missing (NaN); a frame that was not
+    analyzed has no row. The frames looked at are the first at or after each instant of the rate `fps`, 2 frames a
+    second when none is given, or every frame of a slower video.
 
     Nothing says who a face is: the rows of a tile are in the detector's order, which can change from frame to frame,
     and rows of one tile overlap in time when it has several faces. To take one of them, choose by its box. Joining
@@ -28,11 +30,11 @@ class FacialAffect:
     of its own model.
 
     The columns are `face_present`, `n_faces`, the number of faces found in the tile, `face_score` (the detector's, 0 to
-    1), the box of the square crop the face was read from in pixels of the video, as the boxes in `tiles`, `head_pitch`
-    (up), `head_yaw` (to the person's right), `head_roll` (to their right), `gaze_pitch` (up) and `gaze_yaw` (to the
-    person's right) in degrees, the probabilities of seven emotions, which sum to 1, `valence` and `arousal` (-1 to 1),
-    and 20 facial action units by their FACS number, 0 to 1. They score what a face shows, as raters labeled other
-    faces; they do not measure what a person feels.
+    1), the box of the square crop the face was read from in pixels of the video at the size of its first frame, as the
+    boxes in `tiles`, `head_pitch` (up), `head_yaw` (to the person's right), `head_roll` (to their right), `gaze_pitch`
+    (up) and `gaze_yaw` (to the person's right) in degrees, the probabilities of seven emotions, which sum to 1,
+    `valence` and `arousal` (-1 to 1), and 20 facial action units by their FACS number, 0 to 1. They score what a face
+    shows, as raters labeled other faces; they do not measure what a person feels.
 
     A rotation that the file states, as many phone videos do, is applied: frames are upright, and the boxes in `tiles`
     are read in its pixels. A file that states a mirroring, an angle that is no multiple of 90 degrees or a rotation

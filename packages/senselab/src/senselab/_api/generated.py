@@ -22,6 +22,7 @@ import senselab.signal.tasks.windows_pyav_backend
 import senselab.signal.tasks.spectrum
 import senselab.signal.tasks.activity
 import senselab.signal.tasks.background_level
+import senselab.signal.tasks.track_movement
 import senselab.signal.tasks.spans
 import senselab.signal.tasks.qc
 import senselab.signal.tasks.summarize
@@ -4553,6 +4554,118 @@ class signal:
             backend_params=backend_params,
         )(series)
 
+    class TrackMovement(ConfiguredTask):
+        """The configured, immutable task signal.track_movement v1 (transform): track, spans -> movement, readings."""
+
+        name = "signal.track_movement"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            channel: str | None = None,
+            scale: Literal["linear", "semitones"] = "linear",
+            smooth_s: float | None = None,
+            max_step: float | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "channel": channel,
+                    "scale": scale,
+                    "smooth_s": smooth_s,
+                    "max_step": max_step,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            channel: str | None = UNSET,
+            scale: Literal["linear", "semitones"] = UNSET,
+            smooth_s: float | None = UNSET,
+            max_step: float | None = UNSET,
+        ) -> "signal.TrackMovement":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "channel": channel,
+                    "scale": scale,
+                    "smooth_s": smooth_s,
+                    "max_step": max_step,
+                },
+            )
+
+        def call(
+            self,
+            track: Recording | str | PathLike[str],
+            spans: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "track": track,
+                    "spans": spans,
+                },
+            )
+
+        @with_example("signal.track_movement")
+        def __call__(
+            self,
+            track: Recording | str | PathLike[str],
+            spans: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "track": track,
+                    "spans": spans,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @with_example("signal.track_movement")
+    def track_movement(
+        track: Recording | str | PathLike[str],
+        spans: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        channel: str | None = None,
+        scale: Literal["linear", "semitones"] = "linear",
+        smooth_s: float | None = None,
+        max_step: float | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `signal.TrackMovement` on the inputs: exactly `signal.TrackMovement(model, **params)(...)`.
+
+        How far one channel of a track moves up and down within each span, and between which values.
+        """
+        return _signal_TrackMovement(
+            model,
+            channel=channel,
+            scale=scale,
+            smooth_s=smooth_s,
+            max_step=max_step,
+            backend_params=backend_params,
+        )(track, spans)
+
     class Spans(ConfiguredTask):
         """The configured, immutable task signal.spans v2 (transform): spans -> spans."""
 
@@ -7302,6 +7415,7 @@ _signal_Spans = signal.Spans
 _signal_Spectrum = signal.Spectrum
 _signal_Summarize = signal.Summarize
 _signal_Synchronize = signal.Synchronize
+_signal_TrackMovement = signal.TrackMovement
 _signal_Windows = signal.Windows
 _text_Classify = text.Classify
 _text_DialogueActs = text.DialogueActs

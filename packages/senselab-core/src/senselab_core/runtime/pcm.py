@@ -1,0 +1,97 @@
+"""Sound samples as whole numbers of 16 or 24 bits: how many bits they need, the range they fit, and the rounding."""
+
+import logging
+from collections.abc import Iterator
+from typing import Final, Literal, NamedTuple, get_args
+
+import numpy
+
+from senselab_core.kernel._base import require_finite
+
+logger = logging.getLogger("senselab")
+
+OutOfRange = Literal["raise", "warn", "normalize"]
+"""What to do with sound above full scale: refuse it, cut the samples off with a warning, or scale all of it down."""
+Bits = Literal[16, 24]
+SHORT: Final = 16
+LONG: Final = 24
+"""The two bit depths: `SHORT` for samples that are 16-bit numbers already, `LONG` for every other."""
+BLOCK: Final = 2**16  # invariant: frames handled at a time, so what a pass holds does not grow with the sound
+
+
+class Measured(NamedTuple):
+    """The highest sample of a sound, sign aside, the share of samples above full scale, and the bits it needs."""
+
+    peak: float
+    out_of_range_fraction: float
+    bits: Bits
+
+
+def blocks(samples: numpy.ndarray) -> Iterator[numpy.ndarray]:
+    """Yield `(channels, frames)` samples a block of frames at a time."""
+    return (samples[:, i : i + BLOCK] for i in range(0, samples.shape[1], BLOCK))
+
+
+def measure(samples: numpy.ndarray) -> Measured:
+    """Return what `(channels, frames)` samples, full scale 1, need.
+
+    Raises:
+        ValueError: a sample is not finite.
+    """
+    peak, outside, short = 0.0, 0, True
+    for block in blocks(samples):
+        held = require_finite(block, "sound samples").astype(numpy.float64)
+        peak = max(peak, float(numpy.abs(held).max(initial=0.0)))
+        outside += int(numpy.count_nonzero(numpy.abs(held) > 1.0))
+        short = short and bool((_whole(held, SHORT) == held * 2 ** (SHORT - 1)).all())
+    return Measured(peak, outside / samples.size if samples.size else 0.0, SHORT if short else LONG)
+
+
+def require_policy(out_of_range: OutOfRange) -> None:
+    """Raise ValueError unless `out_of_range` is one of `OutOfRange`."""
+    if out_of_range not in get_args(OutOfRange):
+        raise ValueError(f"out_of_range is one of {get_args(OutOfRange)}, got {out_of_range!r}")
+
+
+def fitted_gain(measured: Measured, out_of_range: OutOfRange, what: str) -> float:
+    """Return the factor that `what`, a sound of `measured`, is to be multiplied by; 1 but for `"normalize"`.
+
+    Raises:
+        ValueError: `out_of_range` is no policy, or it is `"raise"` and the sound is above full scale.
+    """
+    require_policy(out_of_range)
+    if measured.peak <= 1.0:
+        return 1.0
+    said = (
+        f"{100 * measured.out_of_range_fraction:.4g}% of the samples of {what} are above full scale "
+        f"(peak {numpy.float32(measured.peak)!s}), which whole numbers cannot hold"
+    )
+    if out_of_range == "raise":
+        raise ValueError(
+            f"{said}: pass out_of_range='normalize' to scale the sound down, with the gain in the report, or "
+            "out_of_range='warn' to cut those samples off"
+        )
+    if out_of_range == "warn":
+        logger.warning("%s; they are cut off", said)
+        return 1.0
+    gain = 1.0 / measured.peak
+    logger.warning("%s; the sound is multiplied by %.9g", said, gain)
+    return gain
+
+
+def rounded(samples: numpy.ndarray, bits: int, gain: float = 1.0) -> tuple[numpy.ndarray, float]:
+    """Return `samples` times `gain` as int32 numbers of `bits` bits, and the most a sample moved by it.
+
+    A number `n` stands for `n / 2**(bits - 1)`, as a decoder reads it. A sample above the highest number is cut off;
+    full scale itself, 1, is one step above it.
+    """
+    wanted = samples.astype(numpy.float64) * gain
+    whole = _whole(wanted, bits)
+    moved = numpy.abs(whole / 2 ** (bits - 1) - wanted).max(initial=0.0)
+    return whole.astype(numpy.int32), float(moved)
+
+
+def _whole(samples: numpy.ndarray, bits: int) -> numpy.ndarray:
+    full = 2 ** (bits - 1)
+    nearest: numpy.ndarray = numpy.clip(numpy.rint(samples * full), -full, full - 1)
+    return nearest
