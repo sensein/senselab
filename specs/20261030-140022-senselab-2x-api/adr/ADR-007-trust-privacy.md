@@ -139,3 +139,34 @@ fetches pydra from git.
 - Lease and token directories are made with pydra's `mode`, the caller's `lease.dir_mode` (or its store's mode).
 - Every senselab lease is `holder: anonymous`: its record holds a token, a start time and `stale_after`, and messages say
   "another process", so no lease file or message names an account, a host or a pid.
+
+## Amendment 2026-12-29: what can be sent on when a step fails (#911)
+
+Every kind of failure was run with planted names. These can hold a name, a text or a path of the data:
+
+| Where | What it can hold |
+|---|---|
+| `message` of a failure, in results, events and the pool's outcome files | Text and file names; a folder is `<path>`, but not the rest of one after a space |
+| `type` of a failure | Text, when a tool makes its exception class as it runs |
+| `held` and `unplaceable` of a status, `QueueHeld` | The message of the latest fault |
+| `InputUnreadable`, `InputChanged` | Record ids, and for a file its path |
+| `cut_inputs`, its warning, `left_out` | Record ids |
+| Log lines with the text of an error of the system | Paths (read in the code) |
+| `plan.json`; `private/inputs.json`; the logs of workers | Record ids; every input; whatever a tool prints |
+
+- `sl.safe_summary` is the one form to send on. It is made of counts, numbers and names of what is shipped, and holds
+  no message. Rendering texts is not extended for this: no pattern finds every name.
+- The names of a user's tools, modules, functions and classes can name a study or a person, so only what senselab and its
+  locked packages ship is named. Where code raises, its distribution is the one whose `RECORD` lists its file. Where the
+  summary is made, a name is compared with what is installed here or in an env of senselab: the file must be of the
+  sha256 in `RECORD`, of a distribution from an index or from a URL an env lock names, and hold each name as a word. A
+  package of which there is no copy is named without its module, and so is senselab in a checkout or a local build,
+  which has no such `RECORD` and can hold modules of its user.
+- The number of a record is drawn at random for the run, as the order of a run is that of the sorted ids, which others can
+  have. `private/record_numbers.json` has the record of each. The counts still tell the size of the study, and a fault in
+  a run of one known recording is about that recording; the page says both.
+- It has no hash: a person with a guess at a file could confirm it.
+- The attempt id is left out, as `SENSELAB_RUN_ID` can be any text. The id of the Slurm job an attempt was started in is
+  kept in `private/<attempt>.job`. The jobs of a pool's own workers are not in the summary.
+- The log says that the text of a fault was rendered, and no longer gives the text. This replaces "the operator's text goes
+  to the log" for faults.

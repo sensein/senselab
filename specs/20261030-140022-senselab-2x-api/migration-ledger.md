@@ -121,7 +121,7 @@ Phase 4 Task 1 updates this list at each reconciliation; a merge sets the area's
 | #641 | `utils/` venv lock (ppgs) | left on 1.x; Phase 5 |
 | #646, #625 | `video/tasks/` | left on 1.x; Phase 5 |
 | #636 | `video/tasks/event_localization/` | the model call and the windows are `video.localize_events`, `signal.windows` and `signal.merge_windows`; its measures are `metrics.interval_detection`, `metrics.event_detection` and `evaluation.detection_report` (#910); the score of a merged event is `score="agreement"` of `signal.merge_windows` (#1152), not rounded; `rasterize` is not ported |
-| #645 | `utils/evaluation/`, `utils/data_structures/events*` | in part: `senselab.evaluation` carries its `Table`, split check and `classification_report` (#898) and its group bootstrap, used by `compare` (#912); intervals in the report, tests between models, making splits and the probe follow (#898, #907, #908); its CLI and export are dropped; events superseded by kernel `Events`/`Intervals` |
+| #645 | `utils/evaluation/`, `utils/data_structures/events*` | in part: `senselab.evaluation` carries its `Table`, split check and `classification_report` (#898) and its group bootstrap, used by `compare` (#912), the report and `compare_classifiers` (#908); Holm and DeLong (#908), making splits and the probe follow (#898, #907); its CLI and export are dropped; events superseded by kernel `Events`/`Intervals` |
 | #643, #640, #622, #623 | `.github/`, `CLAUDE.md`, 1.x lock | not ported |
 
 ## Moving a use case
@@ -341,7 +341,7 @@ stored output is recomputed; a hand-built value states the resolution its times 
 rounded from seconds), and a timed transcript gains a step as it gained an extent.
 
 `audio@3` is retired likewise (#1108): a stored sound of `audio@5` is rounded to 24 bits below its peak. A stored output
-is recomputed.
+is recomputed. In an entry its samples are `flac-samples@1.0`, a FLAC file; an entry with an array is still read.
 
 - `pii-review-vllm` lock (1.x `redaction_review_vllm`): not ported; superseded by `Env.server("vllm-server")` (Task 17b).
 

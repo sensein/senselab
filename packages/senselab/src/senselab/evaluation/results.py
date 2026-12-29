@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from senselab_core.kernel._base import value_digest
 
-from senselab.evaluation._output import bullets, data_frame, plain, text_table
+from senselab.evaluation._output import bullets, data_frame, p_text, plain, text_table
 from senselab.evaluation.scoring import Better
 from senselab.evaluation.tools import NoValue, ToolRow
 
@@ -109,13 +109,16 @@ class ScoreRow:
 class PairRow(Estimate):
     """Two tools on the `items` recordings both have a value for, `left_out` of the others.
 
-    In `differences`, `value` is the first tool's pooled value minus the second's. In `agreement` it is the metric
-    between their outputs, each taken as the reference once.
+    In `differences`, `value` is the first tool's pooled value minus the second's, and `p_value` the two-sided p-value
+    of no difference, from the draws of the interval; it is None without an interval, and not adjusted for the number of
+    pairs. In `agreement`, `value` is the metric between their outputs, each taken as the reference once, and there is
+    no p-value.
     """
 
     first: str
     second: str
     left_out: int
+    p_value: float | None = None
 
 
 @dataclass(frozen=True)
@@ -316,10 +319,16 @@ def _differences_text(rows: Sequence[PairRow]) -> str:
 
 
 def _pairs_text(title: str, rows: Sequence[PairRow]) -> str:
-    shares = any(r.largest_share is not None for r in rows)
+    shares, tested = any(r.largest_share is not None for r in rows), any(r.p_value is not None for r in rows)
+    header = ["value", "interval", *(["largest group"] if shares else []), *(["p"] if tested else [])]
     return f"{title}\n" + text_table(
-        ["first", "second", "value", "interval", *(["largest group"] if shares else []), "recordings", "left out"],
-        ([r.first, r.second, *_estimate_cells(r, shares=shares), str(r.items), str(r.left_out)] for r in rows),
+        ["first", "second", *header, "recordings", "left out"],
+        (
+            [r.first, r.second, *_estimate_cells(r, shares=shares)]
+            + [p_text(r.p_value)] * tested
+            + [str(r.items), str(r.left_out)]
+            for r in rows
+        ),
         names=2,
     )
 

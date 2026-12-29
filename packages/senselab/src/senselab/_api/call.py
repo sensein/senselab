@@ -44,6 +44,7 @@ from senselab_core.runtime.vllm_server import AttestationMismatch, VllmStartErro
 from senselab_core.runtime.worker_client import WorkerFatal, WorkerLost
 from senselab_worker.faults import FaultClass, ProtocolError
 
+from senselab._api import slow_tiles
 from senselab._api.languages import warn_of_call
 
 
@@ -364,6 +365,7 @@ class ConfiguredTask:
         except Exception as error:
             reraise(error)
         warn_of_call(self.name, result.language)
+        slow_tiles.warn_of_call(self.name, result)
         return result
 
     def _map(self, dataset: Dataset, bind: Mapping[str, str] | None) -> ResultSet:

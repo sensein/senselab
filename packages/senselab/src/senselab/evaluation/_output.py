@@ -26,6 +26,11 @@ def text_table(header: Sequence[str], rows: Iterable[Sequence[str]], *, names: i
     )
 
 
+def p_text(value: float | None) -> str:
+    """Return a p-value with two digits that count, `-` for None."""
+    return "-" if value is None else f"{value:.2g}"
+
+
 def bullets(title: str, lines: Iterable[str]) -> str:
     """Return `title` with a bullet per line, or empty text without lines."""
     wrap = textwrap.TextWrapper(

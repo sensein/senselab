@@ -39,7 +39,7 @@ from senselab_core.kernel.identity import (
 )
 from senselab_core.kernel.license import License
 from senselab_core.kernel.wire import RETIRED_WIRE_FORMATS
-from senselab_core.runtime import blobs
+from senselab_core.runtime import blobs, flac_entries
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.compare import compare
 from senselab_core.runtime.envs import EnvHandle
@@ -822,7 +822,8 @@ class SenselabReuse:
         A disagreement splits the class of the two contexts for every later lookup.
         """
         doc = doc_of(task)
-        comparison = compare(port_outputs(stored.outputs), port_outputs(fresh), doc.run.thresholds)
+        held, made = (flac_entries.resolved(port_outputs(found)) for found in (stored.outputs, fresh))
+        comparison = compare(held, made, doc.run.thresholds)
         evidence = EquivalenceEvidence(
             task=doc.job.call.task.name,
             backend=doc.backend,
@@ -1039,7 +1040,8 @@ def stored_port(store: PortableStore, entry: EntryAddress, port: str) -> object:
         OSError, ValueError: the entry cannot be read.
     """
     name = f"{PORT}{port}"
-    return blobs.resolved(store, {port: store.read(entry_ref(store, entry), None, outputs=(name,)).outputs[name]})[port]
+    found = {port: store.read(entry_ref(store, entry), None, outputs=(name,)).outputs[name]}
+    return flac_entries.resolved(blobs.resolved(store, found))[port]
 
 
 def reading_store(root: Path) -> PortableStore:
@@ -1155,7 +1157,7 @@ def read_entry(store: PortableStore, entry: EntryAddress, identity: str) -> Held
     """
     try:
         found = store.read(entry_ref(store, entry), None)
-        held = blobs.resolved(store, held_outputs(found))
+        held = flac_entries.resolved(blobs.resolved(store, held_outputs(found)))
     except FileNotFoundError:
         return None
     except (OSError, ValueError) as err:

@@ -112,6 +112,13 @@ not from its file name or path. A result is stored under the identity of its inp
 params and the model's commit. When the same job comes again, senselab reads the stored result instead of
 running the model.
 
+The store holds sound as FLAC files, which take less room than arrays of decimals. A result has a folder of its own
+under `results@1` in the store; each sound in it is one file whose name ends in `.bin`. It is a whole FLAC file, so a
+copy named `.flac` opens in any player. Its loudness can differ from that of the sound by a power of two, which
+`entry.json` beside it states as `exponent`; `sl.write_audio` writes a file at the right loudness. Read stored sound
+through a run or a call, not from these files. Sound of more than 8 channels, or at a rate that is no whole number, is
+held as an array (`.npy`).
+
 A stored result made on another machine or with another backend version is reused when the two are known to give
 the same output. That is the default `equivalent` policy; `exact` reuses only results from an identical setup.
 
