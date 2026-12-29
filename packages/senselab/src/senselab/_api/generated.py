@@ -3976,6 +3976,8 @@ class multimodal:
 
         Limits:
             - A video with no audio stream gives an `Absent` audio, marked with its cause.
+            - Of several sound tracks the first that can be decoded is taken, unless `stream` names one. The
+              lineage of the result says which it was.
             - Of a clip only its own part of the sound is held in memory. PCM, FLAC and ALAC in MP4, MOV and
               M4A are read from there, and PCM in AVI. AAC, Opus, MP3 and other sound, and all sound in MKV,
               WebM and other files, is decoded from the start of the file, so a clip late in a long file

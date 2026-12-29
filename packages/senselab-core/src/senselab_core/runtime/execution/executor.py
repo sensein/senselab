@@ -201,11 +201,31 @@ class CutFile(Frozen):
     held: Annotated[int, Field(ge=0)]
 
 
-NOTE: TypeAdapter[Unplaced | EncodeMode | Validation | LanguageNote] = TypeAdapter(
-    Unplaced | EncodeMode | Validation | LanguageNote
+class DecodedStream(Frozen):
+    """The sound of a container that was read: stream `stream`, by `version` of `decoder`.
+
+    `picture` is whether the container has a moving picture too; a cover is none.
+    """
+
+    stream: Annotated[int, Field(ge=0)]
+    picture: bool
+    decoder: NonEmptyStr
+    version: NonEmptyStr
+
+
+NOTE: TypeAdapter[Unplaced | EncodeMode | Validation | LanguageNote | DecodedStream] = TypeAdapter(
+    Unplaced | EncodeMode | Validation | LanguageNote | DecodedStream
 )
-"""A note an item's result may carry: a segment left unplaced, the mode a video encoder ran in, reply counts, or how
-the language of an item came about."""
+"""A note an item's result may carry: a segment left unplaced, the mode a video encoder ran in, reply counts, how the
+language of an item came about, or which stream of a container was read."""
+
+NOTED: Mapping[str, type[Frozen]] = {
+    "encoding": EncodeMode,
+    "validation": Validation,
+    "language": LanguageNote,
+    "decoded": DecodedStream,
+}
+"""The class of the notes a stored entry lists under each key of its `senselab` section."""
 
 
 REFUSED_ITEM = "refused-item"
