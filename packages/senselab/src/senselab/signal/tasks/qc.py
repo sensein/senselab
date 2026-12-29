@@ -42,6 +42,7 @@ class QcMeasure(StrEnum):
     """What `signal.qc` measures of a window."""
 
     SNR_DB = "snr_db"
+    SNR_FRAMES_LEFT_OUT = "snr_frames_left_out"
     LINE_NOISE_DB = "line_noise_db"
     CLIPPED_FRACTION = "clipped_fraction"
     OUT_OF_RANGE_FRACTION = "out_of_range_fraction"
@@ -50,6 +51,7 @@ class QcMeasure(StrEnum):
 
 UNITS = {
     QcMeasure.SNR_DB: "dB",
+    QcMeasure.SNR_FRAMES_LEFT_OUT: "1",
     QcMeasure.LINE_NOISE_DB: "dB",
     QcMeasure.CLIPPED_FRACTION: "1",
     QcMeasure.OUT_OF_RANGE_FRACTION: "1",
@@ -63,7 +65,8 @@ class QcParams(TaskParams):
     measures: tuple[QcMeasure, ...] = Field(
         default=(QcMeasure.OUT_OF_RANGE_FRACTION, QcMeasure.AT_RANGE_FRACTION),
         min_length=1,
-        description="`snr_db`, `line_noise_db` (needs `line_hz`), `clipped_fraction` (types with ClipDaT only), "
+        description="`snr_db`, `snr_frames_left_out` (the share of silent frames `snr_db` ignores), "
+        "`line_noise_db` (needs `line_hz`), `clipped_fraction` (types with ClipDaT only), "
         "`out_of_range_fraction` and `at_range_fraction`.",
         examples=[["snr_db", "out_of_range_fraction"]],
     )
@@ -134,6 +137,7 @@ class Qc:
     (`audio`) have it: `clipped_fraction` is refused on others and their `clipping` is `Absent` (`not-measured`), and
     `at_range_fraction` and `out_of_range_fraction` are their ceiling measures. `measures` is the windows with value
     columns `<channel>.<measure>`: `snr_db` is the mean frame variance over the `snr_noise_percentile` frame's,
+    `snr_frames_left_out` the share of frames with no variance above float32's step, which `snr_db` ignores,
     `line_noise_db` the share of power within `line_half_width_hz` of `line_hz`, `clipped_fraction` the share of samples
     in a clip event, `out_of_range_fraction` the share beyond `valid_range` (the type's `range` by default) and
     `at_range_fraction` the share at or beyond it, to the type's `at_range_tolerance` (one int16 step on `FS`, else half
@@ -277,16 +281,27 @@ def _frame_power(x: numpy.ndarray, frame: int) -> numpy.ndarray:
     )
 
 
+def _measured_power(x: numpy.ndarray, frame: int) -> tuple[numpy.ndarray, int]:
+    """Return the frame variances of `x` over float32's step squared, and the number of frames; the rest are silent."""
+    power = _frame_power(x, frame)
+    return power[power > FLOOR_AMPLITUDE**2], power.size
+
+
 def snr_db(x: numpy.ndarray, frame: int, percentile: float) -> float:
     """Return `10 log10` of the mean frame variance of `x` over its `percentile` frame's; `FLOOR_DBFS` if unmeasured.
 
     A frame whose variance is at or under float32's step squared is unmeasured and is in neither.
     """
-    power = _frame_power(x, frame)
-    power = power[power > FLOOR_AMPLITUDE**2]
+    power, _ = _measured_power(x, frame)
     if not power.size:
         return FLOOR_DBFS
     return float(10.0 * numpy.log10(float(power.mean()) / float(numpy.percentile(power, percentile))))
+
+
+def snr_frames_left_out(x: numpy.ndarray, frame: int) -> float:
+    """Return the share of the frames of `x` that `snr_db` leaves out as unmeasured."""
+    measured, frames = _measured_power(x, frame)
+    return 1.0 - measured.size / frames
 
 
 def line_noise_db(x: numpy.ndarray, rate: float, line_hz: float, half_width_hz: float) -> float:
@@ -436,6 +451,8 @@ def _window_values(  # noqa: PLR0913 - the samples, their channel, rate and clip
         for measure in params.measures:
             if measure is QcMeasure.SNR_DB:
                 row.append(snr_db(window, frame, float(table["snr_noise_percentile"])))
+            elif measure is QcMeasure.SNR_FRAMES_LEFT_OUT:
+                row.append(snr_frames_left_out(window, frame))
             elif measure is QcMeasure.LINE_NOISE_DB:
                 row.append(
                     line_noise_db(window, rate, float(params.line_hz or 0.0), float(table["line_half_width_hz"]))

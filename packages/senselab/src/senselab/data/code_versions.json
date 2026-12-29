@@ -65,8 +65,8 @@
         "senselab.audio.tasks.voice_features.declaration": "13c3c6fa7ae652924cb60200526726eb2d54514f8e7b0f8d395335b0d429d2a0",
         "senselab.audio.tasks.voice_features.opensmile": "230c5196c4436210eab6727cc208c7a5b9e7f36c2b286dfd9511de2e52061acf",
         "senselab.audio.tasks.voice_features.opensmile_backend": "081512a523e5f887d3a48b5a8fffce9d22339453f2351253c14eba56170b39c1",
-        "senselab.audio.tasks.voice_features.praat": "db3106a69491bda3fd4d6c0e55c85dbb297b21add65949f72768a5a8ca93f384",
-        "senselab.audio.tasks.voice_features.praat_backend": "0abe3fcef269537fc4c025360eb06dc77d31c3de2fffe82facb9b67a722ffe07",
+        "senselab.audio.tasks.voice_features.praat": "fc2fa85ec43fa8cbdf4227412d4bb3bb3c6cf40d4c7aaf6d6dfcfb6402e900a7",
+        "senselab.audio.tasks.voice_features.praat_backend": "1e97a76b380d8b4bf6f14ab42e8eebfef548d18529121b9db1c3c66a48ac86ce",
         "senselab.audio.tasks.word_consensus.alignment": "2f677a4730f207f28e7b9fb3ce7692ecb8ebec2de1876141e70e8dfbd923a64d",
         "senselab.audio.tasks.word_consensus.consensus": "ccb020f0580777770517a3397649cbfc32c0a8c7f1c3edb7c4f544db6efa14aa",
         "senselab.deterministic": "e763f8060c803744e93df93940b08fb865356e0133ffacb67ade06af5f19bd79",
@@ -121,7 +121,7 @@
         "senselab.signal.tasks.merge_windows": "e87a40cf43725e80fd2f97f370d35994c4525623edb0496fe05999715743f89b",
         "senselab.signal.tasks.peaks": "b7d7c5b79823d6c513af85836c223528ea94d30deaa14f9c161c8eb5e8994c71",
         "senselab.signal.tasks.place": "63b663484c59b439de32d86a261a374289c6803bf7b5bee4db03538747955afa",
-        "senselab.signal.tasks.qc": "292b62e9314a2363d29a2412be990fc24477f8beed69bdb4171c9da8c8ca31f6",
+        "senselab.signal.tasks.qc": "56b3453474cbd8b8c3f9c8f790f110e3c02c5c7045b04cdf09f4a89a8f7b05fd",
         "senselab.signal.tasks.regularize": "4e47cae515a92ea151d00647ef72445bceb9dfc9c87d0425a3a22bddd00d309e",
         "senselab.signal.tasks.resample": "127c7a46dee7bf551eea3796de121ffb2d67814fa5d651fb4d68d02f5e9ad435",
         "senselab.signal.tasks.rescale": "315a398b3fba0ea25a1e03084a4b99fa391a8468a1068a6641362a7df4e76f36",
@@ -1123,7 +1123,7 @@
             ]
         },
         "audio.voice_features/praat": {
-            "version": "5",
+            "version": "6",
             "sources": [
                 "senselab.audio.tasks.voice_features.common",
                 "senselab.audio.tasks.voice_features.declaration",
