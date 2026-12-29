@@ -822,6 +822,11 @@ PIPELINES: dict[str, PipelineAbout] = {
             "No setting of the pipeline marks more kinds: `family` only names a speech task whose own words are left "
             "in. To mark all places and companies, call `text.pii_spans` with a `profile` of your own on the "
             "`transcript`, and `audio.redact` with its spans. That was not measured.",
+            "A small part of what the recognizer left out is masked all the same: where more than 5 s as loud as "
+            "speech are in no segment, they are masked whole, labeled `UNRECOGNIZED_SPEECH`. A name in a segment too "
+            "short for its text, or out of order with a neighbor, is masked from the segment before to the one after. "
+            "`mask_doubtful_times` turns both off. In those meetings they silenced 58 s more of 6,788, 12 of them "
+            "speech. A segment with a wrong time that is long enough for its text is not found.",
             "[A run config](#settings) changes the mask: `expand_to_neighbors: False` masks a word "
             "only at its own times, widened by `pad_s`, which left 10 % of the masked words in those meetings audible "
             "in part. `pad_s`, `fill` (`silence` or `bleep`, with `bleep_hz`) and `align_model` are set there too. "
