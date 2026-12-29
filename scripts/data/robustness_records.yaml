@@ -59,6 +59,7 @@ not_for_children:
 - metrics.interval_detection
 - signal.group_embeddings
 - signal.mask_by_label
+- signal.select_rows
 - text.dialogue_acts
 - text.disfluencies
 - text.turn_markers
@@ -68,6 +69,10 @@ not_for_children:
 params:
   signal.activity:
     numpy: {on_level: 0.1}
+  signal.select_embeddings:
+    numpy: {labels: [spk0]}
+  signal.select_rows:
+    numpy: {labels: [SPEAKER_00]}
   signal.synchronize:
     numpy: {window_s: 1.0, max_offset_s: 0.1}
   video.standardize:
@@ -154,6 +159,7 @@ types:
   Transcript: transcript
   Intervals: turns
   Embedding: embedding
+  EmbeddingRows: made
   list[Embedded]: embedding + clean_embedding
   list[Embedding]: embedding + clean_embedding
   list[Intervals]: turns
@@ -183,6 +189,7 @@ ports:
   signal.changes.measures: made
   signal.synchronize.other: recording
   signal.impute.gaps: gaps
+  signal.select_embeddings.rows: made
   signal.track_movement.track: pitch_track
   signal.track_movement.spans: windows
   metrics.wer.hypothesis: other_transcript

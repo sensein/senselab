@@ -23,6 +23,7 @@ import senselab.signal.tasks.spectrum
 import senselab.signal.tasks.activity
 import senselab.signal.tasks.background_level
 import senselab.signal.tasks.track_movement
+import senselab.signal.tasks.select_rows
 import senselab.signal.tasks.spans
 import senselab.signal.tasks.qc
 import senselab.signal.tasks.summarize
@@ -125,7 +126,7 @@ from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Dataset
 from senselab_core.kernel.identity import ModelRef
 from senselab_core.kernel.media import Video
-from senselab_core.kernel.results import Embedding, Events, Intervals, TextSpans, Transcript, Trials
+from senselab_core.kernel.results import Embedding, EmbeddingRows, Events, Intervals, TextSpans, Transcript, Trials
 from senselab_core.kernel.signals import Audio, Recording, RegularSeries, Sequenced, Text
 from senselab_core.runtime.call import Result, TaskCall
 from senselab_core.runtime.execution.results import ResultSet
@@ -4666,6 +4667,249 @@ class signal:
             backend_params=backend_params,
         )(track, spans)
 
+    class SelectRows(ConfiguredTask):
+        """The configured, immutable task signal.select_rows v1 (transform): rows -> rows."""
+
+        name = "signal.select_rows"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            labels: tuple[str, ...] | None = None,
+            column: str | None = None,
+            op: Literal[">", ">=", "<", "<=", "=="] | None = None,
+            value: float | None = None,
+            unit: str | None = None,
+            if_missing: bool = False,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "labels": labels,
+                    "column": column,
+                    "op": op,
+                    "value": value,
+                    "unit": unit,
+                    "if_missing": if_missing,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            labels: tuple[str, ...] | None = UNSET,
+            column: str | None = UNSET,
+            op: Literal[">", ">=", "<", "<=", "=="] | None = UNSET,
+            value: float | None = UNSET,
+            unit: str | None = UNSET,
+            if_missing: bool = UNSET,
+        ) -> "signal.SelectRows":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "labels": labels,
+                    "column": column,
+                    "op": op,
+                    "value": value,
+                    "unit": unit,
+                    "if_missing": if_missing,
+                },
+            )
+
+        def call(
+            self,
+            rows: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "rows": rows,
+                },
+            )
+
+        @with_example("signal.select_rows")
+        def __call__(
+            self,
+            rows: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "rows": rows,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @with_example("signal.select_rows")
+    def select_rows(
+        rows: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        labels: tuple[str, ...] | None = None,
+        column: str | None = None,
+        op: Literal[">", ">=", "<", "<=", "=="] | None = None,
+        value: float | None = None,
+        unit: str | None = None,
+        if_missing: bool = False,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `signal.SelectRows` on the inputs: exactly `signal.SelectRows(model, **params)(...)`.
+
+        The rows that fulfill one rule, whole and in their order: `labels`, or a comparison of a `column` with a `value`.
+        """
+        return _signal_SelectRows(
+            model,
+            labels=labels,
+            column=column,
+            op=op,
+            value=value,
+            unit=unit,
+            if_missing=if_missing,
+            backend_params=backend_params,
+        )(rows)
+
+    class SelectEmbeddings(ConfiguredTask):
+        """The configured, immutable task signal.select_embeddings v1 (transform): rows, embeddings -> rows, embeddings."""
+
+        name = "signal.select_embeddings"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            labels: tuple[str, ...] | None = None,
+            column: str | None = None,
+            op: Literal[">", ">=", "<", "<=", "=="] | None = None,
+            value: float | None = None,
+            unit: str | None = None,
+            if_missing: bool = False,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "labels": labels,
+                    "column": column,
+                    "op": op,
+                    "value": value,
+                    "unit": unit,
+                    "if_missing": if_missing,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            labels: tuple[str, ...] | None = UNSET,
+            column: str | None = UNSET,
+            op: Literal[">", ">=", "<", "<=", "=="] | None = UNSET,
+            value: float | None = UNSET,
+            unit: str | None = UNSET,
+            if_missing: bool = UNSET,
+        ) -> "signal.SelectEmbeddings":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "labels": labels,
+                    "column": column,
+                    "op": op,
+                    "value": value,
+                    "unit": unit,
+                    "if_missing": if_missing,
+                },
+            )
+
+        def call(
+            self,
+            rows: Intervals | str | PathLike[str],
+            embeddings: EmbeddingRows | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "rows": rows,
+                    "embeddings": embeddings,
+                },
+            )
+
+        @with_example("signal.select_embeddings")
+        def __call__(
+            self,
+            rows: Intervals | str | PathLike[str],
+            embeddings: EmbeddingRows | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "rows": rows,
+                    "embeddings": embeddings,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @with_example("signal.select_embeddings")
+    def select_embeddings(
+        rows: Intervals | str | PathLike[str],
+        embeddings: EmbeddingRows | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        labels: tuple[str, ...] | None = None,
+        column: str | None = None,
+        op: Literal[">", ">=", "<", "<=", "=="] | None = None,
+        value: float | None = None,
+        unit: str | None = None,
+        if_missing: bool = False,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `signal.SelectEmbeddings` on the inputs: exactly `signal.SelectEmbeddings(model, **params)(...)`.
+
+        The rows that fulfill one rule, as `signal.select_rows` finds them, and their embeddings.
+        """
+        return _signal_SelectEmbeddings(
+            model,
+            labels=labels,
+            column=column,
+            op=op,
+            value=value,
+            unit=unit,
+            if_missing=if_missing,
+            backend_params=backend_params,
+        )(rows, embeddings)
+
     class Spans(ConfiguredTask):
         """The configured, immutable task signal.spans v2 (transform): spans -> spans."""
 
@@ -4891,7 +5135,7 @@ class signal:
         )(series)
 
     class Summarize(ConfiguredTask):
-        """The configured, immutable task signal.summarize v3 (transform): measures -> summary, counts."""
+        """The configured, immutable task signal.summarize v4 (transform): measures -> summary, counts."""
 
         name = "signal.summarize"
 
@@ -4901,6 +5145,7 @@ class signal:
             *,
             stats: tuple[Stat, ...],
             over: Literal["label"] | None = None,
+            over_column: str | None = None,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -4909,6 +5154,7 @@ class signal:
                 {
                     "stats": stats,
                     "over": over,
+                    "over_column": over_column,
                 },
                 backend_params,
             )
@@ -4918,12 +5164,14 @@ class signal:
             *,
             stats: tuple[Stat, ...] = UNSET,
             over: Literal["label"] | None = UNSET,
+            over_column: str | None = UNSET,
         ) -> "signal.Summarize":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
                 {
                     "stats": stats,
                     "over": over,
+                    "over_column": over_column,
                 },
             )
 
@@ -4970,16 +5218,18 @@ class signal:
         model: ModelRef | str | None = None,
         stats: tuple[Stat, ...],
         over: Literal["label"] | None = None,
+        over_column: str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Run `signal.Summarize` on the inputs: exactly `signal.Summarize(model, **params)(...)`.
 
-        Statistics of each value column of intervals, over all rows or the rows of each label.
+        Statistics of each value column of intervals, over all rows or those of each label or of each value of a column.
         """
         return _signal_Summarize(
             model,
             stats=stats,
             over=over,
+            over_column=over_column,
             backend_params=backend_params,
         )(measures)
 
@@ -7429,6 +7679,8 @@ _signal_Qc = signal.Qc
 _signal_Regularize = signal.Regularize
 _signal_Resample = signal.Resample
 _signal_Rescale = signal.Rescale
+_signal_SelectEmbeddings = signal.SelectEmbeddings
+_signal_SelectRows = signal.SelectRows
 _signal_Spans = signal.Spans
 _signal_Spectrum = signal.Spectrum
 _signal_Summarize = signal.Summarize

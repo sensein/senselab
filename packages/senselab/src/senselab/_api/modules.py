@@ -19,6 +19,7 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.signal.tasks.activity",
     "senselab.signal.tasks.background_level",
     "senselab.signal.tasks.track_movement",
+    "senselab.signal.tasks.select_rows",
     "senselab.signal.tasks.spans",
     "senselab.signal.tasks.qc",
     "senselab.signal.tasks.summarize",

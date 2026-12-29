@@ -27,6 +27,8 @@ __all__ = [
     "Regularize",
     "Resample",
     "Rescale",
+    "SelectEmbeddings",
+    "SelectRows",
     "Spans",
     "Spectrum",
     "Summarize",
@@ -50,6 +52,8 @@ __all__ = [
     "regularize",
     "resample",
     "rescale",
+    "select_embeddings",
+    "select_rows",
     "spans",
     "spectrum",
     "summarize",
@@ -78,6 +82,8 @@ if TYPE_CHECKING:
     Regularize = _namespace.Regularize
     Resample = _namespace.Resample
     Rescale = _namespace.Rescale
+    SelectEmbeddings = _namespace.SelectEmbeddings
+    SelectRows = _namespace.SelectRows
     Spans = _namespace.Spans
     Spectrum = _namespace.Spectrum
     Summarize = _namespace.Summarize
@@ -101,6 +107,8 @@ if TYPE_CHECKING:
     regularize = _namespace.regularize
     resample = _namespace.resample
     rescale = _namespace.rescale
+    select_embeddings = _namespace.select_embeddings
+    select_rows = _namespace.select_rows
     spans = _namespace.spans
     spectrum = _namespace.spectrum
     summarize = _namespace.summarize
