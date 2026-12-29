@@ -493,8 +493,8 @@ video.track: |
   if not len(count):
       raise ValueError("no face was found")
   longest = tracks.values[numpy.argmax(count), tracks.value_names.index("track")]
-  mine = boxes.values[:, boxes.value_names.index("track")] == longest
-  seconds = (boxes.end_ns - boxes.start_ns)[mine].sum() / 1e9
+  mine = sl.signal.select_rows(boxes, column="track", op="==", value=float(longest), unit="1").outputs["rows"]
+  seconds = (mine.end_ns - mine.start_ns).sum() / 1e9
 video.gaze: |
   import numpy
 
