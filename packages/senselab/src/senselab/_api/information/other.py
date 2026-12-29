@@ -478,6 +478,9 @@ ABOUT: dict[str, About] = {
             "which states no license.",
             "A text longer than the model takes (512 tokens for both packaged models) is scored in windows, or on the "
             'first alone with `long_text="truncate"`.',
+            "Both packaged models are for English. A text in another language is refused: one with that `language`, "
+            "or a transcript that names it. With no language known the result records that English was assumed; "
+            "with a model of your own, that its languages are not known to senselab.",
             "A model whose labels do not exclude each other is refused.",
         ),
         backends={"transformers": "Hugging Face sequence classifiers, on a CPU or a GPU."},
@@ -745,6 +748,51 @@ ABOUT: dict[str, About] = {
         ),
         backends={"numpy": "The only backend: geometry, no model."},
         example=CODE_EXAMPLES["video.gaze"],
+    ),
+    "video.track": About(
+        questions=("events-in-video",),
+        inputs={
+            "boxes": "The boxes to follow, from any tool that finds faces, people, or objects: a row for each box in "
+            "each frame, labeled by its tile, with columns for its `x`, `y`, `width`, and `height`, such as `faces` of "
+            "`video.face_boxes`.",
+        },
+        outputs={
+            "boxes": Output(
+                measures="The rows given, with the number of each box's track in the column `track`.",
+                units=f"{_NS} on the video's clock; `track` without a unit; the other columns as they were given.",
+                resolution="The rows given, in their order. A row without a box has no track (NaN). The numbers start "
+                "again in each recording.",
+            ),
+            "tracks": Output(
+                measures="Each track: the number of its boxes, the longest time without one, and whether it ended "
+                "because two people could be exchanged (`ended_unclear`).",
+                units=f"{_NS} on the video's clock; `longest_gap` in s; the rest without a unit.",
+                resolution="One row per track, from its first box to the end of its last.",
+            ),
+        },
+        use="Following each person in view, or each object, from frame to frame, to measure one of them alone.",
+        limits=(
+            "A person normally has several tracks: one ends when the person is not found for `lost_s`, and when two "
+            "people could be exchanged. Join them by other means, such as `video.face_embeddings`.",
+            "A track can still go over to someone else, and nothing says so. In 100 made clips of a room, at 12 boxes "
+            "a second, that was 61 times in 49,091 boxes, and people got 1,895 new tracks. With `margin=0`, which "
+            "always takes the best match, it was 91 and 1,560. Real videos were not tried yet.",
+            "A camera that turns fast ends many tracks. With a turn of 40 degrees a second, in 40 made clips of people "
+            "in a row, at 10 boxes a second, people got 5,766 new tracks in 19,280 boxes, and a track went over to "
+            "someone else 94 times. At 6 boxes a second and 60 degrees it was 418 times in 11,057 "
+            "boxes; a separate check on its own clips of a fast turn counted 657 in 10,507.",
+            "When the camera turns fast while people enter or leave, or with one or two people in view, tracks go over "
+            "to someone else often, and the boxes do not show it. Look at the video before you use a track there.",
+            "Set the finder's `fps` to 10 or more: at its packaged 2 frames a second a track went over about four "
+            "times as often as at 6, and half of the tracks were a single box. The log and the result's record say how "
+            "many tiles had fewer than 6 boxes a second.",
+            "A cut, or another camera in the same tile, is not noticed, and can join two people in one track.",
+            "Where the finder gives two boxes for one face, the track ends each time.",
+            "Many people in one tile take long: an hour at 10 frames a second about 20 seconds with 5 people, and "
+            "about 20 minutes with 30.",
+        ),
+        backends={"numpy": "The only backend: the places of the boxes, no model."},
+        example=CODE_EXAMPLES["video.track"],
     ),
     "video.face_embeddings": About(
         questions=("events-in-video",),

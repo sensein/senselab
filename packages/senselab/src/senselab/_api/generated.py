@@ -86,6 +86,7 @@ import senselab.video.tasks.tiles.opencv_backend
 import senselab.video.tasks.face_landmarks.api
 import senselab.video.tasks.face_landmarks.mediapipe_backend
 import senselab.video.tasks.gaze
+import senselab.video.tasks.track
 import senselab.video.tasks.face_embeddings.api
 import senselab.video.tasks.face_embeddings.sface_backend
 import senselab.video.tasks.face_boxes.api
@@ -771,8 +772,8 @@ class audio:
         Limits:
             - Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and
               `signal.resample`.
-            - Emotion models are trained on acted speech in a few categories; their scores are not validated
-              as measures of a person's mood or of any clinical state.
+            - The emotion model is trained on acted English speech in a few categories; its scores are not
+              validated as measures of a person's mood or of any clinical state.
             - Scores are model outputs, not calibrated probabilities across models.
             - The AudioSet model takes at most about 10 s per window.
 
@@ -1972,6 +1973,7 @@ class audio:
             self,
             model: ModelRef | str | None = None,
             *,
+            language: str | None = None,
             backchannel: bool = True,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
@@ -1979,6 +1981,7 @@ class audio:
             super().__init__(
                 model,
                 {
+                    "language": language,
                     "backchannel": backchannel,
                 },
                 backend_params,
@@ -1987,11 +1990,13 @@ class audio:
         def with_params(
             self,
             *,
+            language: str | None = UNSET,
             backchannel: bool = UNSET,
         ) -> "audio.TurnTaking":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
                 {
+                    "language": language,
                     "backchannel": backchannel,
                 },
             )
@@ -2038,6 +2043,7 @@ class audio:
         audio: Audio | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
+        language: str | None = None,
         backchannel: bool = True,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
@@ -2045,8 +2051,8 @@ class audio:
         channel.
 
         Limits:
-            - The models were trained on English conversations; audio in another language is projected all
-              the same. The result records that English was assumed.
+            - The models were trained on English conversations. Give `language` when you know it: another
+              one is refused, and with none given the result records that English was assumed.
             - Needs two channels at 16 kHz, one speaker on each; `signal.resample` changes the rate.
             - The whole recording is read into memory, so memory grows with its length.
             - For now no faster on a GPU than on 8 CPU cores
@@ -2066,6 +2072,7 @@ class audio:
         """
         return _audio_TurnTaking(
             model,
+            language=language,
             backchannel=backchannel,
             backend_params=backend_params,
         )(audio)
@@ -7951,6 +7958,7 @@ class text:
             self,
             model: ModelRef | str | None = None,
             *,
+            language: str | None = None,
             long_text: Literal["window", "truncate"] = "window",
             overlap_tokens: int | None = None,
             backend_params: Mapping[str, Any] | None = None,
@@ -7959,6 +7967,7 @@ class text:
             super().__init__(
                 model,
                 {
+                    "language": language,
                     "long_text": long_text,
                     "overlap_tokens": overlap_tokens,
                 },
@@ -7968,12 +7977,14 @@ class text:
         def with_params(
             self,
             *,
+            language: str | None = UNSET,
             long_text: Literal["window", "truncate"] = UNSET,
             overlap_tokens: int | None = UNSET,
         ) -> "text.Classify":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
                 {
+                    "language": language,
                     "long_text": long_text,
                     "overlap_tokens": overlap_tokens,
                 },
@@ -8021,6 +8032,7 @@ class text:
         text: Text | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
+        language: str | None = None,
         long_text: Literal["window", "truncate"] = "window",
         overlap_tokens: int | None = None,
         backend_params: Mapping[str, Any] | None = None,
@@ -8034,6 +8046,9 @@ class text:
               `j-hartmann/emotion-english-distilroberta-base`, which states no license.
             - A text longer than the model takes (512 tokens for both packaged models) is scored in windows,
               or on the first alone with `long_text="truncate"`.
+            - Both packaged models are for English. A text in another language is refused: one with that
+              `language`, or a transcript that names it. With no language known the result records that
+              English was assumed; with a model of your own, that its languages are not known to senselab.
             - A model whose labels do not exclude each other is refused.
 
         Args:
@@ -8050,6 +8065,7 @@ class text:
         """
         return _text_Classify(
             model,
+            language=language,
             long_text=long_text,
             overlap_tokens=overlap_tokens,
             backend_params=backend_params,
@@ -9459,6 +9475,153 @@ class video:
             backend_params=backend_params,
         )(faces)
 
+    class Track(ConfiguredTask):
+        """Give each box a number, the same for the boxes of one person as long as that is clear, by their
+        places alone.
+
+        The configured, immutable task video.track v3 (transform): boxes -> boxes, tracks.
+        `help(senselab.video.track)` says what it takes and gives and where it fails.
+        """
+
+        name = "video.track"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            box: str | None = None,
+            min_score: float | None = None,
+            lost_s: float | None = None,
+            margin: float | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "box": box,
+                    "min_score": min_score,
+                    "lost_s": lost_s,
+                    "margin": margin,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            box: str | None = UNSET,
+            min_score: float | None = UNSET,
+            lost_s: float | None = UNSET,
+            margin: float | None = UNSET,
+        ) -> "video.Track":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "box": box,
+                    "min_score": min_score,
+                    "lost_s": lost_s,
+                    "margin": margin,
+                },
+            )
+
+        def call(
+            self,
+            boxes: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "boxes": boxes,
+                },
+            )
+
+        def __call__(
+            self,
+            boxes: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "boxes": boxes,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("video.track")
+    def track(
+        boxes: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        box: str | None = None,
+        min_score: float | None = None,
+        lost_s: float | None = None,
+        margin: float | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Give each box a number, the same for the boxes of one person as long as that is clear, by their
+        places alone.
+
+        Limits:
+            - A person normally has several tracks: one ends when the person is not found for `lost_s`, and
+              when two people could be exchanged. Join them by other means, such as `video.face_embeddings`.
+            - A track can still go over to someone else, and nothing says so. In 100 made clips of a room,
+              at 12 boxes a second, that was 61 times in 49,091 boxes, and people got 1,895 new tracks. With
+              `margin=0`, which always takes the best match, it was 91 and 1,560. Real videos were not tried
+              yet.
+            - A camera that turns fast ends many tracks. With a turn of 40 degrees a second, in 40 made
+              clips of people in a row, at 10 boxes a second, people got 5,766 new tracks in 19,280 boxes,
+              and a track went over to someone else 94 times. At 6 boxes a second and 60 degrees it was 418
+              times in 11,057 boxes; a separate check on its own clips of a fast turn counted 657 in 10,507.
+            - When the camera turns fast while people enter or leave, or with one or two people in view,
+              tracks go over to someone else often, and the boxes do not show it. Look at the video before
+              you use a track there.
+            - Set the finder's `fps` to 10 or more: at its packaged 2 frames a second a track went over
+              about four times as often as at 6, and half of the tracks were a single box. The log and the
+              result's record say how many tiles had fewer than 6 boxes a second.
+            - A cut, or another camera in the same tile, is not noticed, and can join two people in one
+              track.
+            - Where the finder gives two boxes for one face, the track ends each time.
+            - Many people in one tile take long: an hour at 10 frames a second about 20 seconds with 5
+              people, and about 20 minutes with 30.
+
+        Args:
+            boxes: The boxes to follow, from any tool that finds faces, people, or objects: a row for each
+                box in each frame, labeled by its tile, with columns for its `x`, `y`, `width`, and
+                `height`, such as `faces` of `video.face_boxes`.
+
+        Outputs:
+            boxes: The rows given, with the number of each box's track in the column `track`.
+            tracks: Each track: the number of its boxes, the longest time without one, and whether it ended
+                because two people could be exchanged (`ended_unclear`).
+
+        `senselab.describe("video.track")` has every setting, with its default and range.
+
+        Run `video.Track` on the inputs: exactly `video.Track(model, **params)(...)`.
+        """
+        return _video_Track(
+            model,
+            box=box,
+            min_score=min_score,
+            lost_s=lost_s,
+            margin=margin,
+            backend_params=backend_params,
+        )(boxes)
+
     class FaceEmbeddings(ConfiguredTask):
         """Find the faces in each tile of a video, frame by frame, and give for each a vector made to tell
         people apart.
@@ -9947,3 +10110,4 @@ _video_LocalizeEvents = video.LocalizeEvents
 _video_SampleFrames = video.SampleFrames
 _video_Standardize = video.Standardize
 _video_Tiles = video.Tiles
+_video_Track = video.Track

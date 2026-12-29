@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Any, ClassVar, Literal
 
-from pydantic import AfterValidator, Field, PlainSerializer, StringConstraints, model_validator
+from pydantic import AfterValidator, BeforeValidator, Field, PlainSerializer, StringConstraints, model_validator
 
 from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr
 from senselab_core.kernel.absent import Absent
@@ -142,6 +142,13 @@ def _frames_form(v: Mapping[str, tuple[ClockFrame, ...]]) -> dict[str, list[Cloc
     return {port: list(items) for port, items in v.items()}
 
 
+def _each(value: object) -> object:
+    """Return a `language` of a line before `run-event@11.4`, one note or None, as the notes it is."""
+    if value is None:
+        return ()
+    return (value,) if isinstance(value, Mapping | LanguageNote) else value
+
+
 class Event(Formatted):
     """A `run-event@11` document: one state change of one job of one attempt, or a run-scoped `placement` of a class.
 
@@ -149,18 +156,18 @@ class Event(Formatted):
     An `unplaced` event is one segment of the job's item a backend left without spans, with the reason (`unplaced`), its
     `key` the job's; it follows the job's `finished` or `cache_hit` and is no job's state either.
 
-    `job` names the job (None for an event of the node as a whole), `key` its checksum, `attempt` the id of the attempt
-    (run or resume) that wrote it, `ordinal` that attempt's place among the run's attempts (taken when it was claimed),
-    `epoch` the coordinator epoch the attempt belongs to (0 for none), `writer` the writer whose file holds it, `seq`
-    its position in that file, `placement_digest` the digest of the node's placement, `fault` the class of a failure,
-    `failure` the record of it, `reuse` the policy that served a `cache_hit` (its value), `env` the env the job ran in,
-    `replaced` whether a failed job was queued again on a larger resource class (its fault is then not counted against
-    the env), `output` the output identity of a `finished` or `cache_hit` job, `entry` the entry its result is stored
-    at, `port_frames` and `element_frames` the frames its result's ports and items are served on in the attempt and
-    `unbound_clocks` the clocks served canonical because its inputs bound them twice, `upstream` the nodes whose failed
-    or cancelled jobs a `blocked` or `cancelled` job reads (pydra's `Unrunnable.upstream`), `absent` the `Absent` an
-    `absent` job completed with, never sent, `language` how the language of its item came about, and `t_ns` the
-    wall-clock nanoseconds of the event.
+    `job` names the job (None for an event of the node as a whole), `key` its checksum, `attempt` the id of the
+    attempt (run or resume) that wrote it, `ordinal` that attempt's place among the run's attempts (taken when it was
+    claimed), `epoch` the coordinator epoch the attempt belongs to (0 for none), `writer` the writer whose file holds
+    it, `seq` its position in that file, `placement_digest` the digest of the node's placement, `fault` the class of a
+    failure, `failure` the record of it, `reuse` the policy that served a `cache_hit` (its value), `env` the env the
+    job ran in, `replaced` whether a failed job was queued again on a larger resource class (its fault is then not
+    counted against the env), `output` the output identity of a `finished` or `cache_hit` job, `entry` the entry its
+    result is stored at, `port_frames` and `element_frames` the frames its result's ports and items are served on in
+    the attempt and `unbound_clocks` the clocks served canonical because its inputs bound them twice, `upstream` the
+    nodes whose failed or cancelled jobs a `blocked` or `cancelled` job reads (pydra's `Unrunnable.upstream`),
+    `absent` the `Absent` an `absent` job completed with, never sent, `language` what is known of how the language of
+    its item came about (one note in a line before `@11.4`), and `t_ns` the wall-clock nanoseconds of the event.
     """
 
     format: FormatTag = RUN_EVENT_FORMAT
@@ -195,7 +202,7 @@ class Event(Formatted):
     absent: Absent | None = None
     loop: LoopEnd | None = None
     unplaced: Unplaced | None = None
-    language: LanguageNote | None = None
+    language: Annotated[tuple[LanguageNote, ...], BeforeValidator(_each)] = ()
     cut: tuple[CutFile, ...] = ()
     t_ns: Annotated[int, Field(ge=0)]
 
@@ -252,7 +259,7 @@ class Event(Formatted):
             )
         if (self.entry is not None) != (self.kind in {"finished", "cache_hit"}):
             raise ValueError("a finished or cache_hit event names the entry of its result, and no other event does")
-        if (self.language is not None or self.cut) and self.entry is None:
+        if (self.language or self.cut) and self.entry is None:
             raise ValueError("only an event naming the entry of its result says how it came about")
         if (self.port_frames or self.element_frames or self.unbound_clocks) and self.entry is None:
             raise ValueError("only an event naming the entry of its result names the frames it is served on")
@@ -538,7 +545,7 @@ class EventLog:
             port_frames=served_on.port_frames if served_on is not None else FrozenMapping({}),
             element_frames=served_on.element_frames if served_on is not None else FrozenMapping({}),
             unbound_clocks=served_on.unbound_clocks if served_on is not None else (),
-            language=served_on.language if served_on is not None else None,
+            language=served_on.language if served_on is not None else (),
             cut=served_on.cut if served_on is not None else (),
             placement=placement,
             replaced=replaced,

@@ -404,19 +404,19 @@ def test_calls_in_a_loop_say_once_that_english_was_assumed(caplog: pytest.LogCap
     languages._SAID.clear()
     spoken = Transcript(segments=(TranscriptNode(text="yes we did"),))
     results = [sl.metrics.Wer()(reference=spoken, hypothesis=spoken) for _ in range(3)]
-    assert [r.language.language_from for r in results if r.language is not None] == ["assumed"] * 3
+    assert [note.language_from for r in results for note in r.language] == ["assumed"] * 3
     [said] = _said(caplog)
     assert "a call of metrics.wer" in said
 
 
 @pytest.mark.logic
 def test_a_task_that_takes_no_language_does_not_warn(caplog: pytest.LogCaptureFixture) -> None:
-    """Nothing the caller gives `audio.turn_taking` could name one, so only its result says English was assumed."""
+    """Nothing the caller gives `audio.embeddings` could name one, so a note on its result is not logged."""
     languages._SAID.clear()
-    note = LanguageNote(backend="maai", language_from="assumed", languages=("en",))
-    languages.warn_of_call("audio.turn_taking", note)
+    note = LanguageNote(backend="b", language_from="assumed", languages=("en",))
+    languages.warn_of_call("audio.embeddings", (note,))
     assert _said(caplog) == []
-    languages.warn_of_call("audio.align", note)
+    languages.warn_of_call("audio.align", (note,))
     assert len(_said(caplog)) == 1
 
 
