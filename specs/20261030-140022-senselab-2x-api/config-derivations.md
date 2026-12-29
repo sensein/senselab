@@ -2662,7 +2662,10 @@ someone it had just lost. So `reach` came to grow with time, lost people came to
 Swaps, breaks, and boxes without a track in the third set, 100 clips of 30 s for each rate. A swap is a track that goes over to
 another person, or to a wrong box and back; a break is a person who gets a new track. The known trackers are those of
 `trackers` 2.7.1 (Apache-2.0), and Norfair 2.3.0 (BSD-3-Clause), told to give a track from the first box they can, and to
-wait 1 s for a person:
+wait 1 s for a person. They had the boxes alone, each with a score of 1, and so no pictures, which BoT-SORT needs to take out
+the camera. SORT starts a track from a score of 0.1, and Norfair takes boxes that overlap by 0.3 or more; all else is their
+default. Nobody tuned them on these clips, and ours was tuned by hand, which favors ours. To count again:
+`benchmarks/compare_trackers.py`, with `cases`, `crowd`, `home`, or `turning`.
 
 | Tracker | 30 fps | 12 | 6 | 4 | 2 | 1 |
 |---|---|---|---|---|---|---|
