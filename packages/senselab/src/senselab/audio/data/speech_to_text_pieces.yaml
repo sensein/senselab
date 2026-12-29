@@ -1,0 +1,6 @@
+# Where the backend `transformers` of `audio.speech_to_text` cuts a recording longer than its model hears at once.
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+# How much of the end of 30 s, in seconds, is searched for the quietest place to cut a longer recording.
+cut_within_s: 5.0
+# The length, in seconds, whose energy is least where a recording is cut.
+quiet_s: 0.2
