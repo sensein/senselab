@@ -5196,10 +5196,14 @@ for longer thinks that the program hangs.
 
 ### device_memory_bytes
 
-As `facial_affect_pyfeat.yaml`, not measured.
+771817472, the card's used memory on an H100 (ORCD job 35200430) after three random tiles each of 540 x 960, 960 x 960, and
+1707 x 960 pixels (height x width; the last an upright 1080 x 1920 tile at `tile_width` 960), one backend to a process.
+It did not grow with the tile.
 
 ## packages/senselab/src/senselab/data/device_memory/face_boxes_retinaface.yaml
 
 ### device_memory_bytes
 
-As `facial_affect_pyfeat.yaml`, not measured.
+1776353280, the card's used memory on an H100 (ORCD job 35200430) after three random tiles each of 540 x 960, 960 x 960, and
+1707 x 960 pixels (height x width; the last an upright 1080 x 1920 tile at `tile_width` 960), one backend to a process.
+At 960 x 960 it was 1,277,231,104, at 540 x 960 992,018,432. A taller tile needs more.
