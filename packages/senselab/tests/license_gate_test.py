@@ -48,7 +48,14 @@ UNKNOWN = {
 REFUSED = [(name, "non-commercial") for name in sorted(NON_COMMERCIAL)] + [
     (name, "unknown") for name in sorted(UNKNOWN)
 ]
-DEFAULTS = {"audio.enhance", "audio.scene_quality", "audio.turn_taking", "video.face_embeddings", "video.facial_affect"}
+DEFAULTS = {
+    "audio.enhance",
+    "audio.scene_quality",
+    "audio.turn_taking",
+    "video.face_boxes",
+    "video.face_embeddings",
+    "video.facial_affect",
+}
 
 
 def _policy(*accept: str) -> LicensePolicy:

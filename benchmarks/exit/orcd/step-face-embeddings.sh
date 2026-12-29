@@ -1,8 +1,8 @@
 #!/bin/bash
-# Step face-embeddings: the `sface` backend of `video.face_embeddings` in its locked `opencv-face` env on the pinned
-# YuNet and SFace weights, over videos made of a public portrait (NASA) that the tests fetch, against 1.x. On a CPU
-# node: the model has no other device. It runs the logic, contract, env and usecase tests and the generated
-# batch-invariance case. A portrait that cannot be fetched fails the step.
+# Step face-embeddings: `video.face_boxes` (`yunet`) and `video.face_embeddings` (`sface`) in their locked
+# `opencv-face` env on the pinned YuNet and SFace weights, over videos made of a public portrait (NASA) that the tests
+# fetch, against 1.x. On a CPU node: the models have no other device. It runs the logic, contract, env and usecase tests
+# and the generated batch-invariance cases. A portrait that cannot be fetched fails the step.
 # Both models are refused by default: the test that goes through the public call accepts them by their ids.
 # The lock `opencv-face` is made first and committed (scripts/lock_envs.py), and its license records
 # (scripts/check_licenses.py).
@@ -46,8 +46,9 @@ export SENSELAB_CACHE="$WORK/cache-1x"
 exec "$PYTHON_1X" "\$@"
 WRAPPER
 chmod +x "$VIDEO_FACIAL_1X_PYTHON"
-TESTS=(packages/senselab/tests/video/face_embeddings{,_env}_test.py packages/senselab/tests/env_licenses_test.py
-  "packages/senselab/tests/batch_invariance_test.py::test_batch_invariant[test_batch_invariant_sface]")
+TESTS=(packages/senselab/tests/video/face_{boxes,embeddings,embeddings_env}_test.py packages/senselab/tests/env_licenses_test.py
+  "packages/senselab/tests/batch_invariance_test.py::test_batch_invariant[test_batch_invariant_sface]"
+  "packages/senselab/tests/batch_invariance_test.py::test_batch_invariant[test_batch_invariant_yunet]")
 uv run --no-sync pytest "${TESTS[@]}" -m "logic or contract or env or usecase or gpu or model" -p no:cacheprovider \
   -q -rfEsxP --durations=25 --timeout=1800 --basetemp="$WORK/pytest-face-embeddings" \
   -o log_cli=true --log-cli-level=WARNING --junitxml="$OUT/junit.xml" 2>&1 | tee "$OUT/pytest.log"

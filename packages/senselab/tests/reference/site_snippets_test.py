@@ -30,6 +30,9 @@ from senselab.evaluation.conditions import recordings_of
 from senselab.reference import _site, _specs
 from senselab.signal.tasks.group_embeddings import GroupEmbeddingsParams, group
 from senselab.video.tasks.face_embeddings import sface
+from senselab.video.tasks.facial_affect import pyfeat
+from senselab.video.tasks.gaze import KEPT
+from senselab.video.tasks.track import TrackParams, tracked
 from senselab.video.tile_rows import BOX
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Record
@@ -45,9 +48,10 @@ from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.results import Group, NotRun, Output, ResultSet
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
 from senselab_core.runtime.planner import Plan
-from senselab_core.testing.contracts import WIRE_INPUTS, _on_clock, contract_items
+from senselab_core.testing.contracts import _on_clock, contract_items
 from senselab_core.testing.synth_video import write_avi
 from senselab_core.testing.values import samples_of
+from senselab_core.testing.wire_inputs import WIRE_INPUTS
 
 import senselab
 
@@ -191,6 +195,20 @@ def _groups(count: int) -> object:
     return _grouped([ONE] * count)
 
 
+FOLLOWED = tracked(
+    Intervals(
+        start_ns=[0, 100_000_000],
+        end_ns=[100_000_000, 200_000_000],
+        label=["T0", "T0"],
+        clock_id="sample",
+        time_step_ns=1,
+        value_names=BOX,
+        value_units=("px",) * 4,
+        values=[[0.0, 0.0, 100.0, 100.0]] * 2,
+    ),
+    TrackParams(),
+)
+"""Two boxes of one person, and their track."""
 SAMPLES = {
     ("metrics.expected_words", "words"): samples_of(WordComparison)[0],
     ("video.gaze", "gaze"): Intervals(
@@ -199,10 +217,12 @@ SAMPLES = {
         label=numpy.array(["T0"] * 80),
         clock_id="sample",
         time_step_ns=1,
-        value_names=("gaze_pitch", "gaze_yaw", "toward_camera"),
-        value_units=("deg", "deg", "1"),
-        values=numpy.zeros((80, 3)),
+        value_names=("gaze_pitch", "gaze_yaw", "toward_camera", *KEPT),
+        value_units=("deg", "deg", "1", "1", *("px",) * 4),
+        values=numpy.zeros((80, 3 + len(KEPT))),
     ),
+    ("video.track", "boxes"): FOLLOWED[0],
+    ("video.track", "tracks"): FOLLOWED[1],
     ("video.tiles", "tiles"): Intervals(
         start_ns=[0],
         end_ns=[INTERVALS * 500_000_000],
@@ -213,16 +233,23 @@ SAMPLES = {
         value_units=("px",) * 4,
         values=[[0.0, 0.0, 1280.0, 720.0]],
     ),
-    ("video.face_embeddings", "faces"): Intervals(
-        start_ns=numpy.arange(INTERVALS, dtype=numpy.int64) * 500_000_000,
-        end_ns=numpy.arange(1, INTERVALS + 1, dtype=numpy.int64) * 500_000_000,
-        label=numpy.array(["T0"] * INTERVALS),
-        clock_id="sample",
-        time_step_ns=1,
-        value_names=tuple(sface.COLUMNS),
-        value_units=tuple(sface.COLUMNS.values()),
-        values=numpy.array([[100.0 if unit == "px" else 0.2 for unit in sface.COLUMNS.values()]] * INTERVALS),
-    ),
+    **{
+        output: Intervals(
+            start_ns=numpy.arange(INTERVALS, dtype=numpy.int64) * 500_000_000,
+            end_ns=numpy.arange(1, INTERVALS + 1, dtype=numpy.int64) * 500_000_000,
+            label=numpy.array(["T0"] * INTERVALS),
+            clock_id="sample",
+            time_step_ns=1,
+            value_names=tuple(columns),
+            value_units=tuple(columns.values()),
+            values=numpy.array([[100.0 if unit == "px" else 0.2 for unit in columns.values()]] * INTERVALS),
+        )
+        for output, columns in (
+            (("video.face_boxes", "faces"), sface.COLUMNS),
+            (("video.face_embeddings", "faces"), sface.COLUMNS),
+            (("video.facial_affect", "affect"), pyfeat.COLUMNS),
+        )
+    },
 }
 """The sample output of a task whose example reads rows and columns that a contract value does not have."""
 

@@ -48,11 +48,9 @@ The engine is not to interpret the data or repeat what pydra does.
 
 ### Not there yet
 
-- `video.face_landmarks` and `video.facial_affect` measure one face by default; they are to return every face. Other
-  tools are still to be checked for choices senselab added (#1116).
+- Tools are still to be checked for choices senselab added (#1116).
 - A tool can be called directly on a value; a pipeline is run over a dataset or used in another pipeline (#1117).
 - `voice_activity` refuses recordings that are not mono at 16 kHz; it is to convert them itself (#1117).
-- `speech_pii` needs a margin and a fill from the user; it is to have safe defaults (#1117).
 - Pipelines do not list their rules and defaults in one place yet (#1117).
 - Some defaults and rules cannot be changed yet, and some are written only in the code (#922, #923).
 - pydra does not record which result an input came from; senselab does this itself for now (#1119).
@@ -85,7 +83,8 @@ the first release: use WSL 2 there.
   `scripts/check_dataset_coupling.py` keeps dataset facts out of task, backend and pipeline code. A dataset is a BIDS-like
   layout tree read as a profile declares (not a BIDS validator) (every audio file is a record or counted in `ignored` with a reason; `derivatives/`
   are annotation layers), or records from rows, a mapping, a frame or Hugging Face rows; `groups(by)` is closed
-  under an entity. `Accelerometry` is a recording of one regular group of one or three `accel` channels in g or m/s^2;
+  under an entity. `Audio` is linear samples in units of full scale; an envelope is a `RegularRecording`, a series that
+  is no sound. `Accelerometry` is a recording of one regular group of one or three `accel` channels in g or m/s^2;
   CSV and Parquet files open as series (`open_series`), regular ones stamped and read lazily, timed ones held with
   their timestamps. `audio.classify` scores each window of a recording against a model's labels (AST and emotion
   models on the host, YAMNet in its own TensorFlow env), and `labels.membership` keeps the top labels of each
@@ -125,14 +124,17 @@ the first release: use WSL 2 there.
 - `2x-publish.yaml` uploads a merge into `2x/phase-4` that changed the packages to PyPI, once the tests and the install check
   of that commit have passed: as `2.0.0.dev1`, `2.0.0.dev2`, and so on, with a tag of that name on the commit. Nobody
   approves it, so whoever can merge there can publish. The label `skip-release` on the pull request, set before the
-  merge, keeps the change off PyPI until the next merge without the label, even one that changes only documents. All of this is off until the repository variable `PUBLISH_TEST_BUILDS` is `true`.
+  merge, keeps the change off PyPI until the next merge without the label, even one that changes only documents.
+  One merge is tested and uploaded at a time, and a newer merge replaces one that waits: the newest is always tested, and
+  its upload holds the changes of those it replaced. All of this is off until the repository variable `PUBLISH_TEST_BUILDS` is `true`.
 - senselab turns off every usage report of the libraries it runs that we know of; `docs_site/network.md` says which, what is
   downloaded and when, and how this is checked.
 - `senselab.evaluation` judges predictions made anywhere. `Table.of` names the columns of a data frame, a mapping or a
   list of rows; `classification_report` scores them beside chance (balanced accuracy, macro-F1, MCC, AUROC, PR-AUC,
   recall per label) with notes on how to read them, and refuses a table whose own split has a person on two sides, or
-  ids on two sides that differ only in case, spacing or idle zeros (`01`, `1.0`). Its values have no intervals
-  yet.
+  ids on two sides that differ only in case, spacing or idle zeros (`01`, `1.0`). Each metric has an
+  interval over people, and `compare_classifiers` gives the difference between two models on the same rows with its
+  interval and p-value.
 - `sl.evaluation.detection_report` scores the detected events of a whole dataset against the true ones: mean average
   precision, matches by overlap and by time, which recordings each label is found in and how often, and which labels
   are confused. Beside each score is what shuffled detections and whole recordings get. It has no confidence intervals yet.

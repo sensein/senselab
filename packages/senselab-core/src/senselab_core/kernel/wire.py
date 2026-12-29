@@ -31,7 +31,15 @@ from senselab_core.kernel.results import (
     Transcript,
     Trials,
 )
-from senselab_core.kernel.signals import Accelerometry, Audio, PlainText, Recording, RegularGroup, SourceReader
+from senselab_core.kernel.signals import (
+    Accelerometry,
+    Audio,
+    PlainText,
+    Recording,
+    RegularGroup,
+    RegularRecording,
+    SourceReader,
+)
 from senselab_core.kernel.time import TimeMap
 from senselab_core.kernel.word_agreement import WordAgreement
 from senselab_core.kernel.word_comparison import WordComparison
@@ -64,9 +72,10 @@ _FORMATTED: tuple[type[Formatted], ...] = (
 )
 _SIGNALS: dict[str, type[Frozen]] = {
     "recording@3.0": Recording,
-    "audio@3.0": Audio,
+    "audio@5.0": Audio,
     "accelerometry@1.0": Accelerometry,
     "regular-group@3.0": RegularGroup,
+    "regular-recording@1.0": RegularRecording,
 }
 WIRE_FORMATS: Mapping[str, type[Frozen]] = FrozenMapping(_SIGNALS | {_tag(t): t for t in _FORMATTED})
 """The wire format of every kernel value a port may carry, by tag; a `Formatted` type's tag is its own format."""
@@ -78,6 +87,7 @@ RETIRED_WIRE_FORMATS = frozenset(
         "regular-group@1",
         "recording@2",
         "audio@2",
+        "audio@3",
         "regular-group@2",
         "metric@1",
         "embedding-groups@1",

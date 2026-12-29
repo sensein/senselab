@@ -10,7 +10,7 @@ import pkgutil
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 import senselab_core.runtime
@@ -27,7 +27,7 @@ from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import compiler, fragments, reads, runner
 from senselab_core.runtime.execution.events import EventLog
 from senselab_core.runtime.execution.executor import EntryAddress, JobRef, ResultRef
-from senselab_core.runtime.execution.nodes import input_refs, port_input
+from senselab_core.runtime.execution.nodes import RECORD_FIELD, RECORDS, input_refs, port_input
 from senselab_core.runtime.execution.portable import read_outputs
 from senselab_core.runtime.execution.run import bind_sources
 from senselab_core.runtime.planner import NotRunYet, Plan, plan
@@ -343,6 +343,44 @@ def _named(node: Any) -> set[str]:  # noqa: ANN401 - a pydra node
     }
 
 
+def _of_records(node: Any) -> bool:  # noqa: ANN401 - a pydra node
+    """Whether `node` is split over the records, and no node before it is split over items or gathered."""
+    states = {node.name: node.state}
+    left = [node.state]
+    for state in left:
+        left += [before for name, (before, _) in state.other_states.items() if name not in states]
+        states |= {name: before for name, (before, _) in state.other_states.items()}
+    return all(s.splitter_rpn == [f"{RECORDS}.{RECORD_FIELD}"] and not s.combiner for s in states.values())
+
+
+@pytest.mark.logic
+def test_each_node_before_a_step_is_looked_at_once() -> None:
+    """A chain of diamonds, in which two nodes read each join, takes one look at each node, not one for each path."""
+    looked: list[str] = []
+
+    class Held:
+        """The part of a pydra state that `paired` reads; it notes each look."""
+
+        combiner: list[str] = []
+
+        def __init__(self, name: str, *before: "Held") -> None:
+            self.name = name
+            self.other_states: dict[str, tuple[Held, None]] = {b.name: (b, None) for b in before}
+
+        @property
+        def splitter_rpn(self) -> list[str]:
+            looked.append(self.name)
+            return [f"{RECORDS}.{RECORD_FIELD}"]
+
+    join, made = Held("j"), 1
+    for k in range(12):
+        sides = [Held(f"{side}{k}", join) for side in "ab"]
+        join, made = Held(f"j{k}", *sides), made + 3
+    split = SimpleNamespace(split=lambda named: named)
+    assert compiler.paired(split, cast("Any", {"a": Held("a", join), "b": Held("b", join)})) == "_a"
+    assert sorted(looked) == sorted(set(looked)) and len(looked) == made + 2
+
+
 @pytest.mark.logic
 @pytest.mark.parametrize("edges", list(PAIRED.values()), ids=list(PAIRED))
 def test_every_node_names_all_its_stateful_upstreams(edges: list[tuple[str, str, str]]) -> None:
@@ -357,8 +395,8 @@ def test_every_node_names_all_its_stateful_upstreams(edges: list[tuple[str, str,
 @pytest.mark.parametrize(
     "document", [TWO_CASES, ONE_CASE, CLASSIFIED], ids=["two-cases", "one-case", "classifier-gate"]
 )
-def test_every_routed_node_names_all_its_stateful_upstreams_and_gates(document: dict[str, Any]) -> None:
-    """A route's branch nodes and selects pair their stateful reads and gates in one scalar splitter naming them all."""
+def test_every_routed_node_pairs_all_its_stateful_upstreams_and_gates(document: dict[str, Any]) -> None:
+    """A route's branch nodes and selects read their stateful reads and gates at one record's key (`_check_named`)."""
     _check_named(route_plan(document, [("yes", "no"), ("no", "yes")]))
 
 
@@ -382,7 +420,11 @@ def test_every_node_beside_a_loop_names_all_its_stateful_upstreams(max_rounds: i
 
 
 def _check_named(placed: Plan) -> None:
-    """Assert each compiled node of `placed` names every stateful node it reads or is gated on, two or more paired."""
+    """Assert each compiled node of `placed` pairs every stateful node it reads or is gated on, two or more.
+
+    Its splitter names one of them where each is split over the records alone and the node over no items, and pydra's
+    state of the node then holds the one record axis; else it names them all.
+    """
     constructed = Workflow.construct(compiler.compile_plan(placed, input_refs(placed, bind_sources(placed))))
     axes = node_splits(leaf_graph(placed.logical.graph)) | node_splits(placed.logical.graph)
     checked = 0
@@ -394,6 +436,11 @@ def _check_named(placed: Plan) -> None:
         if len(stateful) < 2:
             continue
         checked += 1
-        assert isinstance(node._task._splitter, tuple), node.name
-        assert _named(node) == stateful, node.name
+        splitter = node._task._splitter
+        over_items = isinstance(splitter, tuple) and not all(t.startswith("_") for t in splitter)
+        if not over_items and all(_of_records(constructed[name]) for name in stateful):
+            assert isinstance(splitter, str) and _named(node) < stateful, node.name
+            assert node.state.splitter_rpn_final == [f"{RECORDS}.{RECORD_FIELD}"], node.name
+        else:
+            assert _named(node) == stateful, node.name
     assert checked

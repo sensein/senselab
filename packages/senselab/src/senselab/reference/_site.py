@@ -45,7 +45,18 @@ FROM_1X_STATUSES = ("same", "renamed or merged", "partial", "planned", "not plan
 """The statuses a row of `FROM_1X` may have."""
 _FROM_1X_KEYS = frozenset({"area", "1x", "tasks", "in_2x", "status", "note"})
 
-HAND_WRITTEN = ("index", "install", "quickstart", "concepts", "pipelines", "tasks", "runs_on", "network", "from_1x")
+HAND_WRITTEN = (
+    "index",
+    "install",
+    "quickstart",
+    "concepts",
+    "pipelines",
+    "tasks",
+    "runs_on",
+    "network",
+    "sharing_errors",
+    "from_1x",
+)
 """The hand-written pages, by file stem, in navigation order."""
 
 _INCLUDE = re.compile(r"<!-- generated: ([a-z_0-9]+) -->")
@@ -577,8 +588,7 @@ def _pipeline_example(pipeline: Mapping[str, Any]) -> str:
     """
     name = pipeline["name"]
     example = getattr(importlib.import_module(f"senselab.pipelines.{name}"), "EXAMPLE", None)
-    imports = "" if example is None else "from senselab_core.runtime.layers import load_profile\n"
-    config = "" if example is None else f'load_profile("run", "default", overrides={example!r})'
+    config = "" if example is None else f"sl.RunConfig(settings={example!r})"
     ((port, kind),) = pipeline["inputs"].items()
     folder, suffix = ("videos", "mp4") if kind == "Video" else ("recordings", "wav")
     mapped = f'batch.map(batch.input("{port}", "list[{kind}]"))'
@@ -595,7 +605,6 @@ def _pipeline_example(pipeline: Mapping[str, Any]) -> str:
     outputs = ", ".join(f"{out}=found.out.{out}" for out in pipeline["outputs"])
     first = next(iter(pipeline["outputs"]))
     return Template(CODE_EXAMPLES["packaged_pipeline"]).substitute(
-        imports=imports,
         name=name,
         converted=converted,
         config=config,

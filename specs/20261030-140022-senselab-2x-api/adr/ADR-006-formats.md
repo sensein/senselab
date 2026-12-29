@@ -883,6 +883,13 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
 - `catalogue@2.5` adds an entry's `unused`, patterns of the files of its revision that no backend reads.
 - `run-licenses@1` may hold `accept`, written only when it is not empty, so older documents keep their digest.
 
+## Amendment 2026-12-29: the processor of a result (#1111)
+
+- `execution-context@4.3` adds `cpu`, the `vendor` and `model` of the processor of the computer that ran the job, on the
+  GPU too, since steps there also compute on the CPU. Each is `unknown` when the host does not tell it; an ARM core
+  without a name is given by its part number. It is null when the document does not say. It is not fingerprinted and in no
+  key: a result of another processor is reused.
+
 ## Amendment 2026-12-27: the JSON form of a value keeps each array's number type (#978)
 
 - `kernel.wire.json_form` writes a value, its wire form or a list of them as JSON: the wire form with each array as
@@ -920,3 +927,70 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
 - An assumed language is never in the transcript: a later step would take it for one that was given or detected.
 - 2026-12-28: `wheel-set@1` of a host env leaves out `senselab`, `senselab-core` and `senselab-worker`, whose version names
   a commit. Their code is keyed by the declared versions, as in an isolated env, whose wheel set never held them.
+
+## Amendment 2026-12-29: a regular recording that is no sound (#1108)
+
+- New wire format `regular-recording@1.0` for `RegularRecording`: one regular group on a clock, of any channel type
+  and units. `signal.envelope` returns it. Its identity is that of a `Recording` of the same group.
+- `Audio` holds only channels in units of full scale (`FS`). `audio@3.0` keeps its layout.
+
+## Amendment 2026-12-29: the code of a fault (#911)
+
+- `run-event@11.3` adds `raised` to the record of a failure: `error`, the class of the exception as
+  `<distribution>/<module>.<class>`, and `at`, up to four places its traceback ends in as
+  `<distribution>/<module>:<function>:<line>`, innermost first. Code of no installed distribution is `own`. A record without
+  it is written as before.
+- A worker's error object has the same as `raised`, and an older reader ignores it. The pool keeps only the text of a
+  fault, so it passes through the pool as the last line of the message and is taken off again.
+
+## Amendment 2026-12-29: the languages of a model (#876)
+
+- `catalogue@2.6` adds an entry's `languages`, the ISO 639 codes its model card names. It is stated for a model that takes
+  fewer languages than its backend, or whose backend does not list them. A call or a transcript in another language is
+  refused, which names the model. The languages belong to the model and not to the tool, so a model that is not in the
+  catalogue is never refused.
+- `run-event@11.4` adds `not-stated` to `language_from`: the item was read by a model that is not in the catalogue. It holds
+  the language of the item, `und` when nobody said. The runtime writes this note, and the one that a language was assumed,
+  for the tasks with the param `language`. A worker's own note stays beside them: `language` is now a list of notes, and
+  a line before `@11.4`, with one note or none, is read as such a list.
+- A language is given as a code in either case, with or without a region, or by its English name, and held as its code
+  (`language_code`), in params, transcripts, and the catalogue: no packaged model tells regions apart, so `en-US` and
+  `en` are one key. `zh-yue` is Cantonese, `yue`. A model that does would need its own param. An unknown word is refused.
+
+## Amendment 2026-12-29: the cache has a result store for each identity
+
+- The default result store is `<cache root>/2x/results-<n>`, where `n` is the number of `senselab-identity@<n>`. It was
+  `2x/results` for every identity, so each raise stopped all who had not chosen a store.
+- While the folder of the current identity does not exist, a warning names the folders of others. Nothing deletes them.
+- `resume` and the `run` command take up a run of an older default store in the current one; all its jobs are computed
+  again. The results of such a run are read from the store it names, which is refused.
+- A store the user names, with `sl.use(store=...)`, in a call, or of a session, is refused with `StoreIdentityMismatch`,
+  as before. `SENSELAB_CACHE` names the cache root, in which senselab chooses the folder, so it is not such a case.
+- The number makes no order: two versions on one machine each keep their folder, whichever is newer.
+
+## Amendment 2026-12-29: stored sound has 24 bits below its peak (#1108)
+
+- `audio@3.0` → `audio@5.0`: every `Audio` a job gives is rounded in `as_stored`, before its identity is taken, so the
+  value the next step reads is the stored one. A value is `n * 2^(e - 23)`: `n` has 24 bits and `e` is the smallest
+  exponent, from -126 to 128, that holds the sound. The layout does not change; the major does, so that results stored
+  before are not served. `audio@4` is left out, as it names an identity scheme.
+- The form of a source file or an array the user gives is not rounded. Its tag is the same.
+- A sound on a clock of its own, a clip, is named by its rounded identity. Everything else the job gives on that
+  clock, the ends of a `TimeMap` too, is moved to that name. A clock named by an input recording stays.
+- `senselab-vocab@3.3` adds `senselab:rounding`: for each output port with sound, the exponents and the most a sample
+  moved. The stored entry holds it under `rounding`; a reuse of the entry repeats it, and a lineage shows it.
+- The tag is in the content identity of a sound, so `senselab-identity@9` → `@10`: the cache starts a new result
+  store, and a store the user named before is refused.
+
+## Amendment 2026-12-29: the samples of a stored sound are a FLAC file (#1108)
+
+- In a store entry, the `data` array of an `Audio` is `flac-samples@1.0`:
+  `{format, flac, exponent, frames}`. `flac` is `bytes`, a whole FLAC file of 24-bit numbers `n`, and a sample is
+  `n * 2^(exponent - 23)`. The rate and the channels are beside it in the same group. The length is stated too, so a
+  reader of a part needs no new form.
+- pydra writes `bytes` as a checked member of the entry, `<sha256>.bin`. A file set was the plan before. It would need
+  a file that outlives the call, and a second copy of it, and pydra hashes a file set whole before it is read as well.
+- The output identity and all content identities are taken of the samples, before they become FLAC, because the bytes of
+  a FLAC file depend on its library. `audio@5.0` keeps its layout everywhere but in an entry.
+- An entry with an array is read as before. Sound FLAC cannot hold stays an array: more than 8 channels, a rate that is
+  no whole number, or one no file can state.

@@ -85,7 +85,7 @@ packaged_pipeline: |
   from pathlib import Path
 
   import senselab as sl
-  ${imports}from senselab.pipelines import $name
+  from senselab.pipelines import $name
 
   batch = sl.Pipeline("${name}_over_files")
   ${converted}found = batch.add($name.build($config), $port=$mapped)
@@ -119,6 +119,49 @@ signal.background_level: |
   batch.output(by_pause=each.out.by_pause, lowest=each.out.lowest)
   results = sl.run(batch, sl.Dataset.from_records([{"id": "rec", "inputs": {"audio": "rec.wav"}}]))
   print(results.outputs("lowest")["rec"])  # a count of 0: no pause was long enough, and min is NaN
+signal.select_rows: |
+  import senselab as sl
+
+  one = sl.Pipeline("loud_sounds")
+  audio = one.input("audio", "Audio")  # one channel
+  level = one.add(sl.signal.Envelope(method="rms", smooth_s=0.05, units="dbfs"), series=audio)
+  sounds = one.add(
+      sl.signal.Activity(on_level=20.0, relative=True, floor_percentile=10.0, min_gap_s=0.3), series=level.out.envelope
+  )
+
+  # The rule: sounds whose highest level is 40 dB or more above the floor. The number is made up; it is yours to choose.
+  loud = one.add(sl.signal.SelectRows(column="peak", op=">=", value=40.0, unit="dB"), rows=sounds.out.spans)
+  one.output(sounds=sounds.out.spans, loud=loud.out.rows)
+
+  batch = sl.Pipeline("loud_sounds_of_recordings")
+  each = batch.add(one, audio=batch.map(batch.input("audio", "list[Audio]")))
+  batch.output(sounds=each.out.sounds, loud=each.out.loud)
+  results = sl.run(batch, sl.Dataset.from_records([{"id": "rec", "inputs": {"audio": "rec.wav"}}]))
+  print(results.outputs("sounds")["rec"])  # `value_names` and `value_units` are the columns to choose from
+  print(results.outputs("loud")["rec"])
+
+  # By label: the turns of one speaker, as the default model names them.
+  turns = sl.audio.diarize("rec.wav").outputs["turns"]
+  mine = sl.signal.select_rows(turns, labels=["SPEAKER_00"]).outputs["rows"]
+
+  # By a number that names a thing, such as a person's track, in rows that have such a column. Its unit is "1".
+  second = sl.signal.SelectRows(column="track", op="==", value=2, unit="1")
+signal.select_embeddings: |
+  import senselab as sl
+
+  tiles = sl.video.tiles("call.mp4").outputs["tiles"]
+  found = sl.video.face_embeddings("call.mp4", tiles).outputs
+
+  # The rule: faces of 80 pixels and more. The number is an example: choose it by looking at faces you know.
+  large = sl.signal.select_embeddings(
+      found["faces"], found["embeddings"], column="face_height_px", op=">=", value=80.0, unit="px"
+  ).outputs
+  print(len(large["rows"].start_ns), "of", len(found["faces"].start_ns), "faces are left")
+
+  # `row` of the result counts the rows of `large`. No `band` is known for this model: the numbers are made up.
+  groups = sl.signal.group_embeddings([large["embeddings"]], band=(0.4, 0.6)).outputs["groups"]
+  for row, person in zip(groups.row, groups.label, strict=True):
+      print(large["rows"].start_ns[row] / 1e9, "s:", person or "not clear")
 signal.above_background: |
   import senselab as sl
 
@@ -139,16 +182,18 @@ signal.above_background: |
   )
   heights = one.add(sl.signal.TrackMovement(), track=above.out.above, spans=sounds.out.spans)
 
-  # Knocks and clicks: 15 dB above the half second around them, and over in less than 0.1 s. For quiet recordings
-  # without speech only: it finds 27 such bursts in 21 s of conversation, and 295 in 132 s of a rocket launch.
+  # Knocks and clicks: 15 dB above the half second around them, risen within 0.01 s, and over in less than 0.1 s. For
+  # quiet recordings without speech only: it finds 9 such bursts in 21 s of conversation without a knock, and 257 in
+  # 132 s of a rocket launch.
   high = one.add(sl.signal.Filter(kind="highpass", cutoff_hz=[1000.0]), series=audio)
   fast = one.add(sl.signal.Envelope(method="rms", smooth_s=0.002, units="dbfs"), series=high.out.filtered)
   sharp = one.add(
       sl.signal.AboveBackground(window_s=0.5, percentile=50.0), series=fast.out.envelope, within=whole.out.windows
   )
   bursts = one.add(sl.signal.Activity(on_level=15.0, off_level=6.0, min_gap_s=0.03), series=sharp.out.above)
-  longer = one.add(sl.signal.Spans(op="min_duration", duration_s=0.1), spans=[bursts.out.spans])
-  knocks = one.add(sl.signal.Spans(op="subtract"), spans=[bursts.out.spans, longer.out.spans])
+  sudden = one.add(sl.signal.SelectRows(column="rise_s", op="<=", value=0.01, unit="s"), rows=bursts.out.spans)
+  longer = one.add(sl.signal.Spans(op="min_duration", duration_s=0.1), spans=[sudden.out.rows])
+  knocks = one.add(sl.signal.Spans(op="subtract"), spans=[sudden.out.rows, longer.out.spans])
   one.output(heights=heights.out.movement, knocks=knocks.out.spans)
 
   batch = sl.Pipeline("what_stands_out_in_recordings")
@@ -347,19 +392,24 @@ labels.check_rules: |
   print(results.table("evidence"))
 signal.detect_peaks: |
   import numpy
-  from senselab_core.kernel.dataset_profile import DatasetProfile
   from senselab_core.kernel.signals import ChannelInfo, RegularGroup
-  from senselab_core.runtime.call import TaskCall
 
   import senselab as sl
 
   samples = numpy.zeros((1, 250 * 60), dtype=numpy.float32)  # your ECG in mV, one row per channel
   ecg = RegularGroup(channels=(ChannelInfo(name="ecg", type="ecg", units="mV"),), sampling_rate=250.0, data=samples)
-  # the prominence a peak must have, fitted on your data
-  profile = DatasetProfile(name="study", fitted={"peaks": {"ecg_rpeak": {"prominence": 0.3}}})
-  call = TaskCall(task="signal.detect_peaks", task_version="1", inputs={"series": ecg})
-  results = sl.run(call, dataset_profile=profile)
-  peaks = results.outputs("peaks")
+  # 0.3 mV is made up. With 0 every peak is kept, and `prominences` says how far each stands out on your data.
+  beats = sl.signal.DetectPeaks(prominence=0.3)
+  peaks = beats(ecg).outputs["peaks"]
+
+  # Steps of a walk, from the magnitude of an accelerometer: another profile, with one of its values changed.
+  steps = sl.signal.DetectPeaks(prominence=0.1, profile="accel_step", max_rate_hz=3.0)
+
+  # Many recordings, or a step of a pipeline.
+  results = beats.map(sl.Dataset.from_mapping({"rec": {"series": ecg}}))
+  pipeline = sl.Pipeline("beats")
+  found = pipeline.add(beats, series=pipeline.input("ecg", "RegularSeries"))
+  pipeline.output(peaks=found.out.peaks)
 signal.merge_windows: |
   import senselab as sl
 
@@ -394,6 +444,27 @@ signal.spans: |
   union = pipeline.add(sl.signal.Spans(op="union", label="kept"), spans=[turns.out.turns, windows.out.windows])
   pipeline.output(spans=union.out.spans)
   results = sl.run(pipeline, sl.Dataset.from_records([{"id": "rec", "inputs": {"audio": "rec.wav"}}]))
+video.face_boxes: |
+  from senselab_core.kernel.results import Intervals
+  from senselab_core.runtime.video_io import open_video
+
+  import senselab as sl
+
+  # One camera: the whole frame, from the start to past the end (a day, in nanoseconds).
+  video = open_video("home.mp4")
+  day_ns = 24 * 3600 * 1_000_000_000
+  whole = Intervals(
+      start_ns=[0], end_ns=[day_ns], label=["camera"], clock_id=video.anchor.clock_id, time_step_ns=1
+  )
+  faces = sl.video.face_boxes(video, whole).outputs["faces"]
+
+  # A recorded call: a tile per camera. Look at the tiles before you use them.
+  tiles = sl.video.tiles("call.mp4").outputs["tiles"]
+  faces = sl.video.face_boxes("call.mp4", tiles).outputs["faces"]
+
+  # How many faces each tile shows at each time: the same number in each of its rows then.
+  n_faces = faces.values[:, faces.value_names.index("n_faces")]
+  counts = {(str(tile), int(start)): int(n) for tile, start, n in zip(faces.label, faces.start_ns, n_faces)}
 video.face_landmarks: |
   from senselab_core.kernel.results import Intervals
   from senselab_core.runtime.video_io import open_video
@@ -411,17 +482,43 @@ video.face_landmarks: |
   # A recorded call: a tile per participant. Look at the tiles before you use them.
   tiles = sl.video.tiles("call.mp4").outputs["tiles"]
   faces = sl.video.face_landmarks("call.mp4", tiles).outputs["faces"]
+video.track: |
+  import numpy
+
+  import senselab as sl
+
+  # Faces 10 times a second: at the packaged 2 a person who walks is lost, or taken for another.
+  tiles = sl.video.tiles("call.mp4").outputs["tiles"]
+  faces = sl.video.face_boxes("call.mp4", tiles, fps=10).outputs["faces"]
+  result = sl.video.track(faces)
+  boxes, tracks = result.outputs["boxes"], result.outputs["tracks"]
+
+  # The track with the most boxes. Look at the video to see who it is: a person can have several.
+  count = tracks.values[:, tracks.value_names.index("boxes")]
+  if not len(count):
+      raise ValueError("no face was found")
+  longest = tracks.values[numpy.argmax(count), tracks.value_names.index("track")]
+  mine = sl.signal.select_rows(boxes, column="track", op="==", value=float(longest), unit="1").outputs["rows"]
+  seconds = (mine.end_ns - mine.start_ns).sum() / 1e9
 video.gaze: |
   import numpy
 
   import senselab as sl
 
-  # `faces` is the output of `sl.video.face_landmarks`. T0 is the tile of one person's camera.
+  # `faces` is the output of `sl.video.face_landmarks`. A tile can show several faces, a row for each: take one person's.
+  # Here it is the face whose middle stays in this part of tile T0: left, top, right, and bottom, in pixels of the video.
+  # Look at your video and set it so that no other face comes there: another person who is there alone is not noticed.
+  place = (0, 0, 640, 720)
   gaze = sl.video.gaze(faces).outputs["gaze"]
-  mine = gaze.label == "T0"
+  measure = {name: gaze.values[:, k] for k, name in enumerate(gaze.value_names)}
+  x = measure["face_x"] + measure["face_width"] / 2
+  y = measure["face_y"] + measure["face_height"] / 2
+  mine = (gaze.label == "T0") & (x >= place[0]) & (y >= place[1]) & (x < place[2]) & (y < place[3])
+  if len(numpy.unique(gaze.start_ns[mine])) < mine.sum():
+      raise ValueError("two faces are in this place in one frame: choose a smaller one")
 
   # A stretch in which this person is known to look at the camera: here the first 10 seconds.
-  # It must have the same label as the rows that are scored: another tile is another camera and another place.
+  # It must be of the same face as the rows that are scored: another tile is another camera and another place.
   stretch = mine & (gaze.start_ns < 10 * 1_000_000_000)
   looks = gaze.values[stretch, :2]  # gaze_pitch, gaze_yaw
   looks = looks[~numpy.isnan(looks).any(axis=1)]

@@ -30,9 +30,10 @@ from senselab_worker.digest import identity_digest
 RATE = 8_000
 
 
-def _group(channels: int, rate: float, samples: int, kind: str = "ecg") -> RegularGroup:
+def _group(channels: int, rate: float, samples: int, kind: str = "ecg", units: str = "") -> RegularGroup:
+    units = units or ("FS" if kind == "audio" else "mV")
     return RegularGroup(
-        channels=tuple(ChannelInfo(name=f"c{i}", type=kind, units="mV") for i in range(channels)),
+        channels=tuple(ChannelInfo(name=f"c{i}", type=kind, units=units) for i in range(channels)),
         sampling_rate=rate,
         data=numpy.zeros((channels, samples), dtype=numpy.float32),
     )
@@ -160,7 +161,7 @@ def test_audio_from_array_identity_construction() -> None:
     assert a.identity == expected
     assert Audio.from_array(x.reshape(1, -1), 16_000.0).identity == expected
     assert Audio.from_array(x, 8_000).identity != expected
-    named = (ChannelInfo(name="left", type="audio", units="Pa"),)
+    named = (ChannelInfo(name="left", type="audio", units="FS"),)
     relabelled = RegularGroup(channels=named, sampling_rate=16_000, data=x.reshape(1, -1))
     assert Audio.from_group(relabelled).identity != expected
     group = a.groups["audio"]
@@ -186,6 +187,9 @@ def test_audio_refuses_non_audio_layouts() -> None:
     )
     with pytest.raises(ValidationError, match="units"):
         Audio(groups={"audio": mixed}, anchor=anchor)
+    for units in ("dBFS", "Pa"):
+        with pytest.raises(ValidationError, match=f"full scale.*{units}"):
+            Audio(groups={"audio": _group(1, 8000.0, 10, kind="audio", units=units)}, anchor=anchor)
     with pytest.raises(ValueError):
         Audio.from_array(numpy.zeros((1, 2, 3)), 8000)
 

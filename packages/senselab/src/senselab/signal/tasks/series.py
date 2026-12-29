@@ -14,7 +14,7 @@ from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.declare import Env, TaskParams, backend
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Intervals
-from senselab_core.kernel.signals import ChannelInfo, Recording, RegularGroup, RegularRecording, SourceReader
+from senselab_core.kernel.signals import Audio, ChannelInfo, Recording, RegularGroup, RegularRecording, SourceReader
 from senselab_core.kernel.time import TimeAnchor
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.audio_io import READER
@@ -43,6 +43,7 @@ __all__ = [
     "seconds_ns",
     "series_of",
     "step_ns",
+    "track_of",
     "true_runs",
 ]
 SLICES = "slices"
@@ -98,6 +99,21 @@ def regular_of(value: object) -> Any:  # noqa: ANN401 - a `RegularSeries`
     if isinstance(found, Video):
         raise UnsupportedInput(
             "a video is cut by the `pyav` backend: list the stack `pyav` for this task in `stack_preferences`"
+        )
+    return found
+
+
+def track_of(value: object, or_else: str = "") -> Any:  # noqa: ANN401 - a group or a recording
+    """Return the measured track `value` is, as `series_of`; `or_else` names what else its task takes.
+
+    Raises:
+        UnsupportedInput: if it is an `Audio`, whose samples are no measurement.
+    """
+    found = series_of(value)
+    if isinstance(found, Audio):
+        raise UnsupportedInput(
+            "this task reads a measured track, not the sound itself: give the level of the sound, from "
+            f"signal.envelope with units='dbfs'{or_else}"
         )
     return found
 

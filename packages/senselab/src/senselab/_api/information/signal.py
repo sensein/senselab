@@ -5,6 +5,7 @@ from senselab._api.information.types import CODE_EXAMPLES, About, Output
 _NS = "`start_ns`/`end_ns`, integer nanoseconds on the input's clock"
 _NO_MODEL = {"numpy": "The only backend: plain signal processing, no model."}
 _PYAV = "Cuts a video without re-encoding it, in its own PyAV environment."
+_TRACK = "The sound itself is refused: give its level, from `signal.envelope`."
 _SERIES = "The series' own units, as the input."
 
 
@@ -19,6 +20,9 @@ def _spans(measures: str, units: str = f"{_NS}.") -> Output:
 ABOUT: dict[str, About] = {
     "signal.resample": About(
         questions=("preparing-recordings",),
+        inputs={
+            "series": "The sound or other evenly sampled series to resample.",
+        },
         outputs={"series": _series("The series at a new sampling rate.")},
         use="Bringing recordings to the rate a model or a measure expects, such as 16 kHz for most speech models.",
         limits=("Downsampling removes everything above half the new rate.",),
@@ -26,6 +30,9 @@ ABOUT: dict[str, About] = {
     ),
     "signal.channels": About(
         questions=("preparing-recordings",),
+        inputs={
+            "series": "The sound or other evenly sampled series whose channels to pick or combine.",
+        },
         outputs={
             "channels": _series(
                 "One channel mixed from several (mean or vector magnitude), or re-referenced channels.",
@@ -37,6 +44,9 @@ ABOUT: dict[str, About] = {
     ),
     "signal.filter": About(
         questions=("preparing-recordings",),
+        inputs={
+            "series": "The sound or other evenly sampled series to filter.",
+        },
         outputs={
             "filtered": _series(
                 "The series filtered (low-pass, high-pass, band-pass, notch or detrend) without shifting it in time.",
@@ -48,6 +58,9 @@ ABOUT: dict[str, About] = {
     ),
     "signal.rescale": About(
         questions=("preparing-recordings",),
+        inputs={
+            "series": "The evenly sampled series whose units to convert.",
+        },
         outputs={"rescaled": _series("The series converted to other units of the same kind.")},
         use="Putting sensor data from different devices into common units.",
         limits=("Only units of one family convert; full-scale audio has no physical unit.",),
@@ -55,6 +68,10 @@ ABOUT: dict[str, About] = {
     ),
     "signal.crop": About(
         questions=("preparing-recordings", "events-in-video"),
+        inputs={
+            "series": "The sound, other series, or video to cut.",
+            "spans": "The parts to cut out, on its clock.",
+        },
         outputs={
             "clips": Output(
                 measures="One piece of the recording or video per interval, each on its own timeline from zero.",
@@ -74,6 +91,10 @@ ABOUT: dict[str, About] = {
     ),
     "signal.merge_windows": About(
         questions=("events-in-video", "preparing-recordings"),
+        inputs={
+            "elements": "The intervals or events found in each window, with times from its start.",
+            "windows": "The windows, one per element: the `extents` of `signal.crop`.",
+        },
         outputs={
             "merged": Output(
                 measures="Intervals or events found in overlapping windows, joined into one result on the whole "
@@ -109,6 +130,10 @@ ABOUT: dict[str, About] = {
     ),
     "signal.place": About(
         questions=("preparing-recordings",),
+        inputs={
+            "elements": "The results of the parts, one per span, with times from the start of each part.",
+            "spans": "Where each part starts in the recording: the `extents` of `signal.crop`.",
+        },
         outputs={
             "placed": Output(
                 measures="Results computed on clips, joined back on the original recording's timeline.",
@@ -134,17 +159,26 @@ ABOUT: dict[str, About] = {
     ),
     "signal.envelope": About(
         questions=("how-the-voice-sounds", "speech-rate-and-pauses"),
+        inputs={
+            "series": "The sound or other evenly sampled series.",
+        },
         outputs={
             "envelope": _series(
                 "How loud the signal is over time (Hilbert or RMS envelope), optionally in dB relative to full scale.",
             )
         },
         use="Loudness contours, and finding where sound starts and stops with `signal.activity`.",
-        limits=("Full-scale dB depends on recording gain; it is not sound pressure level.",),
+        limits=(
+            "Full-scale dB depends on recording gain; it is not sound pressure level.",
+            "The result is not a sound: tasks for sound, `write_audio`, and listening pages do not take it.",
+        ),
         backends=_NO_MODEL,
     ),
     "signal.windows": About(
         questions=("preparing-recordings", "events-in-video"),
+        inputs={
+            "series": "The sound, other series, or video to divide.",
+        },
         outputs={"windows": _spans("Fixed-length windows across a recording or video.")},
         use="Windowed analyses: scores, spectra or embeddings every few seconds.",
         limits=("The last partial window follows the `tail` rule.",),
@@ -152,6 +186,10 @@ ABOUT: dict[str, About] = {
     ),
     "signal.spectrum": About(
         questions=("how-the-voice-sounds", "recording-quality"),
+        inputs={
+            "series": "The sound or other evenly sampled series to measure.",
+            "spans": "The windows to measure, as `signal.windows` gives them.",
+        },
         outputs={
             "measures": Output(
                 measures="Spectral measures per window: band power, roll-off, dominant frequency, spectral entropy.",
@@ -165,18 +203,33 @@ ABOUT: dict[str, About] = {
     ),
     "signal.activity": About(
         questions=("speech-rate-and-pauses", "recording-quality"),
+        inputs={
+            "series": "The track to search, one channel, such as a level.",
+        },
         outputs={
             "spans": _spans(
                 "Where a level track (such as an envelope in dB) is above a threshold, with "
-                "hysteresis, and its peak in each span.",
+                "hysteresis, with its highest value in each span (`peak`) and the seconds the span takes to it "
+                "(`rise_s`).",
             )
         },
         use="Sound and pause detection from loudness, without a model: number and length of pauses.",
-        limits=("Any loud noise counts as activity; it does not tell speech from other sound.",),
+        limits=(
+            _TRACK,
+            "Any loud noise counts as activity; it does not tell speech from other sound.",
+            "`rise_s` ends where a track in dB is first within 1 dB of its highest value, as the highest value itself "
+            "can be anywhere on a steady sound; with other units it ends at the highest value. It is missing (NaN) for "
+            "a span that begins with the recording.",
+            "`rise_s` starts where the span does. A lower `off_level`, or an earlier sound joined by `min_gap_s`, "
+            "makes it longer. It is no finer than one step of the track, and the `smooth_s` of a level blurs it.",
+        ),
         backends=_NO_MODEL,
     ),
     "signal.background_level": About(
         questions=("recording-quality", "speech-rate-and-pauses"),
+        inputs={
+            "series": "A level track, such as `signal.envelope` gives with `rms` and `dbfs`.",
+        },
         outputs={
             "background": Output(
                 measures="The quietest stretch of each channel of a level track: where it is, its mean level, and how "
@@ -188,6 +241,7 @@ ABOUT: dict[str, About] = {
         use="How noisy a recording is when nothing happens, and a level to find sound above: give `signal.activity` an "
         "`on_level` some decibels higher.",
         limits=(
+            _TRACK,
             "With no pause as long as `window_s`, it is the level of the quietest speech, not of the background.",
             "`level` is a mean of decibels, which is at or below the level of the mean power.",
             "Digital silence is left out only where the track reads the lowest level. Measure the level with `rms`: a "
@@ -205,6 +259,11 @@ ABOUT: dict[str, About] = {
     ),
     "signal.above_background": About(
         questions=("recording-quality",),
+        inputs={
+            "series": "The evenly sampled track to measure, such as a level in dBFS.",
+            "within": "The spans in which to read the background: the whole recording, or what is left of it without "
+            "the events.",
+        },
         outputs={
             "above": Output(
                 measures="How far each sample of a track, such as a level, is above the background around it: the "
@@ -217,8 +276,9 @@ ABOUT: dict[str, About] = {
         use="How far a sound stands out where the noise changes: give `above` and the spans of the sounds to "
         "`signal.track_movement` and read `highest`, or let `signal.activity` find what is some decibels above it. The "
         "example measures each sound this way. It also finds short knocks and clicks, but only in quiet recordings "
-        "without speech: it found 27 in 21 s of conversation without any knock, and 295 in 132 s of a rocket launch.",
+        "without speech: it found 9 in 21 s of conversation without any knock, and 257 in 132 s of a rocket launch.",
         limits=(
+            _TRACK,
             "`within` says where the background is read. With `signal.windows` over the whole recording a sound that "
             "fills much of the window becomes its own background and seems low. Take the sounds out with "
             "`signal.spans`, as in the example, or make the window several times as long as a sound.",
@@ -232,9 +292,10 @@ ABOUT: dict[str, About] = {
             "can be several dB off for a moment.",
             "A level measured with `rms` falls within its `smooth_s` of digital silence, and those low values do count "
             "as background.",
-            "The knocks of the example are sounds that stand out and are over within a time limit. How fast they rise "
-            "is not asked: bursts of speech, such as a `t`, count too, and with a limit near a quarter of the window "
-            "the start of a louder sound can read as a knock. A knock within `min_gap_s` of another sound joins it.",
+            "The knocks of the example are sounds that stand out, rise within 0.01 s (`rise_s` of `signal.activity`), "
+            "and are over within 0.1 s. The three limits are settings: knocks on wood took up to 0.016 s to rise, and "
+            "bursts of speech, such as a `t`, can be as fast. A knock within `min_gap_s` of another sound joins it "
+            "and can be lost, and so is one that the recording begins in.",
             "It subtracts, so a pitch track in Hz gives a difference in Hz, not in semitones.",
             "For one level for the whole recording, take `signal.background_level`.",
         ),
@@ -243,6 +304,10 @@ ABOUT: dict[str, About] = {
     ),
     "signal.track_movement": About(
         questions=("how-the-voice-sounds",),
+        inputs={
+            "track": "The track to measure, such as a pitch or a level; a missing reading is NaN.",
+            "spans": "The spans to measure it in, such as words or turns.",
+        },
         outputs={
             "movement": Output(
                 measures="How a track, such as a pitch or a level, moves within each span: the largest `rise` from a "
@@ -264,6 +329,7 @@ ABOUT: dict[str, About] = {
         "much of it is voiced. The example finds the holds and the breaks from the level, so a rough or breathy voice "
         "is part of them. It also fits a level or a movement sensor.",
         limits=(
+            _TRACK,
             "It says how a track moves, not whether that is good or what was meant: a held note and a failed glide can "
             "read the same.",
             "`rise` and `fall` follow the order in time, so they are not the highest less the lowest value. Vibrato "
@@ -285,6 +351,9 @@ ABOUT: dict[str, About] = {
     ),
     "signal.spans": About(
         questions=("preparing-recordings", "who-is-speaking-and-when"),
+        inputs={
+            "spans": "The sets of intervals to combine, all on one clock.",
+        },
         outputs={
             "spans": _spans(
                 "Intervals combined (union, intersection, subtraction), gaps merged or short ones dropped.",
@@ -295,8 +364,62 @@ ABOUT: dict[str, About] = {
         backends=_NO_MODEL,
         example=CODE_EXAMPLES["signal.spans"],
     ),
+    "signal.select_rows": About(
+        questions=("preparing-recordings", "who-is-speaking-and-when"),
+        inputs={
+            "rows": "The rows to choose from, with their labels and value columns.",
+        },
+        outputs={
+            "rows": _spans("The rows that fulfill the rule, whole and in their order, with all their columns."),
+        },
+        use="Keeping the rows of one speaker, of one person's track, or with a value over a limit, for the next tool. "
+        "The rule stands in your pipeline, where a reader sees it, and it is yours: no limit is built in or "
+        "recommended.",
+        limits=(
+            "The columns and their units are in `value_names` and `value_units` of the rows; the page of the tool that "
+            "made them says what they mean. `unit` has to be the column's own: `1` for a number without one.",
+            "A row without a value in the column (NaN, or the lowest level in dB) is left out; `if_missing=True` keeps "
+            "it. The result does not say how many were left out: compare the numbers of rows.",
+            "When no row fulfills the rule the result is empty and is no error. A label that no row has gives the "
+            "same, so look at a misspelled label first.",
+            "One rule at a time: for two that must both hold, select twice. `==` is exact, so use it for numbers of "
+            "things, not for measurements.",
+            "Embeddings are paired with their rows by position. Select both with `signal.select_embeddings`.",
+        ),
+        backends=_NO_MODEL,
+        example=CODE_EXAMPLES["signal.select_rows"],
+    ),
+    "signal.select_embeddings": About(
+        questions=("who-is-speaking-and-when",),
+        inputs={
+            "rows": "The rows to choose from, with their labels and value columns.",
+            "embeddings": "One embedding per row, in the same order, as `video.face_embeddings` gives them.",
+        },
+        outputs={
+            "rows": _spans("The rows that fulfill the rule, whole and in their order, with all their columns."),
+            "embeddings": Output(
+                measures="The embeddings of those rows, in the same order, with the reason where one is missing.",
+                units="None; those of the embeddings given.",
+                resolution="One row per row of `rows`.",
+            ),
+        },
+        use="Leaving out small or doubtful faces, or keeping one person's, before their embeddings are grouped or "
+        "compared. The rule is the one of `signal.select_rows`; it is yours, and no limit is built in or recommended.",
+        limits=(
+            "Rows and embeddings are paired by position alone: give the two outputs of one tool, unchanged. Another "
+            "number of embeddings than rows is refused, but as many in another order are not noticed.",
+            "A row without a value in the column is left out; `if_missing=True` keeps it. That is about the column, "
+            "not the embedding: a row whose embedding is missing stays, with the reason.",
+            "When no row fulfills the rule both outputs are empty, and `signal.group_embeddings` refuses them.",
+        ),
+        backends=_NO_MODEL,
+        example=CODE_EXAMPLES["signal.select_embeddings"],
+    ),
     "signal.qc": About(
         questions=("recording-quality",),
+        inputs={
+            "series": "The sound or other evenly sampled series to check.",
+        },
         outputs={
             "clipping": _spans("Runs where the signal is held at its extreme (clipping)."),
             "gaps": _spans("Runs of exact zeros (dropouts)."),
@@ -316,6 +439,9 @@ ABOUT: dict[str, About] = {
     ),
     "signal.changes": About(
         questions=("preparing-recordings", "events-in-video"),
+        inputs={
+            "measures": "The rows to compare, in order of their starts, with the value columns to follow, in one unit.",
+        },
         outputs={
             "changes": Output(
                 measures="Where a value column differs from the row before, labeled by the column, with the values "
@@ -335,6 +461,10 @@ ABOUT: dict[str, About] = {
     ),
     "signal.group_embeddings": About(
         questions=("who-is-speaking-and-when",),
+        inputs={
+            "embeddings": "The embeddings to group, all of one model: one per recording, or many rows from one "
+            "recording.",
+        },
         outputs={
             "groups": Output(
                 measures="The group of each embedding, such as one per person: `label` where it is clearly in one, "
@@ -419,10 +549,13 @@ ABOUT: dict[str, About] = {
     ),
     "signal.summarize": About(
         questions=("preparing-recordings", "how-the-voice-sounds"),
+        inputs={
+            "measures": "The rows to summarize, with their value columns.",
+        },
         outputs={
             "summary": Output(
                 measures="Statistics (mean, median, min, max, standard deviation, ...) of each measure, over all "
-                "rows or per label, such as per speaker.",
+                "rows, per label, such as per speaker, or per value of a column, such as per person's track.",
                 units="The measure's own unit; a `count` asked for is unitless.",
                 resolution="One row per group.",
             ),
@@ -433,11 +566,19 @@ ABOUT: dict[str, About] = {
             ),
         },
         use="One number per recording or per speaker from frame-by-frame measures.",
-        limits=("Missing readings are left out. `counts` says how many were measured; with 0, a statistic is NaN.",),
+        limits=(
+            "Missing readings are left out. `counts` says how many were measured; with 0, a statistic is NaN.",
+            "With `over_column`, the rows without a value there are a group of their own, the last, labeled `missing`. "
+            "It is not one person: leave it out with `signal.select_rows` on that column.",
+        ),
         backends=_NO_MODEL,
     ),
     "signal.synchronize": About(
         questions=("preparing-recordings", "events-in-video"),
+        inputs={
+            "reference": "The series whose clock the other is put on, one channel.",
+            "other": "The series of the other device, of the same events: one channel, at the same rate.",
+        },
         outputs={
             "timemap": Output(
                 measures="The offset and drift between two recordings of the same event, with its uncertainty.",
@@ -452,6 +593,10 @@ ABOUT: dict[str, About] = {
     ),
     "signal.impute": About(
         questions=("preparing-recordings",),
+        inputs={
+            "series": "The evenly sampled series that has gaps.",
+            "gaps": "Where its samples are missing.",
+        },
         outputs={
             "imputed": _series("The series with short gaps filled."),
             "filled": _spans("The gaps that were filled."),
@@ -462,6 +607,9 @@ ABOUT: dict[str, About] = {
     ),
     "signal.regularize": About(
         questions=("preparing-recordings",),
+        inputs={
+            "recording": "The recording with one group of unevenly timed samples.",
+        },
         outputs={
             "regular": _series("An irregularly timed recording interpolated onto a regular grid."),
             "gaps": _spans("Stretches with no samples, where the grid carries no information."),
@@ -477,6 +625,9 @@ ABOUT: dict[str, About] = {
     ),
     "signal.detect_peaks": About(
         questions=("preparing-recordings",),
+        inputs={
+            "series": "The series to search, one channel of the type that the `profile` is for, such as ECG.",
+        },
         outputs={
             "peaks": Output(
                 measures="The peaks of a signal, such as heartbeats in ECG or steps in accelerometry.",
@@ -491,14 +642,20 @@ ABOUT: dict[str, About] = {
         },
         use="Heart rate from ECG, step counts from accelerometry.",
         limits=(
-            "Its prominence threshold is fitted per dataset: give it as `dataset.fitted.peaks.<profile>` in the "
-            "dataset profile, as the example does.",
+            "`prominence` has no default, as it is in the series' units and depends on the sensor and the person. It "
+            "is measured after the band-pass, so it can differ from the height you see in the recording.",
+            "The other values come from the profile: conventions for ECG and for walking, not fitted to recordings. "
+            "Each is a param, so a child or a runner can have another `max_rate_hz`.",
         ),
         backends=_NO_MODEL,
         example=CODE_EXAMPLES["signal.detect_peaks"],
     ),
     "signal.mask_by_label": About(
         questions=("preparing-recordings",),
+        inputs={
+            "series": "The series to divide, one channel.",
+            "spans": "Who or what is heard when: spans with a label, such as the speaker turns of `audio.diarize`.",
+        },
         outputs={
             "masked": Output(
                 measures="One channel per label: the signal inside that label's spans, silence outside.",

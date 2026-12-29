@@ -16,6 +16,8 @@ IN_A_PIPELINE = "a packaged pipeline has it as `pipelines.<name>.language` of it
 WRONGLY_DETECTED = "give `language=` to the speech recognition if it was detected wrongly"
 ASSUMED = "assumed"
 DETECTED = "detected"
+NOT_STATED = "not-stated"
+"""The note on an item read by a model whose languages are not known."""
 
 
 def language_of(transcript: Any) -> str | None:  # noqa: ANN401 - a wire form or a kernel value

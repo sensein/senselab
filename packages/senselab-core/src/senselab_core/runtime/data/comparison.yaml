@@ -32,7 +32,7 @@ types:
       producer: exact
       guideline: exact
       uncertainty: {close: value}
-  audio@3:
+  audio@5:
     holds: groups*data
     fields: &recording
       format: exact
@@ -129,6 +129,9 @@ types:
       denominator: {close: value}
       empty_value: {close: value}
   recording@3:
+    holds: groups*data
+    fields: *recording
+  regular-recording@1:
     holds: groups*data
     fields: *recording
   regular-group@3:

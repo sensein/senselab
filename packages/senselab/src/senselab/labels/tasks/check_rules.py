@@ -4,9 +4,8 @@ The backend `numpy` and its worker (`load`, `handle`) are this module.
 """
 
 import math
-import operator
-from collections.abc import Callable, Mapping
-from typing import Any, Literal
+from collections.abc import Mapping
+from typing import Any
 
 import numpy
 from pydantic import Field, field_validator, model_validator
@@ -17,18 +16,11 @@ from senselab_worker.faults import ContentFault
 from senselab_worker.units import NS_PER_S
 
 from senselab.signal.tasks import series
-from senselab.signal.tasks.summarize import LEVEL_UNITS, Stat, statistic
+from senselab.signal.tasks.columns import COMPARISONS, Op, column_of
+from senselab.signal.tasks.summarize import Stat, statistic
 from senselab.untimed import UNTIMED
 
 WORKER_MODULE = "senselab.labels.tasks.check_rules"
-Op = Literal[">", ">=", "<", "<=", "=="]
-COMPARISONS: Mapping[Op, Callable[[float, float], bool]] = {
-    ">": operator.gt,
-    ">=": operator.ge,
-    "<": operator.lt,
-    "<=": operator.le,
-    "==": operator.eq,
-}
 AS_READ = "as read"
 """The unit of the evidence columns whose rows are in different units, each named in the row's label."""
 SECONDS = "s"
@@ -215,21 +207,13 @@ def _read(rule: Rule, measure: Intervals | Absent) -> tuple[float, int]:
                 f"rule {rule.reason!r}: measure {rule.measure!r} has no spans, only values; "
                 f"name one of its columns {list(measure.value_names)}"
             )
-        return statistic((measure.end_ns - measure.start_ns) / NS_PER_S, rule.statistic, level=False), 0
-    if measure.values is None or rule.column not in measure.value_names:
-        raise ContentFault(
-            f"rule {rule.reason!r}: measure {rule.measure!r} has no column {rule.column!r}; "
-            f"its columns are {list(measure.value_names)}"
-        )
-    at = measure.value_names.index(rule.column)
-    readings, unit = measure.values[:, at], measure.value_units[at]
-    if rule.unit not in (None, unit):
-        raise ContentFault(
-            f"rule {rule.reason!r}: its value is in {rule.unit!r}, but {rule.measure}.{rule.column} is in {unit!r}"
-        )
-    level = unit in LEVEL_UNITS
-    measured = int(statistic(readings, Stat.COUNT, level))
-    return statistic(readings, rule.statistic, level), readings.size - measured
+        return statistic((measure.end_ns - measure.start_ns) / NS_PER_S, rule.statistic, SECONDS), 0
+    try:
+        readings, unit = column_of(measure, rule.column, rule.unit, rule.measure)
+    except ContentFault as fault:
+        raise ContentFault(f"rule {rule.reason!r}: {fault}") from fault
+    measured = int(statistic(readings, Stat.COUNT, unit))
+    return statistic(readings, rule.statistic, unit), readings.size - measured
 
 
 def _work(inputs: Mapping[str, Any], params: CheckRulesParams) -> dict[str, Any]:
@@ -246,7 +230,7 @@ def _work(inputs: Mapping[str, Any], params: CheckRulesParams) -> dict[str, Any]
     for rule in params.rules:
         value, left_out = _read(rule, by_name[rule.measure])
         missing = math.isnan(value)
-        fired = rule.if_missing if missing else COMPARISONS[rule.op](value, rule.value)
+        fired = rule.if_missing if missing else bool(COMPARISONS[rule.op](value, rule.value))
         rows.append((value, rule.value, fired, missing, left_out))
     evidence = Intervals(
         start_ns=numpy.zeros(len(rows), dtype=numpy.int64),

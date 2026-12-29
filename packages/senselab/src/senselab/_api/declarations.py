@@ -1,10 +1,10 @@
 """The tasks shared by their backends."""
 
-from typing import Annotated, Literal
+from typing import Literal
 
-from pydantic import AfterValidator, Field, model_validator
+from pydantic import Field, model_validator
 from senselab_core.kernel.declare import WHOLE_KEY, InputsAgree, ParamsOrdered, TaskParams, task
-from senselab_core.kernel.languages import short_code
+from senselab_core.kernel.languages import LANGUAGE_FORMS, LanguageCode
 from senselab_core.kernel.results import Annotation, Embedding, Intervals, LayerEmbeddings, TextSpans, Transcript
 from senselab_core.kernel.signals import Audio, Text
 
@@ -15,15 +15,22 @@ _PROFILE = (SLICE_SOURCE,)
 
 
 class SpeechToTextParams(TaskParams):
-    """Params of `audio.speech_to_text`: `language` an ISO 639-1 code (None: detect), `timestamps` the finest level.
+    """Params of `audio.speech_to_text`.
 
     The transcript holds the language, given or detected, or `und` when it could not be told or parts of the recording
     are in different ones.
     A model that cannot detect one leaves it out.
     """
 
-    language: Annotated[str, AfterValidator(short_code)] | None = None
-    timestamps: Literal["word", "segment", "none"] = "word"
+    language: LanguageCode | None = Field(
+        default=None,
+        description=f"The language spoken: {LANGUAGE_FORMS}. None: the model detects it; "
+        "`canary-qwen` assumes English.",
+    )
+    timestamps: Literal["word", "segment", "none"] = Field(
+        default="word",
+        description="The finest level that has times: each word, each segment, or none. `canary-qwen` gives no times.",
+    )
 
 
 @task(name="audio.speech_to_text", version="1", kind="transform", replaces=("speech_to_text",), data_sources=_PROFILE)
@@ -36,13 +43,17 @@ class SpeechToText:
 
 
 class AlignParams(TaskParams):
-    """Params of `audio.align`: `language`, an ISO 639-1 code; none is the transcript's.
+    """Params of `audio.align`.
 
     When neither names one, English is assumed, which the run says. A transcript with words that is in another language
     than the one given, undetermined, or in one the backend does not take, is refused.
     """
 
-    language: Annotated[str, AfterValidator(short_code)] | None = None
+    language: LanguageCode | None = Field(
+        default=None,
+        description=f"The language of the words: {LANGUAGE_FORMS}. None: the transcript's, "
+        "or English when it names none.",
+    )
 
 
 @task(
@@ -66,11 +77,11 @@ class Align:
 
 
 class DiarizeParams(TaskParams):
-    """Params of `audio.diarize`: the speaker count when known (`num_speakers`) or its bounds, each at least 1."""
+    """Params of `audio.diarize`: the number of speakers, or its bounds, when they are known."""
 
-    num_speakers: int | None = Field(default=None, ge=1)
-    min_speakers: int | None = Field(default=None, ge=1)
-    max_speakers: int | None = Field(default=None, ge=1)
+    num_speakers: int | None = Field(default=None, ge=1, description="The number of speakers. None: it is estimated.")
+    min_speakers: int | None = Field(default=None, ge=1, description="The fewest speakers there can be.")
+    max_speakers: int | None = Field(default=None, ge=1, description="The most speakers there can be.")
 
 
 @task(

@@ -1,5 +1,5 @@
 # Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
-# One peak profile. `null` is a value a dataset fits and gives as `dataset.fitted.peaks.ecg_rpeak.<name>`.
+# One peak profile. Each value but the channel type is a param of `signal.detect_peaks` too.
 channel_type: ecg
 band:
   low_hz: 5.0
@@ -7,4 +7,3 @@ band:
 wlen_s: 1.0
 refractory_s: 0.2
 max_rate_hz: 3.3333333333333335
-prominence:

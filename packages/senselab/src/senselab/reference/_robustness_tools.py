@@ -191,9 +191,9 @@ def recordings_for(root: Path, tool: ToolId) -> dict[str, dict[str, Any]]:
 
 
 def left_out(root: Path, tool: ToolId) -> str | None:
-    """Return why `tool` is tried on nothing, None when it is: a model without a license, or values nobody gave."""
-    if spec(tool.task).profile_slices:
-        return "it needs values fitted to the signals of a dataset, and no recording here has any"
+    """Return why `tool` is tried on nothing, None when it is: a model without a license, or the settings."""
+    if tool.task in (reasons := settings(root)["not_tried"]):
+        return str(reasons[tool.task])
     for used in [tool, *(maker(root, name) for name in needed(root, tool))]:
         for held in models(root, used):
             if any(x in held.license.expression for x in settings(root)["unstated_licenses"]):

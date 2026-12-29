@@ -58,7 +58,11 @@ def test_every_tool_has_a_source_for_each_input_and_can_be_configured(tool: Tool
             made = tools.spec(producers[source]["task"]).outputs[producers[source]["output"]]
             read = tools.types_of(tool)[port]
             one = read.removeprefix("list[").rstrip("]")
-            taken = {"Embedded": ("Embedding", "EmbeddingRows"), "Text": ("PlainText", "Transcript")}.get(one, (one,))
+            taken = {
+                "Embedded": ("Embedding", "EmbeddingRows"),
+                "RegularSeries": ("RegularSeries", "RegularRecording"),
+                "Text": ("PlainText", "Transcript"),
+            }.get(one, (one,))
             assert made.removeprefix("list[").rstrip("]") in taken
         else:
             assert source in (tools.RECORDING, tools.MADE)
@@ -126,7 +130,7 @@ def test_every_setting_of_a_source_names_something() -> None:
 
 
 def test_a_model_without_a_stated_license_is_left_out_with_whatever_it_feeds() -> None:
-    """The others run, also those for research alone; a task that needs values fitted to a dataset has none here."""
+    """The others run, also those for research alone; a task the settings name is not tried."""
     out = {t: why for t in TOOLS if (why := tools.left_out(ROOT, t))}
     assert {t.model for t in out if t.model} == LICENSED
     assert {t.task for t in out if t.model is None} == {"audio.turn_taking_events", "signal.detect_peaks"}

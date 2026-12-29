@@ -27,6 +27,7 @@ from pydantic import (
 
 from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, backend_level, thawed
 from senselab_core.kernel.absent import AbsentMode
+from senselab_core.kernel.built import Built
 from senselab_core.kernel.declare import (
     LIST_PORT,
     PORT_NAME,
@@ -39,11 +40,7 @@ from senselab_core.kernel.declare import (
     list_item,
     member_type,
 )
-from senselab_core.kernel.formats import (
-    GRAPH_FORMAT,
-    FormatTag,
-    Formatted,
-)
+from senselab_core.kernel.formats import GRAPH_FORMAT, FormatTag, Formatted
 from senselab_core.kernel.identity import Params
 from senselab_core.kernel.refused import Refused
 
@@ -332,6 +329,7 @@ class Graph(Formatted):
     `accept`, or `drop` for a `list[T]` input.
     """
 
+    digest_excluded: ClassVar[frozenset[str]] = frozenset({"built"})
     format: FormatTag = GRAPH_FORMAT
     port_value: ClassVar[bool] = False
     inputs: Annotated[Mapping[PortName, PortType], AfterValidator(FrozenMapping), PlainSerializer(dict)] = _empty()
@@ -341,6 +339,8 @@ class Graph(Formatted):
     nodes: tuple[Node, ...] = ()
     edges: tuple[Edge, ...] = ()
     outputs: Annotated[Mapping[PortName, PortRef], AfterValidator(FrozenMapping), PlainSerializer(dict)] = _empty()
+    built: Built = Field(default=None, exclude=True, repr=False)
+    """What a `Pipeline` built the graph with, no part of its value or document."""
 
     @model_validator(mode="after")
     def _check_structure(self) -> "Graph":

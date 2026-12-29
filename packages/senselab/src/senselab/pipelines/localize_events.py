@@ -21,10 +21,9 @@ from collections.abc import Mapping
 from typing import Any, Final, Literal
 
 from senselab_core.kernel.pipeline import NodeRef, Pipeline, PipelineError, Port
-from senselab_core.runtime.layers import LoadedProfile
 
 import senselab as sl
-from senselab.pipelines import run_config_section
+from senselab.pipelines import Config, run_config_section
 from senselab.unread import UnreadWindow, unread_windows
 from senselab.video.tasks.localize_events.api import packaged_settings
 
@@ -48,22 +47,25 @@ EXAMPLE = {
 """Run-config overrides `packaged_pipelines` builds the listing from: the settings have no default."""
 
 
-def settings(config: LoadedProfile | None) -> dict[str, Any]:
+def defaults() -> dict[str, Any]:
+    """Return the packaged windows and gap, and no shortest duration."""
+    packaged = packaged_settings()
+    return {
+        "length_s": packaged.window.length_s,
+        "hop_s": packaged.window.hop_s,
+        "gap_s": packaged.gap_s,
+        "min_duration_s": 0.0,
+    }
+
+
+def settings(config: Config) -> dict[str, Any]:
     """Return `pipelines.localize_events` of the run config `config`, the packaged windows and gap filled in.
 
     Raises:
         PipelineError: `config` is no run config, the section is missing or no mapping, it lacks `instruction` or
             `labels`, or it has another key.
     """
-    found = run_config_section(config, NAME, REQUIRED, SETTINGS)
-    packaged = packaged_settings()
-    defaults = {
-        "length_s": packaged.window.length_s,
-        "hop_s": packaged.window.hop_s,
-        "gap_s": packaged.gap_s,
-        "min_duration_s": 0.0,
-    }
-    return {**defaults, **found}
+    return {**defaults(), **run_config_section(config, NAME, REQUIRED, SETTINGS)}
 
 
 def joined(pipeline: Pipeline, found: NodeRef, clips: NodeRef, given: Mapping[str, Any]) -> tuple[Port, Port, Port]:
@@ -91,15 +93,15 @@ def joined(pipeline: Pipeline, found: NodeRef, clips: NodeRef, given: Mapping[st
     return merged.out.merged, points.out.merged, merged.out.absent
 
 
-def build(config: LoadedProfile | None = None) -> Pipeline:
-    """Return the pipeline over `video`, its settings read from `config` (`settings`).
+def build(config: Config = None) -> Pipeline:
+    """Return the pipeline over `video`, its settings read from `config`, or from the session's run config (`settings`).
 
     Raises:
         PipelineError: as `settings` reads `config`, or as a node's params refuse its settings.
     """
     given = settings(config)
     task = {k: given[k] for k in ("instruction", "labels", "point_labels", "fps") if k in given}
-    pipeline = Pipeline(NAME)
+    pipeline = Pipeline(NAME, settings=given, defaults=defaults())
     standard = pipeline.add(sl.video.Standardize(profile="transient"), video=pipeline.input("video", "Video"))
     sound = pipeline.add(sl.multimodal.Demux(), video=standard.out.video)
     mono = pipeline.add(sl.signal.Channels(op="mean"), id="mono", series=sound.out.audio)

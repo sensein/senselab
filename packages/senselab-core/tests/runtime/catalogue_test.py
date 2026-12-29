@@ -210,7 +210,7 @@ def test_a_catalogue_file_holds_no_resource_tables() -> None:
 @pytest.mark.logic
 def test_catalogue1_refused_as_retired() -> None:
     """A `catalogue@1.0` document is refused as retired, naming the rewrite, never read as corrupt."""
-    with pytest.raises(CatalogueFormatRetired, match="catalogue@2.5"):
+    with pytest.raises(CatalogueFormatRetired, match="catalogue@2.6"):
         Catalogue.load(_text(_entry(extra="resources: {}")).replace("catalogue@2.0", "catalogue@1.0"))
 
 
@@ -286,8 +286,8 @@ def test_an_input_is_a_catalogue_2_2_field() -> None:
 
 @pytest.mark.logic
 def test_batch_invariance_is_a_catalogue_2_1_field() -> None:
-    """A catalogue is written as `catalogue@2.5`; a `catalogue@2.0` document carrying evidence is refused."""
-    assert Catalogue(entries=()).format == "catalogue@2.5"
+    """A catalogue is written as `catalogue@2.6`; a `catalogue@2.0` document carrying evidence is refused."""
+    assert Catalogue(entries=()).format == "catalogue@2.6"
     assert Catalogue.load("format: catalogue@2.1\nentries: []\nbatch_invariance: [" + json.dumps(RUN) + "]\n")
     with pytest.raises(ValueError, match="catalogue@2.1"):
         Catalogue.load("format: catalogue@2.0\nentries: []\nbatch_invariance: [" + json.dumps(RUN) + "]\n")
@@ -323,3 +323,17 @@ def test_an_entry_of_a_url_is_pinned_by_the_digest_of_what_it_serves() -> None:
     assert str(catalogue.entry(address).ref) == f"url:{address}#sha256={digest}" and catalogue.sources() == (
         "example.org",
     )
+
+
+@pytest.mark.logic
+def test_an_entry_names_the_languages_its_model_was_made_for() -> None:
+    """Each is an ISO 639 code, held by its two letters; none is stated unless the card names them."""
+    text = _text(_entry(extra="languages: [eng, yue]")).replace("catalogue@2.0", "catalogue@2.6")
+    assert (
+        Catalogue.load(text).entries[0].languages == ("en", "yue")
+        and Catalogue.load(_text(_entry())).entries[0].languages == ()
+    )
+    with pytest.raises(ValueError, match="languages"):
+        Catalogue.load(text.replace("eng", "Klingon"))
+    with pytest.raises(ValueError, match="catalogue@2.6"):
+        Catalogue.load(text.replace("catalogue@2.6", "catalogue@2.5"))

@@ -1,7 +1,8 @@
-format: catalogue@2.5
+format: catalogue@2.6
 # Every Phase 2 model, pinned by the commit its hub metadata query returned on 2026-11-01 (no weights read).
 # `license` is the hub card's license field; flags are derived from the expression. `default_for` names the task
-# the model is the default of.
+# the model is the default of. `languages` are those of the card, stated for a model made for certain languages whose
+# backend does not list what it takes, or that takes fewer than its backend.
 entries:
 - id: openai/whisper-large-v3-turbo
   revision: 41f01f3fe87f28c78e2fbf8b568835947dd65ed9
@@ -112,6 +113,7 @@ entries:
   backends: [transformers]
   stacks: [transformers]
   default_for: [text.classify]
+  languages: [en]
   license:
     expression: CC-BY-4.0
     source: cardiffnlp/twitter-roberta-base-sentiment-latest README.md at 3216a57f2a0d9c45a2e6c20157c20c49fb4bf9c7
@@ -123,6 +125,7 @@ entries:
   backends: [transformers]
   stacks: [transformers]
   default_for: []
+  languages: [en]
   license:
     expression: LicenseRef-none-stated
     source: j-hartmann/emotion-english-distilroberta-base README.md at 0e1cd914e3d46199ed785853e12b57304e04178b (states no license; the repository ships no license file)
@@ -173,6 +176,7 @@ entries:
   backends: [maai]
   stacks: [maai]
   default_for: [audio.turn_taking]
+  languages: [en]
   license:
     expression: MIT
     source: maai-kyoto/vap_en_kyoto README.md at 8450d1d8bba95f1e240a82667b29cbc105b4ef78 (license mit)
@@ -229,6 +233,7 @@ entries:
   stacks: [nemo]
   default_for: []
   max_input: {samples: 640000, sampling_rate: 16000}
+  languages: [en]
   license:
     expression: CC-BY-4.0 AND Apache-2.0
     source: nvidia/canary-qwen-2.5b LICENSES at b1469e1bba1cfe140205529c79c434ca47180960 (the Canary-1B-Flash CC-BY-4.0 text and the Qwen3-1.7B Apache-2.0 notice; README license cc-by-4.0)
@@ -281,6 +286,7 @@ entries:
   stacks: [qwen-asr]
   default_for: []
   max_input: {samples: 1920000, sampling_rate: 16000}
+  languages: [en]
   license:
     expression: LicenseRef-bigcode-openrail-m
     source: drivendata/pasketti-word README.md at 7756647568342982e5f9777f1c34fdcd5fa59866 (license bigcode-openrail-m; the repository ships no license file)
@@ -333,6 +339,7 @@ entries:
   max_input: {samples: 480000, sampling_rate: 16000}
   input:
     audio_rate: {value: 16000, source: {file: preprocessor_config.json, key: sampling_rate}}
+  languages: [en]
   license:
     expression: LicenseRef-bigcode-openrail-m
     source: drivendata/pasketti-phonetic README.md at 675dfe392a2af7050f1374eeab4458cb1f003b3e (license bigcode-openrail-m; the repository ships no license file)
@@ -433,10 +440,10 @@ entries:
   unclear: its card points to the authors' repository, whose training data has non-commercial terms
 - id: opencv/face_detection_yunet
   revision: 3cc26e7f1014a5ee5d74a42acee58bafc9d0a310
-  tasks: []
-  backends: []
+  tasks: [video.face_boxes]
+  backends: [yunet]
   stacks: [opencv-face]
-  default_for: []
+  default_for: [video.face_boxes]
   license:
     expression: MIT
     source: opencv/face_detection_yunet README.md and LICENSE at 3cc26e7f1014a5ee5d74a42acee58bafc9d0a310
@@ -473,5 +480,5 @@ batch_invariance:
 - {backend: video.embeddings/transformers, backend_version: '2', model: b3c1679b7c34d3255ef3547f27c7b226aefab26f, env_lock: 55919308b861637d4a03b6f2e0e376887e515a853a5c02f60e1898582f8be504, device: cuda, backend_params: bce0bb0adc969be204472afdeaf3e52e287362b697e12247a5f5e83559df14a8, sha: ba2a1ca3a24ae58c11c03a7f125dd968bf46c08f, job: '34698936', verdict: pass}
 - {backend: text.classify/transformers, backend_version: '2', model: 3216a57f2a0d9c45a2e6c20157c20c49fb4bf9c7, env_lock: 1092eb3cbaee8b57819ab862e18793f7a64f37790b0bbeff93be099e1f9b2ce8, device: cuda, backend_params: bce0bb0adc969be204472afdeaf3e52e287362b697e12247a5f5e83559df14a8, sha: d05fc8b795820bb512119731b28f2074e3e5acfd, job: '34656397', verdict: pass}
 - {backend: opencv, backend_version: '1', model: null, env_lock: 4af24058de72bae7d1b4cd6593761578fb7bf6465171b707035ce8062b8be3f1, device: cpu, backend_params: 3eb5f58d50e5144c2119d66c429a3b8e41a00460e8decd339f89a9bc749a508b, sha: 78c6fd4548ae8833a9ac40c3af6da6166045c53e, job: '34720617', verdict: pass}
-- {backend: mediapipe, backend_version: '2', model: cfb66f449dc5cb9f8dada3d52174d4cdae1c9ef1, env_lock: 7af1dcae4ef0e60a05b5237855fe6586006ef9032a5f34ae89fc232bb2cc7dae, device: cpu, backend_params: ed32b8d0093a79d130286e6f454820093bc38a33b33257c773474bbe07dadff2, sha: a3463a26edfeb5cda7c261f5ddedcadf23838762, job: '35089171', verdict: pass}
-- {backend: pyfeat, backend_version: '2', model: d710b6f48edfed379ba422953ee2f123e250e698, env_lock: 09a0ced502136ce8fec757a6d3e72d3f9bc92458bf9bad20531ae04b5f697efa, device: cuda, backend_params: b7f38659366a29a5ab5349465228440d9445fdbc2df441b0110919b178bb03ad, sha: a3463a26edfeb5cda7c261f5ddedcadf23838762, job: '35089171', verdict: pass}
+- {backend: mediapipe, backend_version: '3', model: cfb66f449dc5cb9f8dada3d52174d4cdae1c9ef1, env_lock: 7af1dcae4ef0e60a05b5237855fe6586006ef9032a5f34ae89fc232bb2cc7dae, device: cpu, backend_params: b11ebd36640075a1af224fc05a1bad6e05d3f3a7fc7e81e8c95d5f479b20bb16, sha: bfd94c338090168e608136196da10f13b24b5c13, job: '35089175', verdict: pass}
+- {backend: pyfeat, backend_version: '3', model: d710b6f48edfed379ba422953ee2f123e250e698, env_lock: 09a0ced502136ce8fec757a6d3e72d3f9bc92458bf9bad20531ae04b5f697efa, device: cuda, backend_params: b7f38659366a29a5ab5349465228440d9445fdbc2df441b0110919b178bb03ad, sha: bfd94c338090168e608136196da10f13b24b5c13, job: '35089175', verdict: pass}

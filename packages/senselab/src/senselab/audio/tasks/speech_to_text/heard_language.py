@@ -18,6 +18,11 @@ Window = tuple[str, float]
 """The language detected in a window and its probability among all languages."""
 
 
+def whisper_code(language: str | None) -> str | None:
+    """Return the code Whisper has for `language`: the ISO 639 one, but for Javanese."""
+    return "jw" if language == "jv" else language
+
+
 @dataclass(frozen=True)
 class Heard:
     """What was detected in a recording: its `language`, or `und`, and what it rests on.

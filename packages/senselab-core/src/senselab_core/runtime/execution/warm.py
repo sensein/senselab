@@ -37,7 +37,7 @@ from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import backend_label
 from senselab_core.kernel.media import clip_span
 from senselab_core.kernel.refused import Refused
-from senselab_core.runtime import blobs, clips, locks
+from senselab_core.runtime import blobs, clips, flac_entries, locks
 from senselab_core.runtime.call import host_hardware, packaged
 from senselab_core.runtime.catalogue import backend_params_digest
 from senselab_core.runtime.execution.absence import classes_in
@@ -52,6 +52,7 @@ from senselab_core.runtime.execution.executor import (
     NoProgress,
     Unplaced,
     Validation,
+    with_raised,
 )
 from senselab_core.runtime.execution.job import Job, cut_files_of, read_inputs, recording_span_ns
 from senselab_core.runtime.execution.nodes import NodeOutputs
@@ -91,6 +92,7 @@ from senselab_core.runtime.keys import MIXED, Call, request_components
 from senselab_core.runtime.launch import OPT_OUTS
 from senselab_core.runtime.licenses import LicenseRefused
 from senselab_core.runtime.measures import resolve_roots
+from senselab_core.runtime.model_languages import language_notes
 from senselab_core.runtime.network import network_variables
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.revision import cache_root
@@ -140,6 +142,11 @@ class ItemFailed(RuntimeError):
         """Hold the failure; the message is its type and message."""
         super().__init__(f"{failure.type}: {failure.message}")
         self.failure = failure
+
+    @property
+    def carried_raised(self) -> dict[str, typing.Any]:
+        """The class and the place the record states, empty when it states none."""
+        return {} if self.failure.raised is None else self.failure.raised.model_dump(mode="json")
 
     def __reduce__(self) -> tuple[type["ItemFailed"], tuple[FaultRecord]]:
         """Pickle by the record."""
@@ -283,19 +290,23 @@ def _settled(
     notes = [n.model_dump(mode="json") for n in given if isinstance(n, Unplaced)]
     encodings = [n.model_dump(mode="json") for n in given if isinstance(n, EncodeMode)]
     validations = [n.model_dump(mode="json") for n in given if isinstance(n, Validation)]
-    languages = [n.model_dump(mode="json") for n in given if isinstance(n, LanguageNote)]
+    worker_notes = [n for n in given if isinstance(n, LanguageNote)]
+    entry, name = packaged().catalogue.entry_of(job.call.model), carry.placement.backend.name
+    languages = [n.model_dump(mode="json") for n in worker_notes]
+    languages += language_notes(job.call, name, job.language, entry, worker_notes)
     store = worker_store(carry.store, carry.work)
+    sources = recordings_in(job.values.values())
     try:
         wired = as_wire(result["outputs"])
         if incoming is not None:
             wired = blobs.keep_ports(job.call.task, store, incoming, wired)
-        read, outputs = as_stored(job.call.task, wired)
+        read, outputs, roundings = as_stored(job.call.task, wired, sources)
         identities = result_identities(job.call.task, outputs, policy)
         outputs = blobs.as_entry(store, outputs)
+        held = flac_entries.as_entry(outputs)
     except (OutputTypeMismatch, ContentFault) as exc:
         return _failed(ItemFailed(FaultRecord.from_exception(exc)))
     lists = {p for p, v in read.items() if isinstance(v, list) and p in identities.elements}
-    sources = recordings_in(job.values.values())
     lengths: dict[str, Mapping[str, object]] = {
         LENGTHS: {p: n for p, v in read.items() if (n := recording_span_ns(v)) is not None},
         ELEMENT_LENGTHS: {
@@ -323,12 +334,13 @@ def _settled(
         encodings=encodings,
         validations=validations,
         languages=languages,
+        roundings=[r.model_dump(mode="json") for r in roundings],
         cut=cut_files_of(job),
         blobs=blobs.listed(outputs),
-        formats=wire_formats_in(outputs),
+        formats=wire_formats_in(held),
         outside=CarriedJob(None, carry).outside,
     )
-    outputs_of = NodeOutputs.of(job.call.task).of_call(outputs, identities)
+    outputs_of = NodeOutputs.of(job.call.task).of_call(held, identities)
     return outputs_of[0] if len(outputs_of) == 1 else outputs_of
 
 
@@ -357,8 +369,14 @@ def classify(exc: BaseException, phase: str) -> PoolFault:
     memory, so the job moves up its ladder or fails `Unplaceable` and no unfit load is recorded. Every exception the
     table does not classify is an infrastructure fault (a gap), never the job's own. An item's own record keeps its
     type, message and gap; an `InputGap` is a `policy` gap, which the pool fails at once, uncharged
-    (`FaultRecord.from_pool` reads it back as the infrastructure gap it is).
+    (`FaultRecord.from_pool` reads it back as the infrastructure gap it is). The message ends with the class and the
+    place of the exception (`with_raised`).
     """
+    fault = _classified(exc, phase)
+    return attrs.evolve(fault, message=with_raised(fault.message, exc))
+
+
+def _classified(exc: BaseException, phase: str) -> PoolFault:
     name = type(exc).__name__
     message = str(exc)[:2000]
     if isinstance(exc, InputGap):
