@@ -15,6 +15,7 @@ from senselab_worker.fake import injected
 from senselab_worker.precision import check_module
 
 from senselab.item_faults import init_companion, init_model, per_item
+from senselab.multimodal.frame_notes import noted
 from senselab.multimodal.frames import PyAvFrames, StubFrames
 from senselab.stand_ins import stand_in
 from senselab.video.tile_frames import Rows, Sample, Sampling, each
@@ -225,11 +226,14 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     settings = params["backend_params"]["settings"]
     sampling = Sampling(params["fps"], settings["max_fps"], settings["tile_width"])
 
+    notes: dict[str, dict[str, Any]] = {}
+
     def measure(item: dict[str, Any]) -> dict[str, Any]:
         video = item["inputs"]["video"]
         batches = _Batches(state.model, settings)
         found = each(state.frames, video, item["inputs"]["tiles"], sampling, batches.visit)
+        notes[item["id"]] = found.note(BACKEND)
         batches.flush()
         return {"affect": found.wire(COLUMNS, batches.rows, video["anchor"]["clock_id"])}
 
-    return per_item(items, injected(params), measure, ("affect",))
+    return noted(items, per_item(items, injected(params), measure, ("affect",)), notes)

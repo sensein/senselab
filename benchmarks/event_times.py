@@ -335,7 +335,7 @@ def main(given: Sequence[str] | None = None) -> None:
     parser.add_argument(
         "--without", action="append", default=[], metavar="FILE", help="a video of the table to leave out"
     )
-    args = parser.parse_args(given)
+    args = parser.parse_intermixed_args(given)
     held, all_ = videos(args.without), videos()
     if args.step == "fetch":
         print(f"{len(paths(held, 'online'))} of {len(all_)} videos are in the data cache")

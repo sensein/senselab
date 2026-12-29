@@ -220,7 +220,7 @@ Source: bids-standard/BEP028_BIDSprov, `bep028spec.md` at master 162bea57 (2026-
   from the stored context, so it is the same node the execution that computed the result recorded.
 - **Core terms added** (`senselab-vocab@1.2`): `senselab:envLock` (`prov:Agent`, `xsd:string`),
   `senselab:license` (`prov:Agent`, `rdf:JSON`), `senselab:storedAgent` (`prov:Activity`, `xsd:string`).
-  `senselab:context` and `senselab:storedContext` are `execution-context@4.3` records (was `@4.2`, #1111; `@4.1`, #758; `@4.0`, #868; `@3.0`/`@3.1`; ADR-006 amendment 2026-11-08, Task 20R-S2).
+  `senselab:context` and `senselab:storedContext` are `execution-context@4.4` records (was `@4.3`, #871; `@4.2`, #1111; `@4.1`, #758; `@4.0`, #868; `@3.0`/`@3.1`; ADR-006 amendment 2026-11-08, Task 20R-S2).
 
 ## Amendment 2026-11-02: the thresholds of a verify decision are recorded (P2-95; Phase 2 Task 34e)
 
@@ -413,3 +413,20 @@ Adds no rule. It records what the Phase 3 head holds, so the amendments above ca
 
   Before, the first lineage of any record at 1,000 read all documents, 11 s. That of a value gathered from all records was
   15 s at 1,000: it now rebuilds the plan and the agent once for each document.
+
+## Amendment 2026-12-29: a value one call gave and the next was given (#945)
+
+- `runtime/execution/handed_on.py` holds, for each output a direct call gave that still lives, where it is stored and what
+  that call read. The next call finds it by the object itself (its `id` and a weak reference), not by an equal digest: two
+  results can hold equal values, and a search would name either of them.
+- Before it is used, the entry is opened in the store of the new call and its lineage digest is compared. The value is
+  compared with what the entry gives on the clocks it was given out on, exactly; of a sound the recorded identity of the
+  samples is compared. Where one differs the source is "not known". So is a copy, a part, a list, a value of a type that
+  cannot be referred to weakly, such as text, a stored absence, an object that two results gave, and every value after a
+  restart until a call gives it again, from the store or not.
+- The job uses the value as it is and is recorded as reading the stored output (`Plan.origins`, `Job.origins`), so its
+  key, its clocks, and its result are those of an equal value of no known source. Reading the stored output in its place
+  would change the key: it names its clock by the recording's content, and the value names it as the run did.
+- `Result.given` is a `GivenToCall`: what the call read and, by port, the call before it. A lineage follows these and not
+  what the entry records, because an entry served from the store may have been made from another source of equal content.
+- pydra may carry provenance beside inputs later (#1119); this module and `origins` are then what goes.

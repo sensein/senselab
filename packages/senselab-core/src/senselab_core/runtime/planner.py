@@ -94,6 +94,7 @@ from senselab_core.runtime.site_placement import (
 )
 
 if TYPE_CHECKING:
+    from senselab_core.runtime.execution.executor import UpstreamRef
     from senselab_core.runtime.execution.run import Run
     from senselab_core.runtime.units import Unresolved
 
@@ -110,7 +111,7 @@ class IgnoredInputs(ValueError):
         """Name each ignored path with its reason."""
         self.ignored = ignored
         listed = "; ".join(f"{reason}: {', '.join(paths)}" for reason, paths in ignored.items())
-        demux = f'; for {CONTAINER_SOUND}, read Dataset.files(where, kind="video") and run multimodal.demux on it'
+        demux = f"; for {CONTAINER_SOUND}, read Dataset.files(where, demux=True)"
         super().__init__(
             f"the dataset has files that are not records ({listed}); pass allow_ignored=True to plan anyway"
             + (demux if CONTAINER_SOUND in ignored else "")
@@ -611,8 +612,9 @@ class Plan:
 
     Beside the documents it holds what running it needs, none of which is part of its identity: the execution
     profile and run config it was placed under, the sources its inputs are read from (`_manifest`), the values
-    of the inputs given as objects (`live`), which only this process holds, and the values of the profile slices
-    its nodes declare (`slice_values`, each held by the identity in `logical`). The explicit placement values
+    of the inputs given as objects (`live`), which only this process holds, the stored output each of them is in a
+    direct call, by port, where that is known (`origins`), and the values of the profile slices its nodes declare
+    (`slice_values`, each held by the identity in `logical`). The explicit placement values
     (`overrides`) and the site's placement hook (`hook`, a callable or its `module:callable` path) are not part of its
     identity either; the pool's `Placer` resolves them with the profile's. A plan made on a session or with a store
     holds its result store (`store`) and run root (`run_root`), which `run`, `explain` and `placement_request` use by
@@ -627,6 +629,7 @@ class Plan:
     config: RunConfig | None = field(default=None, compare=False, repr=False)
     sources: Mapping[str, Any] = field(default_factory=dict, compare=False, repr=False)
     live: Mapping[InputIdentity, object] = field(default_factory=dict, compare=False, repr=False)
+    origins: "Mapping[str, UpstreamRef]" = field(default_factory=dict, compare=False, repr=False)
     slice_values: Mapping[str, Mapping[str, Any]] = field(default_factory=dict, compare=False, repr=False)
     overrides: Mapping[str, PlacementValues] = field(default_factory=dict, compare=False, repr=False)
     hook: PlacementHook | str | None = field(default=None, compare=False, repr=False)

@@ -158,6 +158,43 @@ def test_regular_instants_count_from_the_videos_zero() -> None:
     assert [t / NS for t, _, _ in kept] == [0.7, 1.1, 2.1]
 
 
+@pytest.mark.logic
+@pytest.mark.parametrize(("most", "covered"), [(None, 4450), (2, 3600)])
+def test_the_instants_of_a_gap_and_the_time_looked_at_are_recorded(most: int | None, covered: int) -> None:
+    """No frame is there for 1 s and 2 s; with `max_frames` the time ends with the last frame looked at."""
+    times = [t * 1_000_000 for t in (0, 500, 3400, 3600, 4000)]
+    still = numpy.zeros((36, 64, 3), dtype=numpy.uint8)
+
+    class Uneven(frames.StubFrames):
+        def visit(self, video: Any, see: frames.See, line: Any = None) -> frames.Timeline:  # noqa: ANN401, ARG002
+            read = frames.timeline_of(times, None)
+            all(see(index, t, _Frame(still), read.early_ns) for index, t in enumerate(times))
+            return read
+
+    item = {"id": "a", "inputs": {"video": {"anchor": {"clock_id": "v"}}}}
+    [result] = worker.handle(Uneven(), [item], _params(interval_s=1.0, max_frames=most))
+    [note] = result["notes"]
+    assert note["counts"] == {
+        "held_frames": 2,
+        "late_frames": 0,
+        "passed_over": 0,
+        "covered_ns": covered * 1_000_000,
+    }
+    assert note["spans_ns"] == {"held_frames": [[NS, 3 * NS]], "covered_ns": [[0, covered * 1_000_000]]}
+
+
+@pytest.mark.logic
+def test_a_regular_frame_that_may_be_one_too_late_is_recorded() -> None:
+    """On 1 ms ticks a frame that reads 999 ms may be that of 1 s: the next one is taken, and the note says where."""
+    still = numpy.zeros((36, 64, 3), dtype=numpy.uint8)
+    line = frames.timeline_of([t * 1_000_000 for t in (0, 300, 999, 1100)], None, tick_ns=1_000_000)
+    sampler = worker.Sampler.of(_params(interval_s=1.0))
+    for index, t in enumerate(line.times_ns.tolist()):
+        sampler.see(index, t, _Frame(still), line.early_ns)
+    note = sampler.note(line)
+    assert note["counts"]["late_frames"] == 1 and note["spans_ns"]["late_frames"] == [[NS, 1_100_000_000]]
+
+
 def _sampled(count: int, **given: Any) -> Intervals:  # noqa: ANN401
     video = synth_video(scratch_directory() / f"sample-{count}.avi", frames=count)
     [result] = worker.handle(

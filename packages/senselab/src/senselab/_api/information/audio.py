@@ -55,6 +55,10 @@ ABOUT: dict[str, About] = {
             "disfluencies matter.",
             "Disordered, child or very slow speech is transcribed less accurately.",
             "Whisper models can produce fluent text during silence or noise; check transcripts of quiet stretches.",
+            "`transformers` hears 30 seconds at once. It cuts a longer recording into pieces that do not overlap, each "
+            "at the quietest place of its last `cut_within_s` seconds (5 when not given). Where nobody pauses in "
+            "them, a word can be cut in two and heard wrongly. Each piece has one language: where a recording "
+            "changes from one language to another inside a piece, one of the two can be missing.",
             "With `transformers` and `crisperwhisper` a recording fails when 30 seconds of it need more text than the "
             "model may write (`max_new_tokens`), as the rest would be missing. It happens in languages with many "
             "tokens a word, such as Hindi and Telugu, and when the model repeats a phrase. The backend param "
@@ -241,6 +245,9 @@ ABOUT: dict[str, About] = {
             "A vector describes the model's view of the recording, not a named acoustic property.",
             "Vectors from different models, or different layers, cannot be compared.",
             "Short recordings (under a few seconds) give unstable speaker vectors.",
+            "The default model reads the recording in one pass, so a long one needs much GPU memory: a minute fits, "
+            "and an hour ran out of memory on an NVIDIA H100. Lengths between were not measured. Cut a long recording "
+            "first; one vector of an hour also mixes everyone who speaks in it.",
             "The default model's vectors are made to tell people apart, so they are identifying data. Whether another "
             "model's vectors identify a person is not known: treat them the same way.",
         ),
@@ -428,6 +435,16 @@ ABOUT: dict[str, About] = {
         limits=(
             "Jitter, shimmer and HNR assume a sustained, periodic voice; in connected speech, and in rough or "
             "breathy disordered voice, they are less reliable and should be read with the recording.",
+            "Praat leaves the most irregular periods out of jitter and shimmer, so a very rough voice can get a lower "
+            "value than a less rough one. `jitter_periods_left_out` and `shimmer_periods_left_out` are the shares "
+            "that `local_jitter` and `local_shimmer` leave out of the pairs of neighboring periods (a pause counts as "
+            "one long period). The measures over several periods, such as `ppq5_jitter`, leave out more.",
+            "`time_without_periods` is the share of the recording where Praat found no periods: voiceless sounds, "
+            "pauses, and breaks of the voice alike. Read it with the shares above, which can fall in the roughest "
+            "voice as fewer periods are found.",
+            "HNR leaves out the frames that are quiet beside the loudest part of the recording, and more of them when "
+            "the voice is breathy, which makes the HNR look better. `hnr_frames_left_out` is their share.",
+            "`opensmile` leaves out frames by rules of its own and does not say how many.",
             "Measure on the raw recording, not on enhanced audio, and at a consistent microphone distance.",
             "`praat` takes mono 16 kHz audio and `opensmile` mono audio; convert other recordings first with "
             "`signal.channels` and `signal.resample`.",

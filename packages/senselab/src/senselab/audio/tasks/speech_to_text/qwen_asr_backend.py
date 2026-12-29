@@ -5,6 +5,7 @@ from pathlib import Path
 from pydantic import Field
 from senselab_core.kernel.companions import Companion
 from senselab_core.kernel.declare import BackendParams, backend
+from senselab_core.kernel.variations import Variation
 
 from senselab.audio.tasks.qwen_env import NAGISA, QWEN_ENV
 from senselab.audio.tasks.speech_to_text.qwen_asr import (
@@ -62,6 +63,7 @@ class QwenAsrParams(BackendParams):
     ),
     params=QwenAsrParams,
     worker=WORKER_MODULE,
+    varies=(Variation(on="cuda"),),
     worker_sources=_WORKER_SOURCES,
     supports={"language": (None, *LANGUAGES)},
     **QWEN_ENV,

@@ -15,11 +15,13 @@ from senselab_worker.fake import injected
 from senselab_worker.faults import ContentFault
 
 from senselab.item_faults import NOT_REQUESTED, per_item
+from senselab.multimodal.frame_notes import all_frames, noted, read_note
 from senselab.multimodal.frames import PyAvFrames, StubFrames, at_rate, load, rgb
 from senselab.video.tasks.rows import rows_wire
 
 __all__ = ["WORKER_MODULE", "handle", "load"]
 WORKER_MODULE = "senselab.video.tasks.frame_metrics.pyav"
+BACKEND = "pyav"
 FULL_SCALE = 255.0  # invariant: the largest value of an 8-bit channel
 LUMA = numpy.array([0.299, 0.587, 0.114], dtype=numpy.float32)
 """The BT.601 weights of red, green and blue."""
@@ -160,6 +162,7 @@ def handle(state: StubFrames | PyAvFrames, items: list[dict[str, Any]], params: 
     """Return one `{"outputs": {"measures": <intervals@3.0>, "tiles": <intervals@3.0 or absent@1.0>}}` per item.
 
     `params` holds the task's params; the backend takes no param. An item that fails is its typed fault.
+    An item's note counts the instants without a frame of their own (`frames.counted`) and the time covered.
 
     Raises:
         ValueError: on a backend param.
@@ -167,13 +170,16 @@ def handle(state: StubFrames | PyAvFrames, items: list[dict[str, Any]], params: 
     if params.get("backend_params"):
         raise ValueError(f"pyav takes no backend params, got {sorted(params['backend_params'])}")
     n_tiles = len(params["tiles"])
+    notes: dict[str, dict[str, Any]] = {}
 
     def measure(item: dict[str, Any]) -> dict[str, Any]:
         video = item["inputs"]["video"]
-        fps = params["fps"]
+        fps = None if params["fps"] is None else Fraction(params["fps"])
         read = None if fps is None else state.timeline(video)
-        found = Measurer(params, None if read is None else frozenset(at_rate(read, Fraction(fps)).frames.tolist()))
+        chosen = None if read is None or fps is None else at_rate(read, fps)
+        found = Measurer(params, None if chosen is None else frozenset(chosen.frames.tolist()))
         line = state.visit(video, found.see, read)
+        notes[item["id"]] = read_note(BACKEND, line, chosen or all_frames(line), fps)
         ends = numpy.append(line.times_ns[1:], line.end_ns)
         taken = numpy.array(found.frames, dtype=numpy.int64)
         starts, stops = line.times_ns[taken], ends[taken]
@@ -193,4 +199,4 @@ def handle(state: StubFrames | PyAvFrames, items: list[dict[str, Any]], params: 
         wire = rows_wire(starts.tolist(), stops.tolist(), order, clock, step, COLUMNS, found.rows)
         return {"measures": wire, "tiles": tiles}
 
-    return per_item(items, injected(params), measure, ("measures", "tiles"))
+    return noted(items, per_item(items, injected(params), measure, ("measures", "tiles")), notes)

@@ -17,11 +17,11 @@ from typing import Any, NamedTuple, Protocol
 
 import numpy
 from senselab_worker.fake import injected
-from senselab_worker.notes import validation
 from senselab_worker.precision import check_precision
 from senselab_worker.units import NS_PER_S
 
 from senselab.item_faults import init_model, per_item
+from senselab.multimodal.frame_notes import noted
 from senselab.multimodal.frames import PyAvFrames, StubFrames
 from senselab.video.tile_frames import Rows, Sample, Sampling, each
 from senselab.video.tile_rows import Box, in_video
@@ -211,8 +211,8 @@ class _LandmarkerTracker:
         self._detector.close()
 
 
-def check_release() -> None:
-    """Refuse any installed `mediapipe` but `RELEASE`.
+def check_release(task: str) -> None:
+    """Refuse any installed `mediapipe` but `RELEASE` for `task`.
 
     Raises:
         RuntimeError: another release is installed, or none is.
@@ -223,21 +223,26 @@ def check_release() -> None:
         found = "none"
     if found != RELEASE:
         raise RuntimeError(
-            f"video.face_landmarks runs on mediapipe {RELEASE} only, and this env has {found}: later releases send "
+            f"{task} runs on mediapipe {RELEASE} only, and this env has {found}: later releases send "
             f"usage figures to Google. {RELEASE} has no wheel for Linux on aarch64, so the task does not run there"
         )
 
 
-def computed(path: str) -> Iterator[str]:
-    """Yield the dtype of each input and output of each network in the bundle at `path`."""
+def tensor_types(network: bytes) -> Iterator[str]:
+    """Yield the dtype of each input and output of a `.tflite` network."""
     from mediapipe.tasks.metadata import schema_py_generated as schema  # noqa: PLC0415 - loads with the model
 
     names = {value: name.lower() for name, value in vars(schema.TensorType).items() if isinstance(value, int)}
+    graph = schema.Model.GetRootAs(network, 0).Subgraphs(0)
+    for tensor in (*graph.InputsAsNumpy(), *graph.OutputsAsNumpy()):
+        yield names[graph.Tensors(tensor).Type()]
+
+
+def computed(path: str) -> Iterator[str]:
+    """Yield the dtype of each input and output of each network in the bundle at `path`."""
     with zipfile.ZipFile(path) as bundle:
         for name in (n for n in bundle.namelist() if n.endswith(".tflite")):
-            graph = schema.Model.GetRootAs(bundle.read(name), 0).Subgraphs(0)
-            for tensor in (*graph.InputsAsNumpy(), *graph.OutputsAsNumpy()):
-                yield names[graph.Tensors(tensor).Type()]
+            yield from tensor_types(bundle.read(name))
 
 
 class Landmarker:
@@ -252,7 +257,7 @@ class Landmarker:
         """
         import huggingface_hub  # noqa: PLC0415 - loads with the model
 
-        check_release()
+        check_release("video.face_landmarks")
 
         self._path = huggingface_hub.hf_hub_download(model["id"], MODEL_FILE, revision=model["identity"])
         check_precision(computed(self._path), dtype, str(model["id"]))
@@ -355,22 +360,18 @@ class _Tracks:
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"faces": <intervals@3.0 wire form>}}` per item, or its typed fault.
 
-    An item in which a tile had more faces than the settings' `num_faces` has a note with the number of such frames.
+    An item's note is `Analyzed.note`, with the number of frames in which a tile had more faces than the settings'
+    `num_faces`, if any.
     """
     settings = params["backend_params"]["settings"]
     sampling = Sampling(params["fps"], settings["max_fps"], settings["tile_width"])
-
-    over: dict[str, int] = {}
+    notes: dict[str, dict[str, Any]] = {}
 
     def measure(item: dict[str, Any]) -> dict[str, Any]:
         video = item["inputs"]["video"]
         with contextlib.closing(_Tracks(state.model, settings)) as tracks:
             found = each(state.frames, video, item["inputs"]["tiles"], sampling, tracks.visit)
-        over[item["id"]] = len(tracks.over)
+        notes[item["id"]] = found.note(BACKEND, {OVER: len(tracks.over)} if tracks.over else {})
         return {"faces": found.wire(COLUMNS, tracks.rows, video["anchor"]["clock_id"])}
 
-    results = per_item(items, injected(params), measure, ("faces",))
-    for item, result in zip(items, results, strict=True):
-        if "outputs" in result and over.get(item["id"]):
-            result["notes"] = [validation(BACKEND, {OVER: over[item["id"]]})]
-    return results
+    return noted(items, per_item(items, injected(params), measure, ("faces",)), notes)
