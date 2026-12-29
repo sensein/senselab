@@ -6,8 +6,10 @@ from pydantic import Field, model_validator
 from senselab_core.kernel.declare import BackendParams, Env
 
 from senselab.video.backend import tile_backend
-from senselab.video.tasks.face_boxes.mediapipe import IMPORTED, MODEL_ID, WORKER_MODULE
+from senselab.video.found_faces import FOUND_FACES
+from senselab.video.tasks.face_boxes.mediapipe import MODEL_ID, WORKER_MODULE
 from senselab.video.tasks.face_boxes.settings import SETTINGS_SOURCE, MediapipeBoxesSettings, packaged_settings
+from senselab.video.tasks.face_landmarks.mediapipe import WORKER_MODULE as LANDMARKS
 
 
 class MediapipeBoxesParams(BackendParams):
@@ -28,7 +30,7 @@ class MediapipeBoxesParams(BackendParams):
     "video.face_boxes",
     WORKER_MODULE,
     SETTINGS_SOURCE,
-    imported=IMPORTED,
+    imported=(FOUND_FACES, LANDMARKS),
     name="mediapipe",
     params=MediapipeBoxesParams,
     models=(MODEL_ID,),

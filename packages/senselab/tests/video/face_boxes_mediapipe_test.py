@@ -9,11 +9,10 @@ import pytest
 import senselab.video.tasks.face_boxes.mediapipe_backend  # noqa: F401 - declares the backend
 from senselab._api.information.other import ABOUT
 from senselab.multimodal.frames import StubFrames
+from senselab.video.found_faces import Face, State
 from senselab.video.tasks.face_boxes import mediapipe as worker
-from senselab.video.tasks.face_boxes import yunet
 from senselab.video.tasks.face_boxes.mediapipe_backend import MediapipeBoxesParams
 from senselab.video.tasks.face_boxes.settings import packaged_settings
-from senselab.video.tasks.face_embeddings.sface import Face
 from senselab.video.tile_rows import BOX, rows_wire
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
@@ -120,7 +119,7 @@ def test_the_rows_are_in_the_video_and_have_the_points_of_this_detector() -> Non
     spans, boxes = [(0, 2 * STEP)], [(8, 4, 8, 8)]
     tiles = rows_wire(["T0"], spans, dict.fromkeys(BOX, "px"), boxes, video["anchor"]["clock_id"], STEP)
     found = [[_face(1, 2, 3, 4, 0.75)], []]
-    state = yunet.State(_Detector(lambda _: found.pop(0)), StubFrames())
+    state = State(_Detector(lambda _: found.pop(0)), StubFrames())
     params = {"fps": str(AVI_FPS), "backend_params": {"settings": {**SETTINGS, "parts": 1}}}
     [result] = worker.handle(state, [{"id": "one", "inputs": {"video": video, "tiles": tiles}}], params)
     faces = from_wire_form(result["outputs"]["faces"])

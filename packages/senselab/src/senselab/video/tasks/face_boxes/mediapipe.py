@@ -13,25 +13,16 @@ from senselab_worker.precision import check_precision
 
 from senselab.item_faults import init_model
 from senselab.multimodal.frames import PyAvFrames, StubFrames
-from senselab.video.tasks.face_boxes.yunet import INIT_KEYS, State, boxes
-from senselab.video.tasks.face_boxes.yunet import WORKER_MODULE as BOXES
-from senselab.video.tasks.face_embeddings.sface import BOX, SEEN, Face, StubModel, overlap, shares
-from senselab.video.tasks.face_embeddings.sface import WORKER_MODULE as EMBEDDINGS
-from senselab.video.tasks.face_landmarks.mediapipe import WORKER_MODULE as LANDMARKS
+from senselab.video.found_faces import BOX, INIT_KEYS, Face, State, StubFaces, boxes, columns_of, overlap, shares
 from senselab.video.tasks.face_landmarks.mediapipe import check_release, tensor_types
 
 WORKER_MODULE = "senselab.video.tasks.face_boxes.mediapipe"
-IMPORTED = (BOXES, EMBEDDINGS, LANDMARKS)
-"""The other workers this one takes code from."""
 BACKEND = "mediapipe"
 MODEL_ID = "litert-community/MediaPipe-FaceDetector-BlazeFace-Full-Range"
 MODEL_FILE = "blaze_face_full_range.tflite"
 _POINTS = ("right_eye", "left_eye", "nose", "mouth", "right_ear", "left_ear")
 """The detector's six points in its order, right and left being the person's."""
-COLUMNS = {
-    **dict.fromkeys(("face_present", "n_faces", "face_score"), "1"),
-    **dict.fromkeys((*BOX, SEEN, *(f"{point}_{axis}" for point in _POINTS for axis in "xy")), "px"),
-}
+COLUMNS = columns_of(_POINTS)
 """The columns of `faces` and their units."""
 
 
@@ -118,7 +109,7 @@ def load(init: dict[str, Any]) -> State:
     """
     model = init_model(init, INIT_KEYS, BACKEND)
     if model is None:
-        return State(StubModel(len(_POINTS)), StubFrames())
+        return State(StubFaces(len(_POINTS)), StubFrames())
     return State(FullRange(model, str(init["dtype"])), PyAvFrames())
 
 
