@@ -238,6 +238,9 @@ version enters no stored key: a result is keyed by declared code versions, an en
 the wheel set of the context leaves out senselab's own distributions. With them in it, a tool that runs in the caller's
 Python, such as `signal.resample`, computed again after every commit.
 
+A commit can have two tags, a test build and the release made from it, and then the highest is its version. `git describe`
+alone takes an annotated tag before a lightweight one, and GitHub's release page makes lightweight tags.
+
 PyPI takes a version once and none with a local segment, so a merge that is uploaded is `2.0.0.devN`
 (`scripts/next_test_build.py`, passed to setuptools-scm as its pretend version). N is one more than in the last tag
 `v2.0.0.devN`. The tag is set after the tests, the build, and the install check, and before the first upload. A failed
@@ -248,7 +251,7 @@ which PyPI refuses. A tag whose upload was never finished is a gap in the number
 last and pins its parts. After a tag such as `v2.0.0a1`, `2.0.0.devN` would sort before the release, so the run stops
 until the rule is changed.
 
-Runs that upload wait for each other, all of them (`queue: max`). With GitHub's default a newer run cancels a waiting one.
+Runs that upload wait for each other, up to 100 of them (`queue: max`); GitHub cancels one beyond that. With GitHub's default a newer run cancels a waiting one.
 That would mostly be harmless, as the newer build holds the older change, but not when the newer merge has the label
 `skip-release` or fails its tests. For the same reason the packages are compared with those of the last tag, and not with
 the commit before the push: a change whose run failed, or whose pull request had the label, goes up with the next merge

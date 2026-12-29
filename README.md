@@ -121,7 +121,7 @@ The engine is not to interpret the data or repeat what pydra does.
 - `2x-publish.yaml` uploads a merge into `2x/phase-4` that changed the packages to PyPI, once the tests and the install check
   of that commit have passed: as `2.0.0.dev1`, `2.0.0.dev2`, and so on, with a tag of that name on the commit. Nobody
   approves it, so whoever can merge there can publish. The label `skip-release` on the pull request, set before the
-  merge, keeps it off PyPI. All of this is off until the repository variable `PUBLISH_TEST_BUILDS` is `true`.
+  merge, keeps the change off PyPI until the next merge without the label, even one that changes only documents. All of this is off until the repository variable `PUBLISH_TEST_BUILDS` is `true`.
 - senselab turns off every usage report of the libraries it runs that we know of; `docs_site/network.md` says which, what is
   downloaded and when, and how this is checked.
 - `senselab.evaluation` judges predictions made anywhere. `Table.of` names the columns of a data frame, a mapping or a

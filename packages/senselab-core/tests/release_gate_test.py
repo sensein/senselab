@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 import yaml
 from packaging.version import Version
+from release_fixture import _git
 
 pytest_plugins = ["release_fixture"]
 
@@ -455,17 +456,20 @@ def test_versions_are_pinned_equal(
 
 @pytest.mark.env
 @pytest.mark.network
-def test_two_release_tags_on_one_commit_build_the_older_version(
-    tagged_workspace: Callable[..., Path], tmp_path: Path
+@pytest.mark.parametrize("annotated", [(), ("v2.0.0.dev5",), ("v2.0.0a1",), ("v2.0.0.dev5", "v2.0.0a1")])
+def test_the_highest_tag_of_a_commit_is_its_version(
+    annotated: tuple[str, ...], tagged_workspace: Callable[..., Path], tmp_path: Path
 ) -> None:
-    """With 2.0.0 and 2.1.0rc1 on one commit the build is 2.0.0, so a release for the rc is refused by its tag."""
-    root = tagged_workspace(["v2.0.0", "v2.1.0rc1"])
-    (wheel,) = [
-        p for p in build(root, tmp_path / "out", "--wheel", "--package", "senselab-worker") if p.suffix == ".whl"
-    ]
-    gate.check_versions([wheel], FLOOR, tag="v2.0.0", prerelease=False)
-    with pytest.raises(gate.GateError, match="2.1.0rc1"):
-        gate.check_versions([wheel], FLOOR, tag="v2.1.0rc1", prerelease=True)
+    """A test build that is released has two tags, lightweight or annotated; the release's counts, there and after."""
+    root = tagged_workspace([tag for tag in ("v2.0.0.dev5", "v2.0.0a1") if tag not in annotated])
+    for tag in annotated:
+        _git(root, "tag", "-a", "-m", tag, tag)
+    versions = []
+    for out in (tmp_path / "tag", tmp_path / "after"):
+        files = build(root, out, "--wheel", "--package", "senselab-worker")
+        versions += [gate.parse_name(p)[2] for p in files if p.suffix == ".whl"]
+        _git(root, "commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", "after")
+    assert versions[0] == "2.0.0a1" and versions[1].startswith("2.0.0a1+1.g")
 
 
 @pytest.mark.env

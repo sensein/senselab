@@ -1,10 +1,11 @@
 name: 2x-publish
 
 # Uploads a merge into the phase branch to PyPI as a test build, 2.0.0.dev1, 2.0.0.dev2, ..., once that commit has passed
-# the tests, the build and the install check. A merge is not uploaded when its pull request has the label skip-release, or
-# when the packages did not change since the last upload. The repository variable PUBLISH_TEST_BUILDS turns it on: unless
-# it is `true`, everything runs and nothing is tagged or uploaded. PyPI knows the upload jobs by this file's name and
-# their environments (trusted publishing), so no secret is used.
+# the tests, the build and the install check. The label skip-release on its pull request keeps a merge off PyPI until the
+# next merge without the label, even one that changes only documents. A merge is also not uploaded when the packages did
+# not change since the last upload. The repository variable PUBLISH_TEST_BUILDS turns it on: unless it is `true`,
+# everything runs and nothing is tagged or uploaded. PyPI knows the upload jobs by this file's name and their environments
+# (trusted publishing), so no secret is used.
 
 on:
   push:
@@ -13,8 +14,8 @@ on:
 permissions:
   contents: read
 
-# Runs that upload take turns, because a number is free until its tag is set. All of them wait: by default GitHub would
-# cancel a waiting run for a newer one. Switched off, no run waits.
+# Runs that upload take turns, because a number is free until its tag is set. Up to 100 can wait: by default GitHub
+# would cancel a waiting run for a newer one. Switched off, no run waits.
 concurrency:
   group: test-builds-${{ vars.PUBLISH_TEST_BUILDS == 'true' && 'queue' || github.sha }}
   queue: max
@@ -24,7 +25,7 @@ jobs:
     uses: ./.github/workflows/2x-tests.yaml
 
   # Whether this merge is uploaded, and its number, fixed here for the build, the tag and the uploads. A
-  # rerun of the whole run reads the label again.
+  # rerun of the whole run reads the label again, unless the commit has its tag: then it finishes the upload.
   plan:
     timeout-minutes: 5
     runs-on: ubuntu-latest

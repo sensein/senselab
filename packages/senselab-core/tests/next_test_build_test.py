@@ -88,9 +88,11 @@ def test_only_a_merge_that_changed_the_packages_since_the_last_upload_is_uploade
     commit(repo, "README.md")
     commit(repo, "specs/hatch_note.py")
     assert decide(repo) == ""
-    commit(repo, "hatch_version.py")
-    commit(repo, "docs_site/install.md")
-    assert decide(repo) == "2.0.0.dev2"
+    for number, path in enumerate(("hatch_version.py", "LICENSE.md"), start=2):
+        commit(repo, path)
+        commit(repo, "docs_site/install.md")
+        assert decide(repo) == f"2.0.0.dev{number}"
+        git(repo, "tag", f"v2.0.0.dev{number}")
 
 
 @pytest.mark.logic
@@ -102,6 +104,14 @@ def test_the_label_and_a_push_without_a_merged_pull_request_publish_nothing(repo
     for pulls in ([], [other[0]], [other[1]], [other[2]]):
         assert build.decide(repo, pulls, sha, BRANCH)[0] == ""
     assert build.decide(repo, [merged("0" * 40, "skip-release"), merged(sha)], sha, BRANCH)[0] == "2.0.0.dev1"
+
+
+@pytest.mark.logic
+def test_an_upload_that_began_is_finished_whatever_the_label_says(repo: Path) -> None:
+    """A commit with its tag keeps its number in a rerun, also when the label came later or a release was tagged."""
+    git(repo, "tag", "v2.0.0.dev4")
+    git(repo, "tag", "v2.0.0a1")
+    assert decide(repo, "skip-release") == decide(repo) == "2.0.0.dev4"
 
 
 @pytest.mark.logic
