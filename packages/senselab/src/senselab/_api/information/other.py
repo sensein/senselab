@@ -1,32 +1,11 @@
-"""What the `text`, `labels`, `metrics`, `multimodal` and `video` tasks and the packaged pipelines tell you."""
+"""What the `text`, `labels`, `multimodal` and `video` tasks and the packaged pipelines tell you."""
 
 from senselab._api.information.types import CODE_EXAMPLES, About, Output, PipelineAbout
 
-_METRIC_ONLY = "The only backend: the standard computation, no model."
 _NS = "`start_ns`/`end_ns`, integer nanoseconds"
 _FACES_IN = "The video that shows the faces."
 _TILES_IN = "Where to look and when: the output of `video.tiles`, or any spans of the video to look at the whole frame."
-_AGREEMENT_COLUMNS = {"numpy-asr-agreement": "senselab.metrics.tasks._agreement:MEASURES"}
 _FRAMES = "senselab.video.tasks.frame_metrics.pyav"
-
-
-def _metric(measures: str, units: str) -> dict[str, Output]:
-    return {"metric": Output(measures=measures, units=units, resolution="One number per comparison.")}
-
-
-_AGREEMENT = (
-    "The word count of each transcript, the primary scored against the secondary (`inter_system_wer`), the word edits "
-    "over the longer count (`inter_system_disagreement`) and the primary's word confidences"
-)
-
-
-def _agreed(over: str, resolution: str) -> Output:
-    return Output(
-        measures=f"{_AGREEMENT}, {over}.",
-        units=f"{_NS} of what was measured; word counts, ratios and probabilities.",
-        resolution=resolution,
-        columns=_AGREEMENT_COLUMNS,
-    )
 
 
 _STATUS = "Experimental, not for event times: "
@@ -184,201 +163,6 @@ ABOUT: dict[str, About] = {
         ),
         backends={"numpy": "The only backend: no model."},
         example=CODE_EXAMPLES["labels.check_rules"],
-    ),
-    "metrics.wer": About(
-        questions=("evaluating-models", "what-was-said"),
-        inputs={
-            "reference": "The transcript taken as true.",
-            "hypothesis": "The transcript to score.",
-        },
-        outputs=_metric(
-            "Word error rate: substituted, deleted and inserted words over the reference's words.",
-            "A fraction; 0 is perfect, and it can exceed 1.",
-        ),
-        use="Checking a speech recognition model on a hand-transcribed sample of your recordings.",
-        limits=(
-            "The default normalizer is English: a reference in another language is refused, and one that names no "
-            'language is read as English, which the run says. Use `normalise="none"` for other languages.',
-        ),
-        backends={"numpy-wer": _METRIC_ONLY},
-    ),
-    "metrics.expected_words": About(
-        questions=("what-was-said", "evaluating-models"),
-        inputs={
-            "said": "The transcript of what was said.",
-            "expected": "The text that should have been said, such as a reading passage.",
-        },
-        outputs={
-            "words": Output(
-                measures="What was said of each expected word (`status`): it was said `as_expected`, `replaced` by "
-                "another word, or `left_out`. A said word that stands for no expected one is `added`. `expected` and "
-                "`said` are the two words, and `span` is when the word was said.",
-                units="Words as written. `span` has `start_ns` and `end_ns` in integer nanoseconds, on the clock of "
-                "the transcript, and is None for a word left out and for one without a time in the transcript.",
-                resolution="One row per expected word and one per added word, in the order of the texts.",
-            )
-        },
-        use="Checking a reading passage or a sentence to repeat, word by word: which words to listen to, and where in "
-        "the recording they are. The counts of `status` give the share of the text that was said and the word error "
-        "rate, as in the example.",
-        limits=(
-            "The table compares the transcript, not the speech: a mistake of the recognizer looks like one of the "
-            "reader, and a recognizer that tidies speech hides repetitions.",
-            "The words of all speakers count, an examiner's too, so give the transcript of one speaker.",
-            "Only the words are compared. Their times decide nothing, so a pause does not change which word counts.",
-            "The words are matched with the fewest edits (words replaced, left out, or added), and of these matches "
-            "with the most words as expected. If the whole text was said in order, every word is `as_expected`, each "
-            "the first time it can be, and all else is `added`: of `I went, I went home` for `I went home` the first "
-            "`I went` counts. Of one word said several times in a row the first counts. Of two words that changed "
-            "places the one said first is `as_expected`, and the other is both `left_out` and `added`.",
-            "A text read twice therefore shows the first reading, and the second as `added`. If the second reading has "
-            "no mistake, a word that was wrong in the first is taken from the next place it is said, and the words "
-            "after it from there on; the wrong word is then `added`, not `replaced`. With mistakes in both, the words "
-            "shown can come from either. To judge each reading, cut the recording between them.",
-            "Of a text read in part the rest is `left_out`. Whether enough was read is your rule, from the counts.",
-            "Fillers such as `um`, words broken off, and what a recognizer writes in brackets are words like any "
-            "other: most are `added`, but one said where an expected word is missing stands as its replacement. "
-            "Of several words said at one place the first is shown as the replacement: of `the um dog sat` for `the "
-            "cat sat`, `cat` is `replaced` by `um`, with its time, and `dog` is `added`.",
-            "A number written `20` and `twenty`, or two spellings of a word, are different words, and so are `cowshed` "
-            "and `cow shed`, `dont` and `don't`, and `cafe` and `café`. Case and punctuation do not count.",
-            "Signs are ignored: `-5` and `5%` are the word `5`, so of `5 percent off`, said as `5% off`, `percent` is "
-            "`left_out`.",
-            "In scripts written without spaces each letter is a word, with the time of the transcript's word it is "
-            "part of. So are the parts of a compound such as `ice-cream`.",
-            "The rate from the counts can differ from that of `metrics.wer`, which always takes `cowshed` and `cow "
-            "shed` as equal. By default it also rewrites English numbers and spellings and leaves out fillers; with "
-            '`normalise="none"` it counts a difference in case or punctuation as an error.',
-            "An hour of speech, 9,000 words, takes about 5 seconds and 0.1 GB of memory; both grow with the "
-            "square of the length.",
-        ),
-        backends={"numpy": "The only backend: an alignment of the words, no model."},
-        example=CODE_EXAMPLES["metrics.expected_words"],
-    ),
-    "metrics.asr_agreement": About(
-        questions=("what-was-said", "evaluating-models"),
-        inputs={
-            "primary": "The transcript whose words are counted.",
-            "secondary": "The transcript of another recognizer of the same recording.",
-            "spans": "The spans to measure one by one, such as speaker turns; read only when `resolution` is `spans`.",
-        },
-        outputs={
-            "recording": _agreed("over the whole recording", "One row per recording."),
-            "by_span": _agreed("over the words of each span you give, such as a speaker turn", "One row per span."),
-        },
-        use="Finding the recordings or turns where two recognizers disagree, to check by hand, without a reference "
-        "transcript.",
-        limits=(
-            "Agreement is not accuracy: no column is an error rate of either transcript, and the predicted error rate "
-            "(`estimate`) is always absent.",
-            "Measuring by span needs word times in both transcripts, and words are not split by speaker.",
-            "The default hesitation words and low-confidence threshold come from senselab 1.x and are not fitted or "
-            "checked on any 2.x recognizer.",
-        ),
-        backends={"numpy-asr-agreement": "The only backend: word edit distance, no model."},
-    ),
-    "metrics.der": About(
-        questions=("evaluating-models", "who-is-speaking-and-when"),
-        inputs={
-            "reference": "The speaker turns taken as true, labeled by speaker.",
-            "hypothesis": "The speaker turns to score, on the same clock. Its speaker names may differ.",
-        },
-        outputs=_metric(
-            "Diarization error rate: missed speech, false alarm and speaker confusion over the "
-            "reference's speech time.",
-            "A fraction; 0 is perfect.",
-        ),
-        use="Checking diarization on hand-labeled turns from your recordings.",
-        limits=("A forgiveness collar around boundaries changes the result; report the one used.",),
-        backends={"numpy-der": _METRIC_ONLY},
-    ),
-    "metrics.eer": About(
-        questions=("evaluating-models", "who-is-speaking-and-when"),
-        inputs={
-            "trials": "Pairs of embeddings, each marked as the same speaker or not.",
-        },
-        outputs=_metric(
-            "Equal error rate of same-speaker and different-speaker trials scored by cosine.",
-            "A fraction; 0 is perfect.",
-        ),
-        use="Checking a speaker model, or a threshold for `audio.speaker_similarity`, on your data.",
-        limits=("Needs both same-speaker and different-speaker trials.",),
-        backends={"numpy-eer": _METRIC_ONLY},
-    ),
-    "metrics.span_f1": About(
-        questions=("evaluating-models", "private-information"),
-        inputs={
-            "reference": "The labeled text spans taken as true.",
-            "hypothesis": "The labeled text spans to score, of the same text.",
-        },
-        outputs=_metric("Exact-match F1 of found text spans against reference spans.", "A fraction; 1 is perfect."),
-        use="Checking identifier detection against a hand-marked sample.",
-        limits=("Only exact matches count; a span off by one character is a miss.",),
-        backends={"numpy-span-f1": _METRIC_ONLY},
-    ),
-    "metrics.interval_detection": About(
-        questions=("evaluating-models",),
-        inputs={
-            "reference": "The labeled intervals taken as true.",
-            "hypothesis": "The labeled intervals to score.",
-        },
-        outputs=_metric(
-            "Detection of intervals against reference intervals by temporal overlap.",
-            "A fraction (precision, recall, F1 or average precision).",
-        ),
-        use="Checking event or segment detectors against hand-marked intervals.",
-        limits=("Results depend on the overlap threshold; report it.",),
-        backends={"numpy-interval-detection": _METRIC_ONLY},
-    ),
-    "metrics.event_detection": About(
-        questions=("evaluating-models", "events-in-video"),
-        inputs={
-            "reference": "The labeled events taken as true.",
-            "hypothesis": "The labeled events to score.",
-        },
-        outputs=_metric(
-            "Detection of point events against reference events within a time tolerance.",
-            "A fraction (precision, recall or F1).",
-        ),
-        use="Checking peak or event detectors against hand-marked times.",
-        limits=("Results depend on the tolerance; report it.",),
-        backends={"numpy-event-detection": _METRIC_ONLY},
-    ),
-    "metrics.box_detection": About(
-        questions=("evaluating-models", "events-in-video"),
-        inputs={
-            "reference": "The labeled boxes, a row for each box and labeled frame, with the tile as its label. A frame "
-            "without anybody is a row with a missing (NaN) box.",
-            "hypothesis": "The boxes to score, such as the faces of `video.face_boxes`.",
-        },
-        outputs=_metric(
-            "The boxes found, missed, and given falsely in the labeled frames, at one overlap.",
-            "A fraction; for `false_per_frame`, boxes per frame.",
-        ),
-        use="Comparing tools that find faces or people, on videos you have labeled.",
-        limits=(
-            "Results depend on the overlap; report it. Tools box more or less of a head than labels do, and one whose "
-            'boxes are only wider counts as missing the face: compare them with `overlap="smaller"` too.',
-            "A frame in which a tool has no row counts as not looked at, not as missed, unless you set "
-            '`skipped="missed"`. Tools look at some frames only: at `fps=8`, a video of 29.97 frames a second gives '
-            "about a quarter of the frames labeled every half second. Label frames that the tools look at, such as "
-            "those at the times of their rows. A comparison prints how many each tool looked at.",
-            "`false_per_frame` counts each tile of a picture as a frame.",
-            "A box on somebody the labels leave out is false. Mark such places with `ignore`.",
-        ),
-        backends={"numpy-box-detection": _METRIC_ONLY},
-        example=CODE_EXAMPLES["metrics.box_detection"],
-    ),
-    "metrics.resample_error": About(
-        questions=("evaluating-models",),
-        inputs={
-            "reference": "The series taken as exact.",
-            "hypothesis": "The resampled series to score.",
-        },
-        outputs=_metric("Relative RMS error of a resampled series against its reference.", "A fraction."),
-        use="Checking a resampling chain.",
-        limits=("Both series must have the same rate and length.",),
-        backends={"numpy-resample-error": _METRIC_ONLY},
     ),
     "multimodal.demux": About(
         questions=("events-in-video",),
@@ -1038,6 +822,11 @@ PIPELINES: dict[str, PipelineAbout] = {
             "No setting of the pipeline marks more kinds: `family` only names a speech task whose own words are left "
             "in. To mark all places and companies, call `text.pii_spans` with a `profile` of your own on the "
             "`transcript`, and `audio.redact` with its spans. That was not measured.",
+            "A small part of what the recognizer left out is masked all the same: where more than 5 s as loud as "
+            "speech are in no segment, they are masked whole, labeled `UNRECOGNIZED_SPEECH`. A name in a segment too "
+            "short for its text, or out of order with a neighbor, is masked from the segment before to the one after. "
+            "`mask_doubtful_times` turns both off. In those meetings they silenced 58 s more of 6,788, 12 of them "
+            "speech. A segment with a wrong time that is long enough for its text is not found.",
             "[A run config](#settings) changes the mask: `expand_to_neighbors: False` masks a word "
             "only at its own times, widened by `pad_s`, which left 10 % of the masked words in those meetings audible "
             "in part. `pad_s`, `fill` (`silence` or `bleep`, with `bleep_hz`) and `align_model` are set there too. "
