@@ -1,0 +1,81 @@
+format: data-manifest@2.0
+name: ami-word-times
+version: amicorpus-mirror-2026-12
+license:
+  expression: CC-BY-4.0
+  commercial_use: !!str yes
+  copyleft: none
+  attribution: true
+  gated: false
+  source: https://groups.inf.ed.ac.uk/ami/corpus/license.shtml
+  verified: {date: '2026-12-28', how: manual}
+terms: >-
+  Meetings ES2004a, IS1009a and TS3003a of the AMI Meeting Corpus, CC BY 4.0 with attribution: four people around a
+  table, from the first microphone of the array on the table and from the headset of each (16 kHz, mono), and the
+  manual annotations of the corpus, version 1.6.2, which hold the times of the words. Cite Carletta (2006), "Announcing
+  the AMI Meeting Corpus". The server answers 503 at times, and to several downloads at once.
+files:
+- path: ami_public_manual_1.6.2.zip
+  url: https://groups.inf.ed.ac.uk/ami/AMICorpusAnnotations/ami_public_manual_1.6.2.zip
+  sha256: b56e5babb2496b8795deeeda7e71178d7fbc9963f94276cf2a3f4b56ebbc9f9d
+  size: 22887865
+- path: ES2004a.Array1-01.wav
+  url: https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/ES2004a/audio/ES2004a.Array1-01.wav
+  sha256: 6936edac5d0904fc5c4ab175546c5cc5366601fdc1b1e5183a6ea2c10f05d150
+  size: 33579394
+- path: ES2004a.Headset-0.wav
+  url: https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/ES2004a/audio/ES2004a.Headset-0.wav
+  sha256: abb4917719c6e033b066fbd400b6d37fe46ddd62c89b513f77016a51f54e2ad1
+  size: 33579394
+- path: ES2004a.Headset-1.wav
+  url: https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/ES2004a/audio/ES2004a.Headset-1.wav
+  sha256: 9be8e84e4ef93ea7eef669470cd6db017856f38f7321e0054199ad7393a1199c
+  size: 33579394
+- path: ES2004a.Headset-2.wav
+  url: https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/ES2004a/audio/ES2004a.Headset-2.wav
+  sha256: a4f2f8ea7d965ede2c010e36bfc31c14c7792d07419bd5bc9519c8ddd1c8bc28
+  size: 33579394
+- path: ES2004a.Headset-3.wav
+  url: https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/ES2004a/audio/ES2004a.Headset-3.wav
+  sha256: 5b3cf59816d5160d77ff00315dc7f6db816c175edb65e0d61691679fae633572
+  size: 33579394
+- path: IS1009a.Array1-01.wav
+  url: https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/IS1009a/audio/IS1009a.Array1-01.wav
+  sha256: 23fd54fd6dbe23870f10317b256f7c648fe0fd587e56d2f940840309f1578b60
+  size: 26849383
+- path: IS1009a.Headset-0.wav
+  url: https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/IS1009a/audio/IS1009a.Headset-0.wav
+  sha256: 634f42207e488b0eab3b34a81ff16d565705f8fc5e37be7cc3c3b56617ae3257
+  size: 26843921
+- path: IS1009a.Headset-1.wav
+  url: https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/IS1009a/audio/IS1009a.Headset-1.wav
+  sha256: db98d175dda0d07613795c715667a72b99c5372aabd14ee4dcb94d1fa9c273ee
+  size: 26843921
+- path: IS1009a.Headset-2.wav
+  url: https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/IS1009a/audio/IS1009a.Headset-2.wav
+  sha256: 9e28bfd55727b07d6a6020b7bf2797d113b35c69a1a3ad25cc4150be0937bf28
+  size: 26843921
+- path: IS1009a.Headset-3.wav
+  url: https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/IS1009a/audio/IS1009a.Headset-3.wav
+  sha256: 7a0b041ad2f2cd9af1c8fcee08e598d6d88bd8f77a3174d7eb9e281a30ca0413
+  size: 26843921
+- path: TS3003a.Array1-01.wav
+  url: https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/TS3003a/audio/TS3003a.Array1-01.wav
+  sha256: 46f81fb403e40a98c1b694c842404c0db24f3a6c67397b247faf0d3f42cf9163
+  size: 48183678
+- path: TS3003a.Headset-0.wav
+  url: https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/TS3003a/audio/TS3003a.Headset-0.wav
+  sha256: 3c027c3cc99e439a9c0850b22c5148674f155f32ce178b43a69d4a39be28b173
+  size: 48183678
+- path: TS3003a.Headset-1.wav
+  url: https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/TS3003a/audio/TS3003a.Headset-1.wav
+  sha256: 8b3526ddbdbbafbd285d52c08322395e79e3b715ce90d6b749a5d712240cb51f
+  size: 48183678
+- path: TS3003a.Headset-2.wav
+  url: https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/TS3003a/audio/TS3003a.Headset-2.wav
+  sha256: ec768ea3dd2ae1a28ce383fc35a5f64556993416dc28e4d2d87ea9116ee8a5c6
+  size: 48183678
+- path: TS3003a.Headset-3.wav
+  url: https://groups.inf.ed.ac.uk/ami/AMICorpusMirror/amicorpus/TS3003a/audio/TS3003a.Headset-3.wav
+  sha256: 7055b7dda7ac2d5a5a336e7b5d7e7009277df21774d2a0633dd9772b08eaaacc
+  size: 48183678
