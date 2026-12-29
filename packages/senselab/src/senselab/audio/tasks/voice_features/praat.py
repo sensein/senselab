@@ -64,9 +64,10 @@ SUMMARY: dict[str, tuple[str, str]] = {
     "std_f0_hertz": ("pitch", "Hz"),
     "mean_intensity_db": ("intensity", "dB"),
     "std_intensity_db": ("intensity", "dB"),
-    "range_ratio_intensity_db": ("intensity", "1"),
+    "range_ratio_intensity": ("intensity", "1"),
     "mean_hnr_db": ("harmonicity", "dB"),
     "std_hnr_db": ("harmonicity", "dB"),
+    "hnr_frames_left_out": ("harmonicity", "1"),
     "spectral_slope": ("slope", "dB"),
     "spectral_tilt": ("slope", "dB/Hz"),
     "mean_f1_loc": ("formants", "Hz"),
@@ -86,15 +87,18 @@ SUMMARY: dict[str, tuple[str, str]] = {
     "rap_jitter": ("jitter", "1"),
     "ppq5_jitter": ("jitter", "1"),
     "ddp_jitter": ("jitter", "1"),
+    "jitter_periods_left_out": ("jitter", "1"),
     "local_shimmer": ("shimmer", "1"),
     "localDB_shimmer": ("shimmer", "dB"),
     "apq3_shimmer": ("shimmer", "1"),
     "apq5_shimmer": ("shimmer", "1"),
     "apq11_shimmer": ("shimmer", "1"),
     "dda_shimmer": ("shimmer", "1"),
+    "shimmer_periods_left_out": ("shimmer", "1"),
+    "time_without_periods": ("pulses", "1"),
 }
 """Each summary feature's group and unit; a group is computed once for all its requested features."""
-READS_RANGE = frozenset({"intensity", "harmonicity", "slope", "formants", "moments", "jitter", "shimmer"})
+READS_RANGE = frozenset({"intensity", "harmonicity", "slope", "formants", "moments", "jitter", "shimmer", "pulses"})
 """The Praat summary groups that take the f0 range; `duration` does not, `pitch` is FCPE's, `range` is the range."""
 FORMANT_ORDERS = (1, 2, 3, 4)
 TRACKS: dict[str, tuple[str, str]] = {
@@ -124,6 +128,29 @@ BACKEND_PARAMS = (
     "maximum_formant_hz",
     "pre_emphasis_from_hz",
 )
+
+
+def regular_pairs(times_s: numpy.ndarray) -> numpy.ndarray:
+    """Return, for each pulse at `times_s` but the first and last, whether Praat compares the periods either side.
+
+    It does when both are within `PERIOD_LIMITS` and neither is longer than the other by more than its factor.
+    """
+    shortest, longest, factor = PERIOD_LIMITS
+    periods = numpy.diff(times_s)
+    before, after = periods[:-1], periods[1:]
+    low, high = numpy.minimum(before, after), numpy.maximum(before, after)
+    return numpy.asarray((low >= shortest) & (high <= longest) & (high <= factor * low))
+
+
+def share_left_out(kept: int, of: int) -> float:
+    """Return the share of `of` things that are not among the `kept`; NaN when there are none."""
+    return 1.0 - kept / of if of > 0 else float("nan")
+
+
+def share_without_periods(times_s: numpy.ndarray, duration_s: float) -> float:
+    """Return the share of `duration_s` in no period: between no two pulses of `times_s` near enough for one."""
+    periods = numpy.diff(times_s)
+    return 1.0 - float(periods[periods <= PERIOD_LIMITS[1]].sum()) / duration_s
 
 
 class Undefined(Exception):  # noqa: N818 - a state of the recording, not a failure
@@ -433,6 +460,9 @@ class PraatEngine:
             "moments": lambda: self.moments(snd, floor, ceiling, settings),
             "jitter": lambda: self.jitter(snd, floor, ceiling),
             "shimmer": lambda: self.shimmer(snd, floor, ceiling),
+            "pulses": lambda: {
+                "time_without_periods": share_without_periods(self.pulses(snd, floor, ceiling)[1], float(snd.duration))
+            },
         }[group]()
 
     @staticmethod
@@ -459,11 +489,15 @@ class PraatEngine:
         return {
             "mean_intensity_db": float(self.call(intensity, "Get mean", 0, 0, "energy")),
             "std_intensity_db": float(self.call(intensity, "Get standard deviation", 0, 0)),
-            "range_ratio_intensity_db": high / low,
+            "range_ratio_intensity": high / low,
         }
 
     def harmonicity(self, snd: Any, floor: float, hop_s: float) -> dict[str, float]:  # noqa: ANN401
-        """Return the mean and standard deviation of the harmonics-to-noise ratio in dB."""
+        """Return the mean and spread of the harmonics-to-noise ratio in dB, and the share of frames without one.
+
+        Praat gives none to a frame that is quiet beside the recording's peak (`HNR_SILENCE_THRESHOLD`), and to a noisy
+        one already at a higher level.
+        """
         harmonicity = snd.to_harmonicity_cc(
             time_step=hop_s,
             minimum_pitch=floor,
@@ -473,6 +507,7 @@ class PraatEngine:
         return {
             "mean_hnr_db": float(self.call(harmonicity, "Get mean", 0, 0)),
             "std_hnr_db": float(self.call(harmonicity, "Get standard deviation", 0, 0)),
+            "hnr_frames_left_out": float(numpy.mean(numpy.asarray(harmonicity.values) == HNR_UNDEFINED_DB)),
         }
 
     def slope(self, snd: Any, floor: float, ceiling: float) -> dict[str, float]:  # noqa: ANN401
@@ -554,10 +589,28 @@ class PraatEngine:
             "spectral_kurtosis": mean["kurt"],
         }
 
+    def pulses(self, snd: Any, floor: float, ceiling: float) -> tuple[Any, numpy.ndarray]:  # noqa: ANN401
+        """Return Praat's pulses found in the f0 range, and their times in seconds."""
+        found = self.call(snd, "To PointProcess (periodic, cc)", floor, ceiling)
+        some = self.call(found, "Get number of points") > 0
+        return found, self.call(found, "To Matrix").values[0] if some else numpy.empty(0)
+
+    def amplitudes(self, snd: Any, pulses: Any) -> tuple[numpy.ndarray, numpy.ndarray]:  # noqa: ANN401
+        """Return the times in seconds and the amplitudes of the pulses Praat compares the periods either side of."""
+        tier = self.call([snd, pulses], "To AmplitudeTier (period)", 0, 0, *PERIOD_LIMITS)
+        if self.call(tier, "Get number of points") == 0:
+            return numpy.empty(0), numpy.empty(0)
+        times, heights = self.call(self.call(tier, "Down to TableOfReal"), "To Matrix").values.T
+        return times, heights
+
     def jitter(self, snd: Any, floor: float, ceiling: float) -> dict[str, float]:  # noqa: ANN401
-        """Return the five jitter measures of the pulses found in the f0 range."""
-        pulses = self.call(snd, "To PointProcess (periodic, cc)", floor, ceiling)
-        return {
+        """Return the five jitter measures of the pulses found in the f0 range, and the share of periods left out.
+
+        The share is of the pairs of neighboring periods `local_jitter` could compare (`regular_pairs`).
+        """
+        pulses, times = self.pulses(snd, floor, ceiling)
+        compared = regular_pairs(times)
+        return {"jitter_periods_left_out": share_left_out(int(compared.sum()), compared.size)} | {
             f"{key}_jitter": float(self.call(pulses, f"Get jitter ({kind})", 0, 0, *PERIOD_LIMITS))
             for key, kind in (
                 ("local", "local"),
@@ -569,9 +622,18 @@ class PraatEngine:
         }
 
     def shimmer(self, snd: Any, floor: float, ceiling: float) -> dict[str, float]:  # noqa: ANN401
-        """Return the six shimmer measures of the pulses found in the f0 range."""
-        pulses = self.call(snd, "To PointProcess (periodic, cc)", floor, ceiling)
-        return {
+        """Return the six shimmer measures of the pulses found in the f0 range, and the share of periods left out.
+
+        The share is of the pairs of neighboring amplitudes `local_shimmer` could compare: Praat gives a pulse an
+        amplitude where it compares the periods either side, and compares two within `AMPLITUDE_FACTOR` of each other.
+        """
+        pulses, at_s = self.pulses(snd, floor, ceiling)
+        times, heights = self.amplitudes(snd, pulses)
+        apart = numpy.diff(times)
+        low, high = numpy.minimum(heights[:-1], heights[1:]), numpy.maximum(heights[:-1], heights[1:])
+        kept = (apart >= PERIOD_LIMITS[0]) & (apart <= PERIOD_LIMITS[1]) & (high <= AMPLITUDE_FACTOR * low)
+        pairs = at_s.size - 3  # invariant: the first and last pulse have no amplitude
+        return {"shimmer_periods_left_out": share_left_out(int(kept.sum()), pairs)} | {
             f"{key}_shimmer": float(
                 self.call([snd, pulses], f"Get shimmer ({kind})", 0, 0, *PERIOD_LIMITS, AMPLITUDE_FACTOR)
             )

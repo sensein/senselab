@@ -17,6 +17,7 @@ def speech_pii(  # noqa: PLR0913 - its settings
     *,
     pad_s: float = PACKAGED["pad_s"],
     expand_to_neighbors: bool = PACKAGED["expand_to_neighbors"],
+    mask_doubtful_times: bool = PACKAGED["mask_doubtful_times"],
     fill: Fill = PACKAGED["fill"],
     bleep_hz: float | None = None,
     language: str | None = None,
@@ -27,7 +28,8 @@ def speech_pii(  # noqa: PLR0913 - its settings
     """Return a video's sound with the identifying speech masked, where it was masked, and what was found in what.
 
     Each mask runs from the end of the word before to the start of the word after (`expand_to_neighbors`), grows by
-    `pad_s`, and is silence, or by `fill="bleep"` a tone at `bleep_hz`.
+    `pad_s`, and is silence, or by `fill="bleep"` a tone at `bleep_hz`. With `mask_doubtful_times` it is wider where the
+    times of the segments cannot be right, and covers speech in no segment.
     """
     asr, asr_id = _model(asr_model, "asr_model")
     align, align_id = _model(align_model, "align_model")
@@ -47,6 +49,7 @@ def speech_pii(  # noqa: PLR0913 - its settings
         fill=fill,
         bleep_hz=bleep_hz,
         expand_to_neighbors=expand_to_neighbors,
+        mask_doubtful_times=mask_doubtful_times,
     )
     return {
         "audio": masked.audio,

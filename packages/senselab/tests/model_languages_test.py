@@ -11,13 +11,13 @@ from packaged_stub_fixture import _on_stub, _this_interpreter
 from senselab._api import languages
 from senselab._api.call import ApiError
 from senselab._api.packaged import CATALOGUE
-from senselab_core.kernel.declare import REGISTRY, BackendSpec, Registry
+from senselab_core.kernel.declare import REGISTRY, Registry
 from senselab_core.kernel.results import Transcript, TranscriptNode
 from senselab_core.runtime import model_languages
 from senselab_core.runtime.call import Packaged, use_packaged
 from senselab_core.runtime.execution.executor import LanguageNote
 from senselab_core.testing.pools import served
-from senselab_core.testing.workers import mit_lock_records
+from senselab_core.testing.workers import mit_lock_records, on_devices
 from senselab_worker.faults import ContentFault
 
 import senselab as sl
@@ -33,11 +33,9 @@ def classify_on_its_stub(tmp_path: Path) -> Iterator[ModuleType]:
     [declared] = REGISTRY.backends(TASK)
     module = _on_stub(declared, [])
     vars(module).update(state_bytes=lambda state: 0)  # noqa: ARG005 - the worker's own signature
-    fields = {name: getattr(declared, name) for name in BackendSpec.model_fields}
-    on_cpu = {"devices": ("cpu",), "precision": {"cpu": "float32"}, "worker": module.__name__}
     registry = Registry()
     registry.add_task(REGISTRY.spec(TASK))
-    registry.add_backend(BackendSpec(**{**fields, **on_cpu}))
+    registry.add_backend(on_devices(declared, ("cpu",), precision={"cpu": "float32"}, worker=module.__name__))
     previous = use_packaged(Packaged(CATALOGUE, _this_interpreter, registry, mit_lock_records))
     languages._SAID.clear()
     with pytest.MonkeyPatch.context() as patch:

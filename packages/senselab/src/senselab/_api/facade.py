@@ -4,14 +4,16 @@ import contextvars
 import logging
 import pkgutil
 import warnings
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import TracebackType
 from typing import Any, TypedDict, Unpack
 
 from senselab_core.kernel._base import thawed
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Dataset as DatasetProtocol
+from senselab_core.kernel.dataset import StoredInput
 from senselab_core.kernel.dataset_profile import DatasetProfile
 from senselab_core.kernel.graph import Graph, branches, walk
 from senselab_core.kernel.pipeline import Pipeline, PipelineError
@@ -20,12 +22,14 @@ from senselab_core.runtime.compare import RunConfigFile
 from senselab_core.runtime.datasets import from_frame, from_hf, from_mapping, from_records
 from senselab_core.runtime.downloads import Fetched, uses_of
 from senselab_core.runtime.downloads import fetch as fetch_uses
+from senselab_core.runtime.execution.calls import CallFailed
 from senselab_core.runtime.execution.events import CHOSEN_STORE
+from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.pipelines import BUILD, pipeline_result
-from senselab_core.runtime.execution.results import ResultSet
+from senselab_core.runtime.execution.results import NotRun, ResultSet
 from senselab_core.runtime.execution.run import Run, bind_sources, start
 from senselab_core.runtime.explain import MISSING
-from senselab_core.runtime.folder import file_dataset
+from senselab_core.runtime.folder import Kind, file_dataset
 from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.layout import layout_dataset
 from senselab_core.runtime.planner import Plan, one_node_graph
@@ -34,7 +38,7 @@ from senselab_core.runtime.planner import resume as resume_runtime
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.site_placement import PlacementHook
 
-from senselab._api import slow_tiles
+from senselab._api import doubtful_times, slow_tiles
 from senselab._api.call import ApiError, ConfiguredTask, reraise
 from senselab._api.languages import warn_of_run
 from senselab._api.pipeline import Pipeline as FunctionPipeline
@@ -231,10 +235,74 @@ class use:  # noqa: N801 - a context manager used as a function
         CHOSEN_STORE.reset(self._store)
 
 
+_NO_SOUND = {"no-audio": "it holds no sound"}
+"""What a message says of a cause of an absent sound, where it is not the cause itself."""
+
+
+def _sounds(videos: DatasetProtocol) -> dict[str, StoredInput | str]:
+    """Return where `multimodal.demux` stored the sound of each record of `videos`, or why its file gave none.
+
+    Raises:
+        CallFailed: a record failed for a cause that is not its file's.
+    """
+    found: dict[str, StoredInput | str] = {}
+    demux = TaskCall.model_validate({"task": "multimodal.demux", "inputs": {}})
+    for record, sound in run(demux, videos).stored("audio").items():
+        if isinstance(sound, FaultRecord) and sound.refusal:
+            found[record] = sound.message
+        elif isinstance(sound, FaultRecord):
+            raise CallFailed(sound.model_copy(update={"message": f"{record}: {sound.message}"}))
+        elif isinstance(sound, NotRun):
+            raise CallFailed(sound.because or FaultRecord.gap_of("NotRun", f"{record}: the job was {sound.kind}"))
+        else:
+            found[record] = _NO_SOUND.get(sound.cause, sound.cause) if isinstance(sound, Absent) else sound
+    return found
+
+
+def files(where: str | Path | Iterable[str | Path], *, kind: Kind = "audio", demux: bool = False) -> DatasetProtocol:
+    """Return the sound files, or with `kind="video"` the videos, of `where`, one record each.
+
+    `where` is a folder, read at all levels, a pattern such as `"recordings/**/*.wav"`, or a list of files. A record's
+    id is the file's path below the folder, the fixed part of the pattern or the folder the listed files share, with
+    its suffix; so one more file of another folder in a list may change the ids of all. The one input of a record is
+    named `kind`. A task or pipeline over the dataset binds it. In a pattern, `**` at the end takes all files below,
+    case and accents must be as on the disk, and hidden names are never read, even when it names them.
+
+    A file is taken for its content, not its suffix: sound is what soundfile opens (WAV, FLAC, MP3, OGG, AIFF), video
+    a container that begins as one (MP4, MOV, Matroska, WebM, AVI, MPEG, WMV). A video may turn out to have no picture,
+    as a sound recording in M4A has none.
+
+    With `demux=True`, sound that soundfile does not open (M4A, AAC, MKA, WMA, AMR) is taken too, by the file's suffix.
+    `multimodal.demux` takes it out in a run of its own, before this returns, with the session's settings and store,
+    and the record names the stored sound; so run over the dataset with the same store. Called again, it decodes only
+    new or changed files. Of several sound tracks the first is taken, and a picture is left out. To choose the track,
+    or for an `.mp4` or `.webm` with sound alone, use `kind="video"` and `multimodal.demux`.
+
+    Every other file is counted in `ignored`, and a message gives the counts, by suffix for those of sound and video:
+
+    - `other-kind`: neither its content nor its suffix is of `kind`.
+    - `unreadable`: it has a suffix of `kind` and cannot be opened as one, or holds no sound that can be taken out, or
+      it cannot be read at all.
+    - `sound-in-container`: sound as in M4A, and `demux` is not set.
+    - `linked-folder`: a link to another folder, which is not entered.
+
+    A plan refuses a dataset with files of the last three and names them; `allow_ignored=True` plans without them.
+    Hidden files are neither read nor counted.
+
+    Raises:
+        NoRecordings: if no file is of `kind`.
+        FileNotFoundError: if `where`, or a file of the list, is not there.
+        ValueError: if `kind` is neither `"audio"` nor `"video"`, or is `"video"` with `demux=True`.
+        CallFailed: if `multimodal.demux` failed for another cause than the file it read.
+        NotOnThisComputer: if the run is offline and the environment of `multimodal.demux` is not built (`fetch`).
+    """
+    return file_dataset(where, kind=kind, demux=_sounds if demux else None)
+
+
 class Dataset:
     """The dataset constructors: `files`, `layout`, `from_records`, `from_mapping`, `from_frame` and `from_hf`."""
 
-    files = staticmethod(file_dataset)
+    files = staticmethod(files)
     layout = staticmethod(layout_dataset)
     from_records = staticmethod(from_records)
     from_mapping = staticmethod(from_mapping)
@@ -387,9 +455,12 @@ def _ended(started: Run) -> ResultSet:
     try:
         warn_of_run(results)
         slow_tiles.warn_of_run(started)
+        doubtful_times.warn_of_run(results)
         unread = len(unread_windows(results))
     except (OSError, ValueError, LookupError) as err:
-        logger.warning("what was assumed, the tiles with few boxes, and the answers not read were not counted: %s", err)
+        logger.warning(
+            "what was assumed, doubtful times, tiles with few boxes, and answers not read were not counted: %s", err
+        )
         return results
     if unread:
         logger.warning(

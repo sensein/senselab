@@ -18,6 +18,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import attrs
@@ -52,7 +53,7 @@ from senselab_core.runtime.equivalence import (
 from senselab_core.runtime.equivalence import split as split_class
 from senselab_core.runtime.execution.absence import ENVIRONMENT, Absences
 from senselab_core.runtime.execution.events import run_dir_of
-from senselab_core.runtime.execution.executor import EntryAddress, JobRef, Stored, UpstreamRef
+from senselab_core.runtime.execution.executor import NOTED, EntryAddress, JobRef, Stored, UpstreamRef
 from senselab_core.runtime.execution.job import Job, job_context
 from senselab_core.runtime.execution.lineage import (
     READS_ATTRIBUTE,
@@ -113,12 +114,12 @@ ABSENT_PORTS = "absent_ports"
 """The key of `JOB`'s section holding the `Absent` form of each output port whose whole value is one."""
 NOTES = "notes"
 """The key of `JOB`'s section listing the segments the job's item left unplaced, as `Unplaced` records."""
-ENCODING = "encoding"
-"""The key of `JOB`'s section listing how a video encoder produced the job's output, as `EncodeMode` records."""
 VALIDATION = "validation"
 """The key of `JOB`'s section listing what the job's backend counted validating a model reply, as `Validation`."""
 LANGUAGE = "language"
 """The key of `JOB`'s section listing how the language of the job's item came about, as `LanguageNote` records."""
+DECODED = "decoded"
+"""The key of `JOB`'s section naming the stream of its container the job's sound was, as `DecodedStream` records."""
 ROUNDING = "rounding"
 """The key of `JOB`'s section listing how the sound of each output was rounded, as `Rounding` records."""
 CUT = "cut"
@@ -127,7 +128,7 @@ FORMATS = "formats"
 """The key of `JOB`'s section listing the wire format tags the job's outputs hold (`outputs.wire_formats_in`)."""
 BLOBS = "blobs"
 """The key of `JOB`'s section listing the blobs the job's entry names, each `{blob, size}` (`blobs.listed`)."""
-_REPORTED = (ENCODING, VALIDATION, LANGUAGE, ROUNDING)
+_REPORTED = (*NOTED, ROUNDING)
 """The keys whose records are an attribute of the execution too, `senselab:<key>`."""
 LENGTHS = "lengths_ns"
 """The key of `JOB`'s section holding the span of each recording output, by port (`ResultRef.lengths_ns`)."""
@@ -268,7 +269,7 @@ class CarriedJob:
     def outside(self) -> list[dict[str, object]]:
         """The address of each entry the job reads that an earlier run stored, as `senselab:externalReads` lists it."""
         reads = [r for up in self.job.upstream.values() if up.outside for r in up.refs if isinstance(r, UpstreamRef)]
-        return [r.entry.model_dump(mode="json") for r in reads]
+        return [r.entry.model_dump(mode="json") for r in (*reads, *self.job.origins.values())]
 
     @property
     def environment(self) -> str | None:
@@ -365,10 +366,7 @@ def ran(  # noqa: PLR0913 - the job and what its call gave
     absent_ports: Mapping[str, object] | None = None,
     notes: Sequence[Mapping[str, object]] = (),
     *,
-    encodings: Sequence[Mapping[str, object]] = (),
-    validations: Sequence[Mapping[str, object]] = (),
-    languages: Sequence[Mapping[str, object]] = (),
-    roundings: Sequence[Mapping[str, object]] = (),
+    reported: Mapping[str, Sequence[Mapping[str, object]]] = MappingProxyType({}),
     cut: Sequence[Mapping[str, object]] = (),
     blobs: Sequence[Mapping[str, object]] = (),
     formats: Sequence[str] = (),
@@ -378,10 +376,8 @@ def ran(  # noqa: PLR0913 - the job and what its call gave
 
     `ports` is each port's `{identity, hasher}`; `lengths` holds `LENGTHS`, `ELEMENT_LENGTHS`, `PORT_CLOCKS` and
     `ELEMENT_CLOCKS`; `absent` the absence classes its outputs hold and `absent_ports` the `Absent` form of each port
-    whose whole value is one; `notes` the segments its item left unplaced, as `Unplaced` records; `encodings` how its
-    item encoded a video, as `EncodeMode` records; `validations` what its backend counted validating a model reply, as
-    `Validation` records; `languages` how its item's language came about, as `LanguageNote` records; `roundings`
-    how the sound it gave was rounded, as `Rounding` records; `cut` the files it read that end too early, as `CutFile`
+    whose whole value is one; `notes` the segments its item left unplaced, as `Unplaced` records; `reported`
+    the records of each key of `_REPORTED` that has any; `cut` the files it read that end too early, as `CutFile`
     records; `blobs` the files its entry names, which reuse checks are still there; `formats` the wire formats its
     outputs hold, which reuse refuses once one is retired; `outside` the entries of earlier runs it read, for its
     activity alone.
@@ -396,10 +392,7 @@ def ran(  # noqa: PLR0913 - the job and what its call gave
             ABSENT_SECTION: list(absent),
             ABSENT_PORTS: dict(absent_ports or {}),
             NOTES: [dict(n) for n in notes],
-            ENCODING: [dict(n) for n in encodings],
-            VALIDATION: [dict(n) for n in validations],
-            LANGUAGE: [dict(n) for n in languages],
-            ROUNDING: [dict(n) for n in roundings],
+            **{key: [dict(n) for n in reported.get(key, ())] for key in _REPORTED},
             CUT: [dict(c) for c in cut],
             BLOBS: [dict(b) for b in blobs],
             FORMATS: list(formats),
@@ -904,7 +897,7 @@ def record_execution(  # noqa: PLR0913 - the run root, then pydra's `on_commit` 
     )
     entities = (kprov.entity(i, core_vocabulary()) for i in dict.fromkeys([*(i for _, i in read), output]))
     provenance.add(kprov.plan(ref.plan_hash, core_vocabulary()), *entities, agent, activity)
-    provenance.write(_run_dir(ref.plan_hash, run_root))
+    provenance.write(_run_dir(ref.plan_hash, run_root), (ref.node, ref.element))
 
 
 def record_reuse(
@@ -966,7 +959,7 @@ def record_reuse(
         stored_agent,
         reuse,
     )
-    provenance.write(_run_dir(doc.ref.plan_hash, run_root))
+    provenance.write(_run_dir(doc.ref.plan_hash, run_root), (doc.ref.node, doc.ref.element))
 
 
 def collect_store(store: PortableStore) -> list[str]:

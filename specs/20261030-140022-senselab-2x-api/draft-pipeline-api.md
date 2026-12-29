@@ -16,7 +16,7 @@ from senselab_core.kernel.signals import Audio
 WHISPER = "openai/whisper-large-v3-turbo@41f01f3fe87f28c78e2fbf8b568835947dd65ed9"
 QWEN = "Qwen/Qwen3-ASR-1.7B@7278e1e70fe206f11671096ffdd38061171dd6e5"
 ALIGNER = "Qwen/Qwen3-ForcedAligner-0.6B@c7cbfc2048c462b0d63a45797104fc9db3ad62b7"
-MASK = {"pad_s": 0.3, "fill": "silence", "expand_to_neighbors": True}
+MASK = {"pad_s": 0.3, "fill": "silence", "expand_to_neighbors": True, "mask_doubtful_times": True}
 
 @sl.pipeline
 def voice_activity(audio: Audio, *, model: str | None = None):       # today's; same results
@@ -67,6 +67,7 @@ def mask_all(audio: Audio, *, recognizers: tuple[str, ...] = (WHISPER, QWEN)):  
 - **A model needs its commit**, as `WHISPER` above, in tools and pipelines alike. *I recommend* that a plain name from the catalogue is accepted and the exact version stored. It takes one lookup of the catalogue where a tool reads `model=`; today's `speech_pii` already has such a lookup. Keys and lineage keep the full version, so stored results stay valid. The cost: the same code uses a newer version when a new senselab changes its catalogue. A name outside the catalogue would still need its commit.
 - **There is no public way to ask for a tool's sampling rate.** The page writes 16,000 Hz; the files read it from senselab's own catalogue.
 - **Steps on each item cannot be joined again:** where `m` is one clip of an `each`, `crop(m, diarize(m).turns)` is refused, because it reads two steps for each item.
+- **Lineage stops at the pipeline.** A value that an earlier call gave, handed to a pipeline, or one a pipeline gave, handed to a tool, is "a value given to the call; no earlier result is known for it". Between tools, the lineage goes on.
 - **A step whose output nobody uses still runs**, and costs its time.
 - **A function does not read the run config.** As with a pipeline built before `sl.use`, a run whose config gives it other settings is refused: give them with `with_params`. Today's `build()` reads them from the config.
 - **A wrong model given to `with_params`** is refused when the pipeline is called, but by a tool at once, because only the function knows which step takes the setting.

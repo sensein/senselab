@@ -7,6 +7,13 @@ _NO_MODEL = {"numpy": "The only backend: plain signal processing, no model."}
 _PYAV = "Cuts a video without re-encoding it, in its own PyAV environment."
 _TRACK = "The sound itself is refused: give its level, from `signal.envelope`."
 _SERIES = "The series' own units, as the input."
+_BY_ID = (
+    'In a pipeline over the records of each person (`over="person"`), the inputs are in the order of the record ids '
+    "sorted as text, not in that of the dataset: `take1`, `take10`, `take2`. Name them `take01`, `take02`, `take10` to "
+    'have them in the order of the takes. For each `group, _` of `results.groups["person"]`, `group.records[position]` '
+    "is the record at a position of that person's list."
+)
+"""How the tasks that go by the position of an input count the records of a group."""
 
 
 def _series(measures: str) -> Output:
@@ -27,6 +34,51 @@ ABOUT: dict[str, About] = {
         use="Bringing recordings to the rate a model or a measure expects, such as 16 kHz for most speech models.",
         limits=("Downsampling removes everything above half the new rate.",),
         backends={"numpy-sinc": "The only backend: a windowed-sinc resampler computed in float64."},
+    ),
+    "signal.pad": About(
+        questions=("preparing-recordings",),
+        inputs={
+            "series": "The sound or other evenly sampled series to make longer.",
+        },
+        outputs={
+            "padded": _series("The series with zeros added at one end, so that it lasts `length_s`."),
+            "added": Output(
+                measures="The stretch of added zeros, on the timeline of `padded`; empty when nothing was added.",
+                units="`start_ns`/`end_ns`, integer nanoseconds from the start of `padded`.",
+                resolution="Sample-exact edges.",
+            ),
+        },
+        use="Bringing recordings to one length, for a model that takes a fixed length.",
+        limits=(
+            "Added zeros are silence that was not recorded: leave out `added` when measuring levels or pauses.",
+            'With `side="left"` the recording starts later in the result, where `added` ends.',
+            "A longer recording is not cut; use `signal.crop`.",
+        ),
+        backends=_NO_MODEL,
+    ),
+    "signal.concatenate": About(
+        questions=("preparing-recordings",),
+        inputs={
+            "series": "The sounds or other evenly sampled series to join, in the order they follow one another.",
+        },
+        outputs={
+            "joined": _series("The series one after another, on a new timeline from zero."),
+            "extents": Output(
+                measures="Where each input is in `joined`, one interval for each in the order given, labeled with its "
+                "position from 0. " + _BY_ID,
+                units="`start_ns`/`end_ns`, integer nanoseconds from the start of `joined`.",
+                resolution="Sample-exact edges.",
+            ),
+        },
+        use="Making one recording of several parts. To lead a time in `joined` back to its recording, take the "
+        "interval of `extents` that holds it and subtract its start.",
+        limits=(
+            "Time that passed between two recordings is not kept: the next one starts right after the last sample.",
+            "All inputs have one sampling rate and the same channels; use `signal.resample` or `signal.channels` "
+            "first.",
+            "Sound can jump where two recordings meet, which can be heard as a click.",
+        ),
+        backends=_NO_MODEL,
     ),
     "signal.channels": About(
         questions=("preparing-recordings",),
@@ -428,13 +480,18 @@ ABOUT: dict[str, About] = {
             "measures": Output(
                 measures="Per window, the measures named in `measures`: by default the shares of "
                 "samples out of range and "
-                "at the range limit; on request the signal-to-noise ratio, mains hum level and clipped share.",
+                "at the range limit; on request the signal-to-noise ratio, the "
+                "share of frames it ignores, mains hum level and clipped share.",
                 units="dB or a fraction from 0 to 1, per column.",
                 resolution="One row per window.",
             ),
         },
         use="Screening recordings for technical faults before analysis, and reporting data quality.",
-        limits=("It reports where and how much; deciding what to exclude is yours.",),
+        limits=(
+            "It reports where and how much; deciding what to exclude is yours.",
+            "`snr_db` takes the quietest tenth of the frames as noise, so it reads too low for speech without pauses. "
+            "It ignores silent frames; `snr_frames_left_out` is their share.",
+        ),
         backends=_NO_MODEL,
     ),
     "signal.changes": About(
@@ -454,6 +511,8 @@ ABOUT: dict[str, About] = {
         use="Finding when a measure changes, such as the layout of a recorded call from frame to frame.",
         limits=(
             "Rows must be in order of their starts, and the columns compared in one unit.",
+            "One thing at a time: rows that start together with different values, such as those of several tiles or "
+            "faces, are refused. Keep those of one with `signal.select_rows`.",
             "A missing reading is passed over.",
             "Any difference counts, so use it on flags and counts rather than on continuous measures.",
         ),
@@ -570,6 +629,8 @@ ABOUT: dict[str, About] = {
             "Missing readings are left out. `counts` says how many were measured; with 0, a statistic is NaN.",
             "With `over_column`, the rows without a value there are a group of their own, the last, labeled `missing`. "
             "It is not one person: leave it out with `signal.select_rows` on that column.",
+            "It does not know what the rows are of. Boxes, places, and gaze of several tiles of a video call are of "
+            'several cameras, and a mean over them says nothing: use `over="label"`, one row per tile.',
         ),
         backends=_NO_MODEL,
     ),

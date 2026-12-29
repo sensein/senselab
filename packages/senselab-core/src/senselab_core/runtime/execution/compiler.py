@@ -8,7 +8,8 @@ checksum from its record. An inner node split less than its pipeline (`hoisted_n
 route's branch nodes run at the root, gated by pydra's `when=`/`unless=`, and each route output is pydra's `select(n)`.
 """
 
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -64,6 +65,7 @@ from senselab_core.runtime.planner import Plan, check_runnable
 from senselab_core.vendor.pydra.compose import workflow
 from senselab_core.vendor.pydra.compose.select import select
 from senselab_core.vendor.pydra.engine.state import State
+from senselab_core.vendor.pydra.engine.workflow import Workflow
 from senselab_core.vendor.pydra.utils.general import get_fields
 from senselab_core.vendor.pydra.utils.resources import ComputeResources
 
@@ -170,9 +172,23 @@ def compile_plan(placed: Plan, refs: InputRefs) -> Any:  # noqa: ANN401 - a pydr
         level.build()
         return tuple(level.first(n) for n in order(root))
 
-    return plan_class(construct, order(root))(
-        scope=GraphScope(plan_hash=placed.hash), rows=list(range(len(placed.manifest.rows)))
-    )
+    cls = plan_class(construct, order(root))
+    cls.senselab_nested = tuple(compiled.nested)
+    return cls(scope=GraphScope(plan_hash=placed.hash), rows=list(range(len(placed.manifest.rows))))
+
+
+@contextmanager
+def compiled_plan(placed: Plan, refs: InputRefs) -> Iterator[Any]:
+    """Yield `compile_plan(placed, refs)`; after the block pydra keeps no workflow it constructed of the plan.
+
+    pydra keeps each constructed workflow by its class, and with it the plan and its inputs. No other class is touched.
+    """
+    task = compile_plan(placed, refs)
+    try:
+        yield task
+    finally:
+        for cls in (type(task), *type(task).senselab_nested):
+            Workflow.clear_cache(cls)
 
 
 def paired(task: Any, upstream: Mapping[str, State]) -> Any:  # noqa: ANN401 - a pydra task
@@ -316,7 +332,7 @@ class _Compiled:
     `refs` holds each graph input's reference (`nodes.input_refs`).
     `positions` holds, per grouping key, each record row's group (`Plan.groups`). `reads` holds, per pipeline, each
     (hoisted node, output) its nodes read, in the order of its `HOISTED_READ` inputs, and `ports` the pipeline's input
-    ports they read.
+    ports they read. `nested` holds the class of each pipeline's own workflow, a loop's body.
     """
 
     placed: Plan
@@ -330,6 +346,7 @@ class _Compiled:
     pipelines: dict[str, Any] = field(default_factory=dict)
     reads: dict[str, tuple[tuple[str, str], ...]] = field(default_factory=dict)
     ports: dict[str, frozenset[str]] = field(default_factory=dict)
+    nested: list[Any] = field(default_factory=list)
 
 
 def _pipeline_class(compiled: _Compiled, node: PipelineNode | LoopNode, outer: int) -> Any:  # noqa: ANN401
@@ -370,6 +387,7 @@ def _pipeline_class(compiled: _Compiled, node: PipelineNode | LoopNode, outer: i
     inputs |= {name: modes.get((s, o.removeprefix(PORT))) for (s, o), name in zip(reads, hoisted_inputs, strict=True)}
     cls = pipeline_class(construct, inputs, [name for name, _ in declared])
     cls.senselab_passed = _passed(graph, held, reads)
+    compiled.nested.append(cls)
     if isinstance(node, PipelineNode):
         return cls
     carry = {port_input(p): f"{PORT}{output}" for p, output in node.carry.items()}

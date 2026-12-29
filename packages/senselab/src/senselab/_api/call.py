@@ -5,6 +5,7 @@ import inspect
 import re
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from os import PathLike
+from pathlib import Path
 from typing import Any, ClassVar, NoReturn, ParamSpec, Self, TypeVar, cast
 
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -29,7 +30,7 @@ from senselab_core.kernel.license import LicenseConflict
 from senselab_core.kernel.signals import RegularSeries
 from senselab_core.kernel.time import AmbiguousClock
 from senselab_core.kernel.wire import WireFormatRetired
-from senselab_core.runtime.call import Result, TaskCall
+from senselab_core.runtime.call import InputUnreadable, Result, TaskCall
 from senselab_core.runtime.downloads import NotOnThisComputer
 from senselab_core.runtime.execution.calls import CallFailed
 from senselab_core.runtime.execution.calls import call as run_call
@@ -37,6 +38,7 @@ from senselab_core.runtime.execution.outputs import OutputTypeMismatch
 from senselab_core.runtime.execution.pipelines import BUILD, Unknown, add
 from senselab_core.runtime.execution.results import ResultSet
 from senselab_core.runtime.execution.workers import WorkerLoadFailed
+from senselab_core.runtime.folder import holds_contained_sound
 from senselab_core.runtime.keys import MissingProfileSlice
 from senselab_core.runtime.licenses import LicenseRefused
 from senselab_core.runtime.locks import LeaseLost, LeaseTimeout
@@ -47,7 +49,7 @@ from senselab_core.runtime.vllm_server import AttestationMismatch, VllmStartErro
 from senselab_core.runtime.worker_client import WorkerFatal, WorkerLost
 from senselab_worker.faults import FaultClass, ProtocolError
 
-from senselab._api import slow_tiles
+from senselab._api import doubtful_times, slow_tiles
 from senselab._api.languages import warn_of_call
 
 
@@ -151,7 +153,7 @@ _FAULT_FIX = {
 def api_error(error: Exception) -> ApiError | None:
     """Return the `ApiError` for an error `calls.call` documents, or None when it documents none such.
 
-    A `WorkerLoadFailed` is `worker_load_failed` with its cause's type and message, or the envelope of its cause
+    A `WorkerLoadFailed` is `worker_load_failed` with its message, or the envelope of its cause
     when that is a server that did not start (`server_start_failed`) or attests another model (`attestation_mismatch`).
     The message is one line, but for `license_refused` and `not_on_this_computer`, which hold a line to copy.
     """
@@ -159,8 +161,7 @@ def api_error(error: Exception) -> ApiError | None:
         cause = error.__cause__
         if isinstance(cause, (VllmStartError, AttestationMismatch)):
             return api_error(cause)
-        detail = f"{type(cause).__name__}: {cause}" if cause is not None else str(error)
-        return ApiError("worker_load_failed", " ".join(detail.split()), _LOAD_FIX)
+        return ApiError("worker_load_failed", " ".join(str(error).split()), _LOAD_FIX)
     if isinstance(error, CallFailed):
         fault = error.failure.fault_class
         return ApiError(f"{fault.value}_fault", str(error), _FAULT_FIX[fault])
@@ -411,18 +412,13 @@ class ConfiguredTask:
         if BUILD.get() is not None:
             check_inputs(self.name, self.spec.inputs, inputs, self.spec.accepting)
             return cast("Result", add(self, inputs, self._step_name))
-        task = self._call(inputs)
         try:
-            from senselab._api.facade import session  # noqa: PLC0415 - the facade imports this module
-
-            current = session()
-            result = run_call(
-                task, config=current.config, profile=current.execution, session=current.pool, store=current.store
-            )
+            result = _session_call(self._call(opened(self.spec.inputs, inputs)))
         except Exception as error:
             reraise(error)
         warn_of_call(self.name, result.language)
         slow_tiles.warn_of_call(self.name, result)
+        doubtful_times.warn_of_call(self.name, result)
         return result
 
     def _map(self, dataset: Dataset, bind: Mapping[str, str] | None) -> ResultSet:
@@ -460,6 +456,37 @@ class ConfiguredTask:
             model=self._model,
             backend_params=self._backend_params,
         )
+
+
+def opened(ports: Mapping[str, str], inputs: Mapping[str, Any]) -> dict[str, Any]:
+    """Return `inputs`, the sound `multimodal.demux` takes out in place of a path to sound in a container.
+
+    `ports` is the type of each input.
+
+    Raises:
+        InputUnreadable: a container has no sound that can be taken out.
+    """
+
+    def one(port: str, value: object) -> object:
+        if ports.get(port) not in ("Audio", "RegularSeries") or not isinstance(value, str | PathLike):
+            return value
+        if not holds_contained_sound(Path(value)):
+            return value
+        taken = {"task": "multimodal.demux", "inputs": {"video": value}}
+        sound = _session_call(TaskCall.model_validate(taken)).outputs["audio"]
+        if isinstance(sound, Absent):
+            raise InputUnreadable(f"input {port!r}: the file {Path(value).name!r} gives no sound: {sound.cause}")
+        return sound
+
+    return {port: one(port, value) for port, value in inputs.items()}
+
+
+def _session_call(task: TaskCall) -> Result:
+    """Run `task` with the session's settings."""
+    from senselab._api.facade import session  # noqa: PLC0415 - the facade imports this module
+
+    current = session()
+    return run_call(task, config=current.config, profile=current.execution, session=current.pool, store=current.store)
 
 
 def _model_ref(model: ModelRef | str | None) -> ModelRef | None:

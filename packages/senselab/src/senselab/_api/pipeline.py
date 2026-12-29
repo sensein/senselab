@@ -15,7 +15,7 @@ from senselab_core.runtime.execution.pipelines import BUILD, StepValueError, Wri
 from senselab_core.runtime.execution.pipelines import Pipeline as CorePipeline
 from senselab_core.runtime.execution.results import ResultSet
 
-from senselab._api.call import ApiError, bound, check_inputs, checked, reraise
+from senselab._api.call import ApiError, bound, check_inputs, checked, opened, reraise
 
 _CORE, _SENSELAB = Path(senselab_core.__file__).parent, Path(__file__).parents[1]
 
@@ -101,7 +101,7 @@ class Pipeline(CorePipeline):
         from senselab._api.facade import run_once  # noqa: PLC0415 - the facade imports this module
 
         try:
-            return run_once(self, inputs)
+            return run_once(self, opened(self.inputs, inputs))
         except Exception as error:
             reraise(error)
 

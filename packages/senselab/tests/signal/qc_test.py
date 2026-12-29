@@ -159,6 +159,16 @@ def test_snr_is_the_mean_frame_power_over_the_quiet_frames_power(run: Run) -> No
 
 
 @pytest.mark.logic
+def test_the_share_of_silent_frames_the_snr_ignores_is_beside_it(run: Run) -> None:
+    """A recording whose first fifth is zeros is measured on the rest; a silent one on none."""
+    x = 0.1 * numpy.random.default_rng(0).standard_normal(16000)
+    x[:3200] = 0.0
+    both = {"measures": ["snr_db", "snr_frames_left_out"]}
+    assert _columns(run(qc, both, series=_audio(x))["measures"])["ch0.snr_frames_left_out"] == [pytest.approx(0.2)]
+    assert _columns(run(qc, both, series=_audio(numpy.zeros(8000)))["measures"])["ch0.snr_frames_left_out"] == [1.0]
+
+
+@pytest.mark.logic
 def test_a_window_with_no_measurable_frame_reads_the_floor_and_zero_frames_are_not_noise(run: Run) -> None:
     """Digital silence has no SNR: it reads `FLOOR_DBFS`, which `signal.summarize` masks.
 

@@ -77,9 +77,8 @@ from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
 from senselab_core.runtime.revision import PROCESS_RESOLVER, Resolver
 
 if TYPE_CHECKING:
-    from senselab_core.runtime.execution.ancestry import Lineage
+    from senselab_core.runtime.execution.ancestry import GivenToCall, Lineage
     from senselab_core.runtime.execution.executor import LanguageNote
-    from senselab_core.runtime.execution.lineage import ReadRecord
 
 ITEM_ID = "call"
 
@@ -242,13 +241,14 @@ class Result:
     `entry`, `context`, `placement`, and the others that an `Origin` has are those of the one step that gave the
     outputs. When several steps did, reading them raises a `LookupError`, and `origins[<output>]` has them. An output
     of a pipeline that is absent has no origin; `lineage` says what made it absent. `store` is the root of the result
-    store that holds the outputs, and `given` what the call read of the values it was given.
+    store that holds the outputs, and `given` what the call read of the values it was given, with the calls that gave
+    them.
     """
 
     outputs: dict[str, object]
     origins: dict[str, Origin]
     store: Path = field(repr=False, compare=False)
-    given: "tuple[ReadRecord, ...]" = field(repr=False, compare=False)
+    given: "GivenToCall" = field(repr=False, compare=False)
     _lineage: "Callable[[Result, str], Lineage]" = field(repr=False, compare=False)
 
     def __getattr__(self, name: str) -> Any:  # noqa: ANN401 - an output has the type of its port
@@ -308,10 +308,13 @@ class Result:
     def lineage(self, output: str | None = None) -> "Lineage":
         """Return what made `output`, back to its sources: each entry's call, context, times and run.
 
-        `print` it to read it. `output` can be left out when one step gave every output. A value given to the call is
-        a source. When the result was served from an earlier run that made it from something else of equal content,
-        that history is given beside the call's own values (`EntryNode.first_inputs`). It is read from the recorded
-        contexts of the store that holds the result, with no output opened.
+        `print` it to read it. `output` can be left out when one step gave every output. A value an earlier call of a
+        tool gave leads on to that call, when a tool is given it as it is and its result is in this call's store. Any
+        other value is a source: a copy, a part, a changed value, plain text or a number, one loaded from a file, and
+        every value given to a pipeline or by one, has no earlier result that is known. When the result was served from
+        an earlier run that made it from something else of equal content, that history is given beside the call's own
+        values (`EntryNode.first_inputs`). It is read from the recorded contexts of the store that holds the result,
+        with no output opened.
 
         Raises:
             LookupError: several steps gave the outputs and none is named, or none has the name.

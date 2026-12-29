@@ -66,7 +66,9 @@ def test_a_committed_key_whose_activity_was_never_written_is_named(tmp_path: Pat
     run = _served(tmp_path)
     _documents(run)[0].unlink()
     report = check_provenance(run.run_dir)
-    assert report.executions == 2 and [p.endswith("has no execution and no Reuse") for p in report.problems] == [True]
+    assert report.executions == 2 and len(report.problems) == 2
+    assert report.problems[0].endswith("has no execution and no Reuse")
+    assert report.problems[1].endswith("has no document of its own")
     with pytest.raises(ProvenanceIncomplete, match="has no execution and no Reuse"):
         report.require()
 

@@ -2,6 +2,7 @@
 
 from pydantic import Field
 from senselab_core.kernel.declare import BackendParams
+from senselab_core.kernel.variations import Variation
 
 from senselab.text.tasks.conversation.dialogue_acts import ACT_SETTINGS, SOURCES
 from senselab.text.tasks.conversation.dialogue_acts_vllm import WORKER_MODULE
@@ -19,6 +20,13 @@ class VllmParams(BackendParams):
     )
 
 
-@served_backend("text.dialogue_acts", WORKER_MODULE, params=VllmParams, data_sources=SOURCES, batch_invariant=False)
+@served_backend(
+    "text.dialogue_acts",
+    WORKER_MODULE,
+    params=VllmParams,
+    data_sources=SOURCES,
+    batch_invariant=False,
+    varies=(Variation(on="cuda"),),
+)
 class Vllm:
     """The catalogue's language model labelling utterances with greedy decoding, one conversation per request."""

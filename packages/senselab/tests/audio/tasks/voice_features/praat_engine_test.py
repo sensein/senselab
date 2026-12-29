@@ -74,7 +74,7 @@ class Scripted(pr.PraatEngine):
     def intensity(self, snd: Any, floor: float, hop_s: float) -> dict[str, float]:  # noqa: ANN401, ARG002
         """The scripted `intensity`."""
         return self._group(
-            "intensity", {"mean_intensity_db": 60.0, "std_intensity_db": 5.0, "range_ratio_intensity_db": float("inf")}
+            "intensity", {"mean_intensity_db": 60.0, "std_intensity_db": 5.0, "range_ratio_intensity": float("inf")}
         )
 
     def harmonicity(self, snd: Any, floor: float, hop_s: float) -> dict[str, float]:  # noqa: ANN401, ARG002
@@ -174,14 +174,14 @@ def test_an_intensity_with_a_zero_minimum_has_no_ratio_and_raises_undefined() ->
             with pytest.raises(pr.Undefined):
                 engine.intensity(snd, 75.0, 0.005)
         else:
-            assert engine.intensity(snd, 75.0, 0.005)["range_ratio_intensity_db"] == want
+            assert engine.intensity(snd, 75.0, 0.005)["range_ratio_intensity"] == want
 
 
 @pytest.mark.logic
 def test_an_infinite_reading_is_missing_and_a_given_range_is_echoed_with_its_derivation_columns_missing() -> None:
     """An infinity is NaN, and with a given range `pitch_floor` and `pitch_ceiling` are it, the rest NaN."""
     engine = Scripted()
-    assert numpy.isnan(_summary(engine, ["range_ratio_intensity_db"])["range_ratio_intensity_db"])
+    assert numpy.isnan(_summary(engine, ["range_ratio_intensity"])["range_ratio_intensity"])
     given = pr.Settings(window_s=0.025, hop_s=0.005, f0_range_hz=(75.0, 500.0), backend=BACKEND)
     got = _summary(Scripted(), ["pitch_floor", "pitch_ceiling", "pitch_frames", "pitch_range_fell_back"], given)
     assert (got["pitch_floor"], got["pitch_ceiling"]) == (75.0, 500.0)
@@ -265,3 +265,52 @@ def test_hnr_runs_over_the_search_range_where_no_pitch_is_found() -> None:
     _, channels = engine.tracks(SAMPLES, ["hnr_db"], SETTINGS)["hnr"]
     assert engine.snd.asked == [BACKEND["search_floor_hz"]]
     assert channels["hnr_db"][0] == 20.0 and numpy.isnan(channels["hnr_db"][1])
+
+
+@pytest.mark.logic
+def test_a_pair_of_periods_is_left_out_when_one_is_too_long_or_longer_than_the_other_by_the_factor() -> None:
+    """Pulses 10 ms apart, one 14 ms after them, and a pause: Praat compares the pairs of equal periods alone."""
+    pulses = numpy.array([0.0, 0.010, 0.020, 0.030, 0.044, 0.500, 0.510, 0.520])
+    assert pr.regular_pairs(pulses).tolist() == [True, True, False, False, False, True]
+    assert pr.share_left_out(3, 6) == 0.5 and numpy.isnan(pr.share_left_out(0, 0))
+
+
+@pytest.mark.logic
+def test_the_time_without_periods_is_all_that_no_two_near_pulses_enclose() -> None:
+    """Of half a second, two periods of 10 ms are inside; the 100 ms between two pulses is a pause, not a period."""
+    assert pr.share_without_periods(numpy.array([0.1, 0.11, 0.12, 0.22]), 0.5) == pytest.approx(0.96)
+    assert pr.share_without_periods(numpy.empty(0), 0.5) == 1.0
+
+
+class _Pulses:
+    """Praat's pulses and the amplitudes at all but the first and last, answering what `PraatEngine` asks."""
+
+    def __init__(self, times: Sequence[float], heights: Sequence[float]) -> None:
+        """Script the pulses."""
+        self.values = {"pulses": numpy.array([times]), "tier": numpy.array([times[1:-1], heights]).T}
+
+    def call(self, obj: Any, command: str, *_: Any) -> Any:  # noqa: ANN401
+        """The scripted `parselmouth.praat.call`."""
+        if command == "To Matrix":
+            return SimpleNamespace(values=self.values[obj])
+        if command == "Get number of points":
+            return self.values[obj].size
+        made = {"To PointProcess (periodic, cc)": "pulses", "To AmplitudeTier (period)": "tier"}
+        return made.get(command, "tier" if command.startswith("Down") else 0.01)
+
+
+@pytest.mark.logic
+def test_jitter_and_shimmer_say_what_share_of_the_periods_they_left_out() -> None:
+    """Six equal periods with one amplitude twice its neighbors: jitter compares all, shimmer not the two at it."""
+    library = _Pulses([0.01 * k for k in range(7)], [1.0, 1.0, 2.0, 1.0, 1.0])
+    engine = pr.PraatEngine(SimpleNamespace(praat=library, PraatError=PraatError), ScriptedFcpe())
+    assert engine.jitter(None, 75.0, 500.0)["jitter_periods_left_out"] == 0.0
+    assert engine.shimmer(None, 75.0, 500.0)["shimmer_periods_left_out"] == 0.5
+
+
+@pytest.mark.logic
+def test_hnr_says_what_share_of_the_frames_praat_judged_silent() -> None:
+    """One of the three frames of the scripted sound is."""
+    library = SimpleNamespace(praat=SimpleNamespace(call=lambda *_: 20.0), PraatError=PraatError)
+    found = pr.PraatEngine(library, ScriptedFcpe()).harmonicity(FakeSound(), 75.0, 0.005)
+    assert found["hnr_frames_left_out"] == pytest.approx(1 / 3)

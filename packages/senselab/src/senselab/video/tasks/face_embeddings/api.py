@@ -9,7 +9,7 @@ from senselab.video.params import TileParams
 
 @task(
     name="video.face_embeddings",
-    version="3",
+    version="4",
     kind="transform",
     constraints=(InputsAgree(ports=("video", "tiles"), property="clock_id"),),
     input_forms={"tiles": "senselab.video.tasks.forms:timed"},
@@ -48,6 +48,10 @@ class FaceEmbeddings:
 
     A face is any that the detector takes for one, also on a poster, a screen or a photograph in the room. A person is
     not a tile: several can be in one, and one can be in two.
+
+    The result's record, under `senselab:validation`, says how much time of the tiles was covered
+    (`covered_ns`), and how many instants of the rate have no frame of their own (`held_frames`), one that may be too
+    late (`late_frames`) or one after a frame that reads just too early (`passed_over`), and where.
 
     A rotation that the file states, as many phone videos do, is applied: frames are upright, and the boxes in `tiles`
     are read in its pixels. A box that is not inside the frame is refused.

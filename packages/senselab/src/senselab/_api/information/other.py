@@ -1,32 +1,11 @@
-"""What the `text`, `labels`, `metrics`, `multimodal` and `video` tasks and the packaged pipelines tell you."""
+"""What the `text`, `labels`, `multimodal` and `video` tasks and the packaged pipelines tell you."""
 
 from senselab._api.information.types import CODE_EXAMPLES, About, Output, PipelineAbout
 
-_METRIC_ONLY = "The only backend: the standard computation, no model."
 _NS = "`start_ns`/`end_ns`, integer nanoseconds"
 _FACES_IN = "The video that shows the faces."
 _TILES_IN = "Where to look and when: the output of `video.tiles`, or any spans of the video to look at the whole frame."
-_AGREEMENT_COLUMNS = {"numpy-asr-agreement": "senselab.metrics.tasks._agreement:MEASURES"}
 _FRAMES = "senselab.video.tasks.frame_metrics.pyav"
-
-
-def _metric(measures: str, units: str) -> dict[str, Output]:
-    return {"metric": Output(measures=measures, units=units, resolution="One number per comparison.")}
-
-
-_AGREEMENT = (
-    "The word count of each transcript, the primary scored against the secondary (`inter_system_wer`), the word edits "
-    "over the longer count (`inter_system_disagreement`) and the primary's word confidences"
-)
-
-
-def _agreed(over: str, resolution: str) -> Output:
-    return Output(
-        measures=f"{_AGREEMENT}, {over}.",
-        units=f"{_NS} of what was measured; word counts, ratios and probabilities.",
-        resolution=resolution,
-        columns=_AGREEMENT_COLUMNS,
-    )
 
 
 _STATUS = "Experimental, not for event times: "
@@ -59,14 +38,14 @@ _GLIMMER_UNTESTED = (
 )
 _GLIMMER_COST = (
     "The `glimmer` backend hears no sound and is slow. In `sweep_events` it is asked about one window at a time: 49 "
-    "GPU seconds for a window of 14 seconds, about 3.5 GPU minutes for a minute of video, and up to two minutes to "
-    "start. The default backend takes 6 GPU seconds for a minute of video."
+    "GPU seconds for a window of 14 seconds, about 3.5 GPU minutes for a minute of video (default backend: 6 "
+    "seconds), and up to two minutes to start."
 )
 _GLIMMER_RUNS = (
     "The same video can give clearly different events with another `seed`: only 12 of the 24 videos got the same "
     "answers in all four runs. 26 of the 59 starts were found in every run, 18 in some and 15 in none, and 9 of the 25 "
-    "places where an event was made up came back in every run. So a second run finds a few more events, but an event "
-    "that both runs give can still be made up."
+    "places where an event was made up came back in every run. A second run finds a few more, and what both give can "
+    "still be made up."
 )
 _GLIMMER_NEEDS = (
     "The `glimmer` backend needs a GPU with about 79 GB of memory, such as an H100, and an NVIDIA driver for CUDA 13 "
@@ -185,176 +164,6 @@ ABOUT: dict[str, About] = {
         backends={"numpy": "The only backend: no model."},
         example=CODE_EXAMPLES["labels.check_rules"],
     ),
-    "metrics.wer": About(
-        questions=("evaluating-models", "what-was-said"),
-        inputs={
-            "reference": "The transcript taken as true.",
-            "hypothesis": "The transcript to score.",
-        },
-        outputs=_metric(
-            "Word error rate: substituted, deleted and inserted words over the reference's words.",
-            "A fraction; 0 is perfect, and it can exceed 1.",
-        ),
-        use="Checking a speech recognition model on a hand-transcribed sample of your recordings.",
-        limits=(
-            "The default normalizer is English: a reference in another language is refused, and one that names no "
-            'language is read as English, which the run says. Use `normalise="none"` for other languages.',
-        ),
-        backends={"numpy-wer": _METRIC_ONLY},
-    ),
-    "metrics.expected_words": About(
-        questions=("what-was-said", "evaluating-models"),
-        inputs={
-            "said": "The transcript of what was said.",
-            "expected": "The text that should have been said, such as a reading passage.",
-        },
-        outputs={
-            "words": Output(
-                measures="What was said of each expected word (`status`): it was said `as_expected`, `replaced` by "
-                "another word, or `left_out`. A said word that stands for no expected one is `added`. `expected` and "
-                "`said` are the two words, and `span` is when the word was said.",
-                units="Words as written. `span` has `start_ns` and `end_ns` in integer nanoseconds, on the clock of "
-                "the transcript, and is None for a word left out and for one without a time in the transcript.",
-                resolution="One row per expected word and one per added word, in the order of the texts.",
-            )
-        },
-        use="Checking a reading passage or a sentence to repeat, word by word: which words to listen to, and where in "
-        "the recording they are. The counts of `status` give the share of the text that was said and the word error "
-        "rate, as in the example.",
-        limits=(
-            "The table compares the transcript, not the speech: a mistake of the recognizer looks like one of the "
-            "reader, and a recognizer that tidies speech hides repetitions.",
-            "The words of all speakers count, an examiner's too, so give the transcript of one speaker.",
-            "Only the words are compared. Their times decide nothing, so a pause does not change which word counts.",
-            "The words are matched with the fewest edits (words replaced, left out, or added), and of these matches "
-            "with the most words as expected. If the whole text was said in order, every word is `as_expected`, each "
-            "the first time it can be, and all else is `added`: of `I went, I went home` for `I went home` the first "
-            "`I went` counts. Of one word said several times in a row the first counts. Of two words that changed "
-            "places the one said first is `as_expected`, and the other is both `left_out` and `added`.",
-            "A text read twice therefore shows the first reading, and the second as `added`. If the second reading has "
-            "no mistake, a word that was wrong in the first is taken from the next place it is said, and the words "
-            "after it from there on; the wrong word is then `added`, not `replaced`. With mistakes in both, the words "
-            "shown can come from either. To judge each reading, cut the recording between them.",
-            "Of a text read in part the rest is `left_out`. Whether enough was read is your rule, from the counts.",
-            "Fillers such as `um`, words broken off, and what a recognizer writes in brackets are words like any "
-            "other: most are `added`, but one said where an expected word is missing stands as its replacement. "
-            "Of several words said at one place the first is shown as the replacement: of `the um dog sat` for `the "
-            "cat sat`, `cat` is `replaced` by `um`, with its time, and `dog` is `added`.",
-            "A number written `20` and `twenty`, or two spellings of a word, are different words, and so are `cowshed` "
-            "and `cow shed`, `dont` and `don't`, and `cafe` and `café`. Case and punctuation do not count.",
-            "Signs are ignored: `-5` and `5%` are the word `5`, so of `5 percent off`, said as `5% off`, `percent` is "
-            "`left_out`.",
-            "In scripts written without spaces each letter is a word, with the time of the transcript's word it is "
-            "part of. So are the parts of a compound such as `ice-cream`.",
-            "The rate from the counts can differ from that of `metrics.wer`, which always takes `cowshed` and `cow "
-            "shed` as equal. By default it also rewrites English numbers and spellings and leaves out fillers; with "
-            '`normalise="none"` it counts a difference in case or punctuation as an error.',
-            "An hour of speech, 9,000 words, takes about 5 seconds and 0.1 GB of memory; both grow with the "
-            "square of the length.",
-        ),
-        backends={"numpy": "The only backend: an alignment of the words, no model."},
-        example=CODE_EXAMPLES["metrics.expected_words"],
-    ),
-    "metrics.asr_agreement": About(
-        questions=("what-was-said", "evaluating-models"),
-        inputs={
-            "primary": "The transcript whose words are counted.",
-            "secondary": "The transcript of another recognizer of the same recording.",
-            "spans": "The spans to measure one by one, such as speaker turns; read only when `resolution` is `spans`.",
-        },
-        outputs={
-            "recording": _agreed("over the whole recording", "One row per recording."),
-            "by_span": _agreed("over the words of each span you give, such as a speaker turn", "One row per span."),
-        },
-        use="Finding the recordings or turns where two recognizers disagree, to check by hand, without a reference "
-        "transcript.",
-        limits=(
-            "Agreement is not accuracy: no column is an error rate of either transcript, and the predicted error rate "
-            "(`estimate`) is always absent.",
-            "Measuring by span needs word times in both transcripts, and words are not split by speaker.",
-            "The default hesitation words and low-confidence threshold come from senselab 1.x and are not fitted or "
-            "checked on any 2.x recognizer.",
-        ),
-        backends={"numpy-asr-agreement": "The only backend: word edit distance, no model."},
-    ),
-    "metrics.der": About(
-        questions=("evaluating-models", "who-is-speaking-and-when"),
-        inputs={
-            "reference": "The speaker turns taken as true, labeled by speaker.",
-            "hypothesis": "The speaker turns to score, on the same clock. Its speaker names may differ.",
-        },
-        outputs=_metric(
-            "Diarization error rate: missed speech, false alarm and speaker confusion over the "
-            "reference's speech time.",
-            "A fraction; 0 is perfect.",
-        ),
-        use="Checking diarization on hand-labeled turns from your recordings.",
-        limits=("A forgiveness collar around boundaries changes the result; report the one used.",),
-        backends={"numpy-der": _METRIC_ONLY},
-    ),
-    "metrics.eer": About(
-        questions=("evaluating-models", "who-is-speaking-and-when"),
-        inputs={
-            "trials": "Pairs of embeddings, each marked as the same speaker or not.",
-        },
-        outputs=_metric(
-            "Equal error rate of same-speaker and different-speaker trials scored by cosine.",
-            "A fraction; 0 is perfect.",
-        ),
-        use="Checking a speaker model, or a threshold for `audio.speaker_similarity`, on your data.",
-        limits=("Needs both same-speaker and different-speaker trials.",),
-        backends={"numpy-eer": _METRIC_ONLY},
-    ),
-    "metrics.span_f1": About(
-        questions=("evaluating-models", "private-information"),
-        inputs={
-            "reference": "The labeled text spans taken as true.",
-            "hypothesis": "The labeled text spans to score, of the same text.",
-        },
-        outputs=_metric("Exact-match F1 of found text spans against reference spans.", "A fraction; 1 is perfect."),
-        use="Checking identifier detection against a hand-marked sample.",
-        limits=("Only exact matches count; a span off by one character is a miss.",),
-        backends={"numpy-span-f1": _METRIC_ONLY},
-    ),
-    "metrics.interval_detection": About(
-        questions=("evaluating-models",),
-        inputs={
-            "reference": "The labeled intervals taken as true.",
-            "hypothesis": "The labeled intervals to score.",
-        },
-        outputs=_metric(
-            "Detection of intervals against reference intervals by temporal overlap.",
-            "A fraction (precision, recall, F1 or average precision).",
-        ),
-        use="Checking event or segment detectors against hand-marked intervals.",
-        limits=("Results depend on the overlap threshold; report it.",),
-        backends={"numpy-interval-detection": _METRIC_ONLY},
-    ),
-    "metrics.event_detection": About(
-        questions=("evaluating-models", "events-in-video"),
-        inputs={
-            "reference": "The labeled events taken as true.",
-            "hypothesis": "The labeled events to score.",
-        },
-        outputs=_metric(
-            "Detection of point events against reference events within a time tolerance.",
-            "A fraction (precision, recall or F1).",
-        ),
-        use="Checking peak or event detectors against hand-marked times.",
-        limits=("Results depend on the tolerance; report it.",),
-        backends={"numpy-event-detection": _METRIC_ONLY},
-    ),
-    "metrics.resample_error": About(
-        questions=("evaluating-models",),
-        inputs={
-            "reference": "The series taken as exact.",
-            "hypothesis": "The resampled series to score.",
-        },
-        outputs=_metric("Relative RMS error of a resampled series against its reference.", "A fraction."),
-        use="Checking a resampling chain.",
-        limits=("Both series must have the same rate and length.",),
-        backends={"numpy-resample-error": _METRIC_ONLY},
-    ),
     "multimodal.demux": About(
         questions=("events-in-video",),
         inputs={
@@ -370,6 +179,8 @@ ABOUT: dict[str, About] = {
         use="Analyzing the speech in video recordings with the audio tasks.",
         limits=(
             "A video with no audio stream gives an `Absent` audio, marked with its cause.",
+            "Of several sound tracks the first that can be decoded is taken, unless `stream` names one. The lineage of "
+            "the result says which it was.",
             "Of a clip only its own part of the sound is held in memory. PCM, FLAC and ALAC in MP4, MOV and M4A "
             "are read from there, and PCM in AVI. AAC, Opus, MP3 and other sound, and all sound in MKV, WebM and "
             "other files, is decoded from the start of the file, so a clip late in a long file costs the decoding up "
@@ -428,8 +239,7 @@ ABOUT: dict[str, About] = {
             "events; check them against human annotation before use.",
             _GLIMMER,
             _GLIMMER_UNTESTED,
-            "Each clip must fit the model; a long video is windowed and cropped first (the `localize_events` "
-            "pipeline does this).",
+            "Each clip must fit the model; the `localize_events` pipeline cuts a long video to fit.",
             "Needs a GPU served by vLLM.",
             _missed(starts="49", chance="23 to 24", made_up="24 of 98", first="27", later="22"),
             "In 14 public upright clips, 24 of 42 starts were within a second (10 to 12 by chance) and no answer was "
@@ -521,6 +331,8 @@ ABOUT: dict[str, About] = {
             "The default settings come from senselab 1.x and are not fitted; the scene-cut threshold has not been "
             "checked on recorded calls.",
             "Cuts are found at the rate frames are compared (`analysis_fps`), and a cross-fade gives one frame.",
+            "An interval in a gap of the frame times has no frame; the result's record says where (`held_frames`, "
+            "under `senselab:validation`).",
         ),
         backends={"pyav": "The only backend: PyAV, in its own environment."},
     ),
@@ -546,6 +358,10 @@ ABOUT: dict[str, About] = {
         use="Screening video recordings for dark, blurred or camera-off stretches.",
         limits=(
             "`laplacian_variance` (sharpness) compares only between frames measured at one size.",
+            "A gap in the frame times has no row of its own: the row before it lasts until the next frame, so a "
+            "row much longer than the others is a gap. With `fps` the result's record also says where "
+            "(`held_frames`, under `senselab:validation`); without it `held_frames` is 0. `covered_ns` there runs"
+            " from the first frame to the end of the last, gaps included.",
             "The dark-area, bar and camera-off thresholds come from senselab 1.x and are not fitted.",
             "Tiles are not detected: without boxes you give, `tiles` is absent.",
         ),
@@ -579,9 +395,8 @@ ABOUT: dict[str, About] = {
         limits=(
             "The values are a language model's judgment and carry no confidence; check them against your own coding.",
             "Only the first frame of the clip given is described.",
-            "One frame gets one reply in every run only from `transformers` on an NVIDIA GPU, on one kind of card; its "
-            "backend param `deterministic: false` gives that up for speed and memory. `vllm`, Apple silicon and a CPU "
-            "promise no repeatable answer.",
+            "From `transformers` on an NVIDIA GPU, a frame gets the same reply in every run, on one kind of card; its "
+            "backend param `deterministic: false` gives that up for speed and memory.",
             "A frame with no valid reply is absent in every output, never filled in.",
             "The remark may describe a person; `notes=False` leaves it out.",
         ),
@@ -607,6 +422,8 @@ ABOUT: dict[str, About] = {
         limits=(
             "Each clip must be the model's length; window and crop a longer video first.",
             "A clip with too few frames, as a gap in its frame times leaves, is absent.",
+            "An `fps` above the video's own rate takes every frame, so 64 frames cover more time than asked for: the "
+            "result's record has the time (`covered_ns`, under `senselab:validation`).",
             "Whether a vector can identify a person in the clip is not known: treat it as if it can.",
         ),
         backends={"transformers": "Meta's V-JEPA 2 video encoders; a GPU is recommended."},
@@ -651,29 +468,57 @@ ABOUT: dict[str, About] = {
         },
         outputs={
             "faces": Output(
-                measures="Each face found in each tile: its box, the detector's score, and the places of the eyes, the "
-                "nose and the corners of the mouth, with the number of faces found (`n_faces`).",
+                measures="Each face found in each tile: its box, the detector's score, and the places of the eyes and "
+                "the nose, with the number of faces found (`n_faces`). `yunet` also gives the corners of the mouth, "
+                "`mediapipe` its middle and the ears.",
                 units=f"{_NS} on the video's clock; boxes and points in pixels of the upright frame; scores without a "
                 "unit; `face_height_read` in pixels of the picture the face was found in.",
                 resolution="One row per face, tile and analyzed frame: 2 frames a second unless you set `fps`, or "
                 "every frame of a slower video. A tile without a face is one row.",
-                columns={"yunet": "senselab.video.tasks.face_embeddings.sface:COLUMNS"},
+                columns={
+                    "yunet": "senselab.video.tasks.face_embeddings.sface:COLUMNS",
+                    "mediapipe": "senselab.video.tasks.face_boxes.mediapipe:COLUMNS",
+                },
             )
         },
         use="Counting the faces in view over time, and saying where they are. It does not say who they are or what "
         "they show.",
         limits=(
             "`n_faces` is the number of faces the detector found: people who turn away or stand far off are not in it. "
-            "Of one portrait, faces were found from 30 pixels high in a picture 960 wide, from 22 in an upright one, "
-            "none at 10 or 20.",
-            _FACES_TOGETHER,
+            "Of one portrait, `yunet` found faces from 30 pixels high in a picture 960 wide, from 22 in an upright "
+            "one, none at 10 or 20.",
+            "Found in 4,469 labeled pictures of Open Images V7 (4,812 faces, 1,347 of them of children), by the height "
+            "of the face in pixels, below 32, to 64, to 128, to 256, and above: `mediapipe` 6, 48, 76, 84, and 81 %, "
+            "with 447 boxes where no face is labeled; `yunet` at its `score_threshold` of 0.6 51, 76, 86, 88, and "
+            "90 %, with 1,072; `yunet` at 0.8 29, 65, 77, 82, and 85 %, with 352. Some of these boxes are faces that "
+            "nobody labeled. Children's faces were found as often as adults'. Of faces cut by the border of the "
+            "picture, from 64 pixels high, `mediapipe` found 36 %, `yunet` 63 % at 0.6 and 52 % at 0.8.",
+            "For small, distant, or turned-away faces take YuNet: give its line of the table of models as `model=`. "
+            "In 25 videos of dancers, whose faces are small and often turned away, `mediapipe` gave the least usable "
+            "tracks in `video.track`: 8,471 new tracks in 40,488 boxes, where `yunet` gave 3,874 in 50,127 at 0.8, "
+            "and 8,059 in 91,633 at 0.6.",
+            "A low `score_threshold` keeps more true faces and more wrong boxes. `signal.select_rows` drops rows by "
+            "`face_score` later; a face that was not found cannot be brought back.",
+            "In both backends two boxes that share more than 0.3 of the area they cover together (`face_overlap`) are"
+            " taken for one face, and in `mediapipe` a box of which more than 0.6 lies in another (`face_share`) too:"
+            " a face in front of a much larger one can be left out. `n_faces` does not say so. With `yunet`, a face "
+            "close to the camera, higher than 480 pixels, can also hide one in front of it: a row whose "
+            "`face_height_read` is well above 480 is worth a look.",
             "A face on a poster, a screen or a photograph in the room is a face, and a box need not be a face: look at "
             "`face_score`.",
             "Nothing says who a face is, and the order of the rows says nothing about it.",
             _CAMERAS,
-            "The model's card points to training data with non-commercial terms, so it is refused until you allow it.",
+            "`yunet` is refused until you allow it. Its file has the MIT license, but it was trained on WIDER FACE, "
+            "pictures with non-commercial terms. `mediapipe` has the Apache 2.0 license, was trained on pictures "
+            "whose people agreed, and runs without a permission.",
         ),
-        backends={"yunet": "The only backend: OpenCV's YuNet, on the CPU, as in `video.face_embeddings`."},
+        backends={
+            "mediapipe": "The default: MediaPipe's full-range face detector, on the CPU, in the tile whole and in 2 x"
+            " 2 overlapping parts (`parts`). It is made for faces within about 5 meters, asks for no permission, and "
+            "does not run on Linux on ARM.",
+            "yunet": "OpenCV's YuNet, on the CPU, as in `video.face_embeddings`. It finds more small and distant "
+            "faces, and more of those cut by the border, and asks for your permission.",
+        },
         example=CODE_EXAMPLES["video.face_boxes"],
     ),
     "video.face_landmarks": About(
@@ -735,6 +580,8 @@ ABOUT: dict[str, About] = {
             "Not calibrated to a person or a camera, and no constant is fitted: compare `toward_camera` within one "
             "tile only.",
             _CAMERAS,
+            "Each tile is another camera. With a target, faces of more than one tile are refused; without one, the "
+            "result's record says how many tiles had a face (`tiles_with_a_face`).",
             "The target applies to every row: run the task once per person, and keep the rows of that person's face, "
             "chosen by its tile and its box, as in the example. A tile can show several faces. It runs no model.",
             "Do not compare people in different places by `toward_camera`: it depends on where the person sits. To "
@@ -772,20 +619,29 @@ ABOUT: dict[str, About] = {
         limits=(
             "A person normally has several tracks: one ends when the person is not found for `lost_s`, and when two "
             "people could be exchanged. Join them by other means, such as `video.face_embeddings`.",
-            "A track can still go over to someone else, and nothing says so. In 100 made clips of a room, at 12 boxes "
-            "a second, that was 61 times in 49,091 boxes, and people got 1,895 new tracks. With `margin=0`, which "
-            "always takes the best match, it was 91 and 1,560. Real videos were not tried yet.",
+            "`margin` trades swaps against breaks. A lower value gives longer tracks, and in a crowd more of them go "
+            "over to someone else, which nothing shows. A higher one ends more tracks where people come close.",
+            "Children and adults who play, 95,747 labeled heads, about 10 a second: a track went over to someone else "
+            "0 times and people got 45 new tracks with a `margin` of 0.5, 0 and 35 with 0.1 and with 0, and 1 "
+            "and 70 with SORT, a known tracker.",
+            "Pedestrians, 23,653 boxes of a detector, counted the same way: 225 and 1,797 with 0.5, 323 and 927 with "
+            "0.1, 354 and 867 with 0, 463 and 618 with SORT. Dancers who overlap, 112,654 labeled bodies: 64 and "
+            "14,178, 223 and 2,330, 376 and 1,705, and 706 and 496. SORT left 1 to 4 % of the boxes without a track.",
+            "It is made for a few people, as in videos of a home, a playroom, or a talk. In crowds SORT did better.",
+            "0.1 was chosen on the videos above. On 98 others with many people (PersonPath22, 292,588 boxes, 5 frames "
+            "a second), read once after, a track went over 4,395 times and people got 16,307 new tracks; with 0.5 it "
+            "was 1,720 and 41,900, and with SORT, which left 6 % of the boxes without a track, 3,525 and 7,492.",
             "A camera that turns fast ends many tracks. With a turn of 40 degrees a second, in 40 made clips of people "
-            "in a row, at 10 boxes a second, people got 5,766 new tracks in 19,280 boxes, and a track went over to "
-            "someone else 94 times. At 6 boxes a second and 60 degrees it was 418 times in 11,057 "
-            "boxes; a separate check on its own clips of a fast turn counted 657 in 10,507.",
+            "in a row, at 10 boxes a second, people got 5,729 new tracks in 19,280 boxes, and a track went over to "
+            "someone else 93 times. At 6 boxes a second and 60 degrees it was 431 times in 11,057 boxes.",
             "When the camera turns fast while people enter or leave, or with one or two people in view, tracks go over "
             "to someone else often, and the boxes do not show it. Look at the video before you use a track there.",
             "Set the finder's `fps` to 10 or more: at its packaged 2 frames a second a track went over about four "
             "times as often as at 6, and half of the tracks were a single box. The log and the result's record say how "
             "many tiles had fewer than 6 boxes a second.",
             "A cut, or another camera in the same tile, is not noticed, and can join two people in one track.",
-            "Where the finder gives two boxes for one face, the track ends each time.",
+            "Where the finder gives two boxes for one face, the track goes on with the better one, or ends where "
+            "they fit about alike.",
             "Many people in one tile take long: an hour at 10 frames a second about 20 seconds with 5 people, and "
             "about 20 minutes with 30.",
         ),
@@ -893,9 +749,14 @@ ABOUT: dict[str, About] = {
 PIPELINES: dict[str, PipelineAbout] = {
     "speech_pii": PipelineAbout(
         questions=("private-information", "what-was-said"),
-        need="Do not rely on this for long recordings yet: a name can stay audible "
-        "([#1182](https://github.com/sensein/senselab/issues/1182)). "
-        "It is for sharing video or audio recordings of speech with the identifying words removed.",
+        need="Share video or audio recordings of speech with the words that identify a person removed. **It does not "
+        "remove every name.** A word that the recognizer does not write is not searched, and stays audible: in three "
+        "meetings of four people that was 21 % of the words spoken. The identifier, Gemma 4 31B "
+        "(`google/gemma-4-31B-it-qat-w4a16-ct`) with its packaged instruction, is asked for what the HIPAA Safe Harbor "
+        "rule lists: names of people, places smaller than a state, dates, ages over 89, contact details, ID numbers, "
+        "employers, schools, and institutions, rare conditions, and other things that single a person out. It can miss "
+        "a person. Countries and states are left in on purpose; other companies and characters of fiction are not "
+        "asked for.",
         outputs={
             "audio": Output(
                 measures="The soundtrack with identifying words masked.",
@@ -944,13 +805,28 @@ PIPELINES: dict[str, PipelineAbout] = {
             "some of them no names, 55 of the 83 for one segment of 57 s.",
             "Some of a masked word can stay audible. In those meetings 2.4 % of the masked words did so in part, and "
             "0.7 % were wholly outside the mask; with segments of 30 s 3.8 and 1.5 %. Of 9,467 words of read English "
-            "none did. These numbers are for right transcripts with right segments. A word that the recognizer or the "
-            "identifier misses is not masked at all.",
-            "The recognizer can give a segment the wrong time, and a name in it is then masked at the wrong place and "
-            "stays audible. In three whole meetings 20 % of the words the default recognizer gave were more than 1 s "
-            "outside their segment ([#1182](https://github.com/sensein/senselab/issues/1182)). In the public video, "
-            "words spoken from 49 to 69 s stood in a segment that starts at 68.9 s; the wide mask covered them by "
-            "chance. A person should listen to the result before it is shared.",
+            "none did. These numbers are for right transcripts with right segments.",
+            "A word that the recognizer does not write is not masked. In three whole meetings, each recorded in two "
+            "ways, 14,236 words were spoken. For 2,959 (21 %) the default recognizer wrote nothing: 1,512 of them were "
+            "spoken while someone else spoke, and 1,022 were neither that nor a sound such as `mm` or `yeah`. For 865 "
+            "(6 %) it wrote another word, which can still be marked, such as `Fransana` for Francina.",
+            "Of the 8,880 words of those meetings that were compared, all of them written as they were said, 117 "
+            "(1.3 %) would stay audible at least in part if they were masked, and 68 (0.8 %) wholly: the aligner put "
+            "27 at another place in the segment, 7 were spoken outside it, and for 34 the same word was said by "
+            "someone at the masked place, so the count may be wrong for them.",
+            "In those meetings people in the room were named 12 times. In both recordings of each, 10 were silent, and "
+            "2 were audible in part in one of the two. Two countries and a company were named once each and stayed "
+            "audible, as did characters (Garfield three times, a T-Rex once) in 7 of their 8 places. No person "
+            "outside the room was named, so how often such a name is missed was not measured. A person should listen "
+            "to the result before it is shared.",
+            "No setting of the pipeline marks more kinds: `family` only names a speech task whose own words are left "
+            "in. To mark all places and companies, call `text.pii_spans` with a `profile` of your own on the "
+            "`transcript`, and `audio.redact` with its spans. That was not measured.",
+            "A small part of what the recognizer left out is masked all the same: where more than 5 s as loud as "
+            "speech are in no segment, they are masked whole, labeled `UNRECOGNIZED_SPEECH`. A name in a segment too "
+            "short for its text, or out of order with a neighbor, is masked from the segment before to the one after. "
+            "`mask_doubtful_times` turns both off. In those meetings they silenced 58 s more of 6,788, 12 of them "
+            "speech. A segment with a wrong time that is long enough for its text is not found.",
             "[A run config](#settings) changes the mask: `expand_to_neighbors: False` masks a word "
             "only at its own times, widened by `pad_s`, which left 10 % of the masked words in those meetings audible "
             "in part. `pad_s`, `fill` (`silence` or `bleep`, with `bleep_hz`) and `align_model` are set there too. "

@@ -54,7 +54,7 @@ def _planned(function: Callable[..., Any]) -> Any:  # noqa: ANN401
 
 def _read(result: Result) -> list[object]:
     """Return the identity of each value that `result` was given."""
-    return [getattr(read, "port_identity") for read in result.given]  # noqa: B009 - one kind of record has none
+    return [getattr(read, "port_identity") for read in result.given.given]  # noqa: B009 - one kind of record has none
 
 
 # --- a call ------------------------------------------------------------------------------------------------------
@@ -94,12 +94,12 @@ def test_each_output_has_the_origin_of_its_own_step(tmp_path: Path) -> None:
         assert (origin.placement, origin.context) == (tool.placement, tool.context)
     with pytest.raises(LookupError, match=r"from the steps \['diarize', 'prepared__rate'\]; read origins"):
         _ = result.entry
-    [given] = result.given
+    [given] = result.given.given
     assert isinstance(given, InputRead) and given.port == "audio"
     assert _read(result) == _read(sl.signal.Channels(op="mean")(series=path))
     said = str(result.lineage("turns"))
     assert said.startswith("1. audio.diarize") and "signal.channels" in said
-    assert "series: a value given to the call (" in said
+    assert "series: a value given to the call; no earlier result is known for it (" in said
     assert str(result.lineage("series")).startswith("1. signal.resample")
     with pytest.raises(LookupError, match="name the output"):
         result.lineage()
@@ -181,7 +181,7 @@ def test_a_pipeline_takes_a_stored_value_and_a_list(tmp_path: Path) -> None:
     turns = sl.audio.Diarize()(audio=path).turns
     alone = sl.signal.Spans(op="union", label="voice")(spans=[turns, turns])
     result = joined([turns, turns])
-    assert result.spans == alone.spans and result.checksum == alone.checksum and result.given == alone.given
+    assert result.spans == alone.spans and result.checksum == alone.checksum and _read(result) == _read(alone)
     data = sl.Dataset.from_mapping({"a": {"spans": [turns, turns]}, "b": {"spans": [turns]}})
     assert [r.id for r, o in sl.run(joined, data) if isinstance(o, Output)] == ["a", "b"]
 
@@ -325,7 +325,7 @@ def test_a_plain_value_given_to_a_step_is_planned_and_run(tmp_path: Path) -> Non
     assert not sl.resume(planned.hash).failures
     called = beside(tmp_path / "r" / "a.wav")
     assert called.fixed == tool.turns and called.origins["fixed"].entry == tool.entry
-    assert [read.port for read in called.given] == ["audio"]
+    assert [read.port for read in called.given.given] == ["audio"]
     assert "beside" not in str(called.lineage("fixed")) and str(called.lineage("fixed")).startswith("1. audio.diarize")
 
 

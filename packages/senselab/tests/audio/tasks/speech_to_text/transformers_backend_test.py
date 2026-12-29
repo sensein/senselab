@@ -8,7 +8,7 @@ from typing import Any
 
 import numpy
 import pytest
-from limited_whisper_fixture import END, Limited
+from limited_whisper_fixture import END, Late, Limited
 from pydantic import ValidationError
 from senselab.audio.tasks.speech_to_text import huggingface as hf
 from senselab.audio.tasks.speech_to_text.crisperwhisper_backend import CrisperWhisperParams
@@ -290,7 +290,7 @@ def test_a_confidence_block_is_never_paired_with_an_item_by_position_when_a_call
         pipe.model.generate([2], True)
     assert len(blocks) == 2 and blocks.missed == 1
     with pytest.raises(InfrastructureFault, match="cannot be paired"):
-        hf._block(blocks, 2, 1)
+        hf._block(blocks, [1, 2], slice(1, 3))
 
 
 @pytest.mark.logic
@@ -304,12 +304,15 @@ def test_a_call_whose_output_has_no_logits_or_segments_is_a_missed_call() -> Non
 
 @pytest.mark.logic
 def test_blocks_of_calls_that_all_recorded_pair_with_their_items() -> None:
-    """Two items with a window each, every call recorded: item `i` takes block `i`."""
+    """Items of one and two pieces, every call recorded: each takes the blocks of its own pieces, as one."""
     pipe = _Generating()
     with capture_token_confidence(pipe, score=_scored) as blocks:
-        pipe.model.generate([0], False)
-        pipe.model.generate([1], False)
-    assert blocks.missed == 0 and [hf._block(blocks, 2, i) for i in (0, 1)] == list(blocks)
+        pipe.model.generate([0, 1], False)
+        pipe.model.generate([2], False)
+    assert blocks.missed == 0
+    first, second = (hf._block(blocks, [1, 2], own) for own in (slice(0, 1), slice(1, 3)))
+    assert first == blocks[0]
+    assert second == {"tokens": [1, 2], "token_logprob": [-0.5, -0.5], "avg_logprob": -0.5}
 
 
 @pytest.mark.logic
@@ -317,7 +320,7 @@ def test_a_lone_items_partial_blocks_are_not_merged_into_a_confidence() -> None:
     """One window of a lone item recorded and another not: the mean over the one is not the item's confidence."""
     blocks = Blocks([{"tokens": [1], "token_logprob": [-1.0], "avg_logprob": -1.0}])
     blocks.missed = 1
-    assert hf._block(blocks, 1, 0) is None
+    assert hf._block(blocks, [2], slice(0, 2)) is None
 
 
 FIRST = 50365
@@ -455,8 +458,6 @@ def test_a_limit_the_model_can_never_take_is_refused_with_the_largest_one(params
     assert params(max_new_tokens=most).accept_cut_off is False
     with pytest.raises(ValidationError, match=f"less than or equal to {most}"):
         params(max_new_tokens=most + 1)
-    with pytest.raises(ValidationError, match="less than or equal to 30"):
-        hf.TransformersParams(chunk_length_s=31)
     told = cut_off_message(most, most)
     assert "raise" not in told and "accept_cut_off" in told and f"{most} tokens" in told
 
@@ -822,56 +823,130 @@ def test_a_model_that_is_no_whisper_is_refused_for_its_timestamps_before_its_enc
     assert not pipe.model.get_encoder()._forward_pre_hooks
 
 
-class _Windowed:
-    """A pipeline that cuts each input into windows of 1600 samples, 200 of them shared with each neighbor."""
-
-    model = hf.StubPipeline.model
-
-    def preprocess(self, item: dict[str, Any]) -> Iterator[Any]:
-        """Give the windows of `item`."""
-        size = len(item["array"])
-        for start in range(0, size, 1200):
-            last = start + 1600 >= size
-            yield {"stride": (min(1600, size - start), 200 if start else 0, 0 if last else 200)}
-            if last:
-                return
-
-    def run(self, *sizes: int) -> None:
-        """Cut inputs of `sizes` samples."""
-        for size in sizes:
-            list(self.preprocess({"array": numpy.zeros(size)}))
-
-
 @pytest.mark.logic
-def test_the_windows_of_a_batch_are_given_back_to_their_recordings() -> None:
-    """Three recordings of three, one and two windows, detected in one call: each has the languages of its own."""
-    pipe = _Windowed()
-    with hf._windows(pipe) as cut:
-        pipe.run(4000, 1600, 2800)
-    assert cut == [[(0, 1600), (1200, 2800), (2400, 4000)], [(0, 1600)], [(0, 1600), (1200, 2800)]]
-    assert "preprocess" not in vars(pipe)
-    counts = [len(spans) for spans in cut]
+def test_the_languages_of_a_batch_are_given_back_to_their_recordings() -> None:
+    """Three recordings of three, one and two pieces, detected in one call: each has the languages of its own."""
+    pipe, counts = hf.StubPipeline(), [3, 1, 2]
     windows = [("fr", 0.99), ("en", 0.3), ("fr", 0.98), ("de", 0.9), ("en", 0.95), ("fr", 0.95)]
-    found = hf._detected(pipe, windows, counts, 3, 0.8)
+    found = hf._detected(pipe, windows, counts, 0.8)
     assert [h.language for h in found if h is not None] == ["fr", "de", "und"]
     assert found[2] is not None and [code for code, _ in found[2].found] == ["en", "fr"]
     with pytest.raises(InfrastructureFault, match="5 windows with a language"):
-        hf._detected(pipe, windows[:5], counts, 3, 0.8)
+        hf._detected(pipe, windows[:5], counts, 0.8)
+
+
+S = 1_000_000_000
+
+
+def _long(seconds: float, pause_s: float) -> Audio:
+    """Return a loud recording that is silent for 0.4 s around `pause_s`."""
+    samples = numpy.full(round(seconds * 16000), 0.5, numpy.float32)
+    samples[round((pause_s - 0.2) * 16000) : round((pause_s + 0.2) * 16000)] = 0
+    return Audio.from_array(samples, 16000)
+
+
+class _Hearing(Limited):
+    """A model whose decode ends on every piece but those longer than `most` samples; it keeps what it was given."""
+
+    def __init__(self, most: int = 30 * 16000) -> None:
+        super().__init__(most)
+        self.given: list[int] = []
+        self.settings: dict[str, Any] = {}
+
+    def __call__(self, inputs: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - as the transformers pipeline
+        self.given = [len(i["array"]) for i in inputs]
+        self.settings = kwargs
+        return super().__call__(inputs, **kwargs)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("level", ["segment", "word", "none"])
+def test_a_long_recording_is_heard_in_pieces_cut_in_a_pause_and_has_their_times(level: str) -> None:
+    """The library gets pieces it hears at once and no windows to join; a segment's time is its piece's start later."""
+    pipe = _Hearing()
+    params = {**PARAMS, "timestamps": level}
+    [out] = hf.handle(
+        hf.State(pipe, 16000, WHISPER_FRAME_NS), [{"id": "a", "inputs": {"audio": _long(50, 24)}}], params
+    )
+    assert sum(pipe.given) == 50 * 16000 and max(pipe.given) <= 30 * 16000 and len(pipe.given) == 2
+    assert not {"chunk_length_s", "stride_length_s"} & set(pipe.settings)
+    read: Any = from_wire_form(out["outputs"]["transcript"])
+    assert len(read.segments[0].text.split()) == (6 if level != "segment" else 1)
+    if level == "none":
+        return
+    timed = read.segments if level == "segment" else read.segments[0].children
+    cut = pipe.given[0] / 16000
+    assert abs(cut - 24) < 0.4
+    starts = [t.span.start_ns / S for t in timed]
+    second = (50 - cut) / 3
+    assert starts == pytest.approx([0, cut / 3, 2 * cut / 3, cut, cut + second, cut + 2 * second])
+    assert timed[-1].span.end_ns == 50 * S
+
+
+@pytest.mark.logic
+def test_a_recording_reads_the_same_alone_and_beside_longer_and_shorter_ones() -> None:
+    """Each piece is an input of its own, so the recordings of a batch share nothing."""
+    items = [{"id": str(n), "inputs": {"audio": _long(s, 10)}} for n, s in enumerate((70, 3 * 10, 31))]
+    params = {**PARAMS, "timestamps": "segment"}
+    together = hf.handle(hf.State(_Hearing(), 16000, WHISPER_FRAME_NS), items, params)
+    alone = [hf.handle(hf.State(_Hearing(), 16000, WHISPER_FRAME_NS), [i], params)[0] for i in items]
+    assert together == alone
+
+
+@pytest.mark.logic
+def test_only_the_piece_that_lost_text_is_named() -> None:
+    """The span of the note is the piece's own, on the recording's clock."""
+    params = {**PARAMS, "backend_params": {"accept_cut_off": True, "cut_within_s": 0}}
+    pipe = _Hearing(most=20 * 16000)
+    [out] = hf.handle(hf.State(pipe, 16000, WHISPER_FRAME_NS), [{"id": "a", "inputs": {"audio": _long(67, 5)}}], params)
+    assert pipe.given == [30 * 16000, 296_000, 296_000]
+    assert out["notes"][-1]["spans_ns"] == {"cut_off_windows": [[0, 30 * S]]}
+
+
+@pytest.mark.logic
+def test_times_that_cannot_be_right_are_noted_with_where_they_are() -> None:
+    """One segment is too short for its text, and the speech before it is in none; right times give no note."""
+    item = {"id": "a", "inputs": {"audio": _long(20, 10)}}
+    params = {**PARAMS, "timestamps": "segment"}
+    [late] = hf.handle(hf.State(Late(30 * 16000), 16000, WHISPER_FRAME_NS), [item], params)
+    assert late["notes"][-1] == {
+        "backend": "transformers",
+        "counts": {"doubtful_times": 2, "crowded_segments": 1, "speech_outside_segments": 1},
+        "spans_ns": {
+            "crowded_segments": [[199 * S // 10, 20 * S]],
+            "speech_outside_segments": [[0, 199 * S // 10]],
+        },
+    }
+    [right] = hf.handle(hf.State(_Hearing(), 16000, WHISPER_FRAME_NS), [item], params)
+    assert all("doubtful_times" not in n.get("counts", {}) for n in right.get("notes", []))
+
+
+@pytest.mark.logic
+def test_a_time_after_the_end_of_a_piece_is_its_end() -> None:
+    """The model can time the last words of a short piece after its end, and a last segment may have no end."""
+    outputs = [
+        {"text": " a b", "chunks": [{"text": " a", "timestamp": (0.0, 2.0)}, {"text": " b", "timestamp": (2.0, 11.0)}]},
+        {"text": " c", "chunks": [{"text": " c", "timestamp": (1.0, None)}]},
+        {"text": " d", "chunks": [{"text": " d", "timestamp": (0.5, None)}]},
+    ]
+    read = hf._joined(outputs, [(0, 100), (100, 200), (200, 250)], 10)
+    assert read["text"] == " a b c d"
+    assert [c["timestamp"] for c in read["chunks"]] == [(0.0, 2.0), (2.0, 10.0), (11.0, 20.0), (20.5, None)]
 
 
 @pytest.mark.logic
 def test_a_model_that_detects_no_language_leaves_it_out_unless_it_knows_only_english() -> None:
     """`is_multilingual` false is an English model; anything else that detected nothing says nothing."""
     only = SimpleNamespace(model=SimpleNamespace(generation_config=SimpleNamespace(is_multilingual=False)))
-    [english] = hf._detected(only, [], [1], 1, 0.8)
+    [english] = hf._detected(only, [], [1], 0.8)
     assert english is not None and english.language == "en"
     unknown = SimpleNamespace(model=SimpleNamespace(generation_config=SimpleNamespace(is_multilingual=True)))
-    assert hf._detected(unknown, [], [1], 1, 0.8) == [None]
+    assert hf._detected(unknown, [], [1], 0.8) == [None]
 
 
 @pytest.mark.logic
 @pytest.mark.parametrize("language", ["fr", "FR"])
 def test_a_given_language_is_the_transcripts_and_needs_no_note(language: str) -> None:
     """The transcript names it by its lower-case code."""
-    [result] = _run([{"id": "a", "inputs": {"audio": _audio()}}], {**PARAMS, "language": language})
+    [result] = _run([{"id": "a", "inputs": {"audio": _audio(16000)}}], {**PARAMS, "language": language})
     assert result["outputs"]["transcript"]["language"] == "fr" and "notes" not in result

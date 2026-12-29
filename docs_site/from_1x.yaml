@@ -49,9 +49,9 @@ rows:
   note: One expected text; no split into prompts, no near matches or swapped words, and `cow shed` is not `cowshed`.
 - area: Speech to text
   1x: WER, MER, WIL, WIP and CER
-  tasks: [metrics.wer]
+  tasks: [metrics.wer, metrics.mer, metrics.wil, metrics.wip, metrics.cer]
   status: partial
-  note: WER only.
+  note: Texts are first made alike by the normalizer of the Open ASR Leaderboard; `normalise="none"` takes them as written, as 1.x did. Words written together (`white paper`, `whitepaper`) count as correct, except in `metrics.cer`.
 - area: Speech to text
   1x: estimate_transcript_accuracy
   tasks: [metrics.asr_agreement]
@@ -362,8 +362,8 @@ rows:
   status: renamed or merged
 - area: Preprocessing
   1x: pad_audios and concatenate_audios
-  tasks: []
-  status: not planned yet
+  tasks: [signal.pad, signal.concatenate]
+  status: renamed or merged
 - area: Preprocessing
   1x: segment_audios_at_pauses
   tasks: []

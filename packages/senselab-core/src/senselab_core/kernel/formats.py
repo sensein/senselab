@@ -18,7 +18,7 @@ _REPORTED: set[tuple[str, str]] = set()
 
 FORMAT_PATTERN = r"^[a-z0-9_.-]+@\d+\.\d+$"
 
-SENSELAB_VOCAB_FORMAT = "senselab-vocab@3.3"
+SENSELAB_VOCAB_FORMAT = "senselab-vocab@3.4"
 """The format of a `senselab:` vocabulary document, carried as its ontology node's `owl:versionInfo` (ADR-010)."""
 RETIRED_SENSELAB_VOCAB_FORMATS = frozenset({"senselab-vocab@1", "senselab-vocab@2"})
 """Vocabulary formats 2.x no longer reads, as `<name>@<major>`."""
@@ -26,6 +26,8 @@ PROV_ACTIVITY_TAG = "prov-activity@1"
 """The identity tag of a PROV activity: its compact JSON-LD node without `@id`."""
 PROV_NODE_TAG = "prov-node@1"
 """The identity tag of a PROV agent or environment: its compact JSON-LD node without `@id`."""
+PROV_JOB_TAG = "prov-job@1"
+"""The identity tag of the job a provenance document is about, by its node and element: it starts the file's name."""
 PROVENANCE_FORMAT = "provenance@3.0"
 """The format of a PROV-O JSON-LD provenance document, carried as its top-level `format` (ADR-010)."""
 

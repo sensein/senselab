@@ -496,6 +496,34 @@ def test_results_give_an_over_output_per_group_by_key_value(
     assert len(entry_contexts(results.run)) == len(joined)
 
 
+def test_a_run_over_no_records_says_so_and_has_no_groups(tmp_path: Path) -> None:
+    """The plan and the printed results say that there are no records; a step over a group runs over none."""
+    placed = _over("", [], outputs={**GROUPED, "titled": "t.value"})
+    assert "\nrecords: none, so " in placed.explain() and "records: none" not in _over("a", ["p1"]).explain()
+    with served(tmp_path / "pool", store=tmp_path / "store") as (session, _):
+        ran = placed.run(session, store=tmp_path / "store")
+        ran.wait(60)
+        results = ran.results()
+    assert repr(results) == "<results of 0 records: there were none to run over>"
+    assert results.outputs("joined") == results.outputs("titled") == {} and results.groups == {"participant": []}
+    assert results.failures == []
+
+
+def test_results_say_what_each_output_is_of_and_name_the_outputs_there_are(tmp_path: Path) -> None:
+    """By record, by group, and once for all records; a wrong name lists the outputs also when every record failed."""
+    every = (_task("g", JOIN), _edge("t.value", "g.values", "gather"))
+    named = {**GROUPED, "titled": "t.value", "union": "g.value"}
+    results = run_results(_over("abc", ["p1", "p2", "p1"], *every, outputs=named), tmp_path / "whole")
+    assert results.outputs("titled") == {"r0": "t:a", "r1": "t:b", "r2": "t:c"}
+    assert results.outputs("joined") == {"p1": "t:a+t:c", "p2": "t:b"}
+    assert results.outputs("union") == {"all records": "t:a+t:b+t:c"}
+    failed = run_results(_over(["fail"], ["p1"], *every, outputs=named), tmp_path / "failed")
+    assert isinstance(failed.outputs("union")["all records"], NotRun)
+    for given in (results, failed):
+        with pytest.raises(KeyError, match=r"no output 'unions'; there are \['joined', 'titled', 'union'\]"):
+            given.outputs("unions")
+
+
 def test_results_give_a_failed_group_its_failure(tmp_path: Path) -> None:
     """A group whose over job failed gives that failure, in `failures` as the group; the other group its value."""
     results = run_results(_over(["a", "veto", "c"], ["p1", "p2", "p1"], outputs=GROUPED), tmp_path)

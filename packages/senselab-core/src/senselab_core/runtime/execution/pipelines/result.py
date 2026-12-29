@@ -9,7 +9,7 @@ from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.graph import split
 from senselab_core.kernel.identity import InputIdentity
 from senselab_core.runtime.call import Origin, Result, packaged
-from senselab_core.runtime.execution.ancestry import GIVEN_TO_CALL, Lineage, SourceNode
+from senselab_core.runtime.execution.ancestry import GIVEN_TO_CALL, NOT_KNOWN, GivenToCall, Lineage, SourceNode
 from senselab_core.runtime.execution.calls import CallFailed
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.fragments import node_call, placement_of_record
@@ -24,7 +24,8 @@ from senselab_core.runtime.planner import Plan
 def _lineage(results: ResultSet, record: str, inputs: tuple[str, ...], result: Result, output: str) -> Lineage:  # noqa: ARG001
     """Return what made `output` of `record`, the one of `results`, its `inputs` named as a tool's call names them."""
     found = results.lineage(output, None if output in results.shared else record)
-    names = {input_name(p, record): f"{GIVEN_TO_CALL} as {p!r}" if len(inputs) > 1 else GIVEN_TO_CALL for p in inputs}
+    named = {p: f"{GIVEN_TO_CALL} as {p!r}" if len(inputs) > 1 else GIVEN_TO_CALL for p in inputs}
+    names = {input_name(p, record): NOT_KNOWN.replace(GIVEN_TO_CALL, said) for p, said in named.items()}
     nodes = (replace(n, name=names.get(n.name or "", n.name)) if isinstance(n, SourceNode) else n for n in found.nodes)
     return Lineage(tuple(nodes))
 
@@ -62,7 +63,7 @@ def pipeline_result(placed: Plan, results: ResultSet, values: Mapping[InputIdent
     return Result(
         outputs={name: _value(placed, name, found[name].outputs[name]) for name in names},
         origins={name: _origin(placed, results, name, found[name]) for name in names if name in found[name].entries},
-        given=given_records(asked, plan_config(placed).identity_policy),
+        given=GivenToCall(given_records(asked, plan_config(placed).identity_policy)),
         store=Path(run.store().path),
         _lineage=partial(_lineage, results, row.id, tuple(row.inputs)),
     )

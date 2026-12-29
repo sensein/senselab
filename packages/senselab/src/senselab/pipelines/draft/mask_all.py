@@ -16,6 +16,7 @@ def mask_all(  # noqa: PLR0913 - its settings
     *,
     pad_s: float = PACKAGED["pad_s"],
     expand_to_neighbors: bool = PACKAGED["expand_to_neighbors"],
+    mask_doubtful_times: bool = PACKAGED["mask_doubtful_times"],
     fill: Fill = PACKAGED["fill"],
     bleep_hz: float | None = None,
     recognizers: tuple[str, ...] | str = ("openai/whisper-large-v3-turbo", "Qwen/Qwen3-ASR-1.7B"),
@@ -34,6 +35,7 @@ def mask_all(  # noqa: PLR0913 - its settings
             fill=fill,
             bleep_hz=bleep_hz,
             expand_to_neighbors=expand_to_neighbors,
+            mask_doubtful_times=mask_doubtful_times,
         )
         masks.append(masked.masked)
     return {"masked": sl.signal.spans(masks, op="union").spans}

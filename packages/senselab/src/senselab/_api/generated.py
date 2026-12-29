@@ -7,6 +7,8 @@ Regenerate with `uv run python scripts/generate_task_api.py`.
 
 import senselab._api.declarations
 import senselab.signal.tasks.resample
+import senselab.signal.tasks.pad
+import senselab.signal.tasks.concatenate
 import senselab.signal.tasks.channels
 import senselab.signal.tasks.mask_by_label
 import senselab.signal.tasks.filter
@@ -34,6 +36,10 @@ import senselab.signal.tasks.impute
 import senselab.signal.tasks.regularize
 import senselab.signal.tasks.peaks
 import senselab.metrics.tasks.wer
+import senselab.metrics.tasks.mer
+import senselab.metrics.tasks.wil
+import senselab.metrics.tasks.wip
+import senselab.metrics.tasks.cer
 import senselab.metrics.tasks.der
 import senselab.metrics.tasks.eer
 import senselab.metrics.tasks.span_f1
@@ -90,6 +96,7 @@ import senselab.video.tasks.track
 import senselab.video.tasks.face_embeddings.api
 import senselab.video.tasks.face_embeddings.sface_backend
 import senselab.video.tasks.face_boxes.api
+import senselab.video.tasks.face_boxes.mediapipe_backend
 import senselab.video.tasks.face_boxes.yunet_backend
 import senselab.video.tasks.facial_affect.api
 import senselab.video.tasks.facial_affect.pyfeat_backend
@@ -251,6 +258,15 @@ class audio:
             - Disordered, child or very slow speech is transcribed less accurately.
             - Whisper models can produce fluent text during silence or noise; check transcripts of quiet
               stretches.
+            - `transformers` hears 30 seconds at once. It cuts a longer recording into pieces that do not
+              overlap, each at the quietest place of its last `cut_within_s` seconds (5 when not given).
+              Where nobody pauses in them, a word can be cut in two and heard wrongly. Each piece has one
+              language: where a recording changes from one language to another inside a piece, one of the
+              two can be missing.
+            - With `transformers` the run warns when times cannot be right: a segment too short for its text
+              or out of order with the one beside it, or more than 5 seconds as loud as speech in no
+              segment. It names the recordings, and `senselab.doubtful.doubtful_times(results)` gives the
+              places. The other backends do not check this.
             - With `transformers` and `crisperwhisper` a recording fails when 30 seconds of it need more
               text than the model may write (`max_new_tokens`), as the rest would be missing. It happens in
               languages with many tokens a word, such as Hindi and Telugu, and when the model repeats a
@@ -266,6 +282,10 @@ class audio:
               sentences joined to 1 to 2 minutes it was left open in 1 of 104 and never wrong. Disordered
               speech and children who are native speakers of English were not tried, so give `language` when
               you know it.
+            - On cuda, `transformers`, `qwen-asr` and `canary-qwen` may not be reproducible: another run may
+              answer the same input differently, which was not measured.
+            - On mps, `crisperwhisper` may not be reproducible: another run may answer the same input
+              differently, which was not measured.
 
         Args:
             audio: The speech to transcribe, one channel.
@@ -657,6 +677,10 @@ class audio:
             - A vector describes the model's view of the recording, not a named acoustic property.
             - Vectors from different models, or different layers, cannot be compared.
             - Short recordings (under a few seconds) give unstable speaker vectors.
+            - The default model reads the recording in one pass, so a long one needs much GPU memory: a
+              minute fits, and an hour ran out of memory on an NVIDIA H100. Lengths between were not
+              measured. Cut a long recording first; one vector of an hour also mixes everyone who speaks in
+              it.
             - The default model's vectors are made to tell people apart, so they are identifying data.
               Whether another model's vectors identify a person is not known: treat them the same way.
 
@@ -1528,6 +1552,18 @@ class audio:
         Limits:
             - Jitter, shimmer and HNR assume a sustained, periodic voice; in connected speech, and in rough
               or breathy disordered voice, they are less reliable and should be read with the recording.
+            - Praat leaves the most irregular periods out of jitter and shimmer, so a very rough voice can
+              get a lower value than a less rough one. `jitter_periods_left_out` and
+              `shimmer_periods_left_out` are the shares that `local_jitter` and `local_shimmer` leave out of
+              the pairs of neighboring periods (a pause counts as one long period). The measures over
+              several periods, such as `ppq5_jitter`, leave out more.
+            - `time_without_periods` is the share of the recording where Praat found no periods: voiceless
+              sounds, pauses, and breaks of the voice alike. Read it with the shares above, which can fall
+              in the roughest voice as fewer periods are found.
+            - HNR leaves out the frames that are quiet beside the loudest part of the recording, and more of
+              them when the voice is breathy, which makes the HNR look better. `hnr_frames_left_out` is
+              their share.
+            - `opensmile` leaves out frames by rules of its own and does not say how many.
             - Measure on the raw recording, not on enhanced audio, and at a consistent microphone distance.
             - `praat` takes mono 16 kHz audio and `opensmile` mono audio; convert other recordings first
               with `signal.channels` and `signal.resample`.
@@ -1703,6 +1739,7 @@ class audio:
             fill: Literal["silence", "bleep"],
             bleep_hz: float | None = None,
             expand_to_neighbors: bool = False,
+            mask_doubtful_times: bool = False,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -1713,6 +1750,7 @@ class audio:
                     "fill": fill,
                     "bleep_hz": bleep_hz,
                     "expand_to_neighbors": expand_to_neighbors,
+                    "mask_doubtful_times": mask_doubtful_times,
                 },
                 backend_params,
             )
@@ -1724,6 +1762,7 @@ class audio:
             fill: Literal["silence", "bleep"] = UNSET,
             bleep_hz: float | None = UNSET,
             expand_to_neighbors: bool = UNSET,
+            mask_doubtful_times: bool = UNSET,
         ) -> "audio.Redact":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
@@ -1732,6 +1771,7 @@ class audio:
                     "fill": fill,
                     "bleep_hz": bleep_hz,
                     "expand_to_neighbors": expand_to_neighbors,
+                    "mask_doubtful_times": mask_doubtful_times,
                 },
             )
 
@@ -1791,6 +1831,7 @@ class audio:
         fill: Literal["silence", "bleep"],
         bleep_hz: float | None = None,
         expand_to_neighbors: bool = False,
+        mask_doubtful_times: bool = False,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Mask the audio where the words that `spans` touch are spoken, and return where.
@@ -1819,6 +1860,10 @@ class audio:
             - For more safety, let the span take in the words before and after too, with
               `expand_to_neighbors` on. In the same meetings this left 0 and 0.4 %, and when people talked
               at once 0.1 and 3.6 %; it hides those words too.
+            - A segment can have a wrong time, and a name in it is then masked at the wrong place.
+              `mask_doubtful_times` finds segments too short for their text, two neighbors out of order, and
+              speech in no segment, and masks more there. A segment with a wrong time that is long enough is
+              not found, nor is the first of two in a row that were both put too late.
             - It also masks the silence beside a word, however long, and speech there that has no word
               times. A transcript without word times is masked whole, so align it first.
             - The voice itself still identifies the speaker.
@@ -1843,6 +1888,7 @@ class audio:
             fill=fill,
             bleep_hz=bleep_hz,
             expand_to_neighbors=expand_to_neighbors,
+            mask_doubtful_times=mask_doubtful_times,
             backend_params=backend_params,
         )(audio, spans, transcript)
 
@@ -2927,6 +2973,10 @@ class metrics:
             - The default normalizer is English: a reference in another language is refused, and one that
               names no language is read as English, which the run says. Use `normalise="none"` for other
               languages.
+            - A reference without words is refused, whatever the hypothesis; `jiwer` gives 0 or 1 there.
+            - In a language written without spaces a whole segment is one word: use `metrics.cer` there.
+            - Over several recordings, `senselab.evaluation.compare` gives one rate in which the errors of
+              all are counted together, so a long recording weighs more than a short one.
 
         Args:
             reference: The transcript taken as true.
@@ -2942,6 +2992,496 @@ class metrics:
         return _metrics_Wer(
             model,
             normalise=normalise,
+            backend_params=backend_params,
+        )(reference, hypothesis)
+
+    class Mer(ConfiguredTask):
+        """Score a hypothesis transcript against a reference: the match error rate.
+
+        The configured, immutable task metrics.mer v1 (transform): reference, hypothesis -> metric.
+        `help(senselab.metrics.mer)` says what it takes and gives and where it fails.
+        """
+
+        name = "metrics.mer"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            normalise: Literal["open_asr", "none"] = "open_asr",
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "normalise": normalise,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            normalise: Literal["open_asr", "none"] = UNSET,
+        ) -> "metrics.Mer":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "normalise": normalise,
+                },
+            )
+
+        def call(
+            self,
+            reference: Transcript | str | PathLike[str],
+            hypothesis: Transcript | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def __call__(
+            self,
+            reference: Transcript | str | PathLike[str],
+            hypothesis: Transcript | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("metrics.mer")
+    def mer(
+        reference: Transcript | str | PathLike[str],
+        hypothesis: Transcript | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        normalise: Literal["open_asr", "none"] = "open_asr",
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Score a hypothesis transcript against a reference: the match error rate.
+
+        Limits:
+            - The default normalizer is English: a reference in another language is refused, and one that
+              names no language is read as English, which the run says. Use `normalise="none"` for other
+              languages.
+            - A reference without words is refused, whatever the hypothesis; `jiwer` gives 0 or 1 there.
+            - Words written together count as correct, as in `metrics.wer`: `a white paper` read as `a
+              whitepaper` has no error. `jiwer`, which senselab 1.x used, counts two there: its word and
+              match error rates are 0.67 and its word information lost is 0.83. With `normalise="none"`,
+              without such words, and with spaces alone between words, the results are the same.
+            - In a language written without spaces a whole segment is one word: use `metrics.cer` there.
+            - Several alignments can have the same number of errors and another match error rate. The one
+              counted is that of `jiwer`.
+            - Over several recordings, `senselab.evaluation.compare` gives one rate in which the errors of
+              all are counted together, so a long recording weighs more than a short one.
+
+        Args:
+            reference: The transcript taken as true.
+            hypothesis: The transcript to score.
+
+        Outputs:
+            metric: Match error rate: substituted, deleted and inserted words over the reference's and the
+                inserted words.
+
+        `senselab.describe("metrics.mer")` has every setting, with its default and range.
+
+        Run `metrics.Mer` on the inputs: exactly `metrics.Mer(model, **params)(...)`.
+        """
+        return _metrics_Mer(
+            model,
+            normalise=normalise,
+            backend_params=backend_params,
+        )(reference, hypothesis)
+
+    class Wil(ConfiguredTask):
+        """Score a hypothesis transcript against a reference: the word information lost, from 0 to 1.
+
+        The configured, immutable task metrics.wil v1 (transform): reference, hypothesis -> metric.
+        `help(senselab.metrics.wil)` says what it takes and gives and where it fails.
+        """
+
+        name = "metrics.wil"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            normalise: Literal["open_asr", "none"] = "open_asr",
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "normalise": normalise,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            normalise: Literal["open_asr", "none"] = UNSET,
+        ) -> "metrics.Wil":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "normalise": normalise,
+                },
+            )
+
+        def call(
+            self,
+            reference: Transcript | str | PathLike[str],
+            hypothesis: Transcript | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def __call__(
+            self,
+            reference: Transcript | str | PathLike[str],
+            hypothesis: Transcript | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("metrics.wil")
+    def wil(
+        reference: Transcript | str | PathLike[str],
+        hypothesis: Transcript | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        normalise: Literal["open_asr", "none"] = "open_asr",
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Score a hypothesis transcript against a reference: the word information lost, from 0 to 1.
+
+        Limits:
+            - The default normalizer is English: a reference in another language is refused, and one that
+              names no language is read as English, which the run says. Use `normalise="none"` for other
+              languages.
+            - A reference without words is refused, whatever the hypothesis; `jiwer` gives 0 or 1 there.
+            - Words written together count as correct, as in `metrics.wer`: `a white paper` read as `a
+              whitepaper` has no error. `jiwer`, which senselab 1.x used, counts two there: its word and
+              match error rates are 0.67 and its word information lost is 0.83. With `normalise="none"`,
+              without such words, and with spaces alone between words, the results are the same.
+            - In a language written without spaces a whole segment is one word: use `metrics.cer` there.
+            - Over several recordings, `senselab.evaluation.compare` gives the mean of their values, in
+              which each recording counts the same, however long it is. `jiwer` counts the words of all
+              recordings first, and gives another number.
+
+        Args:
+            reference: The transcript taken as true.
+            hypothesis: The transcript to score.
+
+        Outputs:
+            metric: Word information lost: 1 minus the word information preserved (`metrics.wip`).
+
+        `senselab.describe("metrics.wil")` has every setting, with its default and range.
+
+        Run `metrics.Wil` on the inputs: exactly `metrics.Wil(model, **params)(...)`.
+        """
+        return _metrics_Wil(
+            model,
+            normalise=normalise,
+            backend_params=backend_params,
+        )(reference, hypothesis)
+
+    class Wip(ConfiguredTask):
+        """Score a hypothesis transcript against a reference: the word information preserved, from 0 to 1.
+
+        The configured, immutable task metrics.wip v1 (transform): reference, hypothesis -> metric.
+        `help(senselab.metrics.wip)` says what it takes and gives and where it fails.
+        """
+
+        name = "metrics.wip"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            normalise: Literal["open_asr", "none"] = "open_asr",
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "normalise": normalise,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            normalise: Literal["open_asr", "none"] = UNSET,
+        ) -> "metrics.Wip":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "normalise": normalise,
+                },
+            )
+
+        def call(
+            self,
+            reference: Transcript | str | PathLike[str],
+            hypothesis: Transcript | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def __call__(
+            self,
+            reference: Transcript | str | PathLike[str],
+            hypothesis: Transcript | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("metrics.wip")
+    def wip(
+        reference: Transcript | str | PathLike[str],
+        hypothesis: Transcript | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        normalise: Literal["open_asr", "none"] = "open_asr",
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Score a hypothesis transcript against a reference: the word information preserved, from 0 to 1.
+
+        Limits:
+            - The default normalizer is English: a reference in another language is refused, and one that
+              names no language is read as English, which the run says. Use `normalise="none"` for other
+              languages.
+            - A reference without words is refused, whatever the hypothesis; `jiwer` gives 0 or 1 there.
+            - Words written together count as correct, as in `metrics.wer`: `a white paper` read as `a
+              whitepaper` has no error. `jiwer`, which senselab 1.x used, counts two there: its word and
+              match error rates are 0.67 and its word information lost is 0.83. With `normalise="none"`,
+              without such words, and with spaces alone between words, the results are the same.
+            - In a language written without spaces a whole segment is one word: use `metrics.cer` there.
+            - Over several recordings, `senselab.evaluation.compare` gives the mean of their values, in
+              which each recording counts the same, however long it is. `jiwer` counts the words of all
+              recordings first, and gives another number.
+
+        Args:
+            reference: The transcript taken as true.
+            hypothesis: The transcript to score.
+
+        Outputs:
+            metric: Word information preserved: the share of the reference's words that are correct, times
+                that of the hypothesis's words.
+
+        `senselab.describe("metrics.wip")` has every setting, with its default and range.
+
+        Run `metrics.Wip` on the inputs: exactly `metrics.Wip(model, **params)(...)`.
+        """
+        return _metrics_Wip(
+            model,
+            normalise=normalise,
+            backend_params=backend_params,
+        )(reference, hypothesis)
+
+    class Cer(ConfiguredTask):
+        """Score a hypothesis transcript against a reference: the character error rate.
+
+        The configured, immutable task metrics.cer v1 (transform): reference, hypothesis -> metric.
+        `help(senselab.metrics.cer)` says what it takes and gives and where it fails.
+        """
+
+        name = "metrics.cer"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            normalise: Literal["open_asr", "none"] = "open_asr",
+            count_spaces: bool = True,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "normalise": normalise,
+                    "count_spaces": count_spaces,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            normalise: Literal["open_asr", "none"] = UNSET,
+            count_spaces: bool = UNSET,
+        ) -> "metrics.Cer":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "normalise": normalise,
+                    "count_spaces": count_spaces,
+                },
+            )
+
+        def call(
+            self,
+            reference: Transcript | str | PathLike[str],
+            hypothesis: Transcript | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def __call__(
+            self,
+            reference: Transcript | str | PathLike[str],
+            hypothesis: Transcript | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("metrics.cer")
+    def cer(
+        reference: Transcript | str | PathLike[str],
+        hypothesis: Transcript | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        normalise: Literal["open_asr", "none"] = "open_asr",
+        count_spaces: bool = True,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Score a hypothesis transcript against a reference: the character error rate.
+
+        Limits:
+            - The default normalizer is English: a reference in another language is refused, and one that
+              names no language is read as English, which the run says. Use `normalise="none"` for other
+              languages.
+            - A reference without words is refused, whatever the hypothesis; `jiwer` gives 0 or 1 there.
+            - The space between two words is a character. Segments are joined by a space, so in a language
+              written without spaces a text cut into other segments counts as errors: give
+              `count_spaces=False` there.
+            - A run of spaces counts as one. `jiwer` counts each.
+            - Words written together are an error here, unlike in `metrics.wer`: `white paper` read as
+              `whitepaper` is one error.
+            - Over several recordings, `senselab.evaluation.compare` gives one rate in which the errors of
+              all are counted together, so a long recording weighs more than a short one.
+
+        Args:
+            reference: The transcript taken as true.
+            hypothesis: The transcript to score.
+
+        Outputs:
+            metric: Character error rate: substituted, deleted and inserted characters over the characters
+                of the reference.
+
+        `senselab.describe("metrics.cer")` has every setting, with its default and range.
+
+        Run `metrics.Cer` on the inputs: exactly `metrics.Cer(model, **params)(...)`.
+        """
+        return _metrics_Cer(
+            model,
+            normalise=normalise,
+            count_spaces=count_spaces,
             backend_params=backend_params,
         )(reference, hypothesis)
 
@@ -3964,6 +4504,8 @@ class multimodal:
 
         Limits:
             - A video with no audio stream gives an `Absent` audio, marked with its cause.
+            - Of several sound tracks the first that can be decoded is taken, unless `stream` names one. The
+              lineage of the result says which it was.
             - Of a clip only its own part of the sound is held in memory. PCM, FLAC and ALAC in MP4, MOV and
               M4A are read from there, and PCM in AVI. AAC, Opus, MP3 and other sound, and all sound in MKV,
               WebM and other files, is decoded from the start of the file, so a clip late in a long file
@@ -4091,6 +4633,227 @@ class signal:
         return _signal_Resample(
             model,
             target_rate=target_rate,
+            backend_params=backend_params,
+        )(series)
+
+    class Pad(ConfiguredTask):
+        """A regularly sampled series with zeros added at one end to last `length_s`, and an `Intervals` of the
+        zeros.
+
+        The configured, immutable task signal.pad v1 (transform): series -> padded, added.
+        `help(senselab.signal.pad)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.pad"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            length_s: float,
+            side: Literal["right", "left"] = "right",
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "length_s": length_s,
+                    "side": side,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            length_s: float = UNSET,
+            side: Literal["right", "left"] = UNSET,
+        ) -> "signal.Pad":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "length_s": length_s,
+                    "side": side,
+                },
+            )
+
+        def call(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                },
+            )
+
+        def __call__(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.pad")
+    def pad(
+        series: RegularSeries | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        length_s: float,
+        side: Literal["right", "left"] = "right",
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """A regularly sampled series with zeros added at one end to last `length_s`, and an `Intervals` of the
+        zeros.
+
+        Limits:
+            - Added zeros are silence that was not recorded: leave out `added` when measuring levels or
+              pauses.
+            - With `side="left"` the recording starts later in the result, where `added` ends.
+            - A longer recording is not cut; use `signal.crop`.
+
+        Args:
+            series: The sound or other evenly sampled series to make longer.
+
+        Outputs:
+            padded: The series with zeros added at one end, so that it lasts `length_s`.
+            added: The stretch of added zeros, on the timeline of `padded`; empty when nothing was added.
+
+        `senselab.describe("signal.pad")` has every setting, with its default and range.
+
+        Run `signal.Pad` on the inputs: exactly `signal.Pad(model, **params)(...)`.
+        """
+        return _signal_Pad(
+            model,
+            length_s=length_s,
+            side=side,
+            backend_params=backend_params,
+        )(series)
+
+    class Concatenate(ConfiguredTask):
+        """Regularly sampled series joined in time in the order of the list, and an `Intervals` of where each
+        one is.
+
+        The configured, immutable task signal.concatenate v1 (transform): series -> joined, extents.
+        `help(senselab.signal.concatenate)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.concatenate"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {},
+                backend_params,
+            )
+
+        def with_params(
+            self,
+        ) -> "signal.Concatenate":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {},
+            )
+
+        def call(
+            self,
+            series: object,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                },
+            )
+
+        def __call__(
+            self,
+            series: object,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.concatenate")
+    def concatenate(
+        series: object,
+        *,
+        model: ModelRef | str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Regularly sampled series joined in time in the order of the list, and an `Intervals` of where each
+        one is.
+
+        Limits:
+            - Time that passed between two recordings is not kept: the next one starts right after the last
+              sample.
+            - All inputs have one sampling rate and the same channels; use `signal.resample` or
+              `signal.channels` first.
+            - Sound can jump where two recordings meet, which can be heard as a click.
+
+        Args:
+            series: The sounds or other evenly sampled series to join, in the order they follow one another.
+
+        Outputs:
+            joined: The series one after another, on a new timeline from zero.
+            extents: Where each input is in `joined`, one interval for each in the order given, labeled with
+                its position from 0. In a pipeline over the records of each person (`over="person"`), the
+                inputs are in the order of the record ids sorted as text, not in that of the dataset:
+                `take1`, `take10`, `take2`. Name them `take01`, `take02`, `take10` to have them in the order
+                of the takes. For each `group, _` of `results.groups["person"]`, `group.records[position]`
+                is the record at a position of that person's list.
+
+        `senselab.describe("signal.concatenate")` has every setting, with its default and range.
+
+        Run `signal.Concatenate` on the inputs: exactly `signal.Concatenate(model, **params)(...)`.
+        """
+        return _signal_Concatenate(
+            model,
             backend_params=backend_params,
         )(series)
 
@@ -6544,6 +7307,8 @@ class signal:
 
         Limits:
             - It reports where and how much; deciding what to exclude is yours.
+            - `snr_db` takes the quietest tenth of the frames as noise, so it reads too low for speech
+              without pauses. It ignores silent frames; `snr_frames_left_out` is their share.
 
         Args:
             series: The sound or other evenly sampled series to check.
@@ -6554,8 +7319,8 @@ class signal:
             flatline: Runs of one repeated non-zero value.
             discontinuities: Sudden steps between two samples.
             measures: Per window, the measures named in `measures`: by default the shares of samples out of
-                range and at the range limit; on request the signal-to-noise ratio, mains hum level and
-                clipped share.
+                range and at the range limit; on request the signal-to-noise ratio, the share of frames it
+                ignores, mains hum level and clipped share.
 
         `senselab.describe("signal.qc")` has every setting, with its default and range.
 
@@ -6673,6 +7438,9 @@ class signal:
               NaN.
             - With `over_column`, the rows without a value there are a group of their own, the last, labeled
               `missing`. It is not one person: leave it out with `signal.select_rows` on that column.
+            - It does not know what the rows are of. Boxes, places, and gaze of several tiles of a video
+              call are of several cameras, and a mean over them says nothing: use `over="label"`, one row
+              per tile.
 
         Args:
             measures: The rows to summarize, with their value columns.
@@ -6697,7 +7465,7 @@ class signal:
     class Changes(ConfiguredTask):
         """Find where a value column of intervals changes from one row to the next.
 
-        The configured, immutable task signal.changes v1 (transform): measures -> changes.
+        The configured, immutable task signal.changes v2 (transform): measures -> changes.
         `help(senselab.signal.changes)` says what it takes and gives and where it fails.
         """
 
@@ -6780,6 +7548,8 @@ class signal:
 
         Limits:
             - Rows must be in order of their starts, and the columns compared in one unit.
+            - One thing at a time: rows that start together with different values, such as those of several
+              tiles or faces, are refused. Keep those of one with `signal.select_rows`.
             - A missing reading is passed over.
             - Any difference counts, so use it on flags and counts rather than on continuous measures.
 
@@ -7661,6 +8431,8 @@ class text:
             - The rules, word lists and sentence-final marks are for English. A transcript that names no
               language is read as English, which the run says; `rules` refuses one in another language, and
               `vllm` until `lexicon` gives its lists.
+            - On cuda, `vllm` may not be reproducible: another run may answer the same input differently,
+              which was not measured.
 
         Args:
             transcript: The transcript with one segment per turn, as `text.turns` gives it.
@@ -8328,7 +9100,7 @@ class video:
     class Embeddings(ConfiguredTask):
         """Embed one clip of a video in the space of the model that produced it.
 
-        The configured, immutable task video.embeddings v1 (transform): video -> embedding.
+        The configured, immutable task video.embeddings v2 (transform): video -> embedding.
         `help(senselab.video.embeddings)` says what it takes and gives and where it fails.
         """
 
@@ -8427,6 +9199,8 @@ class video:
         Limits:
             - Each clip must be the model's length; window and crop a longer video first.
             - A clip with too few frames, as a gap in its frame times leaves, is absent.
+            - An `fps` above the video's own rate takes every frame, so 64 frames cover more time than asked
+              for: the result's record has the time (`covered_ns`, under `senselab:validation`).
             - Whether a vector can identify a person in the clip is not known: treat it as if it can.
 
         Args:
@@ -8603,8 +9377,7 @@ class video:
             - Do not use the `glimmer` backend for event counts or times without checking them. It was
               tested on those 24 videos only (17 to 29 seconds, one label each, some of them from the train
               split), not on long recordings, clinic or lab video, or `points`.
-            - Each clip must fit the model; a long video is windowed and cropped first (the
-              `localize_events` pipeline does this).
+            - Each clip must fit the model; the `localize_events` pipeline cuts a long video to fit.
             - Needs a GPU served by vLLM.
             - With the default model, in 54 public landscape clips at 640x360, 49 of 140 starts were within
               a second (23 to 24 by chance), 54 events had no answer, and 24 of 98 answers were made up:
@@ -8623,18 +9396,19 @@ class video:
               too early, by a few seconds; the packaged rate and window length were not measured for this.
             - The `glimmer` backend hears no sound and is slow. In `sweep_events` it is asked about one
               window at a time: 49 GPU seconds for a window of 14 seconds, about 3.5 GPU minutes for a
-              minute of video, and up to two minutes to start. The default backend takes 6 GPU seconds for a
-              minute of video.
+              minute of video (default backend: 6 seconds), and up to two minutes to start.
             - The same video can give clearly different events with another `seed`: only 12 of the 24 videos
               got the same answers in all four runs. 26 of the 59 starts were found in every run, 18 in some
-              and 15 in none, and 9 of the 25 places where an event was made up came back in every run. So a
-              second run finds a few more events, but an event that both runs give can still be made up.
+              and 15 in none, and 9 of the 25 places where an event was made up came back in every run. A
+              second run finds a few more, and what both give can still be made up.
             - The `glimmer` backend needs a GPU with about 79 GB of memory, such as an H100, and an NVIDIA
               driver for CUDA 13 (580 or later; tested with 620 only). A smaller GPU is refused. It uses a
               development build of vLLM; if its environment can no longer be built, see
               [#995](https://github.com/sensein/senselab/issues/995).
             - Muse Glimmer comes with a use policy besides its license: read the model's entry in the
               catalogue first.
+            - On cuda, `vllm` and `glimmer` may not be reproducible: another run may answer the same input
+              differently, which was not measured.
 
         Args:
             video: The clip to search: a video, or a part of one, short enough for the model.
@@ -8670,7 +9444,7 @@ class video:
     class SampleFrames(ConfiguredTask):
         """Choose still frames of a video by content: one at each scene cut, and one per interval between them.
 
-        The configured, immutable task video.sample_frames v1 (transform): video -> frames.
+        The configured, immutable task video.sample_frames v2 (transform): video -> frames.
         `help(senselab.video.sample_frames)` says what it takes and gives and where it fails.
         """
 
@@ -8781,6 +9555,8 @@ class video:
               not been checked on recorded calls.
             - Cuts are found at the rate frames are compared (`analysis_fps`), and a cross-fade gives one
               frame.
+            - An interval in a gap of the frame times has no frame; the result's record says where
+              (`held_frames`, under `senselab:validation`).
 
         Args:
             video: The video to take still frames from.
@@ -8807,7 +9583,7 @@ class video:
     class FrameMetrics(ConfiguredTask):
         """Measure the light, sharpness, color and dark area of frames of a video; no model.
 
-        The configured, immutable task video.frame_metrics v1 (transform): video -> measures, tiles.
+        The configured, immutable task video.frame_metrics v2 (transform): video -> measures, tiles.
         `help(senselab.video.frame_metrics)` says what it takes and gives and where it fails.
         """
 
@@ -8915,6 +9691,10 @@ class video:
 
         Limits:
             - `laplacian_variance` (sharpness) compares only between frames measured at one size.
+            - A gap in the frame times has no row of its own: the row before it lasts until the next frame,
+              so a row much longer than the others is a gap. With `fps` the result's record also says where
+              (`held_frames`, under `senselab:validation`); without it `held_frames` is 0. `covered_ns`
+              there runs from the first frame to the end of the last, gaps included.
             - The dark-area, bar and camera-off thresholds come from senselab 1.x and are not fitted.
             - Tiles are not detected: without boxes you give, `tiles` is absent.
 
@@ -9056,11 +9836,16 @@ class video:
             - The values are a language model's judgment and carry no confidence; check them against your
               own coding.
             - Only the first frame of the clip given is described.
-            - One frame gets one reply in every run only from `transformers` on an NVIDIA GPU, on one kind
-              of card; its backend param `deterministic: false` gives that up for speed and memory. `vllm`,
-              Apple silicon and a CPU promise no repeatable answer.
+            - From `transformers` on an NVIDIA GPU, a frame gets the same reply in every run, on one kind of
+              card; its backend param `deterministic: false` gives that up for speed and memory.
             - A frame with no valid reply is absent in every output, never filled in.
             - The remark may describe a person; `notes=False` leaves it out.
+            - On cuda, `transformers` with `deterministic=False` is not reproducible: 10 of 16 frames,
+              chosen as hard to decide, did not get one reply in four runs.
+            - On mps, `transformers` may not be reproducible: another run may answer the same input
+              differently, which was not measured.
+            - On cuda, `vllm` may not be reproducible: another run may answer the same input differently,
+              which was not measured.
 
         Args:
             video: A clip of the recorded call, usually of one frame: its first frame is described.
@@ -9197,7 +9982,7 @@ class video:
     class FaceLandmarks(ConfiguredTask):
         """Measure each face in each tile of a video: head pose, eyes, mouth and expression, frame by frame.
 
-        The configured, immutable task video.face_landmarks v3 (transform): video, tiles -> faces.
+        The configured, immutable task video.face_landmarks v4 (transform): video, tiles -> faces.
         `help(senselab.video.face_landmarks)` says what it takes and gives and where it fails.
         """
 
@@ -9330,7 +10115,7 @@ class video:
         """Estimate where each face looks, from head pose and iris offset, and score how near that is to the
         camera.
 
-        The configured, immutable task video.gaze v2 (transform): faces -> gaze.
+        The configured, immutable task video.gaze v3 (transform): faces -> gaze.
         `help(senselab.video.gaze)` says what it takes and gives and where it fails.
         """
 
@@ -9439,6 +10224,8 @@ class video:
               positions or sizes between tiles, and do not conclude that two people look at each other. The
               tiles share the recording's clock, but each picture came with a delay of its own, which is not
               known. A tile is not a person: several can be in it.
+            - Each tile is another camera. With a target, faces of more than one tile are refused; without
+              one, the result's record says how many tiles had a face (`tiles_with_a_face`).
             - The target applies to every row: run the task once per person, and keep the rows of that
               person's face, chosen by its tile and its box, as in the example. A tile can show several
               faces. It runs no model.
@@ -9477,7 +10264,7 @@ class video:
         """Give each box a number, the same for the boxes of one person as long as that is clear, by their
         places alone.
 
-        The configured, immutable task video.track v3 (transform): boxes -> boxes, tracks.
+        The configured, immutable task video.track v4 (transform): boxes -> boxes, tracks.
         `help(senselab.video.track)` says what it takes and gives and where it fails.
         """
 
@@ -9577,14 +10364,26 @@ class video:
         Limits:
             - A person normally has several tracks: one ends when the person is not found for `lost_s`, and
               when two people could be exchanged. Join them by other means, such as `video.face_embeddings`.
-            - A track can still go over to someone else, and nothing says so. In 100 made clips of a room,
-              at 12 boxes a second, that was 61 times in 49,091 boxes, and people got 1,895 new tracks. With
-              `margin=0`, which always takes the best match, it was 91 and 1,560. Real videos were not tried
-              yet.
+            - `margin` trades swaps against breaks. A lower value gives longer tracks, and in a crowd more
+              of them go over to someone else, which nothing shows. A higher one ends more tracks where
+              people come close.
+            - Children and adults who play, 95,747 labeled heads, about 10 a second: a track went over to
+              someone else 0 times and people got 45 new tracks with a `margin` of 0.5, 0 and 35 with 0.1
+              and with 0, and 1 and 70 with SORT, a known tracker.
+            - Pedestrians, 23,653 boxes of a detector, counted the same way: 225 and 1,797 with 0.5, 323 and
+              927 with 0.1, 354 and 867 with 0, 463 and 618 with SORT. Dancers who overlap, 112,654 labeled
+              bodies: 64 and 14,178, 223 and 2,330, 376 and 1,705, and 706 and 496. SORT left 1 to 4 % of
+              the boxes without a track.
+            - It is made for a few people, as in videos of a home, a playroom, or a talk. In crowds SORT did
+              better.
+            - 0.1 was chosen on the videos above. On 98 others with many people (PersonPath22, 292,588
+              boxes, 5 frames a second), read once after, a track went over 4,395 times and people got
+              16,307 new tracks; with 0.5 it was 1,720 and 41,900, and with SORT, which left 6 % of the
+              boxes without a track, 3,525 and 7,492.
             - A camera that turns fast ends many tracks. With a turn of 40 degrees a second, in 40 made
-              clips of people in a row, at 10 boxes a second, people got 5,766 new tracks in 19,280 boxes,
-              and a track went over to someone else 94 times. At 6 boxes a second and 60 degrees it was 418
-              times in 11,057 boxes; a separate check on its own clips of a fast turn counted 657 in 10,507.
+              clips of people in a row, at 10 boxes a second, people got 5,729 new tracks in 19,280 boxes,
+              and a track went over to someone else 93 times. At 6 boxes a second and 60 degrees it was 431
+              times in 11,057 boxes.
             - When the camera turns fast while people enter or leave, or with one or two people in view,
               tracks go over to someone else often, and the boxes do not show it. Look at the video before
               you use a track there.
@@ -9593,7 +10392,8 @@ class video:
               result's record say how many tiles had fewer than 6 boxes a second.
             - A cut, or another camera in the same tile, is not noticed, and can join two people in one
               track.
-            - Where the finder gives two boxes for one face, the track ends each time.
+            - Where the finder gives two boxes for one face, the track goes on with the better one, or ends
+              where they fit about alike.
             - Many people in one tile take long: an hour at 10 frames a second about 20 seconds with 5
               people, and about 20 minutes with 30.
 
@@ -9624,7 +10424,7 @@ class video:
         """Find the faces in each tile of a video, frame by frame, and give for each a vector made to tell
         people apart.
 
-        The configured, immutable task video.face_embeddings v3 (transform): video, tiles -> faces, embeddings.
+        The configured, immutable task video.face_embeddings v4 (transform): video, tiles -> faces, embeddings.
         `help(senselab.video.face_embeddings)` says what it takes and gives and where it fails.
         """
 
@@ -9774,7 +10574,7 @@ class video:
         """Find every face in each tile of a video, frame by frame: how many there are, where, and the
         detector's score.
 
-        The configured, immutable task video.face_boxes v1 (transform): video, tiles -> faces.
+        The configured, immutable task video.face_boxes v2 (transform): video, tiles -> faces.
         `help(senselab.video.face_boxes)` says what it takes and gives and where it fails.
         """
 
@@ -9863,14 +10663,26 @@ class video:
 
         Limits:
             - `n_faces` is the number of faces the detector found: people who turn away or stand far off are
-              not in it. Of one portrait, faces were found from 30 pixels high in a picture 960 wide, from
-              22 in an upright one, none at 10 or 20.
-            - Faces that overlap can be given as one: two boxes that share more than 0.3 of the area they
-              cover together, the backend's `face_overlap`, are taken for one face, and `n_faces` does not
-              say so. Of a face close to the camera, higher than 480 pixels, and one in front of it, a wrong
-              box can stand in the place of the one in front, and one in front that is found in the large
-              picture only is left out, without a sign. A row whose `face_height_read` is well above 480 is
-              normally a box that the smaller copy of the tile did not confirm: look at it.
+              not in it. Of one portrait, `yunet` found faces from 30 pixels high in a picture 960 wide,
+              from 22 in an upright one, none at 10 or 20.
+            - Found in 4,469 labeled pictures of Open Images V7 (4,812 faces, 1,347 of them of children), by
+              the height of the face in pixels, below 32, to 64, to 128, to 256, and above: `mediapipe` 6,
+              48, 76, 84, and 81 %, with 447 boxes where no face is labeled; `yunet` at its
+              `score_threshold` of 0.6 51, 76, 86, 88, and 90 %, with 1,072; `yunet` at 0.8 29, 65, 77, 82,
+              and 85 %, with 352. Some of these boxes are faces that nobody labeled. Children's faces were
+              found as often as adults'. Of faces cut by the border of the picture, from 64 pixels high,
+              `mediapipe` found 36 %, `yunet` 63 % at 0.6 and 52 % at 0.8.
+            - For small, distant, or turned-away faces take YuNet: give its line of the table of models as
+              `model=`. In 25 videos of dancers, whose faces are small and often turned away, `mediapipe`
+              gave the least usable tracks in `video.track`: 8,471 new tracks in 40,488 boxes, where `yunet`
+              gave 3,874 in 50,127 at 0.8, and 8,059 in 91,633 at 0.6.
+            - A low `score_threshold` keeps more true faces and more wrong boxes. `signal.select_rows` drops
+              rows by `face_score` later; a face that was not found cannot be brought back.
+            - In both backends two boxes that share more than 0.3 of the area they cover together
+              (`face_overlap`) are taken for one face, and in `mediapipe` a box of which more than 0.6 lies
+              in another (`face_share`) too: a face in front of a much larger one can be left out. `n_faces`
+              does not say so. With `yunet`, a face close to the camera, higher than 480 pixels, can also
+              hide one in front of it: a row whose `face_height_read` is well above 480 is worth a look.
             - A face on a poster, a screen or a photograph in the room is a face, and a box need not be a
               face: look at `face_score`.
             - Nothing says who a face is, and the order of the rows says nothing about it.
@@ -9878,8 +10690,9 @@ class video:
               positions or sizes between tiles, and do not conclude that two people look at each other. The
               tiles share the recording's clock, but each picture came with a delay of its own, which is not
               known. A tile is not a person: several can be in it.
-            - The model's card points to training data with non-commercial terms, so it is refused until you
-              allow it.
+            - `yunet` is refused until you allow it. Its file has the MIT license, but it was trained on
+              WIDER FACE, pictures with non-commercial terms. `mediapipe` has the Apache 2.0 license, was
+              trained on pictures whose people agreed, and runs without a permission.
 
         Args:
             video: The video that shows the faces.
@@ -9887,8 +10700,9 @@ class video:
                 the whole frame.
 
         Outputs:
-            faces: Each face found in each tile: its box, the detector's score, and the places of the eyes,
-                the nose and the corners of the mouth, with the number of faces found (`n_faces`).
+            faces: Each face found in each tile: its box, the detector's score, and the places of the eyes
+                and the nose, with the number of faces found (`n_faces`). `yunet` also gives the corners of
+                the mouth, `mediapipe` its middle and the ears.
 
         `senselab.describe("video.face_boxes")` has every setting, with its default and range.
 
@@ -9903,7 +10717,7 @@ class video:
     class FacialAffect(ConfiguredTask):
         """Score the expression of each face in each tile of a video: emotions, valence, arousal, action units.
 
-        The configured, immutable task video.facial_affect v3 (transform): video, tiles -> affect.
+        The configured, immutable task video.facial_affect v4 (transform): video, tiles -> affect.
         `help(senselab.video.facial_affect)` says what it takes and gives and where it fails.
         """
 
@@ -10054,20 +10868,25 @@ _labels_FloorTransfers = labels.FloorTransfers
 _labels_Membership = labels.Membership
 _labels_Overlaps = labels.Overlaps
 _metrics_AsrAgreement = metrics.AsrAgreement
+_metrics_Cer = metrics.Cer
 _metrics_Der = metrics.Der
 _metrics_Eer = metrics.Eer
 _metrics_EventDetection = metrics.EventDetection
 _metrics_ExpectedWords = metrics.ExpectedWords
 _metrics_IntervalDetection = metrics.IntervalDetection
+_metrics_Mer = metrics.Mer
 _metrics_ResampleError = metrics.ResampleError
 _metrics_SpanF1 = metrics.SpanF1
 _metrics_Wer = metrics.Wer
+_metrics_Wil = metrics.Wil
+_metrics_Wip = metrics.Wip
 _multimodal_Demux = multimodal.Demux
 _signal_AboveBackground = signal.AboveBackground
 _signal_Activity = signal.Activity
 _signal_BackgroundLevel = signal.BackgroundLevel
 _signal_Changes = signal.Changes
 _signal_Channels = signal.Channels
+_signal_Concatenate = signal.Concatenate
 _signal_Crop = signal.Crop
 _signal_DetectPeaks = signal.DetectPeaks
 _signal_Envelope = signal.Envelope
@@ -10076,6 +10895,7 @@ _signal_GroupEmbeddings = signal.GroupEmbeddings
 _signal_Impute = signal.Impute
 _signal_MaskByLabel = signal.MaskByLabel
 _signal_MergeWindows = signal.MergeWindows
+_signal_Pad = signal.Pad
 _signal_Place = signal.Place
 _signal_Qc = signal.Qc
 _signal_Regularize = signal.Regularize

@@ -66,9 +66,25 @@ take then fails by itself: `results.failures` says what it has, what the model t
 its content, so a text file or a picture beside the recordings does no harm. A message says how many files were taken
 and left out, and `recordings.ignored` names the ones left out. If a sound file cannot be opened, the run is refused and
 names it; `sl.run(pipeline, recordings, allow_ignored=True)` goes on without it. A linked folder is not entered and stops
-the run in the same way; a linked file is read. Sound in M4A, as phones record it, is not read directly yet
-([#1051](https://github.com/sensein/senselab/issues/1051)): take it with `kind="video"`, and `multimodal.demux` gives
-the sound. A folder with both WAV and M4A needs two runs for now.
+the run in the same way; a linked file is read. Sound in M4A, as phones record it, stops it
+too, unless you ask for it:
+
+```python
+import senselab as sl
+
+recordings = sl.Dataset.files("recordings", demux=True)
+results = sl.audio.Diarize().map(recordings)
+```
+
+senselab then takes the sound out of M4A, AAC, WMA, AMR, and MKA files first, in a run of its own with `multimodal.demux`,
+and one dataset holds them beside the WAV files. What is made from such a file names it: `results.lineage(...)` goes back
+through `multimodal.demux`, which says the sound track that was read and the decoder, to the digest of the file. The next
+time only new and changed files are decoded.
+
+- **Several sound tracks:** the first is taken. For another one, use `kind="video"` and `sl.multimodal.Demux(stream=...)`.
+- **A picture beside the sound:** it is left out. A file with a picture alone has no sound, and stops the run.
+- **A broken file:** it stops the run and is named, as a broken WAV file does; `allow_ignored=True` goes on without it.
+- **`.mp4` and `.webm`:** they are taken for videos, also those with sound alone: use `kind="video"`.
 
 A tree laid out like [BIDS](https://bids.neuroimaging.io), such as `study/sub-01/audio/sub-01_task-read_audio.wav`,
 has its own reader: `sl.Dataset.layout(Path("study"))` gives each file its subject and task. It reads only that
@@ -100,6 +116,17 @@ other. To take the value in, start the same run again once the cause is gone; on
 group is computed anew if there is a value now. Two cases are not listed yet, and only the lineage shows them: a step
 before the group that takes an absent value itself and gives a result for the recording, and a second step over the same
 group that takes the first one's absent result.
+
+`results.outputs` always gives a mapping, and its keys say what each value is of:
+
+| The step runs | Such as | Read it with |
+|---|---|---|
+| once for each recording | `sl.audio.Diarize()` over a folder | `results.outputs("turns")["visit1.wav"]`, by the record's id |
+| once for each group | `sl.signal.GroupEmbeddings(...)` added with `over="family"` | `results.outputs("groups")["f1"]`, by the group's value |
+| once for all recordings | a step that gathers the outputs of every recording, such as `sl.audio.EmbeddingMean()` with `pipeline.gather(...)` | `results.outputs("mean")["all records"]` |
+
+A step that gathers the pieces of one recording, such as its clips, runs once for each recording. `results.table` has the
+same keys in its first column. A name the run does not have raises an error that lists the outputs there are.
 
 A video file that cannot be read as one is no failure: its record has an `Absent` output with the cause `unreadable`,
 which is stored. `results.left_out` lists each such file by record and input, for any pipeline, with what each group
