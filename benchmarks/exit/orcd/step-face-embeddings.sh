@@ -48,6 +48,7 @@ WRAPPER
 chmod +x "$VIDEO_FACIAL_1X_PYTHON"
 TESTS=(packages/senselab/tests/video/face_{boxes,boxes_mediapipe,embeddings,embeddings_env}_test.py packages/senselab/tests/env_licenses_test.py
   "packages/senselab/tests/batch_invariance_test.py::test_batch_invariant[test_batch_invariant_sface]"
+  "packages/senselab/tests/batch_invariance_test.py::test_batch_invariant[test_batch_invariant_video.face_boxes/mediapipe]"
   "packages/senselab/tests/batch_invariance_test.py::test_batch_invariant[test_batch_invariant_yunet]")
 uv run --no-sync pytest "${TESTS[@]}" -m "logic or contract or env or usecase or gpu or model" -p no:cacheprovider \
   -q -rfEsxP --durations=25 --timeout=1800 --basetemp="$WORK/pytest-face-embeddings" \
