@@ -24,7 +24,7 @@ LOCK_RECORDS = packaged_lock_records("senselab")
 RATES = [8000, 11025, 16000, 22050, 32000, 44100, 48000]
 ALL_PAIRS = [(a, b) for a in RATES for b in RATES if a != b]
 PAIRS = st.sampled_from(ALL_PAIRS)
-SLOW = settings(max_examples=20, deadline=None)
+SLOW = settings(max_examples=20)
 N_IN = 4000
 EPS = float(numpy.finfo(numpy.float64).eps)
 

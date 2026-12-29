@@ -5,6 +5,7 @@ The backend `numpy` and its worker (`load`, `handle`) are this module.
 
 import math
 import unicodedata
+from bisect import bisect_left, bisect_right
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
@@ -30,7 +31,7 @@ LABEL_SEPARATOR = "+"
 
 
 class RedactParams(TaskParams):
-    """Params of `audio.redact`: the `pad_s` each mask grows by, the `fill` and for a bleep its `bleep_hz`."""
+    """Params of `audio.redact`: how far a mask reaches (`pad_s`, `expand_to_neighbors`) and its `fill`."""
 
     pad_s: float = Field(
         ge=0,
@@ -52,6 +53,12 @@ class RedactParams(TaskParams):
         description="The bleep's frequency in Hz, given with `fill` `bleep` and only then.",
         examples=[1000.0],
     )
+    expand_to_neighbors: bool = Field(
+        default=False,
+        description="Mask from the end of the word before to the start of the word after in time, whoever speaks "
+        "them, widened by `pad_s`. With no such word, the mask goes to the start or the end of the recording.",
+        examples=[True],
+    )
 
     @model_validator(mode="after")
     def _a_bleep_has_its_frequency(self) -> "RedactParams":
@@ -62,7 +69,7 @@ class RedactParams(TaskParams):
 
 @task(
     name="audio.redact",
-    version="2",
+    version="3",
     kind="transform",
     constraints=(InputsAgree(ports=("audio", "transcript"), property="clock_id"),),
 )
@@ -80,6 +87,12 @@ class Redact:
     the recording. Masks that overlap or touch merge, their labels joined by `+`. A mask starts at the sample holding
     its start and ends after the sample holding its end, in every channel.
 
+    With `expand_to_neighbors` a span's mask runs instead from the last word that ends before those places to the first
+    word that starts after them, in time and whoever speaks, grown in the same way. A silence there is masked, however
+    long. A word that overlaps the places, has no time, no duration or no letter is passed over, and so is a segment
+    without words; when no word is left, the mask goes to the start or the end of the recording. So masked words in a
+    row are one mask, and a transcript without words is masked whole.
+
     A span that cannot be placed fails its item with no audio: one that touches no letter, a touched place with no
     time, no duration or outside the audio, words whose times do not follow the text, and spans over another text.
     The error names offsets, never text. A transcript on another clock than the audio's is refused before the item
@@ -91,7 +104,7 @@ class Redact:
     Params = RedactParams
 
 
-@series.host_backend("audio.redact", WORKER_MODULE, requirements=("numpy",), version="2")
+@series.host_backend("audio.redact", WORKER_MODULE, requirements=("numpy",), version="3")
 class Numpy:
     """The mask in numpy."""
 
@@ -186,10 +199,37 @@ def _ceil_ns(frame: int, rate: float) -> int:
     return math.ceil(Fraction(frame) * NS_PER_S / Fraction(rate))
 
 
+@dataclass(frozen=True)
+class _Neighbors:
+    """The words of a transcript that a mask may reach to, as their sorted `ends` and sorted `starts` in ns."""
+
+    ends: list[int]
+    starts: list[int]
+
+    @classmethod
+    def of(cls, transcript: Transcript) -> "_Neighbors":
+        """Return the words of `transcript` that hold a letter or digit and have a time of some duration."""
+        spans = [
+            word.span
+            for segment in transcript.segments
+            for word in segment.children
+            if word.span is not None and word.span.end_ns > word.span.start_ns and _letters(canonical_text(word.text))
+        ]
+        return cls(sorted(w.end_ns for w in spans), sorted(w.start_ns for w in spans))
+
+    def between(self, low: int, high: int, duration_ns: Fraction) -> tuple[int, int]:
+        """Return the last end at or before `low` and the first start at or after `high`, or the recording's edges."""
+        before, after = bisect_right(self.ends, low), bisect_left(self.starts, high)
+        return (
+            self.ends[before - 1] if before else 0,
+            self.starts[after] if after < len(self.starts) else math.ceil(duration_ns),
+        )
+
+
 def _masks(
-    spans: TextSpans, at: Sequence[Place | None], widen_ns: int, duration_ns: Fraction
+    spans: TextSpans, at: Sequence[Place | None], duration_ns: Fraction, neighbors: _Neighbors | None
 ) -> list[tuple[int, int, str]]:
-    """Return, per span, the ns it masks and its label, in span order, each widened by `widen_ns` before padding.
+    """Return, per span, the ns it masks before widening and its label, in span order; `neighbors` expands each.
 
     Raises:
         ContentFault: a span touches no letter, or a place it touches cannot be used.
@@ -203,7 +243,10 @@ def _masks(
         if not touched:
             raise ContentFault(f"{where}: no word to mask")
         reaches = [_reach(p, where, duration_ns) for p in touched.values()]
-        found.append((min(a for a, _ in reaches) - widen_ns, max(b for _, b in reaches) + widen_ns, str(label)))
+        low, high = min(a for a, _ in reaches), max(b for _, b in reaches)
+        if neighbors is not None:
+            low, high = neighbors.between(low, high, duration_ns)
+        found.append((low, high, str(label)))
     return found
 
 
@@ -260,8 +303,10 @@ def _work(inputs: Mapping[str, Any], params: RedactParams) -> dict[str, Any]:
     if spans.text != PlainText(content=text).identity or spans.length != len(text):
         raise ContentFault("the spans are over another text than the transcript's segments joined by one space")
     step = transcript.time_step_ns or 0
-    rows = _masks(spans, at, step if step > series.step_ns(rate) else 0, duration_ns)
-    ranges = _ranges(_merged(rows, series.seconds_ns(params.pad_s)), rate, frames)
+    neighbors = _Neighbors.of(transcript) if params.expand_to_neighbors else None
+    rows = _masks(spans, at, duration_ns, neighbors)
+    widen_ns = series.seconds_ns(params.pad_s) + (step if step > series.step_ns(rate) else 0)
+    ranges = _ranges(_merged(rows, widen_ns), rate, frames)
     x = numpy.array(source, dtype=numpy.float32, copy=True)
     for first, stop, _ in ranges:
         peak = float(numpy.abs(source[:, first:stop]).max())

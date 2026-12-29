@@ -31,7 +31,7 @@ HERE = Path(__file__).resolve().parent
 MEMBERS = HERE.parent / "consolidation" / "members.yaml"
 GOLDEN = json.loads((HERE / "data" / "signal_qc_1x.json").read_text())
 NS = 1_000_000_000
-SLOW = settings(max_examples=40, deadline=None)
+SLOW = settings(max_examples=40)
 
 
 def _track(values: Any, rate: float = 10.0, units: str = "dB") -> RegularGroup:  # noqa: ANN401
@@ -146,6 +146,16 @@ def test_a_relative_track_with_nothing_measurable_is_refused_not_read_as_quiet(r
     track = _track([FLOOR_DBFS] * 10, units="dBFS")
     error = refused(activity, {"on_level": 3.0, "relative": True, "floor_percentile": 10.0}, series=track)
     assert isinstance(error, ContentFault) and "measurable" in str(error)
+
+
+@pytest.mark.logic
+def test_floor_valued_samples_of_a_float64_track_are_unmeasured(run: Run) -> None:
+    """`FLOOR_DBFS` held in float64 is not the float32 value nearest to it, and does not set the floor either."""
+    channel = ChannelInfo(name="level", type="level", units="dBFS")
+    values = numpy.array([[FLOOR_DBFS] * 5 + [-60.0] * 5 + [-40.0] * 2])
+    track = RegularGroup(channels=(channel,), sampling_rate=10.0, data=values)
+    out = _spans(run, track, on_level=12.0, relative=True, floor_percentile=0.0)
+    assert _seconds(out) == [(1.0, 1.2)]
 
 
 @pytest.mark.logic

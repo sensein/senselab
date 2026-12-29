@@ -60,8 +60,8 @@ The engine is not to interpret the data or repeat what pydra does.
 
 ## Status
 
-2.x has no release yet, and nothing of it is on PyPI. To try it on your own recordings, install a test build:
-[how to get and install the wheels](docs_site/install.md#a-test-build).
+2.x has no release yet. To try it on your own recordings, install a test build:
+[how to get and install one](docs_site/install.md#a-test-build).
 
 - Phase 1 delivered `senselab-worker`, the subprocess worker runtime (standard library and numpy), and
   `senselab-core`, the kernel (values, identity, formats) and the runtime (result store, data fetch, locks,
@@ -107,7 +107,8 @@ The engine is not to interpret the data or repeat what pydra does.
   `audio.turn_taking_events` reads the shifts, pauses and backchannel opportunities off it. `text.turns` divides a transcript of timed words into the turns,
   inter-pausal units and backchannels of its speakers; `text.dialogue_acts` (rules on the host, or a served language
   model), `text.disfluencies` and `text.turn_markers` measure those turns, `labels.floor_transfers` and
-  `labels.overlaps` their timing, and `labels.entrainment` how measurements of them move together. Four pipelines
+  `labels.overlaps` their timing, and `labels.entrainment` how measurements of them move together.
+  `labels.check_rules` applies written rules to measures and answers yes or no, with a row of evidence for each rule. Four pipelines
   are packaged: `voice_activity`, `speech_pii`, `localize_events` and `sweep_events`; the pipelines of 1.x are not ported yet.
 - The docs site is organized by the questions a recording answers. Install notes, a quick start that CI runs
   (`docs_site/quickstart.py`), concepts and the 1.x mapping (`docs_site/from_1x.yaml`) are in `docs_site/`; the
@@ -118,6 +119,8 @@ The engine is not to interpret the data or repeat what pydra does.
 - `scripts/release_gate.py dist --build --dev` builds the wheel and sdist of each of the three distributions and checks
   them: one version, exact pins, the tracked files and no other, and that each installs. The version is that of the last
   `v2.*` tag (`hatch_version.py`). CI also installs the wheels outside the checkout and runs them (`2x-build.yaml`).
+- `2x-publish.yaml` uploads each merge into `2x/phase-4` that changes the packages to PyPI, as `2.0.0.devN`, once the tests
+  and the install check of that commit have passed. It is off until the repository variable `PUBLISH_TEST_BUILDS` is `true`.
 - senselab turns off every usage report of the libraries it runs that we know of; `docs_site/network.md` says which, what is
   downloaded and when, and how this is checked.
 - `senselab.evaluation` judges predictions made anywhere. `Table.of` names the columns of a data frame, a mapping or a
