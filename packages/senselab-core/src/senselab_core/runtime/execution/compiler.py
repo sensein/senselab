@@ -174,12 +174,17 @@ def compile_plan(placed: Plan, refs: InputRefs) -> Any:  # noqa: ANN401 - a pydr
     )
 
 
-def _paired(task: Any, paired: Collection[str]) -> Any:  # noqa: ANN401 - a pydra task
-    """Return `task` split over the scalar pairing of its stateful upstream nodes `paired`, when there are two or more.
+def paired(name: str, task: Any, upstream: Collection[str], static: set[str]) -> Any:  # noqa: ANN401 - a pydra task
+    """Return the `task` of the pydra node `name` paired by state key over its stateful `upstream` nodes.
 
-    pydra pairs them by state key and adds no axis; one upstream's state is taken as it is.
+    `static` are the nodes split over the records alone, and `name` is added when it is one. The splitter names one of
+    these, and pydra reads the others at its elements, on one record axis. A splitter of them all, or none for a list
+    of them, holds that axis once per upstream, and pydra expands no reader of such a node per element.
     """
-    names = tuple(f"_{u}" for u in sorted(paired))
+    names = tuple(f"_{u}" for u in sorted(upstream))
+    if static.issuperset(upstream):
+        static.add(name)
+        return task.split(names[0]) if len(names) > 1 else task
     return task.split(names) if len(names) > 1 else task
 
 
@@ -590,8 +595,8 @@ class _Level:
         the root is also given each hoisted node's output its nodes read (`HOISTED_READ`). `gated` are the stateful
         nodes its gates read (`_gating`).
         """
-        values, paired = self._hoisted_reads(node)
-        paired |= set(gated)
+        values, upstream = self._hoisted_reads(node)
+        upstream |= set(gated)
         items: dict[str, Any] = {}
         held = next((n for n in self.graph.nodes if n.id == node), None)
         collected: dict[str, list[tuple[int, Any]]] = {}
@@ -608,7 +613,7 @@ class _Level:
             else:
                 value, pair = self._read(feed, over if over is not None and self._reads_grouped(node, feed) else None)
             if pair is not None:
-                paired.add(pair)
+                upstream.add(pair)
             if feed.edge.kind == "collect":
                 collected.setdefault(name, []).append((feed.edge.position or 0, value))
             else:
@@ -616,20 +621,9 @@ class _Level:
         values |= {name: [v for _, v in sorted(read, key=lambda r: r[0])] for name, read in collected.items()}
         task = make(values)
         if items:
-            names = tuple(f"_{u}" for u in sorted(paired))
+            names = tuple(f"_{u}" for u in sorted(upstream))
             return task.split((*names, *items) if names else next(iter(items)), **items)
-        return self._paired(node_name(node), task, paired)
-
-    def _paired(self, name: str, task: Any, paired: set[str]) -> Any:  # noqa: ANN401 - a pydra task
-        """Return the `task` of the pydra node `name` paired over its stateful upstreams `paired`.
-
-        pydra itself pairs upstreams split over the records alone, on one record axis; a splitter would hold that axis
-        once per upstream, and pydra expands no reader of such a node per element.
-        """
-        if not paired <= self.static:
-            return _paired(task, paired)
-        self.static.add(name)
-        return task
+        return paired(node_name(node), task, upstream, self.static)
 
     def _read(self, feed: Feed, key: str | None) -> tuple[Any, str | None]:
         """Return the lazy source of `feed`, not a node's element split, and the stateful upstream it reads, if any.
@@ -713,19 +707,19 @@ class _Level:
         """
         for port in sorted(route.cases[0].graph.outputs):
             inputs: dict[str, Any] = {}
-            paired: set[str] = set()
+            upstream: set[str] = set()
             for k, (_, ref) in enumerate(self._branch_outputs(route, port)):
                 if k < len(route.cases):
                     inputs[f"when_{k}"], held = self._scalar(route.cases[k].when)
-                    paired |= held
+                    upstream |= held
                 else:
                     inputs[f"when_{k}"] = True
                 source, output = split(ref)
                 inputs[f"value_{k}"] = getattr(self.added[node_name(source)], f"{PORT}{output}")
                 if self.axes[source]:
-                    paired.add(node_name(source))
+                    upstream.add(node_name(source))
             name = merged_name(route.id, port)
-            task = self._paired(name, select(len(inputs) // 2)(**inputs), paired)
+            task = paired(name, select(len(inputs) // 2)(**inputs), upstream, self.static)
             self.added[name] = workflow.add(task, name=name)
 
     def _stopped(self, loop: LoopNode) -> None:
