@@ -90,6 +90,7 @@ EXACT_UNDER_CLOSE = {
     "trials@1",
     "metric@2",
     "recording@3",
+    "regular-recording@1",
     "regular-group@3",
 }
 """The types `close` hashes exact though their comparison has a tolerance: their values have no known scale."""
