@@ -60,4 +60,4 @@ to one channel at 16 kHz. Times are in seconds; rise and fall are in semitones.
 
 These are decisions of 1.x on a task that was asked for: the direction a glide should have, the 6 semitones it must
 cover, the mismatch and review flags, and the words that turn a hold into speech. The breath before the note, the hum
-guard, and the cut at the end of the recording have no counterpart yet.
+guard, and the end of a note at a microphone shutoff have no counterpart in the chain yet.
