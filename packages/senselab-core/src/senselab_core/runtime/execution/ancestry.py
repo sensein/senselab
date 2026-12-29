@@ -1,7 +1,7 @@
 """The recorded lineage of a stored entry: `ancestry` walks it back to its sources, reading recorded contexts alone."""
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, Literal, Protocol
 
@@ -238,15 +238,23 @@ class Step(Protocol):
         """Return each list of the job's group it read nothing of."""
 
 
-@dataclass(frozen=True)
+NOT_KNOWN = "a value given to the call; no earlier result is known for it"
+"""What a lineage calls a source of a direct call."""
+
+
+@dataclass(frozen=True, eq=False)
 class GivenToCall:
-    """The job of a direct call: every input is a value given to the call. `given` is what it read of them."""
+    """The job of a direct call: every input is a value given to the call. `given` is what it read of them.
+
+    `behind` is, by input port, the call that gave the value, where it is known to be an earlier result.
+    """
 
     given: tuple[ReadRecord, ...]
+    behind: Mapping[str, "GivenToCall"] = field(default_factory=dict)
 
     def reads(self) -> Sequence[Followed]:
-        """Return each input, none of which a job of the call gave."""
-        return [(read, None, "a value given to the call") for read in self.given]
+        """Return each input with the call that gave it, where one is known."""
+        return [(read, self.behind.get(read.port), NOT_KNOWN) for read in self.given]
 
     def left_out(self) -> Sequence[LeftOut]:
         """Return nothing: a call has no group."""

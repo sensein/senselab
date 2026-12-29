@@ -331,7 +331,8 @@ def fragment_jobs(
             else:
                 raise ValueError(f"no value is admitted for input {port!r} of {ref}")
         call = replace(base, inputs=dict(identities))
-        jobs.append(Job(ref, call, held, _clocks(base.task, held, upstream), upstream))
+        origins = {port: placed.origins[port] for port in held if port in placed.origins}
+        jobs.append(Job(ref, call, held, _clocks(base.task, held, upstream), upstream, origins))
     return jobs, placement_of_record(fragment.placement, base, registry)
 
 

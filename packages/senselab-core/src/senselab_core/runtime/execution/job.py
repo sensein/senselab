@@ -43,7 +43,7 @@ from senselab_core.runtime.call import InputUnreadable, RunConfig, env_license, 
 from senselab_core.runtime.cut_files import cut
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.absence import AbsentNotAccepted, check_accepted
-from senselab_core.runtime.execution.executor import AbsentRead, EntryAddress, FaultRecord, JobRef, Read
+from senselab_core.runtime.execution.executor import AbsentRead, EntryAddress, FaultRecord, JobRef, Read, UpstreamRef
 from senselab_core.runtime.execution.outputs import (
     IdentitiesMismatch,
     JobClocks,
@@ -94,8 +94,10 @@ class Job:
     """One job: its reference, the call keyed for it, its input values by port and its clocks in the run.
 
     `call.inputs` holds the identity of each input; `values` holds the value of each graph input, and `upstream`
-    names each input read from the result store, which `execute` resolves. `clocks` is the job's `JobClocks`, or the
-    fault that refuses it at formation (`job_clocks`). `language` is the item's (`known_language`), once it is read.
+    names each input read from the result store, which `execute` resolves. `origins` names, by port, the stored output
+    a value of `values` is, where that is known: the job is recorded as reading it, and uses the value as it is.
+    `clocks` is the job's `JobClocks`, or the fault that refuses it at formation (`job_clocks`). `language` is the
+    item's (`known_language`), once it is read.
     """
 
     ref: JobRef
@@ -103,6 +105,7 @@ class Job:
     values: Mapping[str, object]
     clocks: JobClocks | FaultRecord = field(default_factory=JobClocks)
     upstream: Mapping[str, Upstream] = field(default_factory=dict)
+    origins: Mapping[str, UpstreamRef] = field(default_factory=dict)
     language: str | None = None
 
 
