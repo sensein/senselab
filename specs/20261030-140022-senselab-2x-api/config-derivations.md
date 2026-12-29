@@ -4067,6 +4067,8 @@ The `on_level` of `signal.activity` in the example of the task, 12, is in dB ove
 
 nvenc encodes only the smaller copy that is thrown away after use, `transient`; the example of the task asks for `archival`. The windows of `signal.synchronize` are 30 s in the example and it needs two in a recording; the generated recordings last 5 s, so they are 1 s, with a lag of a tenth of that.
 
+`signal.select_rows` and `signal.select_embeddings` need a rule, and no param of theirs is required alone, so a label is given: `SPEAKER_00`, the first that the default diarizer gives, and `spk0`, one of the made-up rows.
+
 ### memory_faults
 
 The names the pool, PyTorch and vLLM give a lack of memory. A tool on a GPU that ends with one was too large for that GPU, which is no error in it.

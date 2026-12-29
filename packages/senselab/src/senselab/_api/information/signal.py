@@ -295,6 +295,50 @@ ABOUT: dict[str, About] = {
         backends=_NO_MODEL,
         example=CODE_EXAMPLES["signal.spans"],
     ),
+    "signal.select_rows": About(
+        questions=("preparing-recordings", "who-is-speaking-and-when"),
+        outputs={
+            "rows": _spans("The rows that fulfill the rule, whole and in their order, with all their columns."),
+        },
+        use="Keeping the rows of one speaker, of one person's track, or with a value over a limit, for the next tool. "
+        "The rule stands in your pipeline, where a reader sees it, and it is yours: no limit is built in or "
+        "recommended.",
+        limits=(
+            "The columns and their units are in `value_names` and `value_units` of the rows; the page of the tool that "
+            "made them says what they mean. `unit` has to be the column's own: `1` for a number without one.",
+            "A row without a value in the column (NaN, or the lowest level in dB) is left out; `if_missing=True` keeps "
+            "it. The result does not say how many were left out: compare the numbers of rows.",
+            "When no row fulfills the rule the result is empty and is no error. A label that no row has gives the "
+            "same, so look at a misspelled label first.",
+            "One rule at a time: for two that must both hold, select twice. `==` is exact, so use it for numbers of "
+            "things, not for measurements.",
+            "Embeddings are paired with their rows by position. Select both with `signal.select_embeddings`.",
+        ),
+        backends=_NO_MODEL,
+        example=CODE_EXAMPLES["signal.select_rows"],
+    ),
+    "signal.select_embeddings": About(
+        questions=("who-is-speaking-and-when",),
+        outputs={
+            "rows": _spans("The rows that fulfill the rule, whole and in their order, with all their columns."),
+            "embeddings": Output(
+                measures="The embeddings of those rows, in the same order, with the reason where one is missing.",
+                units="None; those of the embeddings given.",
+                resolution="One row per row of `rows`.",
+            ),
+        },
+        use="Leaving out small or doubtful faces, or keeping one person's, before their embeddings are grouped or "
+        "compared. The rule is the one of `signal.select_rows`; it is yours, and no limit is built in or recommended.",
+        limits=(
+            "Rows and embeddings are paired by position alone: give the two outputs of one tool, unchanged. Another "
+            "number of embeddings than rows is refused, but as many in another order are not noticed.",
+            "A row without a value in the column is left out; `if_missing=True` keeps it. That is about the column, "
+            "not the embedding: a row whose embedding is missing stays, with the reason.",
+            "When no row fulfills the rule both outputs are empty, and `signal.group_embeddings` refuses them.",
+        ),
+        backends=_NO_MODEL,
+        example=CODE_EXAMPLES["signal.select_embeddings"],
+    ),
     "signal.qc": About(
         questions=("recording-quality",),
         outputs={
@@ -422,7 +466,7 @@ ABOUT: dict[str, About] = {
         outputs={
             "summary": Output(
                 measures="Statistics (mean, median, min, max, standard deviation, ...) of each measure, over all "
-                "rows or per label, such as per speaker.",
+                "rows, per label, such as per speaker, or per value of a column, such as per person's track.",
                 units="The measure's own unit; a `count` asked for is unitless.",
                 resolution="One row per group.",
             ),
@@ -433,7 +477,11 @@ ABOUT: dict[str, About] = {
             ),
         },
         use="One number per recording or per speaker from frame-by-frame measures.",
-        limits=("Missing readings are left out. `counts` says how many were measured; with 0, a statistic is NaN.",),
+        limits=(
+            "Missing readings are left out. `counts` says how many were measured; with 0, a statistic is NaN.",
+            "With `over_column`, the rows without a value there are a group of their own, the last, labeled `missing`. "
+            "It is not one person: leave it out with `signal.select_rows` on that column.",
+        ),
         backends=_NO_MODEL,
     ),
     "signal.synchronize": About(

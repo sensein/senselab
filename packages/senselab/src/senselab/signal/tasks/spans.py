@@ -14,6 +14,7 @@ from senselab_core.kernel.results import Intervals
 from senselab_worker.faults import ContentFault
 
 from senselab.signal.tasks import series
+from senselab.signal.tasks.columns import rows_of
 
 WORKER_MODULE = "senselab.signal.tasks.spans"
 Op = Literal["union", "intersect", "subtract", "merge_gaps", "min_duration"]
@@ -178,18 +179,7 @@ def _work(inputs: Mapping[str, Any], params: SpansParams) -> dict[str, Any]:
     if params.op == "min_duration":
         [only] = given
         keep = only.end_ns - only.start_ns >= series.seconds_ns(params.duration_s or 0.0)
-        return {
-            "spans": Intervals(
-                start_ns=only.start_ns[keep],
-                end_ns=only.end_ns[keep],
-                label=only.label[keep],
-                clock_id=clock,
-                time_step_ns=step,
-                value_names=only.value_names,
-                value_units=only.value_units,
-                values=None if only.values is None else only.values[keep],
-            )
-        }
+        return {"spans": rows_of(only, keep)}
     if params.op == "merge_gaps":
         return {
             "spans": _result(

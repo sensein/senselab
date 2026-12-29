@@ -107,20 +107,23 @@ def _text_identity_schema(prop: dict[str, Any]) -> dict[str, Any]:
 
 
 def _params_note(params: dict[str, Any]) -> str:
-    """Return how a call gives `params`: omittable when every param has a default, else naming those it must give."""
+    """Return how a call gives `params`: omittable when every param has a default, else naming those it must give.
+
+    Params of which one set or another must be given have the sets under `anyOf`, each as `{"required": [...]}`.
+    """
     if required := sorted(params.get("required", ())):
         return f"the `params` schema; {required} must be given, any other param takes its default"
+    if either := " or ".join(str(way["required"]) for way in params.get("anyOf", ())):
+        return f"the `params` schema; {either} must be given, any other param takes its default"
     return "the `params` schema; every param has a default, so `params` may be omitted or {}"
 
 
 def _example(spec: TaskSpec, params: dict[str, Any], default_model: str | None) -> dict[str, Any]:
-    """Return a call of `spec` with a placeholder per input and an example per required param."""
+    """Return a call of `spec` with a placeholder per input and an example per param of the first way to give them."""
     placeholders = {"path": "<path>", "text": "<text>", "value": "<object>"}
-    required = {
-        n: p.get("examples", ["<example>"])[0]
-        for n, p in params["properties"].items()
-        if n in params.get("required", ())
-    }
+    ways: list[dict[str, Any]] = [params] if params.get("required") else params.get("anyOf", [{}])
+    names = ways[0].get("required", ())
+    required = {n: p.get("examples", ["<example>"])[0] for n, p in params["properties"].items() if n in names}
     return {
         "task": spec.name,
         "inputs": {port: placeholders[input_binding(t)] for port, t in spec.inputs.items()},
