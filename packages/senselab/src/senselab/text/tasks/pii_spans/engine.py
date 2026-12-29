@@ -135,7 +135,8 @@ class State:
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"spans": <text-spans@1.0 wire form>}}` per item, or its typed fault.
 
-    `params` holds the task's `profile` and `family` and the (empty) `backend_params`.
+    `params` holds the task's `profile` and `family` and the (empty) `backend_params`. A text with no word
+    gives no spans, and the model is not asked.
 
     Raises:
         ValueError: on a backend param; this backend takes none.
@@ -150,6 +151,9 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         try:
             raise_injected(item["id"], faults)
             text = item["inputs"]["text"]
+            if not text["content"].strip():
+                results.append({"outputs": {"spans": spans_wire_form(text, [])}})
+                continue
             completion = state.model.generate(build_prompt(profile, text["content"], params.get("family")))
             spans = parse_completion(completion, text["content"], names)
             results.append({"outputs": {"spans": spans_wire_form(text, spans)}})

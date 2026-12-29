@@ -149,6 +149,16 @@ def test_a_relative_track_with_nothing_measurable_is_refused_not_read_as_quiet(r
 
 
 @pytest.mark.logic
+def test_floor_valued_samples_of_a_float64_track_are_unmeasured(run: Run) -> None:
+    """`FLOOR_DBFS` held in float64 is not the float32 value nearest to it, and does not set the floor either."""
+    channel = ChannelInfo(name="level", type="level", units="dBFS")
+    values = numpy.array([[FLOOR_DBFS] * 5 + [-60.0] * 5 + [-40.0] * 2])
+    track = RegularGroup(channels=(channel,), sampling_rate=10.0, data=values)
+    out = _spans(run, track, on_level=12.0, relative=True, floor_percentile=0.0)
+    assert _seconds(out) == [(1.0, 1.2)]
+
+
+@pytest.mark.logic
 def test_nothing_above_the_level_is_no_spans_and_a_multichannel_track_is_refused(run: Run, refused: Refused) -> None:
     """A quiet track gives an empty `Intervals`; a track of several channels is refused with the fix."""
     assert len(_spans(run, _track([0.0] * 10), on_level=1.0).start_ns) == 0

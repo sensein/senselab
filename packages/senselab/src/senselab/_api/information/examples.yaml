@@ -82,6 +82,31 @@ packaged_pipeline: |
   dataset = sl.Dataset.from_records([{"id": p.stem, "inputs": {"$port": str(p)}} for p in files])
   results = sl.run(batch, dataset)
   $first = results.outputs("$first")  # by record id; a fault stands in for a record that failed
+signal.background_level: |
+  import senselab as sl
+
+  level = sl.signal.envelope("rec.wav", method="rms", smooth_s=0.05, units="dbfs").outputs["envelope"]
+  background = sl.signal.background_level(level, window_s=0.5).outputs["background"]
+  print(background)
+
+  # Outside speech only: the background of each pause, and the lowest of them in each channel.
+  one = sl.Pipeline("background_of_pauses")
+  audio = one.input("audio", "Audio")
+  level = one.add(sl.signal.Envelope(method="rms", smooth_s=0.05, units="dbfs"), series=audio)
+  whole = one.add(sl.signal.Windows(length_s=86400.0), series=audio)  # longer than a recording: one window
+  turns = one.add(sl.audio.Diarize(), audio=audio)
+  pauses = one.add(sl.signal.Spans(op="subtract"), spans=[whole.out.windows, turns.out.turns])
+  cut = one.add(sl.signal.Crop(), series=level.out.envelope, spans=pauses.out.spans)
+  found = one.add(sl.signal.BackgroundLevel(window_s=0.5), series=one.map(cut.out.clips))
+  placed = one.add(sl.signal.Place(), elements=one.gather(found.out.background), spans=cut.out.extents)
+  lowest = one.add(sl.signal.Summarize(stats=["min", "count"], over="label"), measures=placed.out.placed)
+  one.output(by_pause=placed.out.placed, lowest=lowest.out.summary)
+
+  batch = sl.Pipeline("background_of_recordings")
+  each = batch.add(one, audio=batch.map(batch.input("audio", "list[Audio]")))
+  batch.output(by_pause=each.out.by_pause, lowest=each.out.lowest)
+  results = sl.run(batch, sl.Dataset.from_records([{"id": "rec", "inputs": {"audio": "rec.wav"}}]))
+  print(results.outputs("lowest")["rec"])  # a count of 0: no pause was long enough, and its min is no level
 signal.group_embeddings: |
   import numpy
   import senselab as sl
