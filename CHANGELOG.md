@@ -8,6 +8,7 @@
 
 #### 🚀 Enhancement
 
+- `signal.stack` (2.x) makes recordings the channels of one, such as one microphone for each speaker, and `signal.mix` adds them up in one channel, each times its gain, such as a voice and a noise. Recordings of other rates, lengths, or known starts are refused, and a sum above full scale is kept as it is ([#1237](https://github.com/sensein/senselab/issues/1237)).
 - `signal.pad` (2.x) adds zeros at one end of a recording until it lasts `length_s` seconds and says in `added` where they are. `signal.concatenate` joins recordings one after another and says in `extents` which stretch came from which, so a time in the joined sound can be led back to its recording. Time that passed between two recordings is not kept ([#803](https://github.com/sensein/senselab/issues/803)).
 - `signal.activity` (2.x, version 4) also says how long each span takes to its highest value, in the column `rise_s` ([#1123](https://github.com/sensein/senselab/issues/1123)).
 - `signal.select_rows` (2.x) keeps the rows of a result by label or by the value of a column, with a rule you write in the pipeline, and `signal.select_embeddings` keeps the embeddings of the same rows with them. `signal.summarize` (version 4) also groups by the value of a column with `over_column`, such as the number of each person's track ([#885](https://github.com/sensein/senselab/issues/885)).

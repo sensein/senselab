@@ -35,11 +35,13 @@ for_children:
 - signal.envelope
 - signal.filter
 - signal.impute
+- signal.mix
 - signal.pad
 - signal.qc
 - signal.resample
 - signal.spans
 - signal.spectrum
+- signal.stack
 - signal.summarize
 - signal.synchronize
 - signal.track_movement

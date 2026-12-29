@@ -73,6 +73,45 @@ ABOUT: dict[str, About] = {
         ),
         backends=_NO_MODEL,
     ),
+    "signal.stack": About(
+        questions=("preparing-recordings",),
+        inputs={
+            "series": "The sounds or other evenly sampled series that were recorded together, in the order wanted.",
+        },
+        outputs={
+            "stacked": _series(
+                "One series with every channel of every input. A channel is named by the position of its input in the "
+                "list and its own name: `1:ch0` is `ch0` of the second."
+            ),
+        },
+        use="Making one recording of several devices, such as one microphone for each speaker.",
+        limits=(
+            "The first samples are taken as one instant. Two devices rarely start or run exactly together; "
+            "`signal.synchronize` measures by how much.",
+            "Inputs of other rates or lengths are refused: use `signal.resample`, and `signal.crop` or `signal.pad`.",
+            "The three axes of two accelerometers cannot be stacked: an accelerometer has one or three channels.",
+        ),
+        backends=_NO_MODEL,
+    ),
+    "signal.mix": About(
+        questions=("preparing-recordings",),
+        inputs={
+            "series": "The sounds or other evenly sampled series to add up, of one channel each.",
+        },
+        outputs={
+            "mixed": _series("The sum in one channel, on the timeline of the first input."),
+        },
+        use="Adding noise to a clean voice at a level you choose, to test how well a tool copes with it.",
+        limits=(
+            "A sum of sound can be above full scale. It is kept as it is: `signal.qc` gives the share of such samples, "
+            "and `write_audio` refuses to write them until you say how.",
+            "`gains` are factors, not a signal-to-noise ratio, which also depends on how loud each input is.",
+            "The first samples are taken as one instant.",
+            "Inputs of other rates or lengths are refused: use `signal.resample`, and `signal.crop` or `signal.pad`.",
+            "An input of several channels is refused: use `signal.channels` first.",
+        ),
+        backends=_NO_MODEL,
+    ),
     "signal.channels": About(
         questions=("preparing-recordings",),
         inputs={
