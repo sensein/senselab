@@ -59,6 +59,7 @@
 
 #### 🐛 Bug Fix
 
+- A tool (2.x) whose worker does not start now says why: the error names the tool and its environment and ends with the last lines the worker printed, in the run, its record, `compare`, and `check_robustness`. Before, it said only that the worker exited before its hello. Paths, access tokens, and passwords in stored error texts are labels ([#977](https://github.com/sensein/senselab/issues/977)).
 - Two installs (2.x) that need the same package at once no longer fail after five minutes: the second waits up to an hour for the first, or as long as `UV_LOCK_TIMEOUT` says, and says so after 30 s. When it gives up, the error names the package and the lock ([#1032](https://github.com/sensein/senselab/issues/1032)).
 - `results.outputs` and `results.table` (2.x) give the output of a step that ran once for all recordings too, under the key `"all records"`. Before, they raised a bare `KeyError`. A wrong name raises one that lists the outputs there are ([#975](https://github.com/sensein/senselab/issues/975)).
 - `audio.voice_features` with `praat` (2.x, version 7) names the ratio of the highest to the lowest intensity `range_ratio_intensity`. It was `range_ratio_intensity_db`, but a ratio of two values in dB has no unit. The value is the same ([#846](https://github.com/sensein/senselab/issues/846)).
