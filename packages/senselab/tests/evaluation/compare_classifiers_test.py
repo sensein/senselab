@@ -368,3 +368,11 @@ def test_weighted_ranking_metrics_are_those_of_scikit_learn() -> None:
         assert placed[~side].mean() == pytest.approx(sk.roc_auc_score(side, score), abs=1e-12)
     lost = weighted_metrics(score, side, (side * 1.0)[None])
     assert numpy.isnan(lost[0]).all() and numpy.isnan(lost[1]).all()
+
+
+def test_help_names_the_fewest_people_as_the_settings_have_them() -> None:
+    """The limit comes right after what the function does."""
+    how = Resampling()
+    for function in (classification_report, compare_classifiers):
+        limit = str(function.__doc__).split("\n\n")[1]
+        assert f"fewer than {how.min_groups} groups" in limit and f"fewer than {how.min_label_groups} with" in limit
