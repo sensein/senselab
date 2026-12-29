@@ -6,10 +6,10 @@ uv run python scripts/generate_task_api.py --check  # exit 1 if the committed mo
 
 import argparse
 import importlib
-import inspect
 import json
 import math
 import sys
+import textwrap
 import types
 import typing
 from collections.abc import Mapping
@@ -24,9 +24,13 @@ from senselab_core.kernel.declare import REGISTRY, Registry, TaskSpec
 from senselab_core.kernel.declare import kernel_types
 
 from senselab._api.call import callable_names
+from senselab._api.describe import task_text
+from senselab._api.information import ABOUT
 from senselab._api.modules import DECLARATION_MODULES
 
 OUTPUT = Path(__file__).resolve().parents[1] / "packages" / "senselab" / "src" / "senselab" / "_api" / "generated.py"
+DOC_WIDTH = 100
+"""The characters of a line of a generated docstring, before its indent."""
 RESERVED = frozenset({"self", "model", "backend_params"})
 _SCALARS = (bool, int, float, str)
 
@@ -123,16 +127,34 @@ def _mapping(names: list[str]) -> list[str]:
     return ["{", *(f'    "{n}": {n},' for n in names), "}"] if names else ["{}"]
 
 
-def _said(spec: TaskSpec, registry: Registry) -> str:
-    """Return the first paragraph of the docstring of the class that declares `spec`; empty if no module does."""
-    module = registry.module(spec.name)
-    held = vars(importlib.import_module(module)).values() if module else ()
-    docs = [inspect.getdoc(c) or "" for c in held if inspect.isclass(c) and getattr(c, "spec", None) is spec]
-    return " ".join(docs[0].split("\n\n")[0].split()) if docs else ""
+def _said(spec: TaskSpec, registry: Registry) -> list[str]:
+    """Return the lines that say what `spec` does, takes and gives and where it fails; none if no module declares it."""
+    if not (text := task_text(spec.name, registry)):
+        return []
+    lines = [*_wrapped(text.split("\n\n")[0], "", ""), ""]
+    if about := ABOUT.get(spec.name):
+        lines += ["Limits:", *(w for t in about.limits for w in _wrapped(f"- {t}", "    ", " " * 6)), ""]
+        measures = {port: output.measures for port, output in about.outputs.items()}
+        for title, texts in (("Args", about.inputs), ("Outputs", measures)):
+            lines += [f"{title}:", *(w for p, t in texts.items() for w in _wrapped(f"{p}: {t}", "    ", " " * 8)), ""]
+    return [*lines, f'`senselab.describe("{spec.name}")` has every setting, with its default and range.']
 
 
-def _render_task(spec: TaskSpec, imports: _Imports, said: str) -> tuple[list[str], str, str]:
-    qualified, _ = callable_names(spec)
+def _wrapped(text: str, first: str, rest: str) -> list[str]:
+    words = " ".join(text.split())
+    return textwrap.wrap(
+        words, DOC_WIDTH, initial_indent=first, subsequent_indent=rest, break_long_words=False, break_on_hyphens=False
+    )
+
+
+def _quoted(doc: list[str]) -> list[str]:
+    """Return the lines of `doc` as an indented docstring."""
+    lines = [f'    """{doc[0]}', *(f"    {line}" if line else "" for line in doc[1:])]
+    return [*lines, '    """'] if len(lines) > 1 else [f'{lines[0]}"""']
+
+
+def _render_task(spec: TaskSpec, imports: _Imports, said: list[str]) -> tuple[list[str], str, str]:
+    qualified, function = callable_names(spec)
     *namespace, segment = spec.name.split(".")
     cls, func = qualified.rsplit(".", 1)[-1], segment
     ports = list(spec.inputs)
@@ -164,10 +186,14 @@ def _render_task(spec: TaskSpec, imports: _Imports, said: str) -> tuple[list[str
     model = "model: ModelRef | str | None = None"
     summary = f"{spec.name} v{spec.version} ({spec.kind}): {', '.join(ports)} -> {', '.join(spec.outputs)}."
     names = list(fields)
-    ending = f'\n\n    {said}\n    """' if said else '"""'
+    named = f"The configured, immutable task {summary}"
+    pointer = f"`help(senselab.{function})` says what it takes and gives and where it fails."
+    of_class = [*said[: said.index("")], "", named, pointer] if said else [named]
+    run = f"Run `{qualified}` on the inputs: exactly `{qualified}(model, **params)(...)`."
+    doc = [*said, "", run] if said else [run]
     lines = [
         f"class {cls}(ConfiguredTask):",
-        f'    """The configured, immutable task {summary}"""',
+        *_quoted(of_class),
         "",
         f'    name = "{spec.name}"',
         "",
@@ -215,7 +241,7 @@ def _render_task(spec: TaskSpec, imports: _Imports, said: str) -> tuple[list[str
         *(["@staticmethod"] if namespace else []),
         f'@checked("{spec.name}")',
         *_signature(f"def {func}", data, [model, *params, backend], "Result"),
-        f'    """Run `{qualified}` on the inputs: exactly `{qualified}(model, **params)(...)`.{ending}',
+        *_quoted(doc),
         f"    return {_alias(qualified)}(",
         "        model,",
         *(f"        {n}={n}," for n in names),

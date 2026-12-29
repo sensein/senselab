@@ -943,3 +943,14 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
 - `run-event@11.3` adds `not-stated` to `language_from`: the item was read by a model that is not in the catalogue. It holds
   the language of the item, `und` when nobody said. The runtime writes this note, and the one that a language was assumed,
   when the worker gave none, for the tasks with the param `language`.
+
+## Amendment 2026-12-29: the cache has a result store for each identity
+
+- The default result store is `<cache root>/2x/results-<n>`, where `n` is the number of `senselab-identity@<n>`. It was
+  `2x/results` for every identity, so each raise stopped all who had not chosen a store.
+- While the folder of the current identity does not exist, a warning names the folders of others. Nothing deletes them.
+- `resume` and the `run` command take up a run of an older default store in the current one; all its jobs are computed
+  again. The results of such a run are read from the store it names, which is refused.
+- A store the user names, with `sl.use(store=...)`, in a call, or of a session, is refused with `StoreIdentityMismatch`,
+  as before. `SENSELAB_CACHE` names the cache root, in which senselab chooses the folder, so it is not such a case.
+- The number makes no order: two versions on one machine each keep their folder, whichever is newer.

@@ -19,6 +19,9 @@ Each task is available three ways:
 - a JSON call, `{"task": "audio.speech_to_text", "inputs": {...}, "params": {...}}`, for agents and scripts.
   `sl.describe(task)` returns its full JSON Schema.
 
+`help(sl.audio.speech_to_text)` says what a task does, what it takes and gives, and where it fails. `sl.describe` says
+the same, with the units of each output and every setting of the task and its backends.
+
 ## Choosing a backend
 
 The model picks the backend: `model=` takes an id and commit as a task page's model table writes them, and runs on a
@@ -66,7 +69,10 @@ do not depend on the profile, so a plan has the same hash under both.
 
 `sl.use(store=Path("/secure/study"))` chooses the folder for what senselab writes about your data. It holds for `sl.run`,
 `sl.resume`, `.map` and single calls, and a plan keeps the folder it was made with, also for `plan.run()` and
-`plan.explain()`. Without it, the same files are in the cache root, the results under `2x/results/`.
+`plan.explain()`. Without it, the same files are in the cache root, the results under
+`2x/results-<number>/`. A new version of senselab that identifies results in another way starts such a folder of its
+own, and says once which old one you can remove if no version uses it. A folder you chose is refused by it, and stays as
+it is.
 
 | In the chosen folder | What it holds of your data |
 |---|---|
