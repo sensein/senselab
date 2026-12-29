@@ -140,7 +140,10 @@ ABOUT: dict[str, About] = {
             )
         },
         use="Loudness contours, and finding where sound starts and stops with `signal.activity`.",
-        limits=("Full-scale dB depends on recording gain; it is not sound pressure level.",),
+        limits=(
+            "Full-scale dB depends on recording gain; it is not sound pressure level.",
+            "The result is not a sound: tasks for sound, `write_audio`, and listening pages do not take it.",
+        ),
         backends=_NO_MODEL,
     ),
     "signal.windows": About(

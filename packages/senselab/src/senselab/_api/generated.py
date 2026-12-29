@@ -4023,7 +4023,7 @@ class signal:
         )(elements, windows)
 
     class Envelope(ConfiguredTask):
-        """The configured, immutable task signal.envelope v3 (transform): series -> envelope."""
+        """The configured, immutable task signal.envelope v4 (transform): series -> envelope."""
 
         name = "signal.envelope"
 
@@ -4111,7 +4111,7 @@ class signal:
     ) -> Result:
         """Run `signal.Envelope` on the inputs: exactly `signal.Envelope(model, **params)(...)`.
 
-        The amplitude envelope of every channel of a regularly sampled series, at its rate and in its class.
+        The amplitude envelope of every channel of a regularly sampled series, at its rate and on its clock.
         """
         return _signal_Envelope(
             model,
