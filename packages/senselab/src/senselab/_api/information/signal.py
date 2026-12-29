@@ -15,6 +15,11 @@ _BY_ID = (
 )
 """How the tasks that go by the position of an input count the records of a group."""
 
+_ONE_START = (
+    "The first samples are taken as one instant. Inputs whose absolute starts are known and more than half a sample "
+    "apart are refused: cut them to one start with `signal.crop`, or give them without a start. A file has no start."
+)
+
 
 def _series(measures: str) -> Output:
     return Output(measures=measures, units=_SERIES, resolution="Sample by sample.")
@@ -88,12 +93,13 @@ ABOUT: dict[str, About] = {
         outputs={
             "stacked": _series(
                 "One series with every channel of every input. A channel is named by the position of its input in the "
-                "list and its own name: `1:ch0` is `ch0` of the second."
+                "list and its own name: `1:ch0` is `ch0` of the second. " + _BY_ID
             ),
         },
         use="Making one recording of several devices, such as one microphone for each speaker.",
         limits=(
-            "The first samples are taken as one instant. Two devices rarely start or run exactly together; "
+            _ONE_START,
+            "Two devices rarely start or run exactly together, and without known starts nothing is refused; "
             "`signal.synchronize` measures by how much.",
             "Inputs of other rates or lengths are refused: use `signal.resample`, and `signal.crop` or `signal.pad`.",
             "The three axes of two accelerometers cannot be stacked: an accelerometer has one or three channels.",
@@ -106,14 +112,17 @@ ABOUT: dict[str, About] = {
             "series": "The sounds or other evenly sampled series to add up, of one channel each.",
         },
         outputs={
-            "mixed": _series("The sum in one channel, on the timeline of the first input."),
+            "mixed": _series(
+                "The sum in one channel, on the timeline of the first input. `gains` go by the position of an input in "
+                "the list. " + _BY_ID
+            ),
         },
         use="Adding noise to a clean voice at a level you choose, to test how well a tool copes with it.",
         limits=(
             "A sum of sound can be above full scale. It is kept as it is: `signal.qc` gives the share of such samples, "
             "and `write_audio` refuses to write them until you say how.",
             "`gains` are factors, not a signal-to-noise ratio, which also depends on how loud each input is.",
-            "The first samples are taken as one instant.",
+            _ONE_START,
             "Inputs of other rates or lengths are refused: use `signal.resample`, and `signal.crop` or `signal.pad`.",
             "An input of several channels is refused: use `signal.channels` first.",
         ),

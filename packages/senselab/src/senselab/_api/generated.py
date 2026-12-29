@@ -4415,7 +4415,10 @@ class signal:
         """Regularly sampled series as the channels of one series, for example one microphone for each speaker.
 
         Limits:
-            - The first samples are taken as one instant. Two devices rarely start or run exactly together;
+            - The first samples are taken as one instant. Inputs whose absolute starts are known and more
+              than half a sample apart are refused: cut them to one start with `signal.crop`, or give them
+              without a start. A file has no start.
+            - Two devices rarely start or run exactly together, and without known starts nothing is refused;
               `signal.synchronize` measures by how much.
             - Inputs of other rates or lengths are refused: use `signal.resample`, and `signal.crop` or
               `signal.pad`.
@@ -4428,7 +4431,12 @@ class signal:
 
         Outputs:
             stacked: One series with every channel of every input. A channel is named by the position of its
-                input in the list and its own name: `1:ch0` is `ch0` of the second.
+                input in the list and its own name: `1:ch0` is `ch0` of the second. In a pipeline over the
+                records of each person (`over="person"`), the inputs are in the order of the record ids
+                sorted as text, not in that of the dataset: `take1`, `take10`, `take2`. Name them `take01`,
+                `take02`, `take10` to have them in the order of the takes. For each `group, _` of
+                `results.groups["person"]`, `group.records[position]` is the record at a position of that
+                person's list.
 
         `senselab.describe("signal.stack")` has every setting, with its default and range.
 
@@ -4530,7 +4538,9 @@ class signal:
               such samples, and `write_audio` refuses to write them until you say how.
             - `gains` are factors, not a signal-to-noise ratio, which also depends on how loud each input
               is.
-            - The first samples are taken as one instant.
+            - The first samples are taken as one instant. Inputs whose absolute starts are known and more
+              than half a sample apart are refused: cut them to one start with `signal.crop`, or give them
+              without a start. A file has no start.
             - Inputs of other rates or lengths are refused: use `signal.resample`, and `signal.crop` or
               `signal.pad`.
             - An input of several channels is refused: use `signal.channels` first.
@@ -4539,7 +4549,12 @@ class signal:
             series: The sounds or other evenly sampled series to add up, of one channel each.
 
         Outputs:
-            mixed: The sum in one channel, on the timeline of the first input.
+            mixed: The sum in one channel, on the timeline of the first input. `gains` go by the position of
+                an input in the list. In a pipeline over the records of each person (`over="person"`), the
+                inputs are in the order of the record ids sorted as text, not in that of the dataset:
+                `take1`, `take10`, `take2`. Name them `take01`, `take02`, `take10` to have them in the order
+                of the takes. For each `group, _` of `results.groups["person"]`, `group.records[position]`
+                is the record at a position of that person's list.
 
         `senselab.describe("signal.mix")` has every setting, with its default and range.
 

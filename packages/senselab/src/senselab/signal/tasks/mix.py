@@ -8,7 +8,7 @@ from typing import Annotated, Any
 
 import numpy
 from pydantic import Field
-from senselab_core.kernel.declare import TaskParams, task
+from senselab_core.kernel.declare import InputsAgree, TaskParams, task
 from senselab_core.kernel.signals import ChannelInfo, RegularSeries
 from senselab_worker.faults import ContentFault, UnsupportedInput
 
@@ -30,7 +30,14 @@ class MixParams(TaskParams):
     )
 
 
-@task(name="signal.mix", version="1", kind="transform", like={"mixed": "series"}, by_position=("series",))
+@task(
+    name="signal.mix",
+    version="1",
+    kind="transform",
+    like={"mixed": "series"},
+    by_position=("series",),
+    constraints=(InputsAgree(ports=("series", "series"), property="start"),),
+)
 class Mix:
     """Regularly sampled series, each times its gain, summed into one channel, for example a voice and a noise.
 
@@ -71,10 +78,10 @@ def mix(sources: Sequence[Any], gains: Sequence[float] | None) -> Any:  # noqa: 
     """Return the sum of `sources`, each times its gain, as one channel of a series like the first.
 
     Raises:
-        ContentFault: as `combine.require_aligned`, or a type or units differ, or `gains` is not one for each.
+        ContentFault: as `combine.require_one_length`, or a type or units differ, or `gains` is not one for each.
         UnsupportedInput: a series has several channels.
     """
-    combine.require_aligned(sources)
+    combine.require_one_length(sources)
     _require_one_channel_each(sources)
     factors = [1.0] * len(sources) if gains is None else gains
     if len(factors) != len(sources):

@@ -326,3 +326,39 @@ def test_a_read_of_one_entry_given_by_several_jobs_merges_their_frames() -> None
     assert alone.frame == ClockFrame.of({RATED: other}) and alone.unbound == ()
     clocks = job_clocks(_spec(), {"spans": [InputClocks(read.clocks, read.frame, frozenset(read.unbound))]})
     assert clocks.unbound == {RATED}
+
+
+STEP = 62_500
+"""One sample at 16 kHz, in ns."""
+
+
+def _started(start: int | None, step: int | None = STEP) -> InputClocks:
+    """Return a stored recording by reference, from `start` in the run."""
+    clocks = ValueClocks(names=(RATED,), recording=RATED, step_ns=step)
+    return InputClocks(clocks, ClockFrame.of({RATED: TimeAnchor(clock_id="device", absolute_start_ns=start)}))
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("starts", "step", "late"),
+    [
+        ((0, STEP // 2), STEP, None),
+        ((0, STEP // 2 + 1), STEP, 1),
+        ((0, 1), None, 1),
+        ((7, 7), None, None),
+        ((None, 5, None, 5 + STEP), STEP, 3),
+        ((None, 5), STEP, None),
+        ((STEP, 0), STEP, 0),
+    ],
+)
+def test_known_starts_more_than_half_a_sample_apart_are_refused(
+    starts: tuple[int | None, ...], step: int | None, late: int | None
+) -> None:
+    """The later one is named; without a known step, as in an entry stored before it was held, any time apart is."""
+    spec = _spec().model_copy(update={"constraints": (InputsAgree(ports=("series", "series"), property="start"),)})
+    given = {"series": [_started(start, step) for start in starts]}
+    if late is None:
+        assert not job_clocks(spec, given).relabel
+        return
+    with pytest.raises(InconsistentInputs, match=f"but value {late} of input 'series' starts"):
+        job_clocks(spec, given)

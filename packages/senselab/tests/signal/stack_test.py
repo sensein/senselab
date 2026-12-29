@@ -1,19 +1,24 @@
 """`signal.stack`: recordings made together as the channels of one, each channel named by its place in the list."""
 
+from pathlib import Path
 from typing import Any
 
 import numpy
 import pytest
 from senselab._api.call import task_spec
 from senselab.signal.tasks import stack as sk
+from senselab_core.kernel.content import input_identity
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.signals import Audio, ChannelInfo, RegularGroup, RegularRecording
 from senselab_core.kernel.time import TimeAnchor
+from senselab_core.runtime.execution.ancestry import EntryNode, SourceNode
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.signal_samples import Refused, Run
 from senselab_core.testing.synth import accelerometry
 from senselab_worker.faults import ContentFault
+
+import senselab as sl
 
 LOCK_RECORDS = packaged_lock_records("senselab")
 RATE = 1000.0
@@ -53,33 +58,30 @@ def test_channels_of_other_types_keep_their_type_and_units(run: Run) -> None:
 
 
 @pytest.mark.logic
-@pytest.mark.parametrize("apart_ns", [0, MS // 2])
-def test_starts_within_half_a_sample_are_the_same_instant(run: Run, apart_ns: int) -> None:
-    """The nearest sample to a start half a sample away is still sample 0."""
-    out = run(sk, {}, series=[_audio([1], start_ns=5 * MS), _audio([2], start_ns=5 * MS + apart_ns)])
-    assert out["stacked"].read().tolist() == [[1], [2]]
-
-
-@pytest.mark.logic
 @pytest.mark.parametrize(
     ("series", "said"),
     [
         ([], ["no series"]),
         ([_audio([1]), _audio([1], rate=2000.0)], ["series 1 is at 2000.0 Hz", "signal.resample"]),
         ([_audio([1]), _audio([1]), _audio([1, 2])], ["series 2 has 2 samples", "signal.crop", "signal.pad"]),
-        (
-            [_audio([1]), _audio([1], start_ns=5 * MS), _audio([1], start_ns=7 * MS)],
-            ["series 2 starts 0.002 s after series 1", "signal.crop"],
-        ),
-        ([_audio([1], start_ns=7 * MS), _audio([1], start_ns=5 * MS)], ["series 1 starts -0.002 s after series 0"]),
         ([accelerometry(0.1, 50.0)] * 2, ["accelerometry"]),
     ],
-    ids=["none", "rate", "length", "later", "earlier", "class"],
+    ids=["none", "rate", "length", "class"],
 )
 def test_series_that_do_not_line_up_are_refused(refused: Refused, series: list[Any], said: list[str]) -> None:
     """The refusal names the position in the list and the tool that makes the series equal."""
     error = refused(sk, {}, series=series)
     assert isinstance(error, ContentFault) and all(words in str(error) for words in said), error
+
+
+@pytest.mark.contract
+def test_the_lineage_names_every_recording_in_the_order_given(tmp_path: Path) -> None:
+    """The stack was made from both, by position."""
+    given = [_audio([0.1] * 100), _audio([0.2] * 100)]
+    with sl.use(store=tmp_path / "store"):
+        top, *sources = sl.signal.stack(given).lineage().nodes
+    assert isinstance(top, EntryNode) and [(e.port, e.position) for e in top.inputs] == [("series", 0), ("series", 1)]
+    assert [s.identity for s in sources if isinstance(s, SourceNode)] == [input_identity(one) for one in given]
 
 
 @pytest.mark.logic

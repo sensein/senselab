@@ -423,12 +423,14 @@ class ValueClocks(Frozen):
     """The clocks a stored value carries: their ids (`clocks_in`), and its identity when it is a recording or video.
 
     `origin` is, for a recording on a clock of its own (a clip), the input recording's identity and the offset in ns
-    of its zero from that recording's: a fact of content, from which a run re-applies its absolute start.
+    of its zero from that recording's: a fact of content, from which a run re-applies its absolute start. `step_ns` is
+    the time between two samples of a recording sampled at one rate.
     """
 
     names: tuple[NonEmptyStr, ...] = ()
     recording: NonEmptyStr | None = None
     origin: tuple[NonEmptyStr, int] | None = None
+    step_ns: Annotated[int, Field(ge=1)] | None = None
 
 
 class Producer(Frozen):

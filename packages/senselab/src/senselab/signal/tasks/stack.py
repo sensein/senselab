@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 import numpy
-from senselab_core.kernel.declare import TaskParams, task
+from senselab_core.kernel.declare import InputsAgree, TaskParams, task
 from senselab_core.kernel.signals import RegularSeries
 
 from senselab.signal.tasks import combine, series
@@ -19,7 +19,14 @@ class StackParams(TaskParams):
     """Params of `signal.stack`: none; the order of `series` is the order of the channels."""
 
 
-@task(name="signal.stack", version="1", kind="transform", like={"stacked": "series"}, by_position=("series",))
+@task(
+    name="signal.stack",
+    version="1",
+    kind="transform",
+    like={"stacked": "series"},
+    by_position=("series",),
+    constraints=(InputsAgree(ports=("series", "series"), property="start"),),
+)
 class Stack:
     """Regularly sampled series as the channels of one series, for example one microphone for each speaker.
 
@@ -44,9 +51,9 @@ def stack(sources: Sequence[Any]) -> Any:  # noqa: ANN401 - a `RegularSeries`
     """Return the channels of all `sources` as one series like the first.
 
     Raises:
-        ContentFault: as `combine.require_aligned`, or the class of the first cannot hold the channels.
+        ContentFault: as `combine.require_one_length`, or the class of the first cannot hold the channels.
     """
-    combine.require_aligned(sources)
+    combine.require_one_length(sources)
     channels = tuple(
         c.model_copy(update={"name": f"{i}:{c.name}"}) for i, source in enumerate(sources) for c in source.channels
     )
