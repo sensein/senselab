@@ -9,7 +9,7 @@ from senselab.video.tasks.embeddings.transformers import VJEPA2_VITG, VJEPA2_VIT
 @backend(
     task="video.embeddings",
     name="transformers",
-    version="3",
+    version="2",
     stack="transformers",
     env=Env.isolated("video-transformers"),
     models=(VJEPA2_VITL, VJEPA2_VITG),

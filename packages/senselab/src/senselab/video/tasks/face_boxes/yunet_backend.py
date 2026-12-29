@@ -21,7 +21,7 @@ class YunetParams(BackendParams):
     SETTINGS_SOURCE,
     imported=(EMBEDDINGS,),
     name="yunet",
-    version="3",
+    version="2",
     stack="opencv-face",
     env=Env.isolated("opencv-face"),
     models=(MODEL_ID,),

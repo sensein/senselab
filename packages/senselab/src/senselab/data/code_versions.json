@@ -3928,7 +3928,7 @@
             ]
         },
         "video.embeddings/transformers": {
-            "version": "3",
+            "version": "2",
             "sources": [
                 "senselab.item_faults",
                 "senselab.multimodal.backend",
@@ -3959,7 +3959,7 @@
             ]
         },
         "video.face_boxes/yunet": {
-            "version": "3",
+            "version": "2",
             "sources": [
                 "senselab.item_faults",
                 "senselab.multimodal.backend",
@@ -4000,7 +4000,7 @@
             ]
         },
         "video.face_embeddings/sface": {
-            "version": "6",
+            "version": "5",
             "sources": [
                 "senselab.item_faults",
                 "senselab.multimodal.backend",
@@ -4040,7 +4040,7 @@
             ]
         },
         "video.face_landmarks/mediapipe": {
-            "version": "4",
+            "version": "3",
             "sources": [
                 "senselab.item_faults",
                 "senselab.multimodal.backend",
@@ -4080,7 +4080,7 @@
             ]
         },
         "video.facial_affect/pyfeat": {
-            "version": "4",
+            "version": "3",
             "sources": [
                 "senselab.device_memory",
                 "senselab.item_faults",
@@ -4125,7 +4125,7 @@
             ]
         },
         "video.frame_metrics/pyav": {
-            "version": "3",
+            "version": "2",
             "sources": [
                 "senselab.item_faults",
                 "senselab.multimodal.backend",
@@ -4285,7 +4285,7 @@
             ]
         },
         "video.sample_frames/pyav": {
-            "version": "4",
+            "version": "3",
             "sources": [
                 "senselab.item_faults",
                 "senselab.multimodal.backend",

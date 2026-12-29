@@ -19,7 +19,7 @@ class MediapipeParams(BackendParams):
     WORKER_MODULE,
     SETTINGS_SOURCE,
     name="mediapipe",
-    version="4",
+    version="3",
     stack="mediapipe",
     env=Env.isolated("mediapipe-face"),
     models=(MODEL_ID,),
