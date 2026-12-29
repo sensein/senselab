@@ -6,7 +6,7 @@ from senselab_core.kernel.media import Video
 
 import senselab as sl
 from senselab.audio.tasks.redact.mask import Fill
-from senselab.pipelines.speech_pii import _model, _rate, packaged_settings
+from senselab.pipelines.speech_pii import _model, _rate, _refuse_replacing, packaged_settings
 
 
 @sl.pipeline
@@ -27,6 +27,7 @@ def speech_pii(  # noqa: PLR0913 - its settings
     """
     asr, asr_id = _model(asr_model, "asr_model")
     align, align_id = _model(align_model or packaged_settings()["align_model"], "align_model")
+    _refuse_replacing(align_id)
     sound = sl.multimodal.Demux()(video=video)
     mono = sl.signal.Channels(op="mean").named("mono")(series=sound.audio)
     resampled = sl.signal.Resample(target_rate=_rate(asr_id, align_id)).named("rate")(series=mono.channels)

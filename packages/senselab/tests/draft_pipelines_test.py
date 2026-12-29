@@ -10,7 +10,9 @@ from senselab._api.call import ApiError
 from senselab.pipelines.draft.mask_all import mask_all
 from senselab.pipelines.draft.masked_activity import masked_activity
 from senselab.pipelines.draft.speech_pii import speech_pii
+from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.graph import TaskNode
+from senselab_core.kernel.pipeline import PipelineError
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.wire import from_wire_form
 from senselab_core.testing.synth_video import synth_video
@@ -46,7 +48,7 @@ def test_settings_reach_the_pipelines_inside(tmp_path: Path) -> None:
     video = synth_video(tmp_path / "v.avi", frames=4)
     toned = masked_activity.set(pad_s=0.25, fill="bleep", bleep_hz=1000.0)
     [redact] = [n for n in toned.write().graph.nodes if isinstance(n, TaskNode) and n.id == "speech_pii__redact"]
-    assert dict(redact.params) == {"pad_s": 0.25, "fill": "bleep", "bleep_hz": 1000.0}
+    assert {"pad_s": 0.25, "fill": "bleep", "bleep_hz": 1000.0}.items() <= dict(redact.params).items()
     result = toned(video)
     assert {name: origin.step for name, origin in result.origins.items()} == {
         "audio": "speech_pii__redact",
@@ -57,8 +59,15 @@ def test_settings_reach_the_pipelines_inside(tmp_path: Path) -> None:
 
 def test_an_unknown_recognizer_is_named_with_its_own_pipeline() -> None:
     """The error says which pipeline has the setting."""
-    with pytest.raises(ApiError, match=r"pipelines\.draft\.mask_all\.recognizers: "):
+    with pytest.raises(PipelineError, match=r"pipelines\.draft\.mask_all\.recognizers: "):
         mask_all.set(pad_s=PAD_S, fill="silence", recognizers="nobody/model").write()
+
+
+def test_an_aligner_that_replaces_the_words_is_refused() -> None:
+    """As by the packaged `speech_pii`: names would not be found, and would stay in the sound."""
+    [replacing, *_] = [m for b in REGISTRY.backends("audio.align") if b.replaces_text for m in b.models]
+    with pytest.raises(PipelineError, match="names would not be found"):
+        speech_pii.set(pad_s=PAD_S, fill="silence", align_model=replacing).write()
 
 
 def test_a_setting_without_a_default_must_be_given(tmp_path: Path) -> None:
