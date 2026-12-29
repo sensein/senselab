@@ -2,22 +2,27 @@
 
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
+from importlib import resources
 from pathlib import Path
 from typing import Any, cast
 
 from api_test import _this_interpreter
-from senselab._api.packaged import CATALOGUE
 from senselab_core.kernel.dataset import Dataset
 from senselab_core.kernel.declare import REGISTRY, BackendSpec, Env, Registry
 from senselab_core.kernel.pipeline import Pipeline
 from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.call import Packaged, use_packaged
+from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.execution.results import Output
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.synth_video import AVI_FPS, synth_video
 from senselab_core.testing.workers import mit_lock_records
 
 import senselab as sl
+
+_MODELS = resources.files("senselab").joinpath("data", "catalogue.yaml").read_text("utf-8")
+OPEN = Catalogue.load(_MODELS.replace("gated: true", "gated: false"))
+"""The packaged models with none behind a sign-up: canned steps download no model, so no token is asked for."""
 
 
 @contextmanager
@@ -36,7 +41,7 @@ def canned_steps(built: Pipeline, folder: Path, worker: str, canned: Mapping[str
             backends = [BackendSpec(**{**fixed, **canned[task]})]
         for backend in backends:
             registry.add_backend(backend)
-    previous = use_packaged(Packaged(CATALOGUE, _this_interpreter, registry, mit_lock_records))
+    previous = use_packaged(Packaged(OPEN, _this_interpreter, registry, mit_lock_records))
     try:
         with sl.use(execution=ExecutionProfile.load("laptop", {"devices": ["cpu"]}), store=folder / "store"):
             yield

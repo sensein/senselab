@@ -198,6 +198,7 @@ class ResultSet:
     `shared` holds the graph outputs of nodes that run once for every record (a gather and what follows it); `groups`
     holds, per grouping key, the graph outputs of its nodes and each group's `(Group, what it gave)` in key value order.
     `once_failed` holds each job run once that failed, with its fault. `run` is the `Run` they belong to, if any.
+    `remark` is a line that whoever returns the results adds to how they print.
     """
 
     def __init__(  # noqa: PLR0913 - what a run gave, by how it is scoped
@@ -228,6 +229,7 @@ class ResultSet:
         self._once_failed = list(once_failed)
         self._names = frozenset(names)
         self.run = run
+        self.remark = ""
         self._kept: dict[Callable[[], Given], tuple[Given, int]] = {}
         self._kept_bytes = 0
         self._alive: weakref.WeakValueDictionary[Callable[[], Given], Given] = weakref.WeakValueDictionary()
@@ -236,14 +238,17 @@ class ResultSet:
         self._unread = unread
 
     def __repr__(self) -> str:
-        """Return the number of records and, when there are any, of those with a file that was not read or was cut."""
+        """Return the number of records and, when there are any, of those with a file that was not read or was cut.
+
+        The `remark` follows on its own line.
+        """
         if not self._entries:
             return "<results of 0 records: there were none to run over>"
         unread, cut = len({gone.record for gone in self._unread()}), len({short.record for short in self._cut_inputs})
         said = [f"{unread} unreadable: see results.left_out"] * bool(unread)
         said += [f"{cut} cut short: see results.cut_inputs"] * bool(cut)
         size = f"{len(self)} record{'' if len(self) == 1 else 's'}"
-        return f"<results of {', '.join([size, *said])}>"
+        return "\n".join([f"<results of {', '.join([size, *said])}>", *([self.remark] if self.remark else [])])
 
     def _read(self, held: "Given | Callable[[], Given]") -> Given:
         """Return what `held` is or gives, called again if what it gave was let go and nothing else holds it."""

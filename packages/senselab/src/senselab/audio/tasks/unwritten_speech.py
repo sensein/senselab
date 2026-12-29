@@ -10,16 +10,20 @@ import numpy
 from pydantic import Field
 from senselab_core.kernel.declare import InputsAgree, TaskParams, task
 from senselab_core.kernel.results import Intervals, Transcript
+from senselab_worker.notes import validation
 from senselab_worker.units import NS_PER_S
 
 from senselab.signal.tasks import series
 from senselab.signal.tasks.spans import Normal, meet, merged, minus
 
+TASK = "audio.unwritten_speech"
 WORKER_MODULE = "senselab.audio.tasks.unwritten_speech"
 UNRECOGNIZED = "UNRECOGNIZED_SPEECH"
 """The label of speech for which the transcript has no word."""
 OVERLAPPED = "OVERLAPPED_SPEECH"
 """The label of speech of two or more people at once."""
+WITHOUT_SPEECH = "words_without_speech"
+"""The count of the words of a transcript whose turns have nobody speaking, noted beside the result."""
 
 
 class UnwrittenSpeechParams(TaskParams):
@@ -36,7 +40,7 @@ class UnwrittenSpeechParams(TaskParams):
 
 
 @task(
-    name="audio.unwritten_speech",
+    name=TASK,
     version="1",
     kind="transform",
     constraints=(InputsAgree(ports=("turns", "transcript"), property="clock_id"),),
@@ -44,21 +48,22 @@ class UnwrittenSpeechParams(TaskParams):
 class UnwrittenSpeech:
     """List where someone speaks and the transcript has no word, and where two or more people speak at once.
 
-    `turns` says who speaks when, labeled by speaker, as `audio.diarize` gives it. A row labeled `UNRECOGNIZED_SPEECH`
-    is a stretch of the turns farther than `margin_s` from every word. A word without a time counts from the end of the
-    timed word before it to the start of the one after it, or to the edge of its segment, and as nowhere when these
-    have no time; a segment without words counts whole. A row labeled `OVERLAPPED_SPEECH` is a stretch in which turns
-    of two or more speakers overlap, whether or not a word is written there: a transcript of one line of words may lack
-    those of the others. The rows are ordered by their start, and rows of the two kinds may overlap. `duration_s` is
-    how long each lasts.
+    `turns` says who speaks when, labeled by speaker, as `audio.diarize` gives it. `gaps` holds the stretches of the
+    turns farther than `margin_s` from every word, labeled `UNRECOGNIZED_SPEECH`. A word without a time counts from the
+    end of the timed word before it to the start of the one after it, or to the edge of its segment, and as nowhere
+    when these have no time; a segment without words counts whole. `overlaps` holds the stretches in which turns of two
+    or more speakers overlap, labeled `OVERLAPPED_SPEECH`, whether or not a word is written there: a transcript of one
+    line of words may lack those of the others. The rows of each are apart and in time order, but a time can be in a gap
+    and in an overlap. `duration_s` is how long each lasts. With words and no turns both are empty, and a note counts
+    the words (`words_without_speech`): there was no speech to compare.
     """
 
     inputs = {"turns": Intervals, "transcript": Transcript}
-    outputs = {"unwritten": Intervals}
+    outputs = {"gaps": Intervals, "overlaps": Intervals}
     Params = UnwrittenSpeechParams
 
 
-@series.host_backend("audio.unwritten_speech", WORKER_MODULE, requirements=("numpy",))
+@series.host_backend(TASK, WORKER_MODULE, requirements=("numpy",))
 class Numpy:
     """The comparison of turns and words in numpy."""
 
@@ -109,22 +114,28 @@ def _work(inputs: Mapping[str, Any], params: UnwrittenSpeechParams) -> dict[str,
         several = _union(several, meet(one, voice))
         voice = _union(voice, one)
     gaps = minus(voice, _normal(written[:, 0] - margin, written[:, 1] + margin))
-    starts, ends = (numpy.concatenate((gaps[k], several[k])) for k in (0, 1))
-    labels = numpy.array([UNRECOGNIZED] * len(gaps[0]) + [OVERLAPPED] * len(several[0]), dtype=str)
-    order = numpy.lexsort((ends, starts))
-    unwritten = Intervals(
-        start_ns=starts[order],
-        end_ns=ends[order],
-        label=labels[order],
-        value_names=("duration_s",),
-        value_units=("s",),
-        values=((ends - starts)[order] / NS_PER_S)[:, None],
-        clock_id=turns.clock_id,
-        time_step_ns=max(turns.time_step_ns, transcript.time_step_ns or 0),
-    )
-    return {"unwritten": unwritten}
+    step = max(turns.time_step_ns, transcript.time_step_ns or 0)
+    return {
+        port: Intervals(
+            start_ns=rows[0],
+            end_ns=rows[1],
+            label=numpy.array([label] * len(rows[0]), dtype=str),
+            value_names=("duration_s",),
+            value_units=("s",),
+            values=((rows[1] - rows[0]) / NS_PER_S)[:, None],
+            clock_id=turns.clock_id,
+            time_step_ns=step,
+        )
+        for port, rows, label in (("gaps", gaps, UNRECOGNIZED), ("overlaps", several, OVERLAPPED))
+    }
+
+
+def _notes(inputs: Mapping[str, Any], params: UnwrittenSpeechParams) -> list[dict[str, Any]]:  # noqa: ARG001 - as `Notes`
+    turns, transcript = series.series_of(inputs["turns"]), series.series_of(inputs["transcript"])
+    words = sum(len(segment.text.split()) for segment in transcript.segments)
+    return [validation("numpy", {WITHOUT_SPEECH: words})] if words and not len(turns.start_ns) else []
 
 
 def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"unwritten": <wire form>}}` per item, or its error."""
-    return series.run_items(items, params, UnwrittenSpeechParams, _work)
+    """Return one `{"outputs": {"gaps": <wire form>, "overlaps": <wire form>}}` per item, or its error."""
+    return series.run_items(items, params, UnwrittenSpeechParams, _work, _notes)

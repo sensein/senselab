@@ -1917,7 +1917,7 @@ Silent in all: 1,185 s of 6,788 before, 153 s after.
 | gaps, margin 0.1 s | 724 (24 %) | 430 | 294 | 923 s | 674 (6.0 %) |
 | gaps, 0.3 s | 414 (14 %) | 251 | 163 | 477 s | 185 (1.6 %) |
 | gaps, 0.5 s | 283 (10 %) | 189 | 94 | 267 s | 85 (0.8 %) |
-| overlap | 837 (28 %) | 24 | 813 | 314 s | 837 (7.4 %) |
+| overlaps | 837 (28 %) | 24 | 813 | 314 s | 837 (7.4 %) |
 | **gaps, 0.3 s, and overlap** | 1,181 (40 %) | 273 | 908 | 765 s | 1,014 (9.0 %) |
 
 So 60 % of the unwritten words stay audible, and the result is not free of names. No margin reaches 1,825 of them (62 %): they lie under
@@ -1925,9 +1925,21 @@ the time of a written word, 1,036 of them overlapped. The diarizer found 244 s o
 78 % of the 314 s it gave were right; with all 502 s found, overlap alone would silence 46 %. The cost is about 15 % of the speech.
 
 The pipeline itself, run on four of the six (jobs 35180122, 35180128, and 35181425), silenced at least half of 757 of 1,872 unwritten
-words (40 %) with `both` and of 57 (3 %) with `none`, and 605 s and 147 s of 4,689 s; its `unwritten` rows gave the numbers above.
+words (40 %) with `both` and of 57 (3 %) with `none`, and 605 s and 147 s of 4,689 s; its rows of gaps and overlaps gave the numbers above.
 
-With `none` no diarizer runs, and `unwritten` is absent (`not-requested`): an empty list would say that no such speech was found.
+The default diarizer is behind a sign-up. Sortformer (`nvidia/diar_sortformer_4spk-v1`), which is not, found less on the same four
+recordings, with the same transcripts and words (job 35187378). Words are silenced when at least half of them is:
+
+| diarizer | gaps, 0.3 s | overlaps | both, of 1,872 | sound lost | written words lost | overlap found, of 254 s |
+|---|---|---|---|---|---|---|
+| pyannote community-1 | 260 (13.9 %) | 498 (26.6 %) | 723 (38.6 %) | 477 s | 8.2 % | 131 s of 177 s given |
+| Sortformer | 172 (9.2 %) | 428 (22.9 %) | 591 (31.6 %) | 287 s | 7.5 % | 113 s of 171 s given |
+
+Sortformer's license excludes commercial use, it tells at most four people apart, and a recording of 25 minutes did not fit a GPU of
+80 GB (job 35186747); that one was given in halves. So it is not used in place of the default, and a run without access to the default
+is refused before any work.
+
+With `none` no diarizer runs, and `gaps` and `overlaps` are absent (`not-requested`): empty lists would say that no such speech was found.
 
 A mask narrower than the segment around a word with no time was measured too: from the n-th word with a time before it to the
 n-th after it. 3 was chosen on the three meetings above, where it hid as much as the segment. These recordings were chosen before

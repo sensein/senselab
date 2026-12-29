@@ -29,7 +29,7 @@ from senselab_core.kernel.signals import RegularSeries
 from senselab_core.kernel.time import AmbiguousClock
 from senselab_core.kernel.wire import WireFormatRetired
 from senselab_core.runtime.call import InputUnreadable, Result, TaskCall
-from senselab_core.runtime.downloads import NotOnThisComputer
+from senselab_core.runtime.downloads import NoAccess, NotOnThisComputer
 from senselab_core.runtime.execution.calls import CallFailed
 from senselab_core.runtime.execution.calls import call as run_call
 from senselab_core.runtime.execution.outputs import OutputTypeMismatch
@@ -136,9 +136,13 @@ ERROR_CODES: tuple[tuple[type[Exception], str, str], ...] = (
         "see the message for the setting that allows it and for the other backends of the task",
     ),
     (NotOnThisComputer, "not_on_this_computer", "see the message for the command that fetches it"),
+    (NoAccess, "no_access", "see the message for the page to sign up at and where to give your token"),
     (ValueError, "invalid_call", "see the message for the value to correct"),
 )
 """Each error `calls.call` documents, with its envelope code and fix; the first row an instance matches wins."""
+
+_OF_LINES = (LicenseRefused, NotOnThisComputer, NoAccess)
+"""The errors of `ERROR_CODES` whose message is several lines."""
 
 _FAULT_FIX = {
     FaultClass.CONTENT: "the backend rejected the input; correct or replace it",
@@ -152,7 +156,7 @@ def api_error(error: Exception) -> ApiError | None:
 
     A `WorkerLoadFailed` is `worker_load_failed` with its message, or the envelope of its cause
     when that is a server that did not start (`server_start_failed`) or attests another model (`attestation_mismatch`).
-    The message is one line, but for `license_refused` and `not_on_this_computer`, which hold a line to copy.
+    The message is one line, but for those of `_OF_LINES`, which hold a line to copy.
     """
     if isinstance(error, WorkerLoadFailed):
         cause = error.__cause__
@@ -164,7 +168,7 @@ def api_error(error: Exception) -> ApiError | None:
         return ApiError(f"{fault.value}_fault", str(error), _FAULT_FIX[fault])
     for kind, code, fix in ERROR_CODES:
         if isinstance(error, kind):
-            joined = str(error) if kind in (LicenseRefused, NotOnThisComputer) else " ".join(str(error).split())
+            joined = str(error) if kind in _OF_LINES else " ".join(str(error).split())
             return ApiError(code, joined or type(error).__name__, fix)
     return None
 

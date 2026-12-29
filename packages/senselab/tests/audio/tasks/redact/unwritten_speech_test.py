@@ -29,17 +29,24 @@ def _turns(*rows: tuple[int, int, str]) -> Intervals:
     )
 
 
-def _found(turns: Intervals, transcript: Transcript, margin_s: float = 0.0) -> list[tuple[float, float, str]]:
-    """Return each row as its start and end in ms and its label; its length stands in `duration_s`."""
+def _result(turns: Intervals, transcript: Transcript, margin_s: float) -> dict[str, Any]:
     item = {"id": "a", "inputs": {"turns": turns, "transcript": transcript}}
     [result] = task.handle(None, [item], {"margin_s": margin_s})
     if "error" in result:
         raise result["error"]
-    out = from_wire_form(result["outputs"]["unwritten"])
-    assert isinstance(out, Intervals) and out.values is not None
-    assert (out.value_names, out.value_units) == (("duration_s",), ("s",))
-    assert out.values[:, 0] == pytest.approx((out.end_ns - out.start_ns) / 1e9)
-    return [(a / MS, b / MS, str(w)) for a, b, w in zip(out.start_ns, out.end_ns, out.label, strict=True)]
+    return result
+
+
+def _found(turns: Intervals, transcript: Transcript, margin_s: float = 0.0) -> list[tuple[float, float, str]]:
+    """Return each row as its start and end in ms and its label, in time; its length stands in `duration_s`."""
+    rows = []
+    for port, label in (("gaps", GAP), ("overlaps", OVERLAP)):
+        out = from_wire_form(_result(turns, transcript, margin_s)["outputs"][port])
+        assert isinstance(out, Intervals) and out.values is not None and set(out.label) <= {label}
+        assert (out.value_names, out.value_units) == (("duration_s",), ("s",))
+        assert out.values[:, 0] == pytest.approx((out.end_ns - out.start_ns) / 1e9)
+        rows += [(a / MS, b / MS, str(w)) for a, b, w in zip(out.start_ns, out.end_ns, out.label, strict=True)]
+    return sorted(rows)
 
 
 @pytest.mark.logic
@@ -85,8 +92,12 @@ def test_an_empty_transcript_leaves_all_speech_without_a_word() -> None:
 
 @pytest.mark.logic
 def test_a_recording_without_speech_has_no_rows() -> None:
-    """No turn, no row; the words alone are no speech."""
+    """No turn, no row; words where nobody was heard are noted, as the speech was then not compared."""
     assert _found(_turns(), fx.words("one two")) == []
+    [note] = _result(_turns(), fx.words("one two"), 0.0)["notes"]
+    assert note["counts"] == {"words_without_speech": 2}
+    assert "notes" not in _result(_turns(), Transcript(segments=()), 0.0)
+    assert "notes" not in _result(_turns((0, 400, "A")), fx.words("one two"), 0.0)
 
 
 @pytest.mark.logic

@@ -43,7 +43,7 @@ from senselab_core.kernel.graph import (
 )
 from senselab_core.kernel.identity import InputIdentity, ModelRef, ResolvedModel, ReusePolicy
 from senselab_core.kernel.placement import NodePlacement, PlanPlacement
-from senselab_core.kernel.plan import LogicalPlan, plan_hash, slice_identity
+from senselab_core.kernel.plan import LogicalPlan, plan_hash, slice_identity, without
 from senselab_core.kernel.refused import Refused
 from senselab_core.runtime import clips
 from senselab_core.runtime.calibration import Estimate, LengthProfile
@@ -619,7 +619,8 @@ class Plan:
     (`overrides`) and the site's placement hook (`hook`, a callable or its `module:callable` path) are not part of its
     identity either; the pool's `Placer` resolves them with the profile's. A plan made on a session or with a store
     holds its result store (`store`) and run root (`run_root`), which `run`, `explain` and `placement_request` use by
-    default (`roots`).
+    default (`roots`). `without` says, by a node's path, how to run without the node (`BuiltWith`); a plan read from
+    disk has none.
     """
 
     logical: LogicalPlan
@@ -637,6 +638,7 @@ class Plan:
     store: Path | None = field(default=None, compare=False, repr=False)
     run_root: Path | None = field(default=None, compare=False, repr=False)
     ignored: Mapping[IgnoredReason, tuple[str, ...]] = field(default_factory=dict, compare=False)
+    without: Mapping[str, str] = field(default_factory=dict, compare=False, repr=False)
 
     @functools.cached_property
     def absent(self) -> Mapping[str, Absent]:
@@ -1039,6 +1041,7 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
         store=store,
         run_root=root,
         ignored={} if dataset is None else dict(dataset.ignored),
+        without=without(target) if isinstance(target, Graph) else {},
     )
 
 

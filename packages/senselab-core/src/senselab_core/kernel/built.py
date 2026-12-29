@@ -16,12 +16,14 @@ class BuiltWith(Frozen):
     """What a pipeline was built from: its `name` and, when it reads a run config, its `settings` and their `defaults`.
 
     `settings` holds every setting the pipeline was built with, the defaults too; None when it reads no run config.
+    `without` says, by the id of a node, how to run the pipeline without it and what is then not done.
     A graph read from JSON, or copied, has no `BuiltWith`.
     """
 
     name: NonEmptyStr
     settings: Settings | None = None
     defaults: Settings = FrozenMapping({})
+    without: Settings = FrozenMapping({})
 
     def agrees(self, section: Mapping[str, Any]) -> bool:
         """Return whether `section`, a run config's settings of the pipeline, over the defaults gives its settings."""

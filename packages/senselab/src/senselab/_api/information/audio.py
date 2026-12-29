@@ -408,10 +408,15 @@ ABOUT: dict[str, About] = {
             "transcript": "The transcript of the recording, with the times of its words.",
         },
         outputs={
-            "unwritten": Output(
-                measures="Where someone speaks and no word is written (`UNRECOGNIZED_SPEECH`), and where two or more "
-                "people speak at once (`OVERLAPPED_SPEECH`).",
-                units="`start_ns`/`end_ns`, integer nanoseconds; `duration_s`, seconds.",
+            "gaps": Output(
+                measures="Where someone speaks and no word is written near (`UNRECOGNIZED_SPEECH`).",
+                units="`start_ns`/`end_ns`, integer nanoseconds; `duration_s` in s.",
+                resolution="The coarser grid of the two inputs.",
+            ),
+            "overlaps": Output(
+                measures="Where two or more people speak at once (`OVERLAPPED_SPEECH`), whether or not words are "
+                "written there.",
+                units="`start_ns`/`end_ns`, integer nanoseconds; `duration_s` in s.",
                 resolution="The coarser grid of the two inputs.",
             ),
         },
@@ -426,6 +431,9 @@ ABOUT: dict[str, About] = {
             "gaps, with 6 % of the written ones; at 0.3 s 14 and 1.6 %; at 0.5 s 10 and 0.8 %.",
             "It is as good as the turns. In those meetings `audio.diarize` found half of the time in which people "
             "spoke at once, and 78 % of what it gave as such was right.",
+            "Two empty lists do not say that nothing is missing: speech that neither the recognizer nor the diarizer "
+            "heard is in neither. With words and no turns at all, a run warns that nothing was compared.",
+            "Do not add the seconds of the two lists: people who speak at once where no word is written are in both.",
             "An overlap says that words may be missing, not that they are. A sound that the diarizer takes for "
             "speech counts as unwritten too.",
         ),

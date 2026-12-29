@@ -780,11 +780,16 @@ PIPELINES: dict[str, PipelineAbout] = {
                 units="Text; each word has a span, `start_ns`/`end_ns`, integer nanoseconds.",
                 resolution="The aligner's grid.",
             ),
-            "unwritten": Output(
-                measures="Where someone speaks and no word was written (`UNRECOGNIZED_SPEECH`), and where several "
-                "people speak at once (`OVERLAPPED_SPEECH`), whether masked or not. Absent (`not-requested`) with "
-                "`mask_unwritten: none`: such speech was then not looked for.",
-                units="`start_ns`/`end_ns`, integer nanoseconds; `duration_s`, seconds.",
+            "gaps": Output(
+                measures="Where someone speaks and no word was written (`UNRECOGNIZED_SPEECH`), whether masked or not. "
+                "Absent (`not-requested`) with `mask_unwritten: none`: such speech was then not looked for.",
+                units="`start_ns`/`end_ns`, integer nanoseconds; `duration_s` in s.",
+                resolution="The diarizer's grid.",
+            ),
+            "overlaps": Output(
+                measures="Where several people speak at once (`OVERLAPPED_SPEECH`), whether masked or not. Absent as "
+                "`gaps` is.",
+                units="`start_ns`/`end_ns`, integer nanoseconds; `duration_s` in s.",
                 resolution="The diarizer's grid.",
             ),
         },
@@ -792,9 +797,15 @@ PIPELINES: dict[str, PipelineAbout] = {
         "that identify a person, and silences them. Finds who speaks when, and silences speech that was not written. "
         "Needs a GPU for the identifier model.",
         limits=(
-            "When the recognizer hears nothing, nothing is searched. All speech that the diarizer finds is then "
-            "unwritten, and is silenced unless `mask_unwritten` leaves it. The run has an `unplaced` event of the "
-            "alignment step: `no word to place`.",
+            "When the recognizer hears nothing, nothing is searched. All speech that the diarizer finds is then in "
+            "`gaps`, and is silenced unless `mask_unwritten` leaves it. When the diarizer finds none either, the sound "
+            "comes back as it was. The run warns of each recording in which nothing was silenced, and has an "
+            "`unplaced` event of the alignment step: `no word to place`.",
+            "Empty `gaps` and `overlaps` do not say that nothing is left: they hold what the diarizer heard, and it "
+            "misses speech too.",
+            "The diarizer is a model behind a sign-up (`pyannote/speaker-diarization-community-1`): accept its terms "
+            "on the Hugging Face Hub and give your token as `HF_TOKEN`. Without them the run stops before any work. "
+            "`mask_unwritten: none` runs without that model, and speech that was not written is then not masked.",
             "An `align_model` that writes the words it hears in place of the recognizer's, such as "
             "`pasketti-phonetic`, is refused before the run: names would not be found in them.",
             "A recording with words whose language could not be told is refused. The language is a setting of the "
@@ -821,13 +832,13 @@ PIPELINES: dict[str, PipelineAbout] = {
             "spoken while someone else spoke, and 1,022 were neither that nor a sound such as `mm` or `yeah`. For 865 "
             "(6 %) it wrote another word, which can still be marked, such as `Fransana` for Francina.",
             "`mask_unwritten` silences speech that was not written: `gaps` is speech with no word within 0.3 s "
-            "(`unwritten_margin_s`), `overlap` is speech of several people at once, and `both` is the default. "
+            "(`unwritten_margin_s`), `overlaps` is speech of several people at once, and `both` is the default. "
             "Silenced for at least half of their length were 14 % of the unwritten words by `gaps`, 28 % by "
-            "`overlap`, and 40 % by both. Most of the others lie under a word that was written. It costs 765 s of "
+            "`overlaps`, and 40 % by both. Most of the others lie under a word that was written. It costs 765 s of "
             "6,788, about 15 % of all speech, and 9 % of the written words. The diarizer found half of the time in "
             "which people spoke at once. The margin was chosen on these meetings.",
             "With `mask_unwritten: none` no diarizer runs or is needed, and nobody looks for speech that was not "
-            "written: `unwritten` says so (`not-requested`), and is not an empty list.",
+            "written: `gaps` and `overlaps` say so (`not-requested`), and are not empty lists.",
             "Of the 8,880 words of those meetings that were compared, all of them written as they were said, 117 "
             "(1.3 %) would stay audible at least in part if they were masked, and 68 (0.8 %) wholly: the aligner put "
             "27 at another place in the segment, 7 were spoken outside it, and for 34 the same word was said by "
