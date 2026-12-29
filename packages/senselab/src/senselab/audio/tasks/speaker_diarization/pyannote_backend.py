@@ -5,7 +5,13 @@ from pathlib import Path
 from pydantic import Field
 from senselab_core.kernel.declare import BackendParams, Env, backend
 
-from senselab.audio.tasks.speaker_diarization.pyannote import EXPECTED_RATE, MIN_INPUT_NS, MODEL_ID, WORKER_MODULE
+from senselab.audio.tasks.speaker_diarization.pyannote import (
+    EXPECTED_RATE,
+    GROUPING,
+    MIN_INPUT_NS,
+    MODEL_ID,
+    WORKER_MODULE,
+)
 
 _HERE = Path(__file__).parent
 _WORKER_SOURCES = {
@@ -20,6 +26,35 @@ class PyannoteParams(BackendParams):
 
     exclusive: bool = Field(
         default=True, description="Give one speaker at each instant. False: turns overlap where people speak at once."
+    )
+    clustering_threshold: float = Field(
+        default=GROUPING["clustering_threshold"],
+        ge=0,
+        allow_inf_nan=False,
+        description="How far apart two voices may be and still start as one speaker, 0 to 2 between voice prints. "
+        "Raising it gives fewer speakers. pyannote calls it `threshold`.",
+    )
+    evidence_weight: float = Field(
+        default=GROUPING["evidence_weight"],
+        ge=0,
+        allow_inf_nan=False,
+        description="How much each stretch of voice counts when speakers are kept or merged. Raising it keeps more "
+        "speakers. pyannote calls it `Fa`.",
+    )
+    speaker_penalty: float = Field(
+        default=GROUPING["speaker_penalty"],
+        gt=0,
+        allow_inf_nan=False,
+        description="What each further speaker costs. Raising it gives fewer speakers. pyannote calls it `Fb`.",
+    )
+    min_active_ratio: float = Field(
+        default=GROUPING["min_active_ratio"],
+        ge=0,
+        le=1,
+        allow_inf_nan=False,
+        description="The share of a window that a voice must speak alone to help form the speakers; 0.2 is 2 s of the "
+        "model's 10 s. A voice below it in every window goes to the most similar speaker. Raising it leaves out more "
+        "short voices.",
     )
 
 

@@ -1,14 +1,16 @@
 """The `pyannote` backend of `audio.diarize`: its turns, faults, model and the isolated worker's contract."""
 
 import subprocess
+import types
 from typing import Any
 
 import numpy
 import pytest
+from pydantic import ValidationError
 from senselab._api.packaged import CATALOGUE
 from senselab.audio.tasks.speaker_diarization import pyannote as pa
 from senselab.audio.tasks.speaker_diarization import (
-    pyannote_backend,  # noqa: F401 - declares the backend
+    pyannote_backend,
 )
 from senselab.audio.tasks.speaker_diarization import turns as turns_wire
 from senselab_core.kernel.declare import REGISTRY
@@ -113,6 +115,56 @@ def test_unknown_backend_param_is_refused() -> None:
     """A backend param the worker does not know is an error, not ignored."""
     with pytest.raises(ValueError, match="bogus"):
         _run([_item("a", _tone())], backend_params={"bogus": 1})
+
+
+@pytest.mark.logic
+def test_the_settings_given_reach_the_model_and_the_others_keep_their_defaults() -> None:
+    """The declared defaults are those of the worker; a given one replaces its own alone, and the counts are a note."""
+    seen: list[Any] = []
+
+    class Model:
+        time_step_ns = SINCNET_STEP_NS
+
+        def diarize(self, samples: Any, hints: Any, exclusive: bool, grouping: Any) -> Any:  # noqa: ANN401
+            seen.append((exclusive, grouping))
+            return [], {pa.WINDOW_VOICES: 9, pa.NOT_GROUPED: 4}
+
+    declared = pyannote_backend.PyannoteParams().model_dump()
+    assert declared == {"exclusive": True, **pa.GROUPING}
+    for given in (declared, {}, {"speaker_penalty": 2}):
+        [result] = pa.handle(pa.State(Model()), [_item("a", _tone())], {**PARAMS, "backend_params": given})
+        assert result["notes"] == [{"backend": "pyannote", "counts": {pa.WINDOW_VOICES: 9, pa.NOT_GROUPED: 4}}]
+    assert seen == [(True, pa.GROUPING)] * 2 + [(True, {**pa.GROUPING, "speaker_penalty": 2.0})]
+
+
+@pytest.mark.logic
+def test_a_setting_takes_what_the_library_takes() -> None:
+    """A distance and the two weights have no upper limit; a share is from 0 to 1, and a penalty of 0 divides by 0."""
+    take = pyannote_backend.PyannoteParams.model_validate
+    assert take({"clustering_threshold": 1.4, "evidence_weight": 3, "speaker_penalty": 15}).speaker_penalty == 15
+    for name, value in (("clustering_threshold", -0.1), ("speaker_penalty", 0), ("min_active_ratio", 1.1)):
+        with pytest.raises(ValidationError, match=name):
+            take({name: value})
+
+
+@pytest.mark.logic
+def test_voices_are_chosen_by_the_share_given_and_the_rest_are_counted() -> None:
+    """The clustering's own method makes the choice, at its own share until another is set."""
+
+    class Clustering:
+        def filter_embeddings(self, embeddings: Any, segmentations: Any = None, min_active_ratio: float = 0.2) -> Any:  # noqa: ANN401
+            window, voice = numpy.where(segmentations.data.mean(axis=1) >= min_active_ratio)
+            return embeddings[window, voice], window, voice
+
+    clustering, heard = Clustering(), numpy.zeros((2, 10, 3))
+    heard[0, :5, 0] = heard[0, 5:6, 1] = heard[1, :3, 2] = 1
+    windows = types.SimpleNamespace(data=heard)
+    voices = pa.WindowVoices(clustering)
+    assert voices.min_active_ratio == 0.2
+    for share, left_out, taken in ((0.2, 1, 2), (0.4, 2, 1), (0.0, 0, 6)):
+        voices.min_active_ratio = share
+        chosen, *_ = clustering.filter_embeddings(numpy.ones((2, 3, 4)), segmentations=windows)
+        assert voices.counts == {pa.WINDOW_VOICES: 3, pa.NOT_GROUPED: left_out} and len(chosen) == taken
 
 
 @pytest.mark.logic

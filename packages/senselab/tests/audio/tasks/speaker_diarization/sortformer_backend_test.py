@@ -12,7 +12,7 @@ import soundfile
 from senselab._api.packaged import CATALOGUE
 from senselab.audio.tasks.speaker_diarization import sortformer as sf
 from senselab.audio.tasks.speaker_diarization import (
-    sortformer_backend,  # noqa: F401 - declares the backend
+    sortformer_backend,
 )
 from senselab.audio.tasks.speaker_diarization import turns as turns_wire
 from senselab_core.kernel.declare import REGISTRY
@@ -229,9 +229,31 @@ def test_faults_stay_with_their_item() -> None:
 
 @pytest.mark.logic
 def test_unknown_backend_param_is_refused() -> None:
-    """The backend has no params: any the worker is given is an error, not ignored."""
+    """A backend param the worker does not know is an error, not ignored."""
     with pytest.raises(ValueError, match="bogus"):
         _run([_item("a", _tone())], backend_params={"bogus": 1})
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("speakers", [3, 4])
+def test_the_thresholds_reach_the_model_and_four_speakers_are_noted(speakers: int) -> None:
+    """The declared defaults are the worker's; the model tells four speakers apart, so four may be more."""
+    seen: list[Any] = []
+
+    class Model:
+        time_step_ns = FRAME_NS
+
+        def diarize(self, samples: Any, thresholds: Any) -> Any:  # noqa: ANN401
+            seen.append(thresholds)
+            return [(f"speaker_{i}", i / 4, (i + 1) / 4) for i in range(speakers)]
+
+    declared = sortformer_backend.SortformerParams().model_dump()
+    assert declared == sf.THRESHOLDS
+    for given in (declared, {}, {"offset": 0.2}):
+        [result] = sf.handle(sf.State(Model()), [_item("a", _tone())], {**PARAMS, "backend_params": given})
+        noted = [{"backend": "sortformer", "counts": {sf.AT_SPEAKER_LIMIT: 1}}]
+        assert result.get("notes") == (noted if speakers == sf.MAX_SPEAKERS else None)
+    assert seen == [sf.THRESHOLDS] * 2 + [{"onset": 0.5, "offset": 0.2}]
 
 
 @pytest.mark.logic
@@ -425,6 +447,26 @@ def test_declared_frame_step_is_the_loaded_models(real_worker: RealWorkers) -> N
     """In the backend's env the model's frame is `FRAME_STEP_NS`, and turns carry it."""
     [result] = real_worker("audio.diarize", "sortformer").run([_item("a", _tone(3.0))], PARAMS)
     assert result["outputs"]["turns"]["time_step_ns"] == sf.FRAME_STEP_NS
+
+
+@pytest.mark.env
+@pytest.mark.model
+def test_the_declared_settings_are_those_of_nemo_and_the_model(real_worker: RealWorkers) -> None:
+    """In the backend's env, NeMo's own thresholds are `THRESHOLDS`, and the model has `MAX_SPEAKERS` outputs."""
+    entry = CATALOGUE.entry(sf.MODEL_ID)
+    python = packaged().open_env(SORTFORMER, real_worker.profile, real_worker.device).python
+    code = (
+        "import sys\n"
+        "from huggingface_hub import hf_hub_download\n"
+        "from nemo.collections.asr.models import SortformerEncLabelModel\n"
+        "from nemo.collections.asr.parts.utils.vad_utils import load_postprocessing_from_yaml\n"
+        "path = hf_hub_download(sys.argv[1], sys.argv[2], revision=sys.argv[3])\n"
+        "model = SortformerEncLabelModel.restore_from(restore_path=path, map_location='cpu')\n"
+        "own = load_postprocessing_from_yaml(None)\n"
+        "print(own.onset, own.offset, model.sortformer_modules.n_spk)\n"
+    )
+    found = subprocess_run([python, "-c", code, entry.id, sf.NEMO_FILE, entry.revision]).stdout.split()[-3:]
+    assert found == [str(sf.THRESHOLDS["onset"]), str(sf.THRESHOLDS["offset"]), str(sf.MAX_SPEAKERS)]
 
 
 def subprocess_run(argv: list[str]) -> Any:  # noqa: ANN401 - a completed process
