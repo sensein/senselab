@@ -74,14 +74,14 @@ def test_a_change_of_clock_moves_the_times() -> None:
 
 
 def test_two_values_that_differ_in_a_time_or_a_word_are_told_apart() -> None:
-    """The comparison names a span that is gone, a word that changed and a spread past the threshold."""
+    """The comparison names a time, a spread or a share past its threshold and a word that changed."""
     held, thresholds = _held(), RunConfigFile.load().thresholds
     assert compare(wire_form(held), wire_form(held), thresholds).agree
     for name, value in {
         "text": ("Good", "food", "day."),
         "start_spread_s": numpy.array([0.5, NAN]),
         "moved_s": numpy.array([0.5, NAN]),
-        "span": (held.span[0], held.span[0], None),
+        "span": (held.span[0], Span(start_ns=5, end_ns=2_000_015, clock_id="c"), None),
         "confidence": numpy.array([0.9, NAN, NAN]),
     }.items():
         other = held.model_copy(update={name: value})
