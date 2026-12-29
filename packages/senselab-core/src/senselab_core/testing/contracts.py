@@ -632,10 +632,6 @@ def _batch_invariant(  # noqa: PLR0913 - the task and backend, then the case's s
                 assert found.agree, f"{where} differs from its result alone at {found.paths}"
 
 
-SLICE_PROBES: Mapping[str, Any] = {"dataset.fitted.peaks.{profile}": {"prominence": 0.0}}
-"""The sample value of each declared profile slice, by its declared name, that contract requests carry."""
-
-
 def probe_params(task: TaskSpec) -> TaskParams:
     """Return the task's params built from defaults, a field that declares a `PROBE_KEY` sample taking it.
 
@@ -652,18 +648,16 @@ def probe_params(task: TaskSpec) -> TaskParams:
 
 
 def probe_request(task: TaskSpec, backend: BackendSpec | None = None) -> dict[str, Any]:
-    """Return the params of a contract request: `probe_params`, and `slices` with each declared slice's sample.
+    """Return the params of a contract request: `probe_params`.
 
-    A declared slice with no entry in `SLICE_PROBES` is sent no value. A task with a video output is sent the
+    A declared profile slice is sent no value. A task with a video output is sent the
     directory its worker writes into (`OUTPUT_DIR_KEY`). With a `backend`, the request carries its default params as a
     pool call sends them (`backend_params`).
     """
     params = probe_params(task).model_dump(mode="json")
-    names = zip(task.profile_slices, task.resolved_slices(params), strict=True)
-    slices = {name: SLICE_PROBES[declared] for declared, name in names if declared in SLICE_PROBES}
     outputs = {OUTPUT_DIR_KEY: str(contract_outputs())} if video_ports(task) else {}
     backend_params = {} if backend is None else {"backend_params": backend.params().model_dump(mode="json")}
-    return {**params, **({"slices": slices} if slices else {}), **outputs, **backend_params}
+    return {**params, **outputs, **backend_params}
 
 
 def _task_cases(task: TaskSpec) -> list[tuple[str, Callable[[TaskSpec], None]]]:

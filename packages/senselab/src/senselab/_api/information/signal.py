@@ -551,8 +551,10 @@ ABOUT: dict[str, About] = {
         },
         use="Heart rate from ECG, step counts from accelerometry.",
         limits=(
-            "Its prominence threshold is fitted per dataset: give it as `dataset.fitted.peaks.<profile>` in the "
-            "dataset profile, as the example does.",
+            "`prominence` has no default, as it is in the series' units and depends on the sensor and the person. It "
+            "is measured after the band-pass, so it can differ from the height you see in the recording.",
+            "The other values come from the profile: conventions for ECG and for walking, not fitted to recordings. "
+            "Each is a param, so a child or a runner can have another `max_rate_hz`.",
         ),
         backends=_NO_MODEL,
         example=CODE_EXAMPLES["signal.detect_peaks"],
