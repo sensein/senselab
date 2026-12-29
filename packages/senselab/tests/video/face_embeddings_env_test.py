@@ -469,7 +469,7 @@ def test_the_faces_and_their_embeddings_are_those_of_1x(  # noqa: PLR0913 - the 
     tmp_path: Path,
     record_property: Callable[[str, object], None],
 ) -> None:
-    """With one tile over the whole frame: as many faces in every frame, in 1.x's order, at 1.x's rounded boxes."""
+    """One tile over the whole frame: the faces of every frame at 1.x's rounded boxes, once ordered by size as there."""
     python = reference_python(VARIABLE, MARK_1X, ONE_X_MODULE)
     path, frames = draw(size, drawn), len(drawn)
     golden = run_golden(python, GENERATOR, path, frames, tmp_path / "reference.json")
@@ -478,7 +478,8 @@ def test_the_faces_and_their_embeddings_are_those_of_1x(  # noqa: PLR0913 - the 
     counts = [int(held["n_faces"][frame == i][0]) for i in range(frames)]
     assert counts == [len(item) for item in golden["items"]] and max(counts) == 2
     theirs = [face for item in golden["items"] for face in item]
-    shown = held["face_present"] == 1
+    largest_first = numpy.lexsort((-held["face_width"] * held["face_height"], frame))
+    shown = largest_first[held["face_present"][largest_first] == 1]
     boxes = numpy.stack([held[n][shown] for n in ("face_x", "face_y", "face_width", "face_height")], axis=1)
     boxes *= golden["size"][0] / size[0]
     far = {

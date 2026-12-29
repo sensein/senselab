@@ -119,6 +119,49 @@ signal.background_level: |
   batch.output(by_pause=each.out.by_pause, lowest=each.out.lowest)
   results = sl.run(batch, sl.Dataset.from_records([{"id": "rec", "inputs": {"audio": "rec.wav"}}]))
   print(results.outputs("lowest")["rec"])  # a count of 0: no pause was long enough, and min is NaN
+signal.select_rows: |
+  import senselab as sl
+
+  one = sl.Pipeline("loud_sounds")
+  audio = one.input("audio", "Audio")  # one channel
+  level = one.add(sl.signal.Envelope(method="rms", smooth_s=0.05, units="dbfs"), series=audio)
+  sounds = one.add(
+      sl.signal.Activity(on_level=20.0, relative=True, floor_percentile=10.0, min_gap_s=0.3), series=level.out.envelope
+  )
+
+  # The rule: sounds whose highest level is 40 dB or more above the floor. The number is made up; it is yours to choose.
+  loud = one.add(sl.signal.SelectRows(column="peak", op=">=", value=40.0, unit="dB"), rows=sounds.out.spans)
+  one.output(sounds=sounds.out.spans, loud=loud.out.rows)
+
+  batch = sl.Pipeline("loud_sounds_of_recordings")
+  each = batch.add(one, audio=batch.map(batch.input("audio", "list[Audio]")))
+  batch.output(sounds=each.out.sounds, loud=each.out.loud)
+  results = sl.run(batch, sl.Dataset.from_records([{"id": "rec", "inputs": {"audio": "rec.wav"}}]))
+  print(results.outputs("sounds")["rec"])  # `value_names` and `value_units` are the columns to choose from
+  print(results.outputs("loud")["rec"])
+
+  # By label: the turns of one speaker, as the default model names them.
+  turns = sl.audio.diarize("rec.wav").outputs["turns"]
+  mine = sl.signal.select_rows(turns, labels=["SPEAKER_00"]).outputs["rows"]
+
+  # By a number that names a thing, such as a person's track, in rows that have such a column. Its unit is "1".
+  second = sl.signal.SelectRows(column="track", op="==", value=2, unit="1")
+signal.select_embeddings: |
+  import senselab as sl
+
+  tiles = sl.video.tiles("call.mp4").outputs["tiles"]
+  found = sl.video.face_embeddings("call.mp4", tiles).outputs
+
+  # The rule: faces of 80 pixels and more. The number is an example: choose it by looking at faces you know.
+  large = sl.signal.select_embeddings(
+      found["faces"], found["embeddings"], column="face_height_px", op=">=", value=80.0, unit="px"
+  ).outputs
+  print(len(large["rows"].start_ns), "of", len(found["faces"].start_ns), "faces are left")
+
+  # `row` of the result counts the rows of `large`. No `band` is known for this model: the numbers are made up.
+  groups = sl.signal.group_embeddings([large["embeddings"]], band=(0.4, 0.6)).outputs["groups"]
+  for row, person in zip(groups.row, groups.label, strict=True):
+      print(large["rows"].start_ns[row] / 1e9, "s:", person or "not clear")
 signal.above_background: |
   import senselab as sl
 
@@ -416,12 +459,20 @@ video.gaze: |
 
   import senselab as sl
 
-  # `faces` is the output of `sl.video.face_landmarks`. T0 is the tile of one person's camera.
+  # `faces` is the output of `sl.video.face_landmarks`. A tile can show several faces, a row for each: take one person's.
+  # Here it is the face whose middle stays in this part of tile T0: left, top, right, and bottom, in pixels of the video.
+  # Look at your video and set it so that no other face comes there: another person who is there alone is not noticed.
+  place = (0, 0, 640, 720)
   gaze = sl.video.gaze(faces).outputs["gaze"]
-  mine = gaze.label == "T0"
+  measure = {name: gaze.values[:, k] for k, name in enumerate(gaze.value_names)}
+  x = measure["face_x"] + measure["face_width"] / 2
+  y = measure["face_y"] + measure["face_height"] / 2
+  mine = (gaze.label == "T0") & (x >= place[0]) & (y >= place[1]) & (x < place[2]) & (y < place[3])
+  if len(numpy.unique(gaze.start_ns[mine])) < mine.sum():
+      raise ValueError("two faces are in this place in one frame: choose a smaller one")
 
   # A stretch in which this person is known to look at the camera: here the first 10 seconds.
-  # It must have the same label as the rows that are scored: another tile is another camera and another place.
+  # It must be of the same face as the rows that are scored: another tile is another camera and another place.
   stretch = mine & (gaze.start_ns < 10 * 1_000_000_000)
   looks = gaze.values[stretch, :2]  # gaze_pitch, gaze_yaw
   looks = looks[~numpy.isnan(looks).any(axis=1)]

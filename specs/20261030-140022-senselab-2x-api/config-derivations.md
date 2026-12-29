@@ -2526,13 +2526,22 @@ times, as in 1.x.
 
 ### num_faces
 
-2: for `largest` and `all`, a parent and a child in one tile. `tracked` always looks for one face, as 1.x does. More is not
-better: with 3 slots for two faces the second was missed in 4 of 12 frames, with 2 in none (0.10.33, one photograph drawn
-twice in a tile).
+Unset: every face the model finds. The worker then asks for 896, the boxes that the model's detector proposes in a
+picture, which it cannot exceed. The number costs nothing by itself (0.10.33 on four cores of a CPU node, one photograph
+drawn several times in a tile, 12 frames, each moved by a pixel):
 
-With one face looked for, the model smooths its values over time; with more, they are those of a new model at each frame
-(within 4e-5). On one video of one face the change from 1 to 2 moved the yaw by up to 1.3 degrees and one blendshape by 0.39,
-so `tracked` is the default and equals 1.x.
+| Tile | Faces drawn | Asked for | Found in each frame | Time a frame |
+| --- | --- | --- | --- | --- |
+| 640 x 360 | 2, of 170 and 110 px | 1, 2, 3, 896 | 1, 2, 2, 2 | 7, 13, 13, 13 ms |
+| 640 x 640 | 4 | 2, 4, 896 | 2, 4, 4 | 13, 24, 25 ms |
+| 640 x 640 | 9 | 2, 9, 896 | 2, 9, 9 | 13, 50, 56 ms |
+
+With a limit, the model follows the faces it has and runs its detector only when it has fewer than the limit; without one
+it always runs. So with a full limit it looks for no other face, and when it loses those it follows a frame can have none:
+with three moving faces and a limit of 2, no face was measured in 5 of 10 frames, and without a limit 2 or 3 in each. With one
+face looked for, the model also smooths its values over time; with more, they are those of a new model at each frame (within
+4e-5). On one video of one face the change from 1 to 2 moved the yaw by up to 1.3 degrees
+and one blendshape by 0.39. 1.x looks for one: `num_faces: 1` equals it.
 
 `n_faces` comes from the face detector inside the pinned model file, run on its own at `min_face_detection_confidence`: with
 one face looked for, the landmarker itself never reports a second. It took 1.9 ms a frame beside 7.8 for the landmarks (M1). A
@@ -2685,11 +2694,6 @@ close faces are searched for in a copy (`close_height`).
 
 It also says whether a box of the tile and one of its smaller copy are one face, close or not: the same question, so the
 same number.
-
-### max_candidates
-
-50, 1.x's value, with no reason given. The demo has 5000. It bounds the boxes that are joined into faces, several of which
-can be of one face, so in a tile with many people some can be missed.
 
 ### close_height
 
@@ -4062,6 +4066,8 @@ The other tasks tried on sound: those that tell speakers apart, take or give an 
 The `on_level` of `signal.activity` in the example of the task, 12, is in dB over a floor; the sound given here is between -1 and 1, so with 12 no recording could give a span. 0.1 is 20 dB below the largest value, above the noise of most recordings and below a voice.
 
 nvenc encodes only the smaller copy that is thrown away after use, `transient`; the example of the task asks for `archival`. The windows of `signal.synchronize` are 30 s in the example and it needs two in a recording; the generated recordings last 5 s, so they are 1 s, with a lag of a tenth of that.
+
+`signal.select_rows` and `signal.select_embeddings` need a rule, and no param of theirs is required alone, so a label is given: `SPEAKER_00`, the first that the default diarizer gives, and `spk0`, one of the made-up rows.
 
 ### memory_faults
 
