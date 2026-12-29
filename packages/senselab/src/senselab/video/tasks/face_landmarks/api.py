@@ -9,7 +9,7 @@ from senselab.video.params import LandmarksParams
 
 @task(
     name="video.face_landmarks",
-    version="1",
+    version="2",
     kind="transform",
     constraints=(InputsAgree(ports=("video", "tiles"), property="clock_id"),),
 )
@@ -40,10 +40,10 @@ class FaceLandmarks:
     (the tile's mean change in brightness since its frame before, 0 to 1; missing where it has none before), the head's
     `head_pitch` (up), `head_yaw` (to the person's right) and `head_roll` (to their right) in degrees and position
     `head_x` (to the image's right), `head_y` (up), `head_z` (negative in front) in cm from the camera, the face's box
-    as shares of the tile's sides, the iris offset in eye widths (`eye_horizontal` to the image's right, `eye_vertical`
-    down), `mouth_aspect` (opening over width), and the model's 52 blendshapes, 0 to 1, by their own names. The rank is
-    not a person: two people who change size change rank. With `all`, rows of a tile overlap in time, one for each face
-    measured.
+    in pixels of the video, as the boxes in `tiles`, the iris offset in eye widths (`eye_horizontal` to the image's
+    right, `eye_vertical` down), `mouth_aspect` (opening over width), and the model's 52 blendshapes, 0 to 1, by their
+    own names. The rank is not a person: two people who change size change rank. With `all`, rows of a tile overlap in
+    time, one for each face measured.
 
     A rotation that the file states, as many phone videos do, is applied: frames are upright, and the boxes in `tiles`
     are read in its pixels. A file that states a mirroring, an angle that is no multiple of 90 degrees or a rotation

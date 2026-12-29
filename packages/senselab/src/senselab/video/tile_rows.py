@@ -113,6 +113,21 @@ def check_inside(rows: Iterable[Placement], size: tuple[int, int]) -> None:
             )
 
 
+def in_video(pairs: numpy.ndarray, shown: Sequence[float], region: Box) -> numpy.ndarray:
+    """Return the points `pairs`, `(n, 2)`, of a picture of size `shown` (width, height) in the video's pixels.
+
+    `region` is the part of the video's frame that the picture shows.
+    """
+    placed: numpy.ndarray = numpy.asarray(region[:2]) + lengths_in_video(pairs, shown, region)
+    return placed
+
+
+def lengths_in_video(pairs: numpy.ndarray, shown: Sequence[float], region: Box) -> numpy.ndarray:
+    """Return the widths and heights `pairs`, `(n, 2)`, as `in_video` does points."""
+    scaled: numpy.ndarray = pairs * (numpy.asarray(region[2:], dtype=numpy.float64) / shown)
+    return scaled
+
+
 def widest(rows: Iterable[Placement], frame_width: int) -> int:
     """Return the width in pixels of the widest box, a whole frame's being `frame_width`; at least 1."""
     return max((frame_width if p.box is None else p.box[2] for p in rows), default=1)

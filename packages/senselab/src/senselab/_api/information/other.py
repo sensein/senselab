@@ -561,7 +561,8 @@ ABOUT: dict[str, About] = {
             "faces": Output(
                 measures="Head pose and position, iris offset, mouth opening, movement and 52 expression scores of "
                 "the face in each tile, with the number of faces the model could find (`n_faces`).",
-                units=f"{_NS} on the video's clock; degrees, cm, and shares or scores without a unit.",
+                units=f"{_NS} on the video's clock; degrees, cm, pixels of the upright frame, and ratios or "
+                "scores without a unit.",
                 resolution="One row per tile and analyzed frame: 8 frames a second unless you set `fps`, or every "
                 "frame of a slower video.",
                 columns={"mediapipe": "senselab.video.tasks.face_landmarks.mediapipe:COLUMNS"},
@@ -620,8 +621,8 @@ ABOUT: dict[str, About] = {
             "faces": Output(
                 measures="Each face found in each tile: its box, the detector's score, and the places of the eyes, the "
                 "nose and the corners of the mouth, with the number of faces found (`n_faces`).",
-                units=f"{_NS} on the video's clock; shares of the tile's sides and scores without a unit; "
-                "`face_height_px` in pixels of the picture the face was found in.",
+                units=f"{_NS} on the video's clock; boxes and points in pixels of the upright frame; scores without a "
+                "unit; `face_height_read` in pixels of the picture the face was found in.",
                 resolution="One row per face, tile and analyzed frame: 2 frames a second unless you set `fps`, or "
                 "every frame of a slower video. A tile without a face is one row.",
                 columns={"sface": "senselab.video.tasks.face_embeddings.sface:COLUMNS"},
@@ -653,14 +654,14 @@ ABOUT: dict[str, About] = {
             "Every face found is embedded, whatever its size and turn. Vectors of small, cut, turned or blurred faces "
             "can look like another person's. One portrait against itself at 160 pixels high had a cosine of 0.94 at 80 "
             "pixels, 0.78 at 40 and 0.62 at 30, and of 0.57 to 0.65 with half of the face cut off: an example, not a "
-            "limit to use. `face_height_px` has the height the model saw; a box within about 1 % of the "
+            "limit to use. `face_height_read` has the height the model saw; a box within about 1 % of the "
             "tile's edge may be that of a cut face.",
             "Small faces are missed: of one portrait, faces were found from 30 pixels high in a picture 960 wide, from "
             "22 in an upright one, none at 10 or 20. Close faces, higher than 480 pixels, are found in a smaller copy "
             "of the tile. The numbers rest on one person, from the front, enlarged for all faces above 115 pixels.",
             "Two errors with close faces are rare: a wrong box can stand in the place of a face in front of a close "
             "one, and a face in front that is found in the large picture only is left out, without a sign. A row whose "
-            "`face_height_px` is well above 480 is normally a box that the smaller copy did not confirm: look at it.",
+            "`face_height_read` is well above 480 is normally a box that the smaller copy did not confirm: look at it.",
             "A face on a poster, a screen or a photograph in the room is a face.",
             'With `face="largest"` the box taken need not be the person you mean, nor a face at all. In 2 of the 30 '
             "photographs a box was found that is no face, and in 1 of them it was the largest. With several people in "
@@ -687,7 +688,7 @@ ABOUT: dict[str, About] = {
                 measures="Seven emotions, valence, arousal, 20 facial action units, head pose and gaze of the largest "
                 "face in each tile, or of every face, with the number of faces found (`n_faces`).",
                 units=f"{_NS} on the video's clock; probabilities that sum to 1, valence and arousal from -1 to 1, "
-                "action units from 0 to 1, degrees.",
+                "action units from 0 to 1, degrees, boxes in pixels of the upright frame.",
                 resolution="One row per tile and analyzed frame: 2 frames a second unless you set `fps`, or every "
                 "frame of a slower video.",
                 columns={"pyfeat": "senselab.video.tasks.facial_affect.pyfeat:COLUMNS"},

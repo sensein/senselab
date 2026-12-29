@@ -210,7 +210,7 @@ SAMPLES = {
         time_step_ns=1,
         value_names=tuple(sface.COLUMNS),
         value_units=tuple(sface.COLUMNS.values()),
-        values=numpy.array([[100.0 if name == sface.SEEN else 0.2 for name in sface.COLUMNS]] * INTERVALS),
+        values=numpy.array([[100.0 if unit == "px" else 0.2 for unit in sface.COLUMNS.values()]] * INTERVALS),
     ),
 }
 """The sample output of a task whose example reads rows and columns that a contract value does not have."""

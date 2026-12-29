@@ -9,7 +9,7 @@ from senselab.video.params import FaceEmbeddingsParams
 
 @task(
     name="video.face_embeddings",
-    version="1",
+    version="2",
     kind="transform",
     constraints=(InputsAgree(ports=("video", "tiles"), property="clock_id"),),
     same_rows=("faces", "embeddings"),
@@ -32,11 +32,12 @@ class FaceEmbeddings:
 
     The columns are `face_present`; `n_faces`, the number of faces found in the tile; `face`, the rank of this one by
     the area of its box, 0 the largest; `face_score`, the detector's score; the face's box, and the points of its
-    `right_eye`, `left_eye`, `nose`, `mouth_right` and `mouth_left`, right and left being the person's, as shares of the
-    tile's sides; and `face_height_px`, the height of the face in the picture it was found in, in pixels: that of a
-    close face is a smaller copy of the tile. A box within about 1 % of the tile's edge may be that of a face the edge
-    cuts, or of a whole one that touches it. The rank is not a person: two people who change size change rank.
-    `video.facial_affect` and `video.face_landmarks` rank by the longer side, so their largest face can be another one.
+    `right_eye`, `left_eye`, `nose`, `mouth_right` and `mouth_left`, right and left being the person's, in pixels of the
+    video, as the boxes in `tiles`; and `face_height_read`, the height of the face in the picture it was found in, in
+    pixels of that picture: the tile as it is read, or for a close face a smaller copy. A box within about 1 % of the
+    tile's edge may be that of a face the edge cuts, or of a whole one that touches it. The rank is not a person: two
+    people who change size change rank. `video.facial_affect` and `video.face_landmarks` rank by the longer side, so
+    their largest face can be another one.
 
     There is no smallest size and no largest turn of the head: every face found is embedded, and its row says how large
     it was and where. Vectors of small, cut, turned or blurred faces are less like others of the same person, and can
@@ -60,7 +61,8 @@ class FaceEmbeddings:
     Limit: two rare errors with close faces. When a face in front of a close one is higher than about half of a wrong
     box that the detector gives the close one in the large picture, that box can stand in its place. And a face in front
     that is higher than `close_height` and found in the large picture only is left out, without a sign. A row whose
-    `face_height_px` is well above 480 is normally a box of the large picture that the copy did not confirm: look at it.
+    `face_height_read` is well above 480 is normally a box of the large picture that the copy did not confirm: look at
+    it.
 
     Limit: nothing was measured on children, whose faces change quickly, or on relatives, whose faces are alike. Do not
     take two vectors close to each other for proof of one person.

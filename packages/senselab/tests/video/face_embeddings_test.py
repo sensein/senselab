@@ -103,16 +103,16 @@ def test_two_faces_in_one_tile_are_two_rows_with_their_own_vectors() -> None:
     faces, embeddings = _outputs(_run([_item("two", [ONE])], _Model([small, large], [large], [large, small]))[0])
     assert (faces.start_ns // STEP).tolist() == [0, 0, 1, 2, 2]
     assert _column(faces, "face") == [0, 1, 0, 0, 1] and _column(faces, "n_faces") == [2, 2, 1, 2, 2]
-    assert _column(faces, "face_width") == [6 / 16, 3 / 16, 6 / 16, 6 / 16, 3 / 16]
-    assert _column(faces, "face_height_px") == [8, 4, 8, 8, 4]
+    assert _column(faces, "face_width") == [6, 3, 6, 6, 3]
+    assert _column(faces, "face_height_read") == [8, 4, 8, 8, 4]
     numpy.testing.assert_allclose(embeddings.vectors[:, :2], [[0.6, 0.8]] * 5, rtol=1e-6)
     assert embeddings.missing == (None,) * 5 and embeddings.space == SPACE
 
 
-def _own_rows(result: dict[str, Any], side: int) -> list[tuple[str, int, list[int]]]:
+def _own_rows(result: dict[str, Any]) -> list[tuple[str, int, list[int]]]:
     """The tile, the frame and the size in pixels of each face, once its vector is the one `_Model` makes of it."""
     faces, embeddings = _outputs(result)
-    sizes = numpy.array([_column(faces, "face_width"), _column(faces, "face_height")]).T * side
+    sizes = numpy.array([_column(faces, "face_width"), _column(faces, "face_height")]).T
     shown = numpy.array(_column(faces, "face_present")) == 1
     assert [m is None for m in embeddings.missing] == shown.tolist()
     lengths = numpy.linalg.norm(sizes[shown], axis=1, keepdims=True)
@@ -132,7 +132,7 @@ def test_every_vector_is_on_the_row_of_its_face() -> None:
     rows = [("T1", (STEP, 3 * STEP), (8, 0, 8, 8)), ("T0", (0, 2 * STEP), (0, 0, 8, 8))]
     a, b, c, d, e, f, g = (_face(0, 0, *size) for size in ((1, 7), (4, 7), (3, 7), (6, 7), (7, 5), (7, 4), (7, 2)))
     model = _Model([a], [b, c], [d], [], [e], [], [c, f], [g])
-    first, second = (_own_rows(result, 8) for result in _run([_item(n, rows) for n in ("one", "two")], model))
+    first, second = (_own_rows(result) for result in _run([_item(n, rows) for n in ("one", "two")], model))
     in_first = [("T0", 0, [1, 7]), ("T1", 1, [4, 7]), ("T1", 1, [3, 7]), ("T0", 1, [6, 7]), ("T1", 2, [])]
     in_second = [("T0", 0, [7, 5]), ("T1", 1, []), ("T0", 1, [7, 4]), ("T0", 1, [3, 7]), ("T1", 2, [7, 2])]
     assert first == in_first and second == in_second
@@ -163,20 +163,22 @@ def test_a_face_that_cannot_be_embedded_keeps_its_measures(value: float, spread:
 @logic
 def test_a_face_cut_by_the_edge_of_its_tile_keeps_its_box() -> None:
     """The detector places the part it does not see, so a box can start before the tile and end after it."""
-    faces, embeddings = _outputs(_run([_item("edge", [ONE])], _Model([_face(-4, 8, 8, 16)], [], []))[0])
-    assert [_column(faces, n)[0] for n in ("face_x", "face_y", "face_width", "face_height")] == [-0.25, 0.5, 0.5, 1]
+    right = ("T0", (0, 3 * STEP), (8, 0, 8, 16))
+    faces, embeddings = _outputs(_run([_item("edge", [right])], _Model([_face(-4, 8, 8, 16)], [], []))[0])
+    assert [_column(faces, n)[0] for n in ("face_x", "face_y", "face_width", "face_height")] == [4, 8, 8, 16]
     assert embeddings.missing[0] is None
 
 
 @logic
 def test_the_points_are_named_in_the_detectors_order() -> None:
-    """Each point goes to its own two columns, across the tile's width and down its height."""
+    """Each point goes to its own two columns, in the video's pixels: here twice those read, from (300, 50) on."""
     placed = numpy.arange(14, dtype=numpy.float32)
-    [row], _ = worker.rows_of([worker.Face(placed, 0.5)], (10, 100), "all")
+    [row], _ = worker.rows_of([worker.Face(placed, 0.5)], (10, 100), (300, 50, 200, 20), "all")
     held = dict(zip(NAMES, row, strict=True))
     points = [n for n in NAMES if n.endswith(("_x", "_y")) and not n.startswith("face")]
     assert points[:4] == ["right_eye_x", "right_eye_y", "left_eye_x", "left_eye_y"] and len(points) == 10
-    assert [held[n] for n in points] == pytest.approx([v / (100 if v % 2 == 0 else 10) for v in range(4, 14)])
+    assert [held[n] for n in points] == pytest.approx([(300, 50)[v % 2] + 2 * v for v in range(4, 14)])
+    assert [held[n] for n in ("face_x", "face_y", "face_width", "face_height", worker.SEEN)] == [300, 52, 4, 6, 3]
 
 
 LARGE = numpy.zeros((900, 600, 3), numpy.uint8)
@@ -203,8 +205,8 @@ def test_a_close_face_comes_from_the_copy_in_the_tiles_pixels() -> None:
     """Its box and points are three times those of the copy, its height the one it had there."""
     [face] = worker.find(_Model([_face(90, 60, 390, 400)], [_face(30, 20, 130, 200)]), LARGE, SETTINGS)
     assert face.placed.tolist() == [90, 60, 390, 600, *[285, 360] * 5]
-    [row], _ = worker.rows_of([face], LARGE.shape, "all")
-    assert row[NAMES.index("face_height")] == pytest.approx(600 / 900) and row[NAMES.index("face_height_px")] == 200
+    [row], _ = worker.rows_of([face], LARGE.shape, (0, 0, 600, 900), "all")
+    assert row[NAMES.index("face_height")] == 600 and row[NAMES.index("face_height_read")] == 200
 
 
 @logic
@@ -398,7 +400,7 @@ def test_a_direct_call_gives_a_vector_for_every_row(
     assert [m is None for m in embeddings.missing] == [n > 0 for n in n_faces]
     shown = numpy.array(n_faces) > 0
     assert faces.values is not None
-    heights = faces.values[shown, NAMES.index("face_height_px")].round().astype(int).tolist()
+    heights = faces.values[shown, NAMES.index("face_height_read")].round().astype(int).tolist()
     assert embeddings.vectors[shown].argmax(axis=1).tolist() == heights
 
 

@@ -9,7 +9,7 @@ from senselab.video.params import AffectParams
 
 @task(
     name="video.facial_affect",
-    version="1",
+    version="2",
     kind="transform",
     constraints=(InputsAgree(ports=("video", "tiles"), property="clock_id"),),
 )
@@ -34,11 +34,11 @@ class FacialAffect:
 
     The columns are `face_present`, `n_faces`, `face` (the rank of the measured one by the longer side of its box in
     pixels, 0 the largest; a rank is not a person), `face_score` (the detector's, 0 to 1), the box of the square crop
-    the face was read from as shares of the tile's sides, `head_pitch` (up), `head_yaw` (to the person's right),
-    `head_roll` (to their right), `gaze_pitch` (up) and `gaze_yaw` (to the person's right) in degrees, the probabilities
-    of seven emotions, which sum to 1, `valence` and `arousal` (-1 to 1), and 20 facial action units by their FACS
-    number, 0 to 1. They score what a face shows, as raters labeled other faces; they do not measure what a person
-    feels.
+    the face was read from in pixels of the video, as the boxes in `tiles`, `head_pitch` (up), `head_yaw` (to the
+    person's right), `head_roll` (to their right), `gaze_pitch` (up) and `gaze_yaw` (to the person's right) in degrees,
+    the probabilities of seven emotions, which sum to 1, `valence` and `arousal` (-1 to 1), and 20 facial action units
+    by their FACS number, 0 to 1. They score what a face shows, as raters labeled other faces; they do not measure what
+    a person feels.
 
     A rotation that the file states, as many phone videos do, is applied: frames are upright, and the boxes in `tiles`
     are read in its pixels. A file that states a mirroring, an angle that is no multiple of 90 degrees or a rotation
