@@ -105,15 +105,34 @@ def test_the_aligner_placing_nothing_is_a_content_fault() -> None:
 
 @pytest.mark.logic
 def test_times_the_model_returns_past_the_segment_are_clamped_to_it() -> None:
-    """A word ending after the segment ends with it, so no span leaves the audio."""
+    """A word ending after the segment ends with it, so no span leaves the audio, and the note counts it."""
 
     class Over(qa.StubModel):
         def align(self, samples: numpy.ndarray, text: str, language: str) -> list[Any]:  # noqa: ARG002
-            return [("x", 0.5, 99.0)]
+            return [("x", 0.5, 99.0, True)]
 
     [result] = qa.handle(State(Over()), [fx.item("a", fx.tone(2.0))], fx.PARAMS)
     [word] = fx.read(result).segments[0].children
     assert word.span is not None and word.span.end_ns == 2 * fx.NS
+    [note] = [n for n in result["notes"] if "segment" in n]
+    assert (
+        note["segment"] == 0 and "1 word(s) have a changed time" in note["message"] and note["message"].endswith(": x")
+    )
+
+
+@pytest.mark.logic
+def test_words_with_a_time_the_library_changed_keep_it_and_are_counted_in_the_segments_note() -> None:
+    """`b` keeps its changed time; `c` has no length and no span, and only the first is counted as changed."""
+
+    class Repaired(qa.StubModel):
+        def align(self, samples: numpy.ndarray, text: str, language: str) -> list[Any]:  # noqa: ARG002
+            return [("a", 0.08, 0.4, True), ("b", 0.41, 0.48, False), ("c", 0.6, 0.6, False), ("d", 0.8, 0.9, True)]
+
+    [result] = qa.handle(State(Repaired()), [fx.item("a", fx.tone(2.0))], fx.PARAMS)
+    assert [w.span is None for w in fx.read(result).segments[0].children] == [False, False, True, False]
+    [note] = [n for n in result["notes"] if "segment" in n]
+    assert "1 word(s) left without a span" in note["message"] and "1 word(s) have a changed time" in note["message"]
+    assert note["message"].endswith(": b")
 
 
 @pytest.mark.logic
@@ -186,11 +205,18 @@ def test_the_model_loads_from_the_local_snapshot_of_its_commit_in_float32(
         def eval(self) -> "Module":
             return self
 
+    given = [40.0, 80.0]
+
+    class Repair:
+        def fix_timestamp(self, data: numpy.ndarray) -> list[int]:
+            return [int(t) for t in numpy.maximum.accumulate(data)]
+
     class Aligner:
         timestamp_segment_time = 40.0
 
         def __init__(self) -> None:
             self.model = Module()
+            self.aligner_processor = Repair()
 
         @classmethod
         def from_pretrained(cls, path: str, **kwargs: Any) -> "Aligner":  # noqa: ANN401 - the library's signature
@@ -199,7 +225,9 @@ def test_the_model_loads_from_the_local_snapshot_of_its_commit_in_float32(
 
         def align(self, audio: Any, text: str, language: str) -> list[Any]:  # noqa: ANN401 - the library's signature
             calls.append(("align", audio[1], text, language))
-            return [[types.SimpleNamespace(text="x", start_time=0.04, end_time=0.08)]]
+            times = self.aligner_processor.fix_timestamp(numpy.array(given))
+            pairs = zip(text.split(), times[::2], times[1::2], strict=True)
+            return [[types.SimpleNamespace(text=w, start_time=a / 1000, end_time=b / 1000) for w, a, b in pairs]]
 
     def snapshot_download(repo: str, *, revision: str) -> str:
         calls.append(("download", repo, revision))
@@ -222,6 +250,14 @@ def test_the_model_loads_from_the_local_snapshot_of_its_commit_in_float32(
     [result] = qa.handle(state, [fx.item("a", fx.tone(), fx.segment("x"))], {**fx.PARAMS, "language": "de"})
     assert calls[-1] == ("align", 16000, "x", "German")
     assert result["outputs"]["transcript"]["segments"][0]["children"][0]["text"] == "x"
+    given[:] = [40.0, 80.0, 80.0, 80.0, 80.0, 160.0, 120.0, 240.0, 200.0, 280.0]
+    assert state.model.align(numpy.zeros(16000, numpy.float32), "a b c d e", "English") == [
+        ("a", 0.04, 0.08, True),
+        ("b", 0.08, 0.08, True),
+        ("c", 0.08, 0.16, True),
+        ("d", 0.16, 0.24, False),
+        ("e", 0.24, 0.28, False),
+    ]
 
 
 @pytest.mark.contract
@@ -320,13 +356,13 @@ def test_an_untimed_transcript_over_the_limit_says_to_segment_the_audio_first() 
 class Finds(qa.StubModel):
     """A stub that finds a word where its mark is: a run of samples of the amplitude `MARKS` gives it."""
 
-    def align(self, samples: numpy.ndarray, text: str, language: str) -> list[tuple[str, float, float]]:  # noqa: ARG002
+    def align(self, samples: numpy.ndarray, text: str, language: str) -> list[tuple[str, float, float, bool]]:  # noqa: ARG002
         """Return the words of `text` whose mark is in `samples`, each from the first to the last sample of its mark."""
         found = []
         for word in text.split():
             at = numpy.flatnonzero(numpy.abs(numpy.abs(samples) - MARKS[word]) < 1e-3)
             if at.size:
-                found.append((word, at[0] / qa.EXPECTED_RATE, (at[-1] + 1) / qa.EXPECTED_RATE))
+                found.append((word, at[0] / qa.EXPECTED_RATE, (at[-1] + 1) / qa.EXPECTED_RATE, True))
         return found
 
 
@@ -367,8 +403,8 @@ def test_a_word_the_aligner_gives_no_length_is_left_with_no_span() -> None:
     """A zero-length span is no placement, so the word stays in the transcript with none."""
 
     class Zero(qa.StubModel):
-        def align(self, samples: numpy.ndarray, text: str, language: str) -> list[tuple[str, float, float]]:  # noqa: ARG002
-            return [("one", 0.1, 0.4), ("to", 0.5, 0.5), ("three", 0.6, 0.9)]
+        def align(self, samples: numpy.ndarray, text: str, language: str) -> list[tuple[str, float, float, bool]]:  # noqa: ARG002
+            return [("one", 0.1, 0.4, True), ("to", 0.5, 0.5, True), ("three", 0.6, 0.9, True)]
 
     [result] = qa.handle(State(Zero()), [fx.item("a", fx.tone(2.0), fx.segment("one to three"))], fx.PARAMS)
     [segment] = fx.read(result).segments

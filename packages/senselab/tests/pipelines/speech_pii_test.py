@@ -371,7 +371,7 @@ class _Placing(aligner_worker.StubModel):
     def __init__(self) -> None:
         self.languages: list[str] = []
 
-    def align(self, samples: numpy.ndarray, text: str, language: str) -> list[tuple[str, float, float]]:
+    def align(self, samples: numpy.ndarray, text: str, language: str) -> list[tuple[str, float, float, bool]]:
         """Place `text` as the stub does."""
         self.languages.append(language)
         return super().align(samples, text, language)
@@ -452,8 +452,8 @@ class _Collapses:
 
     step_ns = 20_000_000
 
-    def align(self, samples: numpy.ndarray, text: str, language: str) -> list[tuple[str, float, float]]:  # noqa: ARG002
-        return [("call", 0.1, 0.4), ("me", 1.2, 1.2), ("1234", 1.2, 1.2)]
+    def align(self, samples: numpy.ndarray, text: str, language: str) -> list[tuple[str, float, float, bool]]:  # noqa: ARG002
+        return [("call", 0.1, 0.4, True), ("me", 1.2, 1.2, True), ("1234", 1.2, 1.2, True)]
 
 
 @pytest.mark.logic
@@ -560,11 +560,14 @@ class _NameFirst:
 
     step_ns = 20_000_000
 
-    def align(self, samples: numpy.ndarray, text: str, language: str) -> list[tuple[str, float, float]]:  # noqa: ARG002
+    def align(self, samples: numpy.ndarray, text: str, language: str) -> list[tuple[str, float, float, bool]]:  # noqa: ARG002
         words = text.split()
         if words[0] == "4721":
-            return [("4721", 0.5, 2.5), *[(w, 2.5 + 0.2 * i, 2.7 + 0.2 * i) for i, w in enumerate(words[1:])]]
-        return [(w, 0.5 + 0.5 * i, 1.0 + 0.5 * i) for i, w in enumerate(words)]
+            return [
+                ("4721", 0.5, 2.5, True),
+                *[(w, 2.5 + 0.2 * i, 2.7 + 0.2 * i, True) for i, w in enumerate(words[1:])],
+            ]
+        return [(w, 0.5 + 0.5 * i, 1.0 + 0.5 * i, True) for i, w in enumerate(words)]
 
 
 @pytest.mark.logic

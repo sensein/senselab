@@ -33,13 +33,18 @@ class Region:
 
 @dataclass(frozen=True)
 class Word:
-    """One placed unit: its text, its span in samples of the region (None: not placed), and its confidence."""
+    """One placed unit: its text, its span in samples of the region (None: not placed), and its confidence.
+
+    `own` is True when the model itself gave both times, False when a later step changed one, and None when the backend
+    does not say.
+    """
 
     text: str
     start: int | None
     end: int | None
     confidence: float | None = None
     children: tuple["Word", ...] = ()
+    own: bool | None = None
 
 
 def ns_of(samples: int, rate: int) -> int:
@@ -153,6 +158,7 @@ def shifted(word: Word, origin: int) -> Word:
         None if word.end is None else word.end + origin,
         word.confidence,
         tuple(shifted(c, origin) for c in word.children),
+        word.own,
     )
 
 
@@ -170,19 +176,20 @@ def _unspanned(word: Word, region: Region) -> Word:
 
 
 def unspan_collapsed(words: Sequence[Word]) -> tuple[list[Word], list[str]]:
-    """Return `words` with no span on a word of no length and on the neighbours that share a boundary with it.
+    """Return `words` with no span on a word of no length, nor on a neighbor that may be stretched over it.
 
-    An aligner that gives a word no length has not placed it, and the word before it that ends where it is, and the
-    word after it that starts there, were stretched over it. The second value is the text of each word changed.
+    An aligner that gives a word no length has not placed it. The word before it that ends where it is, and the word
+    after it that starts there, keep their span only when the times of both are the model's `own`. The second value is
+    the text of each word changed.
     """
     spanned = [w.start is not None and w.end is not None for w in words]
     collapsed = {i for i, w in enumerate(words) if spanned[i] and w.end <= w.start}  # type: ignore[operator]
     for i in sorted(collapsed):
         w = words[i]
         before, after = i - 1, i + 1
-        if before >= 0 and spanned[before] and words[before].end == w.start:
+        if before >= 0 and spanned[before] and words[before].end == w.start and not (w.own and words[before].own):
             collapsed.add(before)
-        if after < len(words) and spanned[after] and words[after].start == w.end:
+        if after < len(words) and spanned[after] and words[after].start == w.end and not (w.own and words[after].own):
             collapsed.add(after)
     out = [Word(w.text, None, None, w.confidence, w.children) if i in collapsed else w for i, w in enumerate(words)]
     return out, [words[i].text for i in sorted(collapsed)]
@@ -194,8 +201,8 @@ def confine(words: Sequence[Word], region: Region, kind: Kind) -> tuple[list[Wor
     A word inside the region is in its samples. One that reaches across its edge, or has no length, keeps its text and
     has no span; the parts of it that lie inside keep theirs. One wholly outside it is context: an aligner's word is
     the transcript's, so it stays with no span, and a recogniser's is dropped. A word given no span stays as it is.
-    An aligner's word of no length, and the neighbours that share its boundaries, have none (`unspan_collapsed`). The
-    second value is the text of each word left without a span.
+    An aligner's word of no length has none, nor has a neighbor that may be stretched over it (`unspan_collapsed`).
+    The second value is the text of each word left without a span.
     """
     kept: list[Word] = []
     left: list[str] = []
@@ -216,7 +223,7 @@ def confine(words: Sequence[Word], region: Region, kind: Kind) -> tuple[list[Wor
 
 
 MAX_NAMED = 5
-"""The words a note of words left without a span names."""
+"""The words that each message of a note names."""
 INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 """The keys of the `init` a worker of `audio.align` takes."""
 Read = Callable[[dict[str, Any], FakeFaults], tuple[numpy.ndarray, str]]
@@ -273,11 +280,22 @@ def model_bytes(state: State) -> int:
 
 def left_message(left: Sequence[str]) -> str:
     """Return the message of a note of the words `left` without a span: their count and the first `MAX_NAMED`."""
-    shown = ", ".join(left[:MAX_NAMED])
     return (
         f"{len(left)} word(s) left without a span, being outside the segment, across its edge or of no length: "
-        f"{shown}{', ...' if len(left) > MAX_NAMED else ''}"
+        f"{_named(left)}"
     )
+
+
+def _changed_message(changed: Sequence[str]) -> str:
+    """Return the message of a note of the words `changed`, whose span has a time that is not the model's own."""
+    return (
+        f"{len(changed)} word(s) have a changed time, as the model's was before the one of another word or past the "
+        f"end of the audio, so they may be in the wrong place: {_named(changed)}"
+    )
+
+
+def _named(words: Sequence[str]) -> str:
+    return ", ".join(words[:MAX_NAMED]) + (", ..." if len(words) > MAX_NAMED else "")
 
 
 def _no_words(regions_: Sequence[Region], backend: str) -> dict[str, Any]:
@@ -309,8 +327,9 @@ def serve(  # noqa: PLR0913 - the items and faults, how to read and place them, 
 
     Each segment of an item's transcript is placed alone. One that cannot be (a content fault of its own) keeps its
     words with no span, and the item carries a note of it beside its outputs: its index, `backend`, and why. A segment
-    whose words `confine` left without a span, or in which a recogniser heard none, has a note too. The item fails when
-    no segment is placed, and when a segment with no span is longer than the backend places.
+    whose words `confine` left without a span or whose spans have a changed time, or in which a recogniser heard none,
+    has a note too. The item fails when no segment is placed, and when a segment with no span is longer than the backend
+    places.
     """
     results: list[dict[str, Any]] = []
     for item in items:
@@ -330,8 +349,13 @@ def serve(  # noqa: PLR0913 - the items and faults, how to read and place them, 
                 try:
                     text, placed = place(samples, region, code)
                     placed, left = confine(placed, region, kind)
-                    if left:
-                        notes.append(unplaced(index, backend, ContentFault(left_message(left))))
+                    changed = [w.text for w in placed if w.start is not None and w.own is False]
+                    if left or changed:
+                        said = [
+                            *([left_message(left)] if left else []),
+                            *([_changed_message(changed)] if changed else []),
+                        ]
+                        notes.append(unplaced(index, backend, ContentFault("; ".join(said))))
                     if not text.split():
                         notes.append(unplaced(index, backend, ContentFault("no word heard in the segment")))
                 except ContentFault as fault:
