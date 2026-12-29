@@ -345,6 +345,7 @@ def cmd_suite(args: argparse.Namespace) -> int:
 ENV_IMPORTS = {
     "av": ("isolated", ["av"]),
     "brouhaha": ("isolated", ["torch", "pyannote.audio", "brouhaha"]),
+    "clairic": ("isolated", ["torch", "transformers"]),
     "crisperwhisper": ("isolated", ["torch", "crisperwhisper"]),
     "maai": ("isolated", ["torch", "einops", "transformers"]),
     "mediapipe-face": ("isolated", ["mediapipe", "av", "huggingface_hub"]),
