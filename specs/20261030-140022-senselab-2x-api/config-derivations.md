@@ -2359,6 +2359,14 @@ sides is reported from the last row before it to the first after it, where 1.x c
 change of layout is two rows, one for each flag column that changes (`layout.gallery` 1 to 0 and `layout.single` 0 to 1), where 1.x had
 one row from a name to a name.
 
+## Boxes of the video tools
+
+Every box and point that a video task gives or takes is in pixels of the upright video, at the size of its first frame.
+The tiles already were, so a face's box can be compared with a tile's, or with a person's, as it is; to be given as
+tiles, its columns are named `x`, `y`, `width`, and `height`. Rows with other columns only are refused, not read as the
+whole frame.
+Lengths across and down are then alike, and a box keeps its meaning when its tile moves or changes size; shares do not.
+
 ## packages/senselab/src/senselab/video/data/tiles.yaml
 
 None of these values is fitted to labeled calls. "1.x prior" is a value 1.x's `data/defaults.yaml` or its spec gave with

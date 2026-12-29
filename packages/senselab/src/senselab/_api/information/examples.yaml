@@ -137,12 +137,15 @@ signal.select_rows: |
   each = batch.add(one, audio=batch.map(batch.input("audio", "list[Audio]")))
   batch.output(sounds=each.out.sounds, loud=each.out.loud)
   results = sl.run(batch, sl.Dataset.from_records([{"id": "rec", "inputs": {"audio": "rec.wav"}}]))
-  print(results.outputs("sounds")["rec"])
+  print(results.outputs("sounds")["rec"])  # `value_names` and `value_units` are the columns to choose from
   print(results.outputs("loud")["rec"])
 
   # By label: the turns of one speaker, as the default model names them.
   turns = sl.audio.diarize("rec.wav").outputs["turns"]
   mine = sl.signal.select_rows(turns, labels=["SPEAKER_00"]).outputs["rows"]
+
+  # By a number that names a thing, such as a person's track, in rows that have such a column. Its unit is "1".
+  second = sl.signal.SelectRows(column="track", op="==", value=2, unit="1")
 signal.select_embeddings: |
   import senselab as sl
 
@@ -502,11 +505,17 @@ video.face_embeddings: |
   measure = {name: faces.values[:, k] for k, name in enumerate(faces.value_names)}
   left, top = measure["face_x"], measure["face_y"]
   right, bottom = left + measure["face_width"], top + measure["face_height"]
-  not_cut = numpy.min([left, top, 1 - right, 1 - bottom], axis=0) > 0.01  # leaves out a face that fills the tile, too
-  kept = numpy.flatnonzero((measure["face_height_px"] >= 80) & not_cut)
+  # The edges are those of each face's tile. `whole`, for one camera, has no box: there they are 0, 0, and the width and
+  # height of the video, upright.
+  boxes = tiles.values[:, [tiles.value_names.index(name) for name in ("x", "y", "width", "height")]]
+  box_of = dict(zip(tiles.label, boxes, strict=True))
+  x, y, width, height = numpy.array([box_of[tile] for tile in faces.label]).T
+  inside = numpy.min([left - x, top - y, x + width - right, y + height - bottom], axis=0)
+  not_cut = inside > 0.01 * height  # leaves out a face that fills the picture, too
+  kept = numpy.flatnonzero((measure["face_height_read"] >= 80) & not_cut)
 
   # A low score can be a box that is no face, such as a helmet. No limit is known: look at the lowest in the video.
-  score, height = measure["face_score"], measure["face_height_px"]
+  score, height = measure["face_score"], measure["face_height_read"]
   for k in kept[numpy.argsort(score[kept])][:20]:
       print("score", score[k], "height", height[k], "at", faces.start_ns[k] / 1e9, "s, x and y", left[k], top[k])
 

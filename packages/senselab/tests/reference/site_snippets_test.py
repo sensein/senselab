@@ -30,6 +30,7 @@ from senselab.evaluation.conditions import recordings_of
 from senselab.reference import _site, _specs
 from senselab.signal.tasks.group_embeddings import GroupEmbeddingsParams, group
 from senselab.video.tasks.face_embeddings import sface
+from senselab.video.tile_rows import BOX
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Record
 from senselab_core.kernel.declare import TaskSpec
@@ -202,6 +203,16 @@ SAMPLES = {
         value_units=("deg", "deg", "1"),
         values=numpy.zeros((80, 3)),
     ),
+    ("video.tiles", "tiles"): Intervals(
+        start_ns=[0],
+        end_ns=[INTERVALS * 500_000_000],
+        label=["T0"],
+        clock_id="sample",
+        time_step_ns=1,
+        value_names=BOX,
+        value_units=("px",) * 4,
+        values=[[0.0, 0.0, 1280.0, 720.0]],
+    ),
     ("video.face_embeddings", "faces"): Intervals(
         start_ns=numpy.arange(INTERVALS, dtype=numpy.int64) * 500_000_000,
         end_ns=numpy.arange(1, INTERVALS + 1, dtype=numpy.int64) * 500_000_000,
@@ -210,7 +221,7 @@ SAMPLES = {
         time_step_ns=1,
         value_names=tuple(sface.COLUMNS),
         value_units=tuple(sface.COLUMNS.values()),
-        values=numpy.array([[100.0 if name == sface.SEEN else 0.2 for name in sface.COLUMNS]] * INTERVALS),
+        values=numpy.array([[100.0 if unit == "px" else 0.2 for unit in sface.COLUMNS.values()]] * INTERVALS),
     ),
 }
 """The sample output of a task whose example reads rows and columns that a contract value does not have."""
