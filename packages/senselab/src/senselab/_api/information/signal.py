@@ -28,6 +28,51 @@ ABOUT: dict[str, About] = {
         limits=("Downsampling removes everything above half the new rate.",),
         backends={"numpy-sinc": "The only backend: a windowed-sinc resampler computed in float64."},
     ),
+    "signal.pad": About(
+        questions=("preparing-recordings",),
+        inputs={
+            "series": "The sound or other evenly sampled series to make longer.",
+        },
+        outputs={
+            "padded": _series("The series with zeros added at one end, so that it lasts `length_s`."),
+            "added": Output(
+                measures="The stretch of added zeros, on the timeline of `padded`; empty when nothing was added.",
+                units="`start_ns`/`end_ns`, integer nanoseconds from the start of `padded`.",
+                resolution="Sample-exact edges.",
+            ),
+        },
+        use="Bringing recordings to one length, for a model that takes a fixed length.",
+        limits=(
+            "Added zeros are silence that was not recorded: leave out `added` when measuring levels or pauses.",
+            'With `side="left"` the recording starts later in the result, where `added` ends.',
+            "A longer recording is not cut; use `signal.crop`.",
+        ),
+        backends=_NO_MODEL,
+    ),
+    "signal.concatenate": About(
+        questions=("preparing-recordings",),
+        inputs={
+            "series": "The sounds or other evenly sampled series to join, in the order they follow one another.",
+        },
+        outputs={
+            "joined": _series("The series one after another, on a new timeline from zero."),
+            "extents": Output(
+                measures="Where each input is in `joined`, one interval for each in the order given, labeled with its "
+                "position from 0.",
+                units="`start_ns`/`end_ns`, integer nanoseconds from the start of `joined`.",
+                resolution="Sample-exact edges.",
+            ),
+        },
+        use="Making one recording of several parts. To lead a time in `joined` back to its recording, take the "
+        "interval of `extents` that holds it and subtract its start.",
+        limits=(
+            "Time that passed between two recordings is not kept: the next one starts right after the last sample.",
+            "All inputs have one sampling rate and the same channels; use `signal.resample` or `signal.channels` "
+            "first.",
+            "Sound can jump where two recordings meet, which can be heard as a click.",
+        ),
+        backends=_NO_MODEL,
+    ),
     "signal.channels": About(
         questions=("preparing-recordings",),
         inputs={
