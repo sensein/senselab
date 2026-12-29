@@ -1,0 +1,88 @@
+"""Samples as 24-bit whole numbers times a power of two: the smallest power that holds a sound, and the rounding."""
+
+import numpy
+import pytest
+from hypothesis import given
+from hypothesis import strategies as st
+from hypothesis.extra import numpy as arrays
+from senselab_core.runtime import pcm
+
+pytestmark = pytest.mark.logic
+
+HIGHEST = float(numpy.finfo(numpy.float32).max)
+SMALLEST = float(numpy.finfo(numpy.float32).smallest_subnormal)
+SOUNDS = arrays.arrays(
+    numpy.float32,
+    st.tuples(st.integers(1, 2), st.integers(0, 12)),
+    elements=st.one_of(
+        st.floats(-1, 1, width=32),
+        st.floats(width=32, allow_nan=False, allow_infinity=False),
+        st.sampled_from([HIGHEST, -HIGHEST]),
+    ),
+)
+
+
+def _read(whole: numpy.ndarray, exponent: int) -> numpy.ndarray:
+    return numpy.ldexp(whole.astype(numpy.float64), exponent - (pcm.LONG - 1))
+
+
+@given(SOUNDS)
+def test_a_sound_moves_by_at_most_half_a_step_and_is_exact_in_float32(samples: numpy.ndarray) -> None:
+    """The step is `2**(exponent - 23)`; every number it gives is a float32 number."""
+    exponent = pcm.fitted_exponent(samples)
+    whole, moved = pcm.rounded(samples, pcm.LONG, exponent=exponent)
+    read = _read(whole, exponent)
+    numpy.testing.assert_array_equal(read.astype(numpy.float32), read)
+    assert moved == numpy.abs(read - samples).max(initial=0.0) <= 2.0 ** (exponent - pcm.LONG)
+
+
+@given(SOUNDS)
+def test_rounding_a_rounded_sound_changes_nothing(samples: numpy.ndarray) -> None:
+    """The second rounding, with the exponent fitted again, moves no sample; nor does one of a part of the sound."""
+    exponent = pcm.fitted_exponent(samples)
+    once = _read(pcm.rounded(samples, pcm.LONG, exponent=exponent)[0], exponent).astype(numpy.float32)
+    for part in (once, once[:, 1:4]):
+        assert pcm.rounded(part, pcm.LONG, exponent=pcm.fitted_exponent(part))[1] == 0
+
+
+@given(SOUNDS)
+def test_the_exponent_is_the_smallest_that_cuts_no_sample_off(samples: numpy.ndarray) -> None:
+    """One lower and a sample is outside the range of the numbers; only float32's own range ends the search."""
+    exponent = pcm.fitted_exponent(samples)
+    full = 2 ** (pcm.LONG - 1)
+
+    def fits(at: int) -> bool:
+        whole = numpy.rint(numpy.ldexp(samples.astype(numpy.float64), pcm.LONG - 1 - at))
+        return bool(((whole >= -full) & (whole < full)).all())
+
+    assert fits(exponent) or exponent == numpy.finfo(numpy.float32).maxexp
+    assert not samples.any() or exponent == numpy.finfo(numpy.float32).minexp or not fits(exponent - 1)
+
+
+@pytest.mark.parametrize(
+    ("samples", "exponent"),
+    [
+        ([0.0, 0.0], 0),
+        ([], 0),
+        ([-1.0, 0.5], 0),
+        ([1.0], 1),
+        ([1 - 2.0**-23], 0),
+        ([1 - 2.0**-24], 1),
+        ([3e-5], -15),
+        ([SMALLEST], -126),
+        ([HIGHEST], 128),
+        ([-HIGHEST], 128),
+    ],
+)
+def test_the_exponent_of_a_known_sound(samples: list[float], exponent: int) -> None:
+    """Full scale itself needs one more; silence has 0; the ends are those of float32."""
+    assert pcm.fitted_exponent(numpy.array([samples], dtype=numpy.float32)) == exponent
+
+
+@pytest.mark.parametrize("bits", [pcm.SHORT, pcm.LONG])
+def test_whole_numbers_of_a_file_keep_their_values(bits: int) -> None:
+    """Every sample of a 16-bit file, and the ends of a 24-bit one, are held as they are."""
+    full = 2 ** (bits - 1)
+    whole = numpy.array([[-full, -1, 0, 1, full - 1]]) if bits == pcm.LONG else numpy.arange(-full, full)[None]
+    samples = (whole / full).astype(numpy.float32)
+    assert pcm.rounded(samples, pcm.LONG, exponent=pcm.fitted_exponent(samples))[1] == 0
