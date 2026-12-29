@@ -18,6 +18,7 @@ from senselab.evaluation.robustness import RUNS_CAVEAT, shortened
 from senselab.evaluation.time_limit import TimeLimitReached, time_limit
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.results import Events, Transcript, TranscriptNode
+from senselab_core.runtime.datasets import RecordSet
 from senselab_worker.faults import ContentFault, ResourceFault
 
 import senselab as sl
@@ -323,11 +324,11 @@ def test_a_check_that_cannot_be_made_is_refused_before_a_tool_runs() -> None:
     with pytest.raises(ValueError, match="mapping of outputs"):
         check_robustness({"never": never, "given": {"a": 1}}, RECORDINGS)
     with pytest.raises(ValueError, match="at least one recording"):
-        check_robustness({"never": never}, sl.Dataset.from_mapping({}))
+        check_robustness({"never": never}, RecordSet([]))
     with pytest.raises(ValueError, match="'audio' or 'video'"):
-        check_robustness({"never": never}, "sound")  # type: ignore[arg-type]
+        check_robustness({"never": never}, "sound")  # type: ignore[arg-type, unused-ignore]
     with pytest.raises(TypeError, match="from_mapping"):
-        check_robustness({"never": never}, {"a": "a.wav"})  # type: ignore[arg-type]
+        check_robustness({"never": never}, {"a": "a.wav"})  # type: ignore[arg-type, unused-ignore]
     with pytest.raises(ValueError, match="no input 'sound'"):
         _check(Tool(never, bind={"text": "sound"}))
     with pytest.raises(ApiError):

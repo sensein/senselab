@@ -35,3 +35,15 @@ class Limited:
         """Decode each recording and answer as the stub."""
         self.model.generate([len(i["array"]) for i in inputs])
         return hf.StubPipeline()(inputs, **kwargs)
+
+
+class Late(Limited):
+    """A model that gives all it hears as one segment, in the last 0.1 s of each recording."""
+
+    text = " all that was said in this recording"
+
+    def __call__(self, inputs: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - as the transformers pipeline
+        """Decode each recording and give the text at its end."""
+        super().__call__(inputs, **kwargs)
+        ends = [len(i["array"]) / i["sampling_rate"] for i in inputs]
+        return [{"text": self.text, "chunks": [{"text": self.text, "timestamp": (e - 0.1, e)}]} for e in ends]

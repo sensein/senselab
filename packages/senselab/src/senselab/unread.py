@@ -45,18 +45,32 @@ def unread_windows(results: ResultSet) -> list[UnreadWindow]:
     """
     if results.run is None:
         raise ValueError("these results are not of a run: give what senselab.run or senselab.resume returned")
-    plan, found = results.run.plan, []
+    found = []
     for step, element, answers in noted(results.run, "video.localize_events", "unparsed"):
-        jobs = results.run.jobs()
-        of = jobs.records(step, element)
-        record = plan.manifest.rows[of[0]].id if of is not None and len(of) == 1 else None
-        start_ns, end_ns = _times(plan.graph, jobs, step, element)
-        found.append(UnreadWindow(step, record, start_ns, end_ns, answers))
+        start_ns, end_ns = _times(results.run.plan.graph, results.run.jobs(), step, element)
+        found.append(UnreadWindow(step, record_of(results.run, step, element), start_ns, end_ns, answers))
     return found
+
+
+def record_of(run: Run, step: str, element: tuple[int, ...]) -> str | None:
+    """Return the id of the record that job `element` of `step` is about, None for a job of several."""
+    of = run.jobs().records(step, element)
+    return run.plan.manifest.rows[of[0]].id if of is not None and len(of) == 1 else None
 
 
 def noted(run: Run, task: str, count: str) -> Iterator[tuple[str, tuple[int, ...], int]]:
     """Yield the step, the element, and the `count` its worker noted, of each job of `task` with any.
+
+    Raises:
+        FileNotFoundError, OSError, ValueError, LookupError: as `unread_windows`.
+    """
+    for step, element, context in contexts(run, task):
+        if number := count_in(context, count):
+            yield step, element, number
+
+
+def contexts(run: Run, task: str) -> Iterator[tuple[str, tuple[int, ...], Mapping[str, Any]]]:
+    """Yield the step, the element, and the recorded context of each job of `task` that has a result.
 
     Raises:
         FileNotFoundError, OSError, ValueError, LookupError: as `unread_windows`.
@@ -69,8 +83,8 @@ def noted(run: Run, task: str, count: str) -> Iterator[tuple[str, tuple[int, ...
     jobs = run.jobs()
     for step in steps:
         for element, event in jobs.by_node.get(step, {}).items():
-            if event.entry is not None and (number := count_in(read_context(run.store(), event.entry), count)):
-                yield step, element, number
+            if event.entry is not None:
+                yield step, element, read_context(run.store(), event.entry)
 
 
 def count_in(context: Mapping[str, Any], count: str) -> int:
