@@ -255,6 +255,11 @@ def masks_row(masked: Sequence[Masked]) -> list[str]:
     ]
 
 
+def _letters(text: str) -> str:
+    """Return the letters and digits of `text`, as an aligner may drop the marks between them."""
+    return "".join(filter(str.isalnum, text))
+
+
 def report(saved: Sequence[Mapping[str, Any]], files: Mapping[str, Path], pad_s: float, processes: int) -> str:
     """Return both tables for the `saved` transcripts, of the meetings in `files`."""
     held = {name: (sound, given, audio, cut) for name, sound, given, audio, cut in recordings(files)}
@@ -266,7 +271,7 @@ def report(saved: Sequence[Mapping[str, Any]], files: Mapping[str, Path], pad_s:
             found = cast(Transcript, from_wire_form(row["transcript"]))
             words = [w for s in segments for w in s]
             nodes = [w for s in found.segments for w in s.children]
-            if [w.text for w in nodes] != [w.text for w in words]:
+            if [_letters(w.text) for w in nodes] != [_letters(w.text) for w in words]:
                 raise SystemExit(f"{row['model']} gave other words than the reference in {row['case']}")
             key = (row["model"], sound, given)
             pairs.setdefault(key, []).extend(zip(words, (n.span for n in nodes), strict=True))

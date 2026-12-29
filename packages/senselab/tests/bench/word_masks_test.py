@@ -170,6 +170,7 @@ def test_the_words_are_placed_in_the_segments_of_the_reference_and_saved_for_the
 
 @pytest.mark.usefixtures("one_meeting")
 def test_a_transcript_with_other_words_is_refused() -> None:
-    """The words are compared one by one, so a transcript that spells another is no answer."""
+    """The words are compared one by one, so a transcript with another is no answer; a lost hyphen is no other word."""
+    assert "| m | table, turns | 3 |" in bench.report([_placed("a-", "b", "c")], {}, 0.3, 1)
     with pytest.raises(SystemExit, match="m gave other words than the reference in M"):
         bench.report([_placed("a", "x", "c")], {}, 0.3, 1)
