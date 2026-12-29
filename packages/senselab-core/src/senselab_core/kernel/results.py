@@ -6,12 +6,10 @@ from typing import Annotated, Any, ClassVar, Protocol, runtime_checkable
 
 import numpy
 from pydantic import (
-    AfterValidator,
     BeforeValidator,
     Field,
     SerializerFunctionWrapHandler,
     Strict,
-    StringConstraints,
     model_serializer,
     model_validator,
 )
@@ -32,7 +30,7 @@ from senselab_core.kernel._base import (
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.formats import FormatTag, Formatted
 from senselab_core.kernel.identity import TextIdentity
-from senselab_core.kernel.languages import short_code
+from senselab_core.kernel.languages import LanguageCode
 from senselab_core.kernel.signals import PlainText, Text
 from senselab_core.kernel.time import Span, TimeStep
 
@@ -361,12 +359,6 @@ class TranscriptNode(Frozen):
         yield self
         for child in self.children:
             yield from child.nodes()
-
-
-UNDETERMINED = "und"
-"""The ISO 639 code of a transcript in more than one language, or in one that could not be told."""
-LanguageCode = Annotated[str, StringConstraints(pattern=r"^[a-z]{2,3}$"), AfterValidator(short_code)]
-"""An ISO 639 code of a language: two letters (639-1), or three for a language without one. `eng` is held as `en`."""
 
 
 class Transcript(Formatted):

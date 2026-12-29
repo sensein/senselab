@@ -5,6 +5,7 @@ from typing import Any, Literal
 
 from pydantic import Field, model_validator
 from senselab_core.kernel.declare import TaskParams, task
+from senselab_core.kernel.languages import LANGUAGE_FORMS, LanguageCode
 from senselab_core.kernel.results import TextSpans
 from senselab_core.kernel.signals import Text
 
@@ -13,8 +14,16 @@ OVERLAP_TOKENS = 64
 
 
 class TextClassifyParams(TaskParams):
-    """Params of `text.classify`: what to do with a text longer than the model takes, and the overlap of its windows."""
+    """Params of `text.classify`: the `language`, and how a text longer than the model takes is read."""
 
+    language: LanguageCode | None = Field(
+        default=None,
+        description=(
+            f"The language of the text: {LANGUAGE_FORMS}. Left out, it is that of a transcript that "
+            "names it. A language the model is not for is refused; with none known, the result says which was assumed."
+        ),
+        examples=["en"],
+    )
     long_text: Literal["window", "truncate"] = Field(
         default="window",
         description=(

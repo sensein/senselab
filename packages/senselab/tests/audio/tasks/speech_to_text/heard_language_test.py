@@ -3,7 +3,14 @@
 import importlib
 
 import pytest
-from senselab.audio.tasks.speech_to_text.heard_language import Heard, Window, detections, heard, window_starts
+from senselab.audio.tasks.speech_to_text.heard_language import (
+    Heard,
+    Window,
+    detections,
+    heard,
+    whisper_code,
+    window_starts,
+)
 from senselab.audio.tasks.speech_to_text.settings import SETTINGS
 from tiny_whisper_fixture import tiny_whisper
 
@@ -87,3 +94,9 @@ def test_a_model_that_cannot_detect_records_nothing() -> None:
     with detections(model) as windows:
         pass
     assert windows == []
+
+
+@pytest.mark.logic
+def test_whisper_is_given_its_own_code_for_javanese() -> None:
+    """It knows `jw`, where ISO 639 has `jv`; every other code is the same."""
+    assert [whisper_code(code) for code in ("jv", "en", None)] == ["jw", "en", None]

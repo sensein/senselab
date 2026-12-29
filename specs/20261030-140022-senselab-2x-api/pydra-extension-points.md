@@ -242,6 +242,13 @@ the reuse policy through `lookup(checksum, context)` (D1, K2); it is not in the 
 **What is available without the Submitter.**
 - `Workflow.construct(task)` (`engine/workflow.py:67`) builds the static `Workflow`. It runs the
   constructor with lazy placeholders and caches the result by non-lazy input hash.
+  That hash has the constructor among the inputs, whatever `version=` or `checksum=` the class declares, and walks its
+  closure, every global its code reads, and the class of every input of a user type. From a compiled plan the walk
+  reached `kernel._base._NPY_DIGESTS`, whose entries a garbage collection removes: a run failed at its start with
+  `KeyError`, and a nested pipeline's checksum, by which a loop finds a repeated round, moved with the cache. So a
+  compiled workflow's constructor hashes as a constant (`nodes._Constructor`) and the references it is given by their
+  fields (`hashing._whole`). The walk took about 0.3 s, three times per item of a nested pipeline: 20 small items took
+  21 s before and 1.3 s after, on a laptop in use.
 - `wf.nodes` (`workflow.py:280`) gives each `Node` with its `_task`, `_environment`, `_hooks` and
   `state` (splitter RPN, combiner).
 - `wf.graph(detailed=True)` (`workflow.py:303`) is a `DiGraph` with edge descriptions, and can be

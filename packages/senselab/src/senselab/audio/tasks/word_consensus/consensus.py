@@ -12,7 +12,8 @@ import numpy
 from pydantic import Field
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import InputsAgree, TaskParams, task
-from senselab_core.kernel.results import UNDETERMINED, Transcript, TranscriptNode
+from senselab_core.kernel.languages import UNDETERMINED
+from senselab_core.kernel.results import Transcript, TranscriptNode
 from senselab_core.kernel.time import Span, clocks_in
 from senselab_core.kernel.word_agreement import WordAgreement
 from senselab_worker.faults import ContentFault

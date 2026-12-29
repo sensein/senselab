@@ -1,10 +1,10 @@
 """The tasks shared by their backends."""
 
-from typing import Annotated, Literal
+from typing import Literal
 
-from pydantic import AfterValidator, Field, model_validator
+from pydantic import Field, model_validator
 from senselab_core.kernel.declare import WHOLE_KEY, InputsAgree, ParamsOrdered, TaskParams, task
-from senselab_core.kernel.languages import short_code
+from senselab_core.kernel.languages import LANGUAGE_FORMS, LanguageCode
 from senselab_core.kernel.results import Annotation, Embedding, Intervals, LayerEmbeddings, TextSpans, Transcript
 from senselab_core.kernel.signals import Audio, Text
 
@@ -22,9 +22,9 @@ class SpeechToTextParams(TaskParams):
     A model that cannot detect one leaves it out.
     """
 
-    language: Annotated[str, AfterValidator(short_code)] | None = Field(
+    language: LanguageCode | None = Field(
         default=None,
-        description="The language spoken, an ISO 639-1 code such as `en`. None: the model detects it; "
+        description=f"The language spoken: {LANGUAGE_FORMS}. None: the model detects it; "
         "`canary-qwen` assumes English.",
     )
     timestamps: Literal["word", "segment", "none"] = Field(
@@ -49,9 +49,9 @@ class AlignParams(TaskParams):
     than the one given, undetermined, or in one the backend does not take, is refused.
     """
 
-    language: Annotated[str, AfterValidator(short_code)] | None = Field(
+    language: LanguageCode | None = Field(
         default=None,
-        description="The language of the words, an ISO 639-1 code such as `en`. None: the transcript's, "
+        description=f"The language of the words: {LANGUAGE_FORMS}. None: the transcript's, "
         "or English when it names none.",
     )
 
