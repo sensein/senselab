@@ -433,10 +433,10 @@ entries:
   unclear: its card points to the authors' repository, whose training data has non-commercial terms
 - id: opencv/face_detection_yunet
   revision: 3cc26e7f1014a5ee5d74a42acee58bafc9d0a310
-  tasks: []
-  backends: []
+  tasks: [video.face_boxes]
+  backends: [yunet]
   stacks: [opencv-face]
-  default_for: []
+  default_for: [video.face_boxes]
   license:
     expression: MIT
     source: opencv/face_detection_yunet README.md and LICENSE at 3cc26e7f1014a5ee5d74a42acee58bafc9d0a310

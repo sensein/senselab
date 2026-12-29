@@ -2568,6 +2568,24 @@ another, as the middle's column shows. Two views of one head do not test real lo
 
 0, as `target_pitch_deg`.
 
+## The detector of video.face_boxes
+
+YuNet, with the settings of `video.face_embeddings`, so that both give the same faces. Faces counted on four files of
+the repository, by eye 1, 3, 0, and 7 (a call filmed from a laptop, so tilted), the frames taken every 15; the first
+number is that of the frame read 960 pixels wide, or as it is when narrower, the second that at 1920:
+
+| File | By eye | Haar cascade, as `count_faces` in 1.x | MediaPipe's detector | YuNet |
+| --- | --- | --- | --- | --- |
+| single_person.jpg, 408 x 544 | 1 | 3, 3 | 0, 0 | 1, 1 |
+| three_people.jpg, 720 x 479 | 3 | 3, 3 | 0, 0 | 3, 3 |
+| no_people.jpeg, 4608 x 3456 | 0 | 0, 0 (1 at 640) | 0, 0 | 0, 0 |
+| video_48khz_stereo_16bits.mp4, 9 frames | 7 in the first | 0 to 4, 1 to 6 | 0, 0 to 1 | 5 to 7, 6 to 7 |
+
+Two of the three Haar boxes on the first file are parts of a coat; those of the video were not looked at one by one.
+The seven of YuNet in the video's first frame at 1920 are the seven faces. MediaPipe's is the model for near faces inside
+the Face Landmarker: `n_faces` of `video.face_landmarks` has its count. YuNet's own license is MIT, but its training data
+has non-commercial terms, so it is refused until allowed: a refusal is seen, a count of 0 for three people is not.
+
 ## packages/senselab/src/senselab/video/data/face_embeddings.yaml
 
 Inherited from 1.x's face identity pass and unfitted.

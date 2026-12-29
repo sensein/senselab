@@ -554,6 +554,34 @@ ABOUT: dict[str, About] = {
         ),
         backends={"opencv": "The only backend: image rules and OpenCV's face detector, on the CPU."},
     ),
+    "video.face_boxes": About(
+        questions=("events-in-video",),
+        outputs={
+            "faces": Output(
+                measures="Each face found in each tile: its box, the detector's score, and the places of the eyes, the "
+                "nose and the corners of the mouth, with the number of faces found (`n_faces`).",
+                units=f"{_NS} on the video's clock; boxes and points in pixels of the upright frame; scores without a "
+                "unit; `face_height_read` in pixels of the picture the face was found in.",
+                resolution="One row per face, tile and analyzed frame: 2 frames a second unless you set `fps`, or "
+                "every frame of a slower video. A tile without a face is one row.",
+                columns={"yunet": "senselab.video.tasks.face_embeddings.sface:COLUMNS"},
+            )
+        },
+        use="Counting the faces in view over time, and saying where they are. It does not say who they are or what "
+        "they show.",
+        limits=(
+            "`n_faces` is the number of faces the detector found: people who turn away or stand far off are not in it. "
+            "Of one portrait, faces were found from 30 pixels high in a picture 960 wide, from 22 in an upright one, "
+            "none at 10 or 20.",
+            "A face on a poster, a screen or a photograph in the room is a face, and a box need not be a face: look at "
+            "`face_score`.",
+            "Nothing says who a face is, and the order of the rows says nothing about it.",
+            _CAMERAS,
+            "The model's card points to training data with non-commercial terms, so it is refused until you allow it.",
+        ),
+        backends={"yunet": "The only backend: OpenCV's YuNet, on the CPU, as in `video.face_embeddings`."},
+        example=CODE_EXAMPLES["video.face_boxes"],
+    ),
     "video.face_landmarks": About(
         questions=("emotion-and-affect", "events-in-video"),
         outputs={
