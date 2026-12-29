@@ -28,7 +28,6 @@ _WORKER_SOURCES = {
     worker=WORKER_MODULE,
     worker_sources=_WORKER_SOURCES,
     devices=("cuda",),
-    varies_on=("cuda",),
     precision={"cuda": "bfloat16"},
     recorded_precision=True,
     load_stub={"stub": True, "device": "cpu"},

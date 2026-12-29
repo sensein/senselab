@@ -36,6 +36,7 @@ from senselab_core.kernel._base import (
 )
 from senselab_core.kernel.formats import IDENTITY_POLICY_FORMAT, FormatTag, Formatted
 from senselab_core.kernel.license import License
+from senselab_core.kernel.variations import Reproducibility
 
 _HF_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)?")
 _HF_REF = re.compile(r"(?!.*\.\.)[^\s@/\\.][^\s@/\\]*(/[^\s@/\\.][^\s@/\\]*)*")
@@ -400,10 +401,6 @@ class EnvLock(Frozen):
         return f"{ENV_TAG}:{self.digest}"
 
 
-NOT_REPRODUCIBLE: Final = "not reproducible on GPU"
-"""What a record says of a result that another run on a GPU may not give again."""
-
-
 class ExecutionContext(Frozen):
     """Where and how a result was computed; recorded with each result, never keyed (ADR-002).
 
@@ -416,8 +413,7 @@ class ExecutionContext(Frozen):
     tools the run's license policy refuses by default and was set to accept, by model id or backend name, each with
     the entry that accepts it; None in a record that does not say. `cpu` is the `vendor` and `model` of the computer's
     processor, each `unknown` when it could not be read; None in a record that does not say. `reproducibility` is
-    `NOT_REPRODUCIBLE` for a result of a model that may answer the same input differently in another run on this
-    device (`BackendSpec.varies_on`), else None.
+    what the backend declares of another run on this device (`BackendSpec.varies`), None when it declares nothing.
     """
 
     env_lock: NonEmptyStr
@@ -433,7 +429,7 @@ class ExecutionContext(Frozen):
     companions: StrMap | None = None
     accepted_licenses: StrMap | None = None
     cpu: StrMap | None = None
-    reproducibility: Literal["not reproducible on GPU"] | None = None
+    reproducibility: Reproducibility | None = None
 
     def fingerprint(self) -> str:
         """Return `identity_digest("context@5", fields)`: every field but the eight not fingerprinted, and `licensed`.

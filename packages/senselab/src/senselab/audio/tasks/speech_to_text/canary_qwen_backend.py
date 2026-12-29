@@ -5,6 +5,7 @@ from pathlib import Path
 from pydantic import Field
 from senselab_core.kernel.companions import Companion
 from senselab_core.kernel.declare import BackendParams, Env, backend
+from senselab_core.kernel.variations import Variation
 
 from senselab.audio.tasks.isolated_host import ISOLATED_CUDA_CPU
 from senselab.audio.tasks.speech_to_text.canary_qwen import (
@@ -43,7 +44,7 @@ class CanaryQwenParams(BackendParams):
     params=CanaryQwenParams,
     audio_rate=EXPECTED_RATE,
     worker=WORKER_MODULE,
-    varies_on=("cuda",),
+    varies=(Variation(on="cuda"),),
     worker_sources=_WORKER_SOURCES,
     min_input_ns=MIN_INPUT_NS,
     supports={"language": LANGUAGES},

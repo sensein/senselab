@@ -5,6 +5,7 @@ from importlib import resources
 from pathlib import Path
 
 from senselab_core.kernel.declare import BackendParams, Env, ServerConfig, backend
+from senselab_core.kernel.variations import Variation
 from senselab_core.runtime.config import load_yaml
 
 from senselab.text.tasks.pii_spans.engine import MODEL_ID
@@ -40,13 +41,14 @@ def server_config(source: Path | None = None) -> ServerConfig:
 _CONFIG = server_config()
 
 
-def served_backend(
+def served_backend(  # noqa: PLR0913 - what differs between the tasks the model serves
     task: str,
     worker: str,
     *,
     params: type[BackendParams] = BackendParams,
     data_sources: tuple[str, ...] = (),
     batch_invariant: bool = True,
+    varies: tuple[Variation, ...] = (),
 ) -> Callable[[type], type]:
     """Return the decorator that declares backend `vllm` of `task`: the served model, asked by the module `worker`.
 
@@ -62,7 +64,7 @@ def served_backend(
         params=params,
         worker=worker,
         devices=("cuda",),
-        varies_on=("cuda",),
+        varies=varies,
         precision={"cuda": _CONFIG.settings["dtype"]},
         recorded_precision=True,
         load_stub={"stub": True, "device": "cpu"},

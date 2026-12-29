@@ -575,9 +575,8 @@ ABOUT: dict[str, About] = {
         limits=(
             "The values are a language model's judgment and carry no confidence; check them against your own coding.",
             "Only the first frame of the clip given is described.",
-            "One frame gets one reply in every run only from `transformers` on an NVIDIA GPU, on one kind of card; its "
-            "backend param `deterministic: false` gives that up for speed and memory. Apple silicon and a CPU "
-            "promise no repeatable answer.",
+            "From `transformers` on an NVIDIA GPU, a frame gets the same reply in every run, on one kind of card; its "
+            "backend param `deterministic: false` gives that up for speed and memory.",
             "A frame with no valid reply is absent in every output, never filled in.",
             "The remark may describe a person; `notes=False` leaves it out.",
         ),

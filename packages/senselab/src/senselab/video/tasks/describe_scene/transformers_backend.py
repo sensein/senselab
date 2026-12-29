@@ -4,6 +4,7 @@ from importlib import resources
 
 from pydantic import Field
 from senselab_core.kernel.declare import BackendParams, Env, backend
+from senselab_core.kernel.variations import Variation
 
 from senselab.deterministic import LAUNCH_VARIABLES
 from senselab.device_memory import stated_bytes
@@ -35,10 +36,6 @@ class TransformersParams(BackendParams):
             return stated
         return stated_bytes(resources.files("senselab").joinpath(FAST_MEMORY_SOURCE))
 
-    def varying_on(self, stated: tuple[str, ...]) -> tuple[str, ...]:
-        """Return also cuda when its replies are not held to one."""
-        return stated if self.deterministic else ("cuda", *stated)
-
 
 @backend(
     task="video.describe_scene",
@@ -49,7 +46,14 @@ class TransformersParams(BackendParams):
     models=(QWEN3_VL,),
     params=TransformersParams,
     devices=("cuda", "mps", "cpu"),
-    varies_on=("mps",),
+    varies=(
+        Variation(
+            on="cuda",
+            when={"deterministic": (False,)},
+            measured="10 of 16 frames, chosen as hard to decide, did not get one reply in four runs",
+        ),
+        Variation(on="mps"),
+    ),
     precision={"cuda": "bfloat16", "mps": "float32", "cpu": "float32"},
     load_stub={"stub": True, "device": "cpu"},
     batch_invariant=False,

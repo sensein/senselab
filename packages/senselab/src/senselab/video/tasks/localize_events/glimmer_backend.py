@@ -6,6 +6,7 @@ from typing import Literal, Self
 
 from pydantic import Field, model_validator
 from senselab_core.kernel.declare import DeclaredParams, Env, backend
+from senselab_core.kernel.variations import Variation
 
 from senselab.device_memory import stated_bytes
 from senselab.multimodal.backend import FRAMES, VLLM_ENGINE, WINDOWING, worker_sources
@@ -116,7 +117,7 @@ class GlimmerParams(EngineParams):
     env=Env.isolated("vllm-glimmer"),
     models=(MUSE_GLIMMER,),
     devices=("cuda",),
-    varies_on=("cuda",),
+    varies=(Variation(on="cuda"),),
     precision={"cuda": "bfloat16"},
     params=GlimmerParams,
     load_stub={"stub": True, "device": "cpu"},

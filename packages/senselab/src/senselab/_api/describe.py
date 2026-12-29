@@ -16,7 +16,7 @@ from senselab_core.kernel.formats import Formatted
 from senselab_core.kernel.graph import Graph, GraphIssue, typed_outputs
 from senselab_core.kernel.graph import validate as validate_graph
 from senselab_core.kernel.graph_form import read_graph
-from senselab_core.kernel.identity import NOT_REPRODUCIBLE, TEXT_IDENTITY_FORMS, text_identity_fields
+from senselab_core.kernel.identity import TEXT_IDENTITY_FORMS, text_identity_fields
 from senselab_core.kernel.pipeline import Pipeline
 from senselab_core.kernel.schemas import json_schema
 from senselab_core.runtime.call import RunConfig, env_license, input_binding, input_model, packaged, takes
@@ -30,16 +30,24 @@ if TYPE_CHECKING:
 
 
 def limits_of(about: "About", backends: Sequence[BackendSpec]) -> list[str]:
-    """Return the limits of the task of `about`, and one that names the `backends` whose answers may vary, if any."""
-    names = [f"`{b.name}`" for b in backends if b.varies_on]
-    if not names:
-        return list(about.limits)
-    listed = " and ".join([", ".join(names[:-1]), names[-1]] if names[1:] else names)
-    return [
-        *about.limits,
-        f"With {listed}, a result is {NOT_REPRODUCIBLE}: the same input may get a different answer in another run. The "
-        "record of the result says so.",
-    ]
+    """Return the limits of the task of `about`, and where the answers of its `backends` may vary between runs."""
+    unmeasured: dict[str, list[str]] = {}
+    lines = []
+    for backend in backends:
+        for v in backend.varies:
+            settings = " and ".join(" or ".join(f"`{n}={value!r}`" for value in values) for n, values in v.when.items())
+            said = f"`{backend.name}`" + (f" with {settings}" if settings else "")
+            if v.measured is None:
+                unmeasured.setdefault(v.on, []).append(said)
+            else:
+                lines.append(f"On {v.on}, {said} is not reproducible: {v.measured}.")
+    for kind, names in unmeasured.items():
+        listed = " and ".join([*filter(None, [", ".join(names[:-1])]), names[-1]])
+        lines.append(
+            f"On {kind}, {listed} may not be reproducible: another run may answer the same input differently, which "
+            "was not measured."
+        )
+    return [*about.limits, *lines]
 
 
 class _KernelSchema(FrozenJsonSchema):

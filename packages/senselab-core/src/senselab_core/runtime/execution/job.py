@@ -16,7 +16,6 @@ from senselab_worker.units import NS_PER_S
 from senselab_core.kernel.content import content_identity, input_identity
 from senselab_core.kernel.declare import InconsistentInputs, TaskSpec, kernel_types, list_item
 from senselab_core.kernel.identity import (
-    NOT_REPRODUCIBLE,
     Attestation,
     ExecutionContext,
     IdentityPolicy,
@@ -362,7 +361,6 @@ def job_context(  # noqa: PLR0913 - every input a context records
     """
     precision = precision_of(placement.backend, call.model, placement.device, packaged().catalogue)
     device_kind = placement.device.partition(":")[0]
-    varying = placement.backend_params.varying_on(placement.backend.varies_on)
     here = None if declared else host_hardware(profile.sizing.device_query_s)
     numerics = (
         {"device_kind": device_kind, "precision": precision}
@@ -381,7 +379,7 @@ def job_context(  # noqa: PLR0913 - every input a context records
         companions={c.role: str(c.model) for c in placement.backend.companions_for(call.params)},
         accepted_licenses=accepted,
         cpu=None if here is None else cpu_record(here.cpu),
-        reproducibility=NOT_REPRODUCIBLE if device_kind in varying else None,
+        reproducibility=placement.backend.reproducibility(device_kind, placement.backend_params),
     )
 
 

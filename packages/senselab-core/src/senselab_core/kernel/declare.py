@@ -47,6 +47,7 @@ from senselab_core.kernel.identity import (
 from senselab_core.kernel.offers import Offers, check_offers
 from senselab_core.kernel.results import Embedded, Timed
 from senselab_core.kernel.signals import Recording, RegularSeries, Sequenced, Text
+from senselab_core.kernel.variations import Reproducibility, Variation
 
 TaskKind = Literal["transform", "fit"]
 
@@ -214,10 +215,6 @@ class BackendParams(DeclaredParams):
 
     def needed_device_memory(self, stated: int | None) -> int | None:
         """Return the bytes of device memory these params need; the backend's `stated` figure unless overridden."""
-        return stated
-
-    def varying_on(self, stated: tuple[str, ...]) -> tuple[str, ...]:
-        """Return the device kinds with varying answers under these params; the `stated` ones unless overridden."""
         return stated
 
 
@@ -655,8 +652,8 @@ class BackendSpec(Frozen):
     float32 work may run in TF32 (`senselab_worker.precision`); its worker is given the dtype and passes it to its
     library. `recorded_precision` whether it also runs quantized checkpoints, whose precision is what the catalogue
     records of the model, `precision` being the dtype they compute in.
-    `varies_on` names the device kinds, of a GPU, on which its model may answer one input differently from run to run,
-    unless its params say other ones (`BackendParams.varying_on`); its results record so.
+    `varies` says on which GPUs, and with which of its params, its model may answer one input differently from run to
+    run (`Variation`); its results record so.
     `replaces_text` whether, given a transcript, it writes the words it hears in place of the given ones.
     `embedding_purpose`: see `embedding_purposes`. `companions` are the models it loads that a call does not name
     (`Companion`).
@@ -693,7 +690,7 @@ class BackendSpec(Frozen):
     device_memory_bytes: int | None = Field(default=None, gt=0)
     precision: StrMap = FrozenMapping({})
     recorded_precision: bool = False
-    varies_on: tuple[Literal["cuda", "mps"], ...] = ()
+    varies: tuple[Variation, ...] = ()
     replaces_text: bool = False
     embedding_purpose: EmbeddingPurpose = "not-known"
     companions: tuple[Companion, ...] = ()
@@ -705,8 +702,10 @@ class BackendSpec(Frozen):
 
     @model_validator(mode="after")
     def _varies_on_its_devices(self) -> "BackendSpec":
-        if other := sorted({*self.varies_on} - {*self.devices}):
-            raise ValueError(f"varies_on names {other}, not among the devices {list(self.devices)}")
+        if other := sorted({v.on for v in self.varies} - {*self.devices}):
+            raise ValueError(f"varies names {other}, not among the devices {list(self.devices)}")
+        for variation in self.varies:
+            check_values(f"backend {self.name!r} varies with", variation.when, self.name, self.params)
         return self
 
     @field_validator("launch_variables")
@@ -756,6 +755,10 @@ class BackendSpec(Frozen):
     def inputs_for(self, task: "TaskSpec") -> dict[str, str]:
         """Return `task`'s input port types as this backend reads them: `input_types` over the declared ones."""
         return {**task.inputs, **self.input_types}
+
+    def reproducibility(self, device_kind: str, params: BaseModel) -> Reproducibility | None:
+        """Return what the record of a result says of another run; None when nothing declared holds for it."""
+        return next((v.said for v in self.varies if v.holds(device_kind, params)), None)
 
     def companions_for(self, params: BaseModel) -> tuple[Companion, ...]:
         """Return the companions a call with `params` runs."""

@@ -21,7 +21,6 @@ from senselab_core.kernel.identity import (
     EXACT,
     NAN_BUCKET,
     NEGATIVE_INFINITY_BUCKET,
-    NOT_REPRODUCIBLE,
     POSITIVE_INFINITY_BUCKET,
     RELATIVE_FLOOR,
     CallIdentity,
@@ -43,6 +42,7 @@ from senselab_core.kernel.identity import (
     quantised,
 )
 from senselab_core.kernel.license import License
+from senselab_core.kernel.variations import MAY_DIFFER
 from senselab_worker.digest import identity_digest
 
 COMMIT = "41f01f3fe87f28c78e2fbf8b568835947dd65ed9"
@@ -401,7 +401,7 @@ def test_fingerprint_is_the_context_tagged_digest() -> None:
     fields = {**c.model_dump(exclude=recorded_only), "licensed": c.env_license is not None}
     assert c.fingerprint() == identity_digest("context@5", fields)
     assert c.model_copy(update={"accepted_licenses": {"o/m": "unknown"}}).fingerprint() == c.fingerprint()
-    assert c.model_copy(update={"reproducibility": NOT_REPRODUCIBLE}).fingerprint() == c.fingerprint()
+    assert c.model_copy(update={"reproducibility": MAY_DIFFER}).fingerprint() == c.fingerprint()
 
 
 @pytest.mark.logic

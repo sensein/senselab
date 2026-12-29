@@ -4,6 +4,7 @@ from importlib import resources
 
 from pydantic import Field
 from senselab_core.kernel.declare import Env, backend
+from senselab_core.kernel.variations import Variation
 
 from senselab.multimodal.backend import FRAMES, ROWS, VLLM_ENGINE, WINDOWING, worker_sources
 from senselab.multimodal.vllm_settings import LAUNCH_VARIABLES, EngineParams, EngineSettings, engine_settings
@@ -32,7 +33,7 @@ class VllmParams(EngineParams):
     models=(QWEN3_VL,),
     params=VllmParams,
     devices=("cuda",),
-    varies_on=("cuda",),
+    varies=(Variation(on="cuda"),),
     precision={"cuda": "bfloat16"},
     load_stub={"stub": True, "device": "cpu"},
     batch_invariant=False,
