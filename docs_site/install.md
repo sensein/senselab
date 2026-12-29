@@ -35,7 +35,7 @@ outside any checkout of senselab, in one of two ways:
 - **Build them** in a checkout of the branch `2x/phase-4`:
   `uv build --all-packages --out-dir ../senselab-test/dist`.
 
-Then install all three. On Windows, name the wheels one by one in the last line:
+Then install all three:
 
 ```bash
 cd senselab-test
@@ -54,8 +54,8 @@ the wheels. Save the script of the [quick start](quickstart.html) (`docs_site/qu
 .venv/bin/python -c "from importlib.metadata import version; print(version('senselab'))"
 ```
 
-On Windows, write `.venv\Scripts\python.exe` for `.venv/bin/python`. A version such as `2.0.0.dev3` is a test
-build from PyPI, and `2.0.0.dev3+5.g0123abcde` is a build of the commit `0123abcde`, five after it.
+A version such as `2.0.0.dev3` is a test build from PyPI, and `2.0.0.dev3+5.g0123abcde` is a build of the commit
+`0123abcde`, five after it.
 
 ## From source
 
@@ -103,7 +103,7 @@ environment, for the backends that run in your own Python; leave it out if you o
 |---|---|---|
 | Linux, x86-64 | Supported. CI runs here. | CPU; NVIDIA GPUs through CUDA |
 | macOS, Apple silicon | Partial: backends that declare `mps` use the GPU; others run on CPU | CPU; Apple GPU (`mps`) |
-| Windows | Partial: not tested in CI | CPU; NVIDIA GPUs through CUDA where a backend's environment installs |
+| Windows | Not natively: `import senselab` stops with an error. Use [WSL 2](https://learn.microsoft.com/windows/wsl/install), where the row for Linux should hold; we have not tested it | As WSL 2 gives them |
 
 senselab picks the device for each task from your execution profile: by default the first of `cuda`, `mps` and
 `cpu` that the machine has and the backend supports. A backend's environment installs PyTorch from the wheel index

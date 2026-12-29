@@ -237,7 +237,7 @@ no reason for no result, or the same answer for every recording. Finding nothing
 for all, such as a language, is not flagged. A tool without flags can still be wrong.
 
 A task's call that never returns is ended by stopping its worker, about a minute after the time limit on this host.
-A function is stopped in this process, on the main thread and not on Windows; one that waits inside compiled code is
+A function is stopped in this process, on the main thread; one that waits inside compiled code is
 stopped when that returns, and one that catches every error and starts over is never stopped.
 
 On recordings of your own, a `Condition` you made among them, the print shows the types of errors, not their messages,
