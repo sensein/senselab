@@ -8,7 +8,7 @@ precision-recall curve of its hypothesis intervals ranked by their `score` value
 thresholds when no `tiou` is given. It is not a ratio of sums, so it does not pool over recordings.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
 import numpy
@@ -79,26 +79,47 @@ def _tiou(start: numpy.ndarray, end: numpy.ndarray, first: int, last: int) -> nu
     return out
 
 
-def _hits(ref: Intervals, hyp: Intervals, order: numpy.ndarray, tiou: float) -> numpy.ndarray:
-    """Return, for each hypothesis in `order`, whether it takes an unmatched reference at `tiou` or more."""
-    used = numpy.zeros(len(ref.start_ns), dtype=bool)
-    hit = numpy.zeros(len(order), dtype=bool)
-    for rank, i in enumerate(order):
-        overlap = _tiou(ref.start_ns, ref.end_ns, int(hyp.start_ns[i]), int(hyp.end_ns[i]))
-        overlap[used] = 0.0
-        best = int(overlap.argmax()) if len(overlap) else -1
-        if best >= 0 and overlap[best] >= tiou:
-            used[best] = hit[rank] = True
-    return hit
+def matches(
+    ref_start: numpy.ndarray,
+    ref_end: numpy.ndarray,
+    start: numpy.ndarray,
+    end: numpy.ndarray,
+    thresholds: Sequence[float],
+) -> numpy.ndarray:
+    """Return, for each of `thresholds` and each hypothesis, the index of the reference it takes, -1 for none.
+
+    Hypotheses are visited in the order given and each takes the unmatched reference of highest tIoU, the first of
+    equal ones. Memory grows with the references plus the hypotheses, not with their product.
+    """
+    taken = numpy.full((len(thresholds), len(start)), -1, dtype=numpy.int64)
+    used = numpy.zeros((len(thresholds), len(ref_start)), dtype=bool)
+    lowest = min(thresholds)
+    for i, (first, last) in enumerate(zip(start.tolist(), end.tolist(), strict=True)):
+        overlap = _tiou(ref_start, ref_end, first, last)
+        near = numpy.flatnonzero(overlap >= lowest)
+        near = near[numpy.argsort(-overlap[near], kind="stable")] if len(near) > 1 else near
+        for t, threshold in enumerate(thresholds):
+            best = next((j for j in near.tolist() if overlap[j] >= threshold and not used[t, j]), None)
+            if best is not None:
+                taken[t, i] = best
+                used[t, best] = True
+    return taken
 
 
-def _average_precision(hit: numpy.ndarray, n_reference: int) -> float:
-    """Return the area under the all-point interpolated precision-recall curve of ranked `hit` flags."""
+def average_precision(hit: numpy.ndarray, n_reference: int, score: numpy.ndarray | None = None) -> float:
+    """Return the area under the all-point interpolated precision-recall curve of ranked `hit` flags.
+
+    With the ranked `score` of the hypotheses, those of equal score are one step of the curve, so their order among
+    themselves changes nothing.
+    """
     if not len(hit):
         return 0.0
-    true = numpy.cumsum(hit)
+    true, rank = numpy.cumsum(hit), numpy.arange(1, len(hit) + 1)
+    if score is not None:
+        last = numpy.append(score[1:] != score[:-1], True)
+        true, rank = true[last], rank[last]
     recall = numpy.concatenate([[0.0], true / n_reference, [1.0]])
-    precision = numpy.concatenate([[0.0], true / numpy.arange(1, len(hit) + 1), [0.0]])
+    precision = numpy.concatenate([[0.0], true / rank, [0.0]])
     envelope = numpy.maximum.accumulate(precision[::-1])[::-1]
     return float(numpy.sum(numpy.diff(recall) * envelope[1:]))
 
@@ -146,13 +167,14 @@ def score(inputs: Mapping[str, Any], params: IntervalDetectionParams) -> Metric:
     """
     ref, hyp = (_of_label(inputs[port], params.label) for port in ("reference", "hypothesis"))
     order = _ranking(hyp, needs_score=params.measure == "ap")
-    if params.measure != "ap":
-        hit = _hits(ref, hyp, order, params.tiou or SETTINGS["default_tiou"])
-        return prf_metric(NAME, params.measure, int(hit.sum()), len(ref.start_ns), len(hyp.start_ns))
-    if not len(ref.start_ns):
+    if params.measure == "ap" and not len(ref.start_ns):
         raise ContentFault("the reference has no interval to find: ap is undefined")
-    thresholds = SETTINGS["tiou_thresholds"] if params.tiou is None else [params.tiou]
-    value = float(numpy.mean([_average_precision(_hits(ref, hyp, order, t), len(ref.start_ns)) for t in thresholds]))
+    default = SETTINGS["tiou_thresholds"] if params.measure == "ap" else [SETTINGS["default_tiou"]]
+    thresholds = default if params.tiou is None else [params.tiou]
+    hits = matches(ref.start_ns, ref.end_ns, hyp.start_ns[order], hyp.end_ns[order], thresholds) >= 0
+    if params.measure != "ap":
+        return prf_metric(NAME, params.measure, int(hits.sum()), len(ref.start_ns), len(hyp.start_ns))
+    value = float(numpy.mean([average_precision(hit, len(ref.start_ns)) for hit in hits]))
     return Metric(name=f"{NAME}_ap", value=value, unit="ratio", items=max(1, len(ref.start_ns) + len(hyp.start_ns)))
 
 

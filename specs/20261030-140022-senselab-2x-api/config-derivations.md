@@ -3186,6 +3186,10 @@ one tool failing is close, .707 and .905. The note says it in tenths, 7 and 9 of
 
 The lowest coverage over the cells of the same run, for the note beside an interval that a user asked for below `min_groups`.
 
+### detection
+
+`shuffle_draws` is 10, the default of `shuffle_floor` in the 1.x module of #636; `seed` is any fixed number, so that a report repeats, and the report records both. More draws only make the mean score of the shuffled detections steadier: the time of a report grows with them.
+
 ### band
 
 What `choose_band` suggests a `band` of `signal.group_embeddings` from. *Joined* is the highest similarity at which the

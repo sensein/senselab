@@ -181,8 +181,8 @@ def _shown(value: float | None, style: str = ".3f") -> str:
     return "-" if value is None else format(value, style) if isinstance(value, float) else str(value)
 
 
-def _undefined(scores: Sequence[tuple[str, Score | LabelScore]]) -> list[str]:
-    """Return a line per reason, with the names it is given for."""
+def _undefined(scores: Sequence[tuple[str, Any]]) -> list[str]:
+    """Return a line per `reason` of `scores`, with the names it is given for."""
     named: dict[str, list[str]] = {}
     for name, score in scores:
         if score.reason:
