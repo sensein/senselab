@@ -151,6 +151,10 @@ class Validation(Frozen):
             data.pop("spans_ns", None)
         return data
 
+    def above_zero(self) -> "Validation":
+        """Return its counts above zero, without their spans."""
+        return Validation(backend=self.backend, counts={name: n for name, n in self.counts.items() if n})
+
 
 class LanguageNote(Frozen):
     """How the language of a job's item came about when its call named none: `detected` by a model, or `assumed`.
@@ -694,7 +698,8 @@ class ResultRef(Frozen):
     port (None for an item that is not a clip), and `port_spans_ns` that of each other port's value; `scalars` holds the
     value of each `bool` port; `lengths_ns` holds the span of each recording output, by port; `absent` holds the
     `Absent` of each port whose whole value is one, `notes` each segment its item left unplaced, and `language` how the
-    language of its item came about, None when the call named it or none matters; `cut` holds each cut file it read.
+    language of its item came about, None when the call named it or none matters; `cut` holds each cut file it read;
+    `validation` the counts above zero its backend noted, without their spans.
     `port_clocks` and `element_clocks` hold the clocks each stored port and item carries. All are taken when the result
     was given.
     `port_frames` and `element_frames` are the live anchors each port and each item is served on in this run, and
@@ -739,6 +744,7 @@ class ResultRef(Frozen):
     notes: tuple[Unplaced, ...] = ()
     language: tuple[LanguageNote, ...] = ()
     cut: tuple[CutFile, ...] = ()
+    validation: tuple[Validation, ...] = ()
     port_clocks: Annotated[Mapping[str, ValueClocks], AfterValidator(FrozenMapping), PlainSerializer(dict)] = (
         FrozenMapping({})
     )

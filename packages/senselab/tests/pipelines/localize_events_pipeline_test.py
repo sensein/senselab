@@ -323,6 +323,10 @@ def test_a_window_whose_answer_could_not_be_read_is_told(
         assert results.run is not None
         [step] = [n.id for n in results.run.plan.graph.nodes if n.task == "video.localize_events"]
         assert window == localize_events.UnreadWindow(step, "a", NS_PER_S, 2 * NS_PER_S, answers=1)
+        [note] = results.reply_notes
+        assert (note.record, note.step, note.task) == ("a", step, "video.localize_events")
+        assert (note.changed, note.not_described) == ({"unparsed": 1}, {})
+        assert "video.localize_events: part of a model's reply was left out or changed for 1 record" in repr(results)
     assert again.run is not None
     events = again.run.events()
     latest = max(e.ordinal for e in events)
@@ -340,4 +344,5 @@ def test_a_run_whose_answers_were_all_read_says_nothing(
     with silent_recording(built, ("segments", "failed"), tmp_path, worker, CANNED) as (pipeline, records):
         results = sl.run(pipeline, records)
     assert not results.failures and localize_events.unread_windows(results) == []
+    assert results.reply_notes == []
     assert not any("could not be read" in r.getMessage() for r in caplog.records)

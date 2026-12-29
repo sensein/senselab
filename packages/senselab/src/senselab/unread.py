@@ -57,20 +57,12 @@ def unread_windows(results: ResultSet) -> list[UnreadWindow]:
 
 
 def noted(run: Run, task: str, count: str) -> Iterator[tuple[str, tuple[int, ...], int]]:
-    """Yield the step, the element, and the `count` its worker noted, of each job of `task` with any.
-
-    Raises:
-        FileNotFoundError, OSError, ValueError, LookupError: as `unread_windows`.
-    """
+    """Yield the step, the element, and the `count` its worker noted, of each job of `task` with any."""
     steps = [n.id for n in run.plan.graph.nodes if n.task == task]
-    if not steps:
-        return
-    from senselab_core.runtime.execution.portable import read_context  # noqa: PLC0415 - needs pydra
-
     jobs = run.jobs()
     for step in steps:
         for element, event in jobs.by_node.get(step, {}).items():
-            if event.entry is not None and (number := count_in(read_context(run.store(), event.entry), count)):
+            if number := sum(note.counts.get(count, 0) for note in event.validation):
                 yield step, element, number
 
 

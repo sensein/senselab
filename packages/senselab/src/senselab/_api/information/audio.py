@@ -52,7 +52,8 @@ ABOUT: dict[str, About] = {
             "With `transformers` and `crisperwhisper` a recording fails when 30 seconds of it need more text than the "
             "model may write (`max_new_tokens`), as the rest would be missing. It happens in languages with many "
             "tokens a word, such as Hindi and Telugu, and when the model repeats a phrase. The backend param "
-            "`accept_cut_off` returns the transcript as it is; the run says how many windows were cut off, and where.",
+            "`accept_cut_off` returns the transcript as it is, and `results.reply_notes` counts the windows that were "
+            "cut off.",
             "With no `language` the model detects it and the transcript holds it; `und` means it could not be told, or "
             "more than one was heard. Give `language` for recordings of a few words, for children and for disordered "
             "speech, and when a recording is cut into short pieces: one piece heard in another language makes the "
