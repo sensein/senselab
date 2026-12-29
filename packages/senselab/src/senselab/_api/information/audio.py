@@ -215,6 +215,42 @@ ABOUT: dict[str, About] = {
             "the model is not for commercial use.",
         },
     ),
+    "audio.speaker_roles": About(
+        questions=("who-is-speaking-and-when",),
+        inputs={
+            "audio": "A recording in which children and adults may be heard, one channel.",
+        },
+        outputs={
+            "spans": Output(
+                measures="When each voice type of the model is heard, in the model's own labels: `child`, `adult` and "
+                "`both` with `whisper-child-adult`; `KCHI` (the child who wears the recorder), `OCH` (another child), "
+                "`MAL` (a man) and `FEM` (a woman) with `vtc`. A voice type is no person: two women are both `FEM`.",
+                units="Spans as `start_ns`/`end_ns`, integer nanoseconds from the start of the recording. `score` is "
+                "the mean of the model's score for the label over the span, from 0 to 1, and is not calibrated.",
+                resolution="The models' frames of 20 ms.",
+            ),
+            "roles": Output(
+                measures="The same speech as `child` and `adult`: `both` is one of each, `KCHI` and `OCH` are `child`, "
+                "and `MAL` and `FEM` are `adult`. Rows of the two overlap where both are heard.",
+                units="As `spans`. In a frame, the score of a role is the sum of `both` and its own label with "
+                "`whisper-child-adult`, and the higher score of its two labels with `vtc`.",
+                resolution="The models' frames of 20 ms.",
+            ),
+        },
+        use="How long, and when, a child and an adult speak in recordings of the two together, and whether an adult is "
+        "heard in a recording of a child, as when a parent helps.",
+        limits=(
+            "Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and `signal.resample`.",
+            "`child` and `adult` are types of voice, never speakers. Do not use them as names of people, to compare "
+            "people between recordings, or to count them: `audio.diarize` tells the speakers of a recording apart.",
+        ),
+        backends={
+            "whisper-child-adult": "The default. For a child and an adult who talk to each other.",
+            "vtc": "VTC-2, for long recordings of a small child at home, made by a recorder the child wears. It states "
+            "no license, and its base, BabyHuBERT, forbids commercial use and surveillance and was not designed or "
+            "validated for clinical use: it does not run until you accept these terms.",
+        },
+    ),
     "audio.embeddings": About(
         questions=("who-is-speaking-and-when", "how-the-voice-sounds"),
         inputs={

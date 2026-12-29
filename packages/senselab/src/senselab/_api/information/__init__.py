@@ -110,6 +110,7 @@ _NOISY = "audio/read_speech_noisy.flac"
 SAMPLES: dict[str, dict[str, str]] = {
     "audio.speech_to_text": {"audio": _READ},
     "audio.diarize": {"audio": "audio/conversation_two_speakers.flac"},
+    "audio.speaker_roles": {"audio": _READ},
     "audio.embeddings": {"audio": _READ},
     "audio.classify": {"audio": _NOISY},
     "audio.enhance": {"audio": _NOISY},

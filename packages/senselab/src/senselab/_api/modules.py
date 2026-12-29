@@ -47,6 +47,8 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.audio.tasks.speech_to_text.canary_qwen_backend",
     "senselab.audio.tasks.speaker_diarization.pyannote_backend",
     "senselab.audio.tasks.speaker_diarization.sortformer_backend",
+    "senselab.audio.tasks.speaker_roles.api",
+    "senselab.audio.tasks.speaker_roles.backends",
     "senselab.audio.tasks.embeddings.speechbrain_backend",
     "senselab.audio.tasks.voice_features.declaration",
     "senselab.audio.tasks.voice_features.praat_backend",

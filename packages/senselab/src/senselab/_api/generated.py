@@ -51,6 +51,8 @@ import senselab.audio.tasks.forced_alignment.pasketti_phonetic_backend
 import senselab.audio.tasks.speech_to_text.canary_qwen_backend
 import senselab.audio.tasks.speaker_diarization.pyannote_backend
 import senselab.audio.tasks.speaker_diarization.sortformer_backend
+import senselab.audio.tasks.speaker_roles.api
+import senselab.audio.tasks.speaker_roles.backends
 import senselab.audio.tasks.embeddings.speechbrain_backend
 import senselab.audio.tasks.voice_features.declaration
 import senselab.audio.tasks.voice_features.praat_backend
@@ -1415,6 +1417,111 @@ class audio:
         Run `audio.SceneQuality` on the inputs: exactly `audio.SceneQuality(model, **params)(...)`.
         """
         return _audio_SceneQuality(
+            model,
+            backend_params=backend_params,
+        )(audio)
+
+    class SpeakerRoles(ConfiguredTask):
+        """Find when a child and when an adult is heard in mono speech: a voice type for each span, and never
+        who it is.
+
+        The configured, immutable task audio.speaker_roles v1 (transform): audio -> spans, roles.
+        `help(senselab.audio.speaker_roles)` says what it takes and gives and where it fails.
+        """
+
+        name = "audio.speaker_roles"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {},
+                backend_params,
+            )
+
+        def with_params(
+            self,
+        ) -> "audio.SpeakerRoles":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {},
+            )
+
+        def call(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def __call__(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("audio.speaker_roles")
+    def speaker_roles(
+        audio: Audio | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Find when a child and when an adult is heard in mono speech: a voice type for each span, and never
+        who it is.
+
+        Limits:
+            - Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and
+              `signal.resample`.
+            - `child` and `adult` are types of voice, never speakers. Do not use them as names of people, to
+              compare people between recordings, or to count them: `audio.diarize` tells the speakers of a
+              recording apart.
+
+        Args:
+            audio: A recording in which children and adults may be heard, one channel.
+
+        Outputs:
+            spans: When each voice type of the model is heard, in the model's own labels: `child`, `adult`
+                and `both` with `whisper-child-adult`; `KCHI` (the child who wears the recorder), `OCH`
+                (another child), `MAL` (a man) and `FEM` (a woman) with `vtc`. A voice type is no person:
+                two women are both `FEM`.
+            roles: The same speech as `child` and `adult`: `both` is one of each, `KCHI` and `OCH` are
+                `child`, and `MAL` and `FEM` are `adult`. Rows of the two overlap where both are heard.
+
+        `senselab.describe("audio.speaker_roles")` has every setting, with its default and range.
+
+        Run `audio.SpeakerRoles` on the inputs: exactly `audio.SpeakerRoles(model, **params)(...)`.
+        """
+        return _audio_SpeakerRoles(
             model,
             backend_params=backend_params,
         )(audio)
@@ -10071,6 +10178,7 @@ _audio_Enhance = audio.Enhance
 _audio_Redact = audio.Redact
 _audio_SceneQuality = audio.SceneQuality
 _audio_SpeakerEnrollment = audio.SpeakerEnrollment
+_audio_SpeakerRoles = audio.SpeakerRoles
 _audio_SpeakerSimilarity = audio.SpeakerSimilarity
 _audio_SpeechToText = audio.SpeechToText
 _audio_TurnTaking = audio.TurnTaking

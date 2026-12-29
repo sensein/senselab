@@ -4807,3 +4807,26 @@ The spans that the knock example keeps with a limit of 10 ms:
 | Apollo 8 liftoff, 132 s | 241 | 248 | 257 |
 
 A track in other units keeps the highest value, as a decibel is no step of theirs.
+
+## packages/senselab/src/senselab/audio/data/speaker_roles.yaml
+
+The defaults of the backends of `audio.speaker_roles` (#798).
+
+### windows_at_once
+
+16 windows of 10 s, for both backends. They are padded to the same length and scored on their own, so the number changes memory
+and speed, and the scores by rounding only.
+
+### vtc
+
+`kchi_cutoff`, `och_cutoff`, `mal_cutoff`, and `fem_cutoff` are the ones the makers of VTC-2 publish for the highest F1 on
+their validation set. They publish a second set for fewer false finds: 0.8, 0.52, 0.75, and 0.8. `window_step_s`, `min_gap_s`,
+and `min_span_s` are those of the makers' documentation: windows of 10 s every 2.5 s, whose scores are averaged; gaps under
+0.1 s are filled and then spans under 0.1 s are dropped.
+
+### whisper_child_adult
+
+`window_step_s` is 10 s, windows that follow each other, as the original has it. `smooth_frames` is 3: the original gives each
+frame the most frequent label of three, found from what it returns for public recordings. It does so within a window; here it
+is done over the whole recording, so that the first frame of a window, which the model often gives as silence, does not split a
+span.

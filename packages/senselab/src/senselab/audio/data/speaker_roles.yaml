@@ -1,0 +1,20 @@
+# The defaults of the backends of `audio.speaker_roles`.
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+# Windows of 10 s that a model is given at once: more needs more memory, and changes scores by rounding only.
+windows_at_once: 16
+vtc:
+  # Least score at which each voice type counts as heard: the child with the recorder, another child, a man, a woman.
+  kchi_cutoff: 0.437
+  och_cutoff: 0.378
+  mal_cutoff: 0.429
+  fem_cutoff: 0.377
+  # Seconds from the start of one window of 10 s to the next; the scores of windows that overlap are averaged.
+  window_step_s: 2.5
+  # Gaps in a voice type shorter than this many seconds are filled, and then spans shorter than this are dropped.
+  min_gap_s: 0.1
+  min_span_s: 0.1
+whisper_child_adult:
+  # Seconds from the start of one window of 10 s to the next; the scores of windows that overlap are averaged.
+  window_step_s: 10.0
+  # Each frame of 20 ms gets the most frequent label among this many frames around it, an odd number.
+  smooth_frames: 3
