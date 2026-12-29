@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
 import numpy
 
 from senselab_core.kernel.absent import Absent, AbsentClass, AbsentMode
-from senselab_core.kernel.dataset import Record
+from senselab_core.kernel.dataset import Record, StoredInput
 from senselab_core.kernel.declare import TaskSpec, list_item
 from senselab_core.kernel.formats import readable
 from senselab_core.kernel.graph import (
@@ -41,6 +41,7 @@ from senselab_core.runtime.execution.events import Event, LoopEnd, terminal_even
 from senselab_core.runtime.execution.executor import CutFile, EntryAddress, FaultRecord
 from senselab_core.runtime.execution.nodes import joined_ports
 from senselab_core.runtime.execution.outputs import as_stored, served_form
+from senselab_core.runtime.execution.stored_inputs import stored_read
 from senselab_core.runtime.execution.table import Table, rows_of
 from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.store import output_identity
@@ -155,7 +156,8 @@ class OnceJob:
 class CutInput(NamedTuple):
     """An input whose file ends before its header says it does: what is computed from it is of the part that is there.
 
-    `record` is None for an input given to every record; `stated` and `held` are in bytes.
+    For an input that is a stored output, it is the file its job read. `record` is None for an input given to every
+    record; `stated` and `held` are in bytes.
     """
 
     record: str | None
@@ -165,17 +167,17 @@ class CutInput(NamedTuple):
 
 
 def cut_inputs_of(placed: Plan, files: Iterable[CutFile]) -> list[CutInput]:
-    """Return each input of `placed` that `files` are of, in the order of the records."""
+    """Return each input of `placed` that one of `files` is, or that a job made from a cut file, by record."""
     cut: dict[str, dict[CutFile, None]] = {}
     for file in files:
         cut.setdefault(file.input, {})[file] = None
-    shared = placed.sources.get("shared", {})
-    found = {
-        CutInput(None if port in shared else row.id, port, file.stated, file.held): None
-        for row in placed.manifest.rows
-        for port, identity in row.inputs.items()
-        for file in cut.get(identity, ())
-    }
+    shared, rows = placed.sources.get("shared", {}), placed.manifest.rows
+    found: dict[CutInput, None] = {}
+    for row, sources in zip(rows, placed.sources.get("rows", [{}] * len(rows)), strict=True):
+        for port, identity in row.inputs.items():
+            stored = stored_read(sources.get(port))
+            for file in (*cut.get(identity, ()), *(stored.cut if stored else ())):
+                found[CutInput(None if port in shared else row.id, port, file.stated, file.held)] = None
     return list(found)
 
 
@@ -207,13 +209,15 @@ class ResultSet:
         once_failed: Sequence[tuple[OnceJob, FaultRecord]] = (),
         run: "Run | None" = None,
         traced: "Callable[[str, _Scope], Lineage] | None" = None,
+        stored: "Callable[[str, _Scope], StoredInput | Absent | FaultRecord | NotRun] | None" = None,
         unread: Callable[[], Iterable[LeftOut]] = tuple,
         cut_inputs: Sequence[CutInput] = (),
         names: Iterable[str] = (),
     ) -> None:
         """Hold `entries` in the order given.
 
-        `traced` gives the lineage of a graph output in a scope and `unread` the input files that could not be read;
+        `traced` gives the lineage of a graph output in a scope, `stored` where one is and `unread` the input files
+        that could not be read;
         `cut_inputs` are those that were cut. `names` are the graph outputs there are; without it, those given.
         """
         self._cut_inputs = list(cut_inputs)
@@ -228,7 +232,7 @@ class ResultSet:
         self._kept_bytes = 0
         self._alive: weakref.WeakValueDictionary[Callable[[], Given], Given] = weakref.WeakValueDictionary()
         self._lock = threading.Lock()
-        self._traced = traced
+        self._traced, self._stored = traced, stored
         self._unread = unread
 
     def __repr__(self) -> str:
@@ -363,6 +367,19 @@ class ResultSet:
         if any(port not in outputs for outputs in given):
             raise _no_output(port, {*self._shared, *self._grouped}.union(*given))
         return {name: o.outputs[port] if isinstance(o, Output) else o for name, o in held}
+
+    def stored(self, port: str) -> "dict[str, StoredInput | Absent | FaultRecord | NotRun]":
+        """Return where output `port` of each record is stored, by its id, with no value read.
+
+        A record can be given it as an input, in a run on the same store. An `Absent`, a fault or `NotRun` stands in
+        for a record that has none.
+
+        Raises:
+            LookupError: the results are not of a run, or no output `port` is made per record.
+        """
+        if self._stored is None or port in self._shared or port in self._grouped:
+            raise LookupError(f"these results hold no stored output {port!r} per record")
+        return {record.id: self._stored(port, _Scope(i)) for i, (record, _) in enumerate(self._entries)}
 
     def table(self, port: str) -> Table:
         """Return output `port` as rows: the key that `outputs` gives it by, then the output's columns.
@@ -820,6 +837,24 @@ class JobReader:
         """Return the terminal event of the job that gives graph output `name` of `scope`, None when it has none."""
         return self.latest.get((split(self.graph.outputs[name])[0], () if scope.row is None else (scope.row,)))
 
+    def stored(self, name: str, scope: _Scope) -> StoredInput | Absent | FaultRecord | NotRun:
+        """Return where graph output `name` of `scope` is stored, its `Absent`, or why it is not."""
+        port, event = split(self.graph.outputs[name])[1], self.ended(name, scope)
+        stopped = self._stopped(event)
+        if stopped is not None:
+            assert not isinstance(stopped, Output)
+            return stopped
+        assert event is not None
+        if event.entry is None or event.output is None:
+            assert event.absent is not None
+            return event.absent
+        noted = self.absences(event.entry, event.output)
+        if noted is not None and port in noted.ports:
+            return noted.ports[port]
+        entry, frame = event.entry, event.port_frames.get(port, ClockFrame())
+        address = {"checksum": entry.checksum, "fingerprint": entry.fingerprint}
+        return StoredInput(**address, outputs=event.output, port=port, frame=frame)
+
     def gave(self, name: str, scope: _Scope) -> tuple[EntryAddress | None, str | None, object] | Given:
         """Return graph output `name` of `scope` as (entry, output identity, value), or why it is not.
 
@@ -949,6 +984,7 @@ def read_results(placed: Plan, events: Sequence[Event], read: Reader, run: "Run 
         once_failed=once,
         run=run,
         traced=traced,
+        stored=reader.stored,
         unread=reader.unread,
         cut_inputs=cut,
         names=graph.outputs,

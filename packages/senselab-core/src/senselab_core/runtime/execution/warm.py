@@ -44,14 +44,13 @@ from senselab_core.runtime.execution.absence import classes_in
 from senselab_core.runtime.execution.events import PoolHold, runs_root
 from senselab_core.runtime.execution.executor import (
     NOTE,
+    NOTED,
     REFUSED_ITEM,
     AllocationTooShort,
-    EncodeMode,
     FaultRecord,
     LanguageNote,
     NoProgress,
     Unplaced,
-    Validation,
     with_raised,
 )
 from senselab_core.runtime.execution.job import Job, cut_files_of, read_inputs, recording_span_ns
@@ -71,9 +70,11 @@ from senselab_core.runtime.execution.portable import (
     ELEMENT_CLOCKS,
     ELEMENT_LENGTHS,
     ELEMENT_SPANS,
+    LANGUAGE,
     LENGTHS,
     PORT_CLOCKS,
     PORT_SPANS,
+    ROUNDING,
     CarriedJob,
     JobCarry,
     open_store,
@@ -288,12 +289,10 @@ def _settled(
     except ValueError as exc:
         return _failed(ItemFailed(FaultRecord.from_exception(exc)))
     notes = [n.model_dump(mode="json") for n in given if isinstance(n, Unplaced)]
-    encodings = [n.model_dump(mode="json") for n in given if isinstance(n, EncodeMode)]
-    validations = [n.model_dump(mode="json") for n in given if isinstance(n, Validation)]
+    reported = {key: [n.model_dump(mode="json") for n in given if isinstance(n, kind)] for key, kind in NOTED.items()}
     worker_notes = [n for n in given if isinstance(n, LanguageNote)]
     entry, name = packaged().catalogue.entry_of(job.call.model), carry.placement.backend.name
-    languages = [n.model_dump(mode="json") for n in worker_notes]
-    languages += language_notes(job.call, name, job.language, entry, worker_notes)
+    reported[LANGUAGE] += language_notes(job.call, name, job.language, entry, worker_notes)
     store = worker_store(carry.store, carry.work)
     sources = recordings_in(job.values.values())
     try:
@@ -331,10 +330,7 @@ def _settled(
         classes_in(outputs),
         absent,
         notes,
-        encodings=encodings,
-        validations=validations,
-        languages=languages,
-        roundings=[r.model_dump(mode="json") for r in roundings],
+        reported={**reported, ROUNDING: [r.model_dump(mode="json") for r in roundings]},
         cut=cut_files_of(job),
         blobs=blobs.listed(outputs),
         formats=wire_formats_in(held),

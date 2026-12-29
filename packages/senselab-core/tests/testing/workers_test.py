@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 import senselab_core.runtime.fake_backend as fake
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, ServerConfig
+from senselab_core.kernel.variations import Variation
 from senselab_core.runtime.call import Packaged, packaged, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.envs import EnvHandle
@@ -18,7 +19,7 @@ from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.vllm_server import VllmStartError
 from senselab_core.runtime.worker_client import WorkerClient
 from senselab_core.testing.interpreter import source_tree_python
-from senselab_core.testing.workers import RealWorkers, mit_lock_records, run_alone
+from senselab_core.testing.workers import RealWorkers, mit_lock_records, on_devices, run_alone
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import FaultClass
 
@@ -114,6 +115,21 @@ def test_a_backend_runs_on_a_device_it_declares(env_python: Path, monkeypatch: p
     assert "outputs" in worker.run([{"id": "a", "inputs": {"payload": "a"}}], {})[0]
     seen.close()
     assert RealWorkers(ExecutionProfile.load(), "cuda").device_of(BACKEND) == "cuda"
+
+
+def test_a_backend_narrowed_to_a_device_keeps_nothing_of_the_others() -> None:
+    """Its precision and its variations are those of the devices left; a further field takes the value given."""
+    varied = {"varies": (Variation(on="cuda"),), "precision": {"cuda": "float16", "cpu": "float32"}}
+    both = on_devices(BACKEND, ("cuda", "cpu"), **varied)
+    assert both.varies and on_devices(both, ("cuda",)).varies == both.varies
+    alone = on_devices(both, ("cpu",), stack="other")
+    assert (alone.devices, alone.varies, dict(alone.precision), alone.stack) == (
+        ("cpu",),
+        (),
+        {"cpu": "float32"},
+        "other",
+    )
+    assert on_devices(both, ("cpu",)) == BACKEND
 
 
 def test_a_worker_may_be_started_on_a_declared_model_and_not_on_another(env_python: Path) -> None:  # noqa: ARG001 - the fixture's effect

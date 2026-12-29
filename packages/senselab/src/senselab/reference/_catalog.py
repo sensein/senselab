@@ -165,7 +165,7 @@ def task_entry(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | 
         "description": doc,
         "questions": list(about.questions),
         "research_use": about.use,
-        "limits": list(about.limits),
+        "limits": d["limits"],
         "function": f"senselab.{d['callable']['function']}",
         "class": f"senselab.{d['callable']['class']}",
         "inputs": {

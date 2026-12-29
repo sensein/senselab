@@ -22,12 +22,11 @@ from senselab_core.runtime.execution.ancestry import EntryNode
 from senselab_core.runtime.execution.executor import Rounding
 from senselab_core.runtime.execution.results import Output, ResultSet
 from senselab_core.runtime.profiles import ExecutionProfile
-from senselab_core.testing.workers import mit_lock_records
+from senselab_core.testing.workers import mit_lock_records, on_devices
 
 import senselab as sl
 
-HOST = {"env": Env.host(), "worker": "canned_diarize_fixture", "worker_sources": {}, "devices": ("cpu",)}
-HOST |= {"precision": {"cpu": "float32"}}
+HOST = {"env": Env.host(), "worker": "canned_diarize_fixture", "worker_sources": {}, "precision": {"cpu": "float32"}}
 
 pytestmark = pytest.mark.contract
 
@@ -40,7 +39,7 @@ def stand_in(tmp_path: Path) -> Iterator[None]:
         registry.add_task(task)
         for backend in REGISTRY.backends(task.name):
             stood = task.name in ("audio.diarize", "video.localize_events")
-            registry.add_backend(type(backend)(**{**dict(backend), **HOST}) if stood else backend)
+            registry.add_backend(on_devices(backend, ("cpu",), **HOST) if stood else backend)
     previous = use_packaged(Packaged(CATALOGUE, _this_interpreter, registry, mit_lock_records))
     try:
         with sl.use(execution=ExecutionProfile.load("laptop", {"devices": ["cpu"]}), store=tmp_path / "store"):
