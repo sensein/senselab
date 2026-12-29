@@ -6,6 +6,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
+from senselab_core.kernel.built import BuiltWith
 from senselab_core.kernel.declare import TaskSpec, list_item
 from senselab_core.kernel.graph import OTHERWISE, PATH_SEPARATOR, EdgeKind
 from senselab_core.kernel.pipeline import CASE_THEN, Composable, PipelineError
@@ -68,11 +69,12 @@ class Source(NamedTuple):
 class Build:
     """The pipeline being written: what its pydra workflow does not hold of its steps, routes and plain values.
 
-    `sources`, `splits` and `lists` are by pydra node: what it stands for, the field of the `each` whose items it runs
-    for, and the node and field of that list.
+    `inside` is what each pipeline called in this one was built with. `sources`, `splits` and `lists` are by pydra
+    node: what it stands for, the field of the `each` whose items it runs for, and the node and field of that list.
     """
 
     prefix: str = ""
+    inside: list[BuiltWith] = field(default_factory=list)
     gate: Mapping[str, Any] = field(default_factory=dict)
     names: set[str] = field(default_factory=set)
     steps: dict[str, Step] = field(default_factory=dict)

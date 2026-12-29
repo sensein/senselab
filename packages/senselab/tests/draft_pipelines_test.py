@@ -14,6 +14,7 @@ from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.graph import TaskNode
 from senselab_core.kernel.pipeline import PipelineError
 from senselab_core.kernel.results import Intervals
+from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form
 from senselab_core.testing.synth_video import synth_video
 
@@ -29,7 +30,7 @@ def test_a_name_that_only_one_model_heard_is_masked(tmp_path: Path) -> None:
     """Each of two models hears another name; both are masked in each recording, over a dataset and in a call."""
     for name in ("a", "b"):
         recording(tmp_path / "r" / f"{name}.wav")
-    both = mask_all.with_params(pad_s=PAD_S, fill="silence")
+    both = mask_all.with_params(pad_s=PAD_S, expand_to_neighbors=False)
     results = sl.run(both, sl.Dataset.files(tmp_path / "r"))
     assert not results.failures
     expected = [(at - PAD_S, at + LASTS_S + PAD_S) for _, at in HEARD.values()]
@@ -60,20 +61,25 @@ def test_settings_reach_the_pipelines_inside(tmp_path: Path) -> None:
 def test_an_unknown_recognizer_is_named_with_its_own_pipeline() -> None:
     """The error says which pipeline has the setting."""
     with pytest.raises(PipelineError, match=r"pipelines\.draft\.mask_all\.recognizers: "):
-        mask_all.with_params(pad_s=PAD_S, fill="silence", recognizers="nobody/model").write()
+        mask_all.with_params(recognizers="nobody/model").write()
 
 
 def test_an_aligner_that_replaces_the_words_is_refused() -> None:
     """As by the packaged `speech_pii`: names would not be found, and would stay in the sound."""
     [replacing, *_] = [m for b in REGISTRY.backends("audio.align") if b.replaces_text for m in b.models]
     with pytest.raises(PipelineError, match="names would not be found"):
-        speech_pii.with_params(pad_s=PAD_S, fill="silence", align_model=replacing).write()
+        speech_pii.with_params(align_model=replacing).write()
 
 
 def test_a_setting_without_a_default_must_be_given(tmp_path: Path) -> None:
-    """The margin of a mask has no safe default: the message names it, before anything is read."""
-    with pytest.raises(ApiError, match="missing a required keyword-only argument: 'pad_s'"):
-        speech_pii(tmp_path / "none.avi")
+    """The message names it, before anything is read."""
+
+    @sl.pipeline
+    def louder(audio: Audio, *, gain: float) -> Any:  # noqa: ANN401, ARG001
+        return {"turns": sl.audio.diarize(audio).turns}
+
+    with pytest.raises(ApiError, match="missing a required keyword-only argument: 'gain'"):
+        louder(tmp_path / "none.wav")
 
 
 def test_the_drafts_are_not_listed_as_packaged() -> None:

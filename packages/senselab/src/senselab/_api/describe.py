@@ -18,11 +18,11 @@ from senselab_core.kernel.graph_form import read_graph
 from senselab_core.kernel.identity import TEXT_IDENTITY_FORMS, text_identity_fields
 from senselab_core.kernel.pipeline import Pipeline
 from senselab_core.kernel.schemas import _ports_schema, json_schema
-from senselab_core.runtime.call import env_license, input_binding, input_model, packaged, takes
+from senselab_core.runtime.call import RunConfig, env_license, input_binding, input_model, packaged, takes
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry, UnknownModel
-from senselab_core.runtime.layers import load_profile
 
 from senselab._api.call import ApiError, ConfiguredTask, callable_names, task_spec
+from senselab._api.facade import use
 from senselab._api.pipeline import Pipeline as FunctionPipeline
 
 
@@ -348,8 +348,8 @@ def validate(
 def packaged_pipelines(package: str = "senselab.pipelines") -> list[dict[str, Any]]:
     """Return the pipelines the modules of `package` build, by module name, as `{name, inputs, outputs, listing}`.
 
-    Each module's `build()` is called with no config, or with the run config of its `EXAMPLE` overrides when it
-    declares one (a pipeline whose settings have no default); `listing` is the pipeline's `listing()`, nothing runs.
+    Each module's `build()` is called under an empty run config, or one with its `EXAMPLE` settings when it
+    declares some (a pipeline whose settings have no default); `listing` is the pipeline's `listing()`, nothing runs.
 
     Raises:
         PipelineError: a module's pipeline is not valid.
@@ -361,7 +361,8 @@ def packaged_pipelines(package: str = "senselab.pipelines") -> list[dict[str, An
             continue
         found_module = importlib.import_module(f"{package}.{module.name}")
         example = getattr(found_module, "EXAMPLE", None)
-        built = found_module.build(None if example is None else load_profile("run", "default", overrides=example))
+        with use(config=RunConfig(settings=example or {})):
+            built = found_module.build()
         graph = built.graph()
         found.append(
             {

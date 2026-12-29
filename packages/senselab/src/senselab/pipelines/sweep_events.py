@@ -18,11 +18,10 @@ run's execution profile places `signal.windows` and `signal.crop` on the `pyav` 
 from typing import Any
 
 from senselab_core.kernel.pipeline import Pipeline
-from senselab_core.runtime.layers import LoadedProfile
 
 import senselab as sl
 from senselab._api.packaged import CATALOGUE
-from senselab.pipelines import run_config_section
+from senselab.pipelines import Config, run_config_section
 from senselab.pipelines.localize_events import EXAMPLE as BASELINE_EXAMPLE
 from senselab.pipelines.localize_events import NAME as BASELINE
 from senselab.pipelines.localize_events import OPTIONAL, REQUIRED, joined
@@ -36,19 +35,22 @@ EXAMPLE = {"pipelines": {NAME: BASELINE_EXAMPLE["pipelines"][BASELINE]}}
 """Run-config overrides `packaged_pipelines` builds the listing from: the settings have no default."""
 
 
-def settings(config: LoadedProfile | None) -> dict[str, Any]:
+def defaults() -> dict[str, Any]:
+    """Return the packaged sweep, and no shortest duration."""
+    return {**glimmer_settings().sweep.model_dump(), "min_duration_s": 0.0}
+
+
+def settings(config: Config) -> dict[str, Any]:
     """Return `pipelines.sweep_events` of the run config `config`, the packaged sweep filled in.
 
     Raises:
         PipelineError: as `run_config_section`.
     """
-    sweep = glimmer_settings().sweep
-    defaults = {**sweep.model_dump(), "min_duration_s": 0.0}
-    return {**defaults, **run_config_section(config, NAME, REQUIRED, SETTINGS)}
+    return {**defaults(), **run_config_section(config, NAME, REQUIRED, SETTINGS)}
 
 
-def build(config: LoadedProfile | None = None) -> Pipeline:
-    """Return the pipeline over `video`, its settings read from `config` (`settings`).
+def build(config: Config = None) -> Pipeline:
+    """Return the pipeline over `video`, its settings read from `config`, or from the session's run config (`settings`).
 
     Raises:
         PipelineError: as `settings` reads `config`, or as a node's params refuse its settings.
@@ -56,7 +58,7 @@ def build(config: LoadedProfile | None = None) -> Pipeline:
     given = settings(config)
     task = {k: given[k] for k in ("instruction", "labels", "point_labels", "fps", "backend_params") if k in given}
     model = f"{MUSE_GLIMMER}@{CATALOGUE.entry(MUSE_GLIMMER).revision}"
-    pipeline = Pipeline(NAME)
+    pipeline = Pipeline(NAME, settings=given, defaults=defaults())
     video = pipeline.input("video", "Video")
     sound = pipeline.add(sl.multimodal.Demux(), video=video)
     windows = pipeline.add(sl.signal.Windows(length_s=given["length_s"], hop_s=given["hop_s"]), series=video)

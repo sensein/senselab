@@ -6,15 +6,17 @@ from senselab_core.kernel.signals import Audio
 
 import senselab as sl
 from senselab.audio.tasks.redact.mask import Fill
+from senselab.pipelines.draft.speech_pii import PACKAGED
 from senselab.pipelines.speech_pii import _model
 
 
 @sl.pipeline
-def mask_all(
+def mask_all(  # noqa: PLR0913 - its settings
     audio: Audio,
     *,
-    pad_s: float,
-    fill: Fill,
+    pad_s: float = PACKAGED["pad_s"],
+    expand_to_neighbors: bool = PACKAGED["expand_to_neighbors"],
+    fill: Fill = PACKAGED["fill"],
     bleep_hz: float | None = None,
     recognizers: tuple[str, ...] | str = ("openai/whisper-large-v3-turbo", "Qwen/Qwen3-ASR-1.7B"),
 ) -> Any:  # noqa: ANN401
@@ -24,6 +26,14 @@ def mask_all(
         pinned, _ = _model(model, "recognizers", "draft.mask_all")
         heard = sl.audio.speech_to_text(audio, model=pinned, timestamps="segment")
         found = sl.text.pii_spans(heard.transcript)
-        masked = sl.audio.redact(audio, found.spans, heard.transcript, pad_s=pad_s, fill=fill, bleep_hz=bleep_hz)
+        masked = sl.audio.redact(
+            audio,
+            found.spans,
+            heard.transcript,
+            pad_s=pad_s,
+            fill=fill,
+            bleep_hz=bleep_hz,
+            expand_to_neighbors=expand_to_neighbors,
+        )
         masks.append(masked.masked)
     return {"masked": sl.signal.spans(masks, op="union").spans}

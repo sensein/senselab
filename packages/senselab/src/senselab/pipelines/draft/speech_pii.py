@@ -8,25 +8,29 @@ import senselab as sl
 from senselab.audio.tasks.redact.mask import Fill
 from senselab.pipelines.speech_pii import _model, _rate, _refuse_replacing, packaged_settings
 
+PACKAGED = packaged_settings()
+
 
 @sl.pipeline
 def speech_pii(  # noqa: PLR0913 - its settings
     video: Video,
     *,
-    pad_s: float,
-    fill: Fill,
+    pad_s: float = PACKAGED["pad_s"],
+    expand_to_neighbors: bool = PACKAGED["expand_to_neighbors"],
+    fill: Fill = PACKAGED["fill"],
     bleep_hz: float | None = None,
     language: str | None = None,
     family: str | None = None,
     asr_model: str | None = None,
-    align_model: str | None = None,
+    align_model: str = PACKAGED["align_model"],
 ) -> Any:  # noqa: ANN401
     """Return a video's sound with the identifying speech masked, where it was masked, and what was found in what.
 
-    Each mask grows by `pad_s` and is silence, or by `fill="bleep"` a tone at `bleep_hz`.
+    Each mask runs from the end of the word before to the start of the word after (`expand_to_neighbors`), grows by
+    `pad_s`, and is silence, or by `fill="bleep"` a tone at `bleep_hz`.
     """
     asr, asr_id = _model(asr_model, "asr_model")
-    align, align_id = _model(align_model or packaged_settings()["align_model"], "align_model")
+    align, align_id = _model(align_model, "align_model")
     _refuse_replacing(align_id)
     sound = sl.multimodal.demux(video)
     mono = sl.signal.Channels(op="mean").named("mono")(series=sound.audio)
@@ -35,7 +39,15 @@ def speech_pii(  # noqa: PLR0913 - its settings
     heard = transcribe(audio=resampled.series)
     placed = sl.audio.align(resampled.series, heard.transcript, model=align, language=language)
     found = sl.text.PiiSpans(family=family).named("pii")(text=placed.transcript)
-    masked = sl.audio.redact(sound.audio, found.spans, placed.transcript, pad_s=pad_s, fill=fill, bleep_hz=bleep_hz)
+    masked = sl.audio.redact(
+        sound.audio,
+        found.spans,
+        placed.transcript,
+        pad_s=pad_s,
+        fill=fill,
+        bleep_hz=bleep_hz,
+        expand_to_neighbors=expand_to_neighbors,
+    )
     return {
         "audio": masked.audio,
         "masked": masked.masked,

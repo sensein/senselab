@@ -6,7 +6,7 @@ from senselab_core.kernel.media import Video
 
 import senselab as sl
 from senselab.audio.tasks.redact.mask import Fill
-from senselab.pipelines.draft.speech_pii import speech_pii
+from senselab.pipelines.draft.speech_pii import PACKAGED, speech_pii
 from senselab.pipelines.draft.voice_activity import voice_activity
 
 
@@ -14,8 +14,8 @@ from senselab.pipelines.draft.voice_activity import voice_activity
 def masked_activity(
     video: Video,
     *,
-    pad_s: float,
-    fill: Fill,
+    pad_s: float = PACKAGED["pad_s"],
+    fill: Fill = PACKAGED["fill"],
     bleep_hz: float | None = None,
     model: str | None = None,
 ) -> Any:  # noqa: ANN401

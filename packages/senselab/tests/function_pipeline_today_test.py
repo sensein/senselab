@@ -94,6 +94,7 @@ def test_speech_pii_is_todays(tmp_path: Path) -> None:
     assert _said(speech_pii.with_params(**GIVEN).write().graph) == _said(
         _over_records(packaged_speech_pii.build(CONFIG))
     )
+    assert _said(speech_pii.write().graph) == _said(_over_records(packaged_speech_pii.build()))
     given, today = sl.run(speech_pii.with_params(**GIVEN), data), sl.run(packaged_speech_pii.build(CONFIG), data)
     assert not given.failures and _outcomes(given) == _outcomes(today) and keys(given) == keys(today)
     called = speech_pii(videos["a"]["video"], **GIVEN)

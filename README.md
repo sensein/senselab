@@ -53,7 +53,6 @@ The engine is not to interpret the data or repeat what pydra does.
 - A tool can be called directly on a value; a packaged pipeline is run over a dataset or used in another pipeline. A
   pipeline written as a function (`sl.pipeline`) can be called on one too; it is a draft, and may change (#1117).
 - `voice_activity` refuses recordings that are not mono at 16 kHz; it is to convert them itself (#1117).
-- `speech_pii` needs a margin and a fill from the user; it is to have safe defaults (#1117).
 - Pipelines do not list their rules and defaults in one place yet (#1117).
 - Some defaults and rules cannot be changed yet, and some are written only in the code (#922, #923).
 - pydra does not record which result an input came from; senselab does this itself for now (#1119).

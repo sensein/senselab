@@ -5,11 +5,12 @@ import inspect
 import re
 import typing
 from collections import defaultdict
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, fields, replace
 from types import SimpleNamespace
 from typing import Any, NamedTuple, Self, cast
 
+from senselab_core.kernel.built import BuiltWith
 from senselab_core.kernel.declare import PORT_NAME
 from senselab_core.kernel.graph import (
     INPUT,
@@ -34,6 +35,12 @@ from senselab_core.runtime.execution.pipelines.build import BUILD, INSIDE, Build
 from senselab_core.runtime.execution.pipelines.values import Outputs, StepValue, port_name, port_type
 from senselab_core.vendor.pydra.compose import python, workflow
 from senselab_core.vendor.pydra.engine.workflow import Workflow
+
+
+class FunctionBuiltWith(BuiltWith):
+    """What a function was built from; `inside` are the pipelines it calls, whose steps are among its own."""
+
+    inside: tuple[BuiltWith, ...] = ()
 
 
 class Written(NamedTuple):
@@ -132,9 +139,16 @@ class Pipeline:
             raise PipelineError(f"{self.name} has no setting {unknown[0]!r}; it has {self.setting_names}")
         return replace(self, settings={**self.settings, **settings})
 
+    def built(self, inside: Iterable[BuiltWith] = ()) -> FunctionBuiltWith:
+        """Return the pipeline's name, settings, and defaults, with those of the pipelines `inside` it."""
+        held = inspect.signature(self.function).parameters
+        defaults = {n: held[n].default for n in self.setting_names if held[n].default is not held[n].empty}
+        return FunctionBuiltWith(name=self.name, settings=dict(self.params), defaults=defaults, inside=tuple(inside))
+
     def add_to(self, build: Build, inputs: Mapping[str, object]) -> Outputs:
         """Add the steps of this pipeline on `inputs` to the one being written, under its name; return its outputs."""
         path, outer = build.named(self.name), build.prefix
+        build.inside.append(self.built())
         build.prefix = f"{path}{INSIDE}"
         try:
             return Outputs(path, self._written(inputs))
@@ -241,6 +255,11 @@ class _Reading:
     workflow: Any
     outputs: Mapping[str, StepValue]
 
+    @functools.cached_property
+    def built(self) -> FunctionBuiltWith:
+        """What the pipeline was built with, which its graph and those of its routes' cases carry."""
+        return self.pipeline.built(self.build.inside)
+
     def written(self) -> Written:
         """Return the graph, with a graph input for each plain value a step was given."""
         nodes_in: dict[str, list[TaskNode | RouteNode]] = defaultdict(list)
@@ -263,6 +282,7 @@ class _Reading:
         constants = self.build.constants
         return Written(
             Graph(
+                built=self.built,
                 inputs={p: f"list[{k}]" for p, k in self.pipeline.inputs.items()}
                 | {name: self._declared(c.step, c.port) for name, c in constants.items()},
                 nodes=tuple(nodes_in[""]),
@@ -285,7 +305,8 @@ class _Reading:
         for case, outputs in cases.items():
             held = f"{path}{PATH_SEPARATOR}{case}"
             refs = {n: self._source(v).source.removeprefix(f"{held}{PATH_SEPARATOR}") for n, v in outputs.items()}
-            graphs[case] = Graph(inputs=inputs, nodes=tuple(nodes_in[held]), edges=tuple(edges_in[held]), outputs=refs)
+            nodes, edges = tuple(nodes_in[held]), tuple(edges_in[held])
+            graphs[case] = Graph(built=self.built, inputs=inputs, nodes=nodes, edges=edges, outputs=refs)
         first = RouteCase(id=CASE_THEN, when=self._source(gate).source, graph=graphs[CASE_THEN])
         return RouteNode(id=path, kind="route", cases=(first,), otherwise=graphs.get(OTHERWISE))
 

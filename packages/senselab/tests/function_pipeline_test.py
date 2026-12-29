@@ -11,6 +11,7 @@ from senselab._api.call import ApiError
 from senselab.pipelines.draft.voice_activity import voice_activity
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset_profile import DatasetProfile
+from senselab_core.kernel.pipeline import PipelineError
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio, RegularSeries
 from senselab_core.runtime.call import InputMismatch, Result
@@ -526,6 +527,38 @@ def test_gather_joins_the_recordings_of_a_participant(tmp_path: Path) -> None:
     [first, second] = results.groups["participant"]
     assert [first[0].records, second[0].records] == [("r0", "r2"), ("r1",)]
     assert set(results.outputs("spans")) == {"p1", "p2"}
+
+
+def _with_config(name: str, **given: Any) -> sl.RunConfig:  # noqa: ANN401
+    return sl.RunConfig(settings={"pipelines": {name: given}})
+
+
+def test_a_run_config_with_other_settings_is_refused_however_a_pipeline_is_run(tmp_path: Path) -> None:
+    """A plan, a run, a call, and `.map` compare a function, the pipelines in it, and the cases of its routes."""
+    audio = recording(tmp_path / "a.wav")
+    data = sl.Dataset.from_mapping({"a": {"audio": audio}})
+
+    @sl.pipeline
+    def named(audio: Audio, *, label: str = "voice") -> Any:  # noqa: ANN401, ARG001
+        return {"voice": sl.audio.diarize(audio).turns}
+
+    @sl.pipeline
+    def chosen(audio: Audio) -> Any:  # noqa: ANN401
+        found = sl.route(LongEnough()(audio).ok, then=named.with_params(label="other"), audio=audio)
+        return {"extents": sl.signal.crop(audio, found.voice).extents}
+
+    assert sl.plan(in_short, data, config=_with_config("in_short", label="voice"))
+    assert sl.plan(chosen, data, config=_with_config("named", label="other"))
+    for target in (named, chosen):
+        with sl.use(config=_with_config("named", label="set")):
+            for run in (
+                lambda t: sl.plan(t, data),
+                lambda t: sl.run(t, data),
+                lambda t: t(audio),
+                lambda t: t.map(data),
+            ):
+                with pytest.raises((PipelineError, ApiError), match="named was built with other settings"):
+                    run(target)
 
 
 def test_routes_choose_by_recording(tmp_path: Path) -> None:

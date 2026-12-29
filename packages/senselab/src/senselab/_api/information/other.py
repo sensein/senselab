@@ -720,7 +720,9 @@ ABOUT: dict[str, About] = {
 PIPELINES: dict[str, PipelineAbout] = {
     "speech_pii": PipelineAbout(
         questions=("private-information", "what-was-said"),
-        need="Share video or audio recordings of speech with the identifying words removed.",
+        need="Do not rely on this for long recordings yet: a name can stay audible "
+        "([#1182](https://github.com/sensein/senselab/issues/1182)). "
+        "It is for sharing video or audio recordings of speech with the identifying words removed.",
         outputs={
             "audio": Output(
                 measures="The soundtrack with identifying words masked.",
@@ -757,9 +759,29 @@ PIPELINES: dict[str, PipelineAbout] = {
             "the start when all recordings are in one language you know.",
             "A recording whose transcript was cut off at the model's limit is refused, as words in the missing part "
             "would not be masked. No setting accepts it: shorten the audio.",
-            "Words are masked at their own times, widened by `pad_s`, so a part of a name can stay audible. To mask "
-            "from the word before to the word after, give the pipeline's `audio`, `spans` and `transcript` to "
-            "`audio.redact` with `expand_to_neighbors`.",
+            "The mask is wide on purpose, as the time of a word can be wrong. It runs from the end of the word before "
+            "to the start of the word after, whoever speaks (`expand_to_neighbors`), and 0.3 s further on both sides "
+            "(`pad_s`).",
+            "The wide mask costs other words. In meetings at a table microphone, with 2 % of the words masked, it "
+            "silenced 19 % of the others, against 15 % without `expand_to_neighbors`. With segments of 30 s and not "
+            "10 s it was 32 and 29 %.",
+            "A word that the aligner gives no time silences its whole segment. That was 2 % of the words of read "
+            "English and 34 % in those meetings, most often short words and where people talk at once. A long segment "
+            "with one such name is silent as a whole: of a public video of 182 s, 83 s were silenced for 8 finds, "
+            "some of them no names, 55 of the 83 for one segment of 57 s.",
+            "Some of a masked word can stay audible. In those meetings 2.4 % of the masked words did so in part, and "
+            "0.7 % were wholly outside the mask; with segments of 30 s 3.8 and 1.5 %. Of 9,467 words of read English "
+            "none did. These numbers are for right transcripts with right segments. A word that the recognizer or the "
+            "identifier misses is not masked at all.",
+            "The recognizer can give a segment the wrong time, and a name in it is then masked at the wrong place and "
+            "stays audible. In three whole meetings 20 % of the words the default recognizer gave were more than 1 s "
+            "outside their segment ([#1182](https://github.com/sensein/senselab/issues/1182)). In the public video, "
+            "words spoken from 49 to 69 s stood in a segment that starts at 68.9 s; the wide mask covered them by "
+            "chance. A person should listen to the result before it is shared.",
+            "[A run config](#settings) changes the mask: `expand_to_neighbors: False` masks a word "
+            "only at its own times, widened by `pad_s`, which left 10 % of the masked words in those meetings audible "
+            "in part. `pad_s`, `fill` (`silence` or `bleep`, with `bleep_hz`) and `align_model` are set there too. "
+            "The lineage of the `audio` holds what was used.",
         ),
     ),
     "localize_events": PipelineAbout(
