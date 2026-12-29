@@ -64,7 +64,6 @@ not_for_children:
 - metrics.interval_detection
 - signal.group_embeddings
 - signal.mask_by_label
-- signal.not_requested
 - signal.select_rows
 - text.dialogue_acts
 - text.disfluencies
