@@ -122,8 +122,8 @@ def test_points_of_one_name_are_the_same_in_both_backends() -> None:
     assert set(mediapipe.POINTS) & set(rtmw.POINTS) == {*COCO, "left_heel", "right_heel"}
 
 
-class _Lying:
-    """A network that sees a person on the side: the head to the right of the hips in the picture."""
+class _Leaning:
+    """A network that sees a leaning person: the head up and to the right of the hips in the picture."""
 
     side = 256
 
@@ -133,7 +133,7 @@ class _Lying:
     def look(self, pixels: numpy.ndarray, crop: mediapipe.Crop) -> mediapipe.Raw:
         self.crops.append(crop)
         picture = numpy.full((39, 2), 40.0)
-        picture[mediapipe.MIDDLE], picture[mediapipe.EDGE] = [50, 60], [80, 60]
+        picture[mediapipe.MIDDLE], picture[mediapipe.EDGE] = [50, 60], [74, 28]
         shares = (picture - crop.middle) @ mediapipe.turning(crop.turn) / crop.side + 0.5
         points = numpy.column_stack([shares * self.side, numpy.zeros(39), numpy.full(39, 2.0), numpy.full(39, -2.0)])
         world = numpy.column_stack([numpy.tile([1.0, 0.0], (39, 1)) @ mediapipe.turning(crop.turn), numpy.full(39, 3)])
@@ -143,12 +143,12 @@ class _Lying:
 @logic
 def test_the_second_look_is_turned_with_the_body_and_its_answer_turned_back() -> None:
     """The square is around the body's circle, and the pose is in the picture, in pixels and in meters."""
-    network, box = _Lying(), numpy.array([30.0, 40, 40, 20])
+    network, box = _Leaning(), numpy.array([30.0, 40, 40, 20])
     values = mediapipe.pose_in(network, numpy.zeros((99, 99, 3), numpy.uint8), box, {"box_scale": 1.5, "looks": 2})
     first, second = network.crops
     assert first.middle.tolist() == [50, 50] and (first.side, first.turn) == (60, 0)
-    assert second.middle == pytest.approx([50, 60]) and second.side == pytest.approx(75)
-    assert second.turn == pytest.approx(numpy.pi / 2)
+    assert second.middle == pytest.approx([50, 60]) and second.side == pytest.approx(100)
+    assert second.turn == pytest.approx(numpy.arctan2(24, 32))
     assert len(values) == len(mediapipe.COLUMNS) and values[0] == 0.75
     held = numpy.array(values[1:]).reshape(33, 7)
     numpy.testing.assert_allclose(held[:, :2], 40, atol=1e-9)
@@ -185,6 +185,13 @@ def test_a_peak_of_the_axes_is_a_place_in_the_picture() -> None:
 
 
 @logic
+def test_the_model_gets_a_thread_for_each_cpu_the_process_may_use() -> None:
+    """Not for each of the computer's, which are more in a job on a shared one; 0 leaves it to the library."""
+    assert rtmw.threads(lambda _: {3, 4, 9}) == 3
+    assert rtmw.threads(None) == 0
+
+
+@logic
 @pytest.mark.parametrize(("worker", "settings"), [(mediapipe, packaged_mediapipe), (rtmw, packaged_rtmw)])
 def test_a_worker_answers_with_the_rows_and_a_note(video: dict[str, Any], worker: Any, settings: Any) -> None:  # noqa: ANN401
     """Each backend adds its own columns, with the packaged settings."""
@@ -205,7 +212,7 @@ def test_rtmw_is_refused_until_its_terms_are_accepted(tmp_path: Path) -> None:
     clip = synth_video(tmp_path / "one.avi", frames=2)
     rows = from_wire_form(_rows(dict(wire_form(clip)), [(0, 1)], [[1, 1, 4, 4]]))
     with sl.use(config=sl.RunConfig()), pytest.raises(ApiError) as refused:
-        sl.video.body_pose(clip, rows, backend="rtmw")
+        sl.video.body_pose(clip, rows, model=f"{rtmw.MODEL_ID}@{'0' * 40}")
     assert refused.value.envelope.code == "license_refused"
     assert 'accept={"Tau-J/RTMPose"}' in str(refused.value).splitlines()[-1]
 

@@ -30,6 +30,15 @@ class BodyPose:
     gives 133: 17 of the body, the feet, 68 of the face (`face_0` to `face_67`), and 21 of each hand. The scores of
     the two are on different scales: `mediapipe`'s are from 0 to 1, `rtmw`'s are not and can be over 10.
 
+    | Points, each after `left_` and `right_` unless noted | `mediapipe` | `rtmw` |
+    | --- | --- | --- |
+    | `nose` (no side), `eye`, `ear`, `shoulder`, `elbow`, `wrist` | yes | yes |
+    | `hip`, `knee`, `ankle`, `heel` | yes | yes |
+    | `eye_inner`, `eye_outer`, `thumb`, `index`, `pinky`, `foot_index` | yes | no |
+    | `mouth_left`, `mouth_right` (whole names) | yes | no |
+    | `big_toe`, `small_toe`, `hand_root`, and four of each finger, `thumb_4` the tip | no | yes |
+    | `face_0` to `face_67` (no side) | no | yes |
+
     A row is measured once, in the first frame that starts in it. The result's record, under `senselab:validation`,
     counts the rows of several frames (`rows_of_several_frames`), the frames in them that were not measured
     (`frames_not_measured`), and the rows in which no frame starts (`rows_without_a_frame`). For a pose in every frame,

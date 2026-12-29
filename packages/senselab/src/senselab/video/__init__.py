@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 from senselab._api.namespaces import generated_attribute
 
 __all__ = [
+    "BodyPose",
     "DescribeScene",
     "Embeddings",
     "FaceBoxes",
@@ -23,6 +24,7 @@ __all__ = [
     "Standardize",
     "Tiles",
     "Track",
+    "body_pose",
     "describe_scene",
     "embeddings",
     "face_boxes",
@@ -41,6 +43,7 @@ __all__ = [
 if TYPE_CHECKING:
     from senselab._api.generated import video as _namespace
 
+    BodyPose = _namespace.BodyPose
     DescribeScene = _namespace.DescribeScene
     Embeddings = _namespace.Embeddings
     FaceBoxes = _namespace.FaceBoxes
@@ -54,6 +57,7 @@ if TYPE_CHECKING:
     Standardize = _namespace.Standardize
     Tiles = _namespace.Tiles
     Track = _namespace.Track
+    body_pose = _namespace.body_pose
     describe_scene = _namespace.describe_scene
     embeddings = _namespace.embeddings
     face_boxes = _namespace.face_boxes

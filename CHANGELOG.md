@@ -8,6 +8,7 @@
 
 #### 🚀 Enhancement
 
+- `video.body_pose` (2.x) says where the joints of each person in a video are, in the boxes you give it: 33 points of the body with `mediapipe`, or 133 of body, feet, face, and hands with `rtmw`, which is refused until you allow it because of the terms of its training labels. Its page says how close both come to the labels of public pictures ([#885](https://github.com/sensein/senselab/issues/885)).
 - `signal.activity` (2.x, version 4) also says how long each span takes to its highest value, in the column `rise_s` ([#1123](https://github.com/sensein/senselab/issues/1123)).
 - `signal.select_rows` (2.x) keeps the rows of a result by label or by the value of a column, with a rule you write in the pipeline, and `signal.select_embeddings` keeps the embeddings of the same rows with them. `signal.summarize` (version 4) also groups by the value of a column with `over_column`, such as the number of each person's track ([#885](https://github.com/sensein/senselab/issues/885)).
 - `signal.above_background` (2.x) says how far a track, such as a level, is above the background around it, where the noise changes on the way: the percentile you name in the window you name, read in the spans you give. Its example measures how far each sound stands out, and finds short knocks and clicks in quiet recordings without speech ([#1123](https://github.com/sensein/senselab/issues/1123)).

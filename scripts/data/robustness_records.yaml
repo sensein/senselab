@@ -216,6 +216,7 @@ ports:
   metrics.resample_error.hypothesis: filtered
   metrics.eer.trials: made
   video.localize_events.audio: sound
+  video.body_pose.boxes: made
   video.face_boxes.tiles: tiles
   video.face_landmarks.tiles: tiles
   video.facial_affect.tiles: tiles

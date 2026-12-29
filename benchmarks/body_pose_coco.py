@@ -19,14 +19,15 @@ import argparse
 import importlib
 import json
 import multiprocessing
+import os
 import resource
 import time
 import zipfile
 from collections import defaultdict
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import Any
 
-import cv2
 import numpy
 import yaml
 
@@ -47,7 +48,12 @@ Held: dict[str, Any] = {}
 
 
 def start(backend: str, settings: dict[str, float], images: Path) -> None:
-    """Load the backend in a process of its own, on one thread."""
+    """Load the backend in a process of its own, on one CPU where the system lets it choose."""
+    if hasattr(os, "sched_setaffinity"):
+        allowed = sorted(os.sched_getaffinity(0))
+        os.sched_setaffinity(0, {allowed[multiprocessing.current_process()._identity[0] % len(allowed)]})
+    import cv2  # noqa: PLC0415 - `body_pose_compare.py` reads this module without it
+
     cv2.setNumThreads(1)
     module = importlib.import_module(f"senselab.video.tasks.body_pose.{backend}")
     names = module.POINTS
@@ -74,6 +80,8 @@ def shaken(box: numpy.ndarray, seed: int) -> numpy.ndarray:
 
 def measure(job: tuple[str, list[dict[str, Any]]]) -> list[tuple[numpy.ndarray, numpy.ndarray, float]]:
     """Return the points of each person of a picture, those from the moved box, and the seconds the first took."""
+    import cv2  # noqa: PLC0415 - as above
+
     data = numpy.frombuffer(Held["images"].read(f"val2017/{job[0]}"), numpy.uint8)
     pixels = cv2.cvtColor(cv2.imdecode(data, cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB)
     found = []
@@ -179,14 +187,20 @@ def main() -> None:
         "--half", type=int, choices=[0, 1], help="the pictures with an even (0) or odd (1) number alone"
     )
     parser.add_argument("--processes", type=int, default=1)
+    parser.add_argument("--keep", type=Path, help="a file for the poses, which `body_pose_compare.py` reads")
     args = parser.parse_args()
     data = Path(importlib.import_module("senselab.video.tasks.body_pose").__file__ or "").parents[2] / "data"
     settings = yaml.safe_load((data / "body_pose.yaml").read_text())[args.backend]
     settings.update({key: type(settings[key])(value) for key, value in (one.split("=") for one in args.set)})
     Held["commit"] = args.commit
     everyone, labeled = people_of(args.labels, args.half)
-    with multiprocessing.Pool(args.processes, start, (args.backend, settings, args.images)) as pool:
-        results = pool.map(measure, labeled.items(), chunksize=4)
+    given = (args.backend, settings, args.images)
+    with ProcessPoolExecutor(args.processes, initializer=start, initargs=given) as pool:
+        results = list(pool.map(measure, labeled.items(), chunksize=4))
+    if args.keep:
+        ids = [person["id"] for people in labeled.values() for person in people]
+        seen, moved = (numpy.array([one[at] for found in results for one in found]) for at in (0, 1))
+        numpy.savez_compressed(args.keep, ids=ids, seen=seen[:, :17], shaken=moved[:, :17])
 
     likes, others, off, took = defaultdict(list), defaultdict(list), defaultdict(list), []
     for (image, people), found in zip(labeled.items(), results, strict=True):

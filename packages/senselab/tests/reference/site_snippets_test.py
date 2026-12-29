@@ -29,6 +29,7 @@ from senselab.evaluation import Comparison, RobustnessCheck, check_robustness, c
 from senselab.evaluation.conditions import recordings_of
 from senselab.reference import _site, _specs
 from senselab.signal.tasks.group_embeddings import GroupEmbeddingsParams, group
+from senselab.video.tasks.body_pose import mediapipe as body_pose
 from senselab.video.tasks.face_embeddings import sface
 from senselab.video.tasks.facial_affect import pyfeat
 from senselab.video.tasks.gaze import KEPT
@@ -245,6 +246,7 @@ SAMPLES = {
             values=numpy.array([[100.0 if unit == "px" else 0.2 for unit in columns.values()]] * INTERVALS),
         )
         for output, columns in (
+            (("video.body_pose", "poses"), body_pose.COLUMNS),
             (("video.face_boxes", "faces"), sface.COLUMNS),
             (("video.face_embeddings", "faces"), sface.COLUMNS),
             (("video.facial_affect", "affect"), pyfeat.COLUMNS),

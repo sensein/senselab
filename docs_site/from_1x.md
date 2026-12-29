@@ -44,3 +44,9 @@ the model of `video.face_landmarks` follows one face, as in 1.x.
 `count_faces` of the scene description is the column `n_faces` of `video.face_boxes`, which also says where the faces
 are. It uses another detector, so the counts differ: 1.x took parts of a coat for faces and missed small and tilted
 ones. The model has to be allowed once, as its training data has non-commercial terms.
+
+## Poses in a video
+
+`estimate_pose` read one picture and found the people itself, by MediaPipe or YOLO. `video.body_pose` reads a video and
+measures the person in each box you give it, a row per person and frame, so you say who is measured. The places are in
+pixels, not in shares of the picture. YOLO is not in 2.x.

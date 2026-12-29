@@ -23,10 +23,10 @@ class MediapipeParams(BackendParams):
     name="mediapipe",
     stack="body-pose",
     env=Env.isolated("body-pose"),
+    params=MediapipeParams,
     models=(MODEL_ID,),
     devices=("cpu",),
     precision={"cpu": "float32"},
-    params=MediapipeParams,
 )
 class Mediapipe:
     """MediaPipe's heavy landmark network in the box of each person, on the CPU: 33 points, also in 3D.

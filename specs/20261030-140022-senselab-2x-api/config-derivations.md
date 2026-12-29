@@ -2518,6 +2518,43 @@ ways, an overlap of about 0.83 and less than `match_iou`, has confidence 0 there
 - `face_cell_aspects` 1.25 to 2.0: 1.x prior; 4:3 less 6 % to 16:9 and 12 %. It admits the 1.63 cells of one observed call
   and refuses to part two people who share one 16:9 camera, whose halves would be 0.89.
 
+## packages/senselab/src/senselab/video/data/body_pose.yaml
+
+Fitted on half of the labeled people of COCO val2017 (3,232), each in its labeled box, by `benchmarks/body_pose_coco.py`.
+OKS is COCO's likeness of a pose to the labels, 0 to 1. "Another's" is the share of people whose pose was more like
+another labeled person's. "Overlap" is people whose box shares over a fifth with another's; "low" is boxes under 100
+pixels high.
+
+### mediapipe
+
+The network alone runs, by LiteRT, without the `mediapipe` package: its Pose Landmarker always looks for the people
+itself and takes no box. On the same pictures it had no pose for about a third of the people. The package also sends
+usage reports, which the network alone does not.
+
+| `box_scale` | `looks` | OKS | Another's | Low | Overlap | Overlap, another's |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1.25 | 1 | 0.507 | 2.7 % | 0.371 | 0.385 | 10.7 % |
+| 1.25 | 2 | 0.523 | 4.0 % | 0.388 | 0.387 | 15.0 % |
+| 1.25 | 3 | 0.532 | 4.7 % | | 0.387 | 17.3 % |
+| 1.5 | 1 | 0.525 | 3.7 % | 0.407 | 0.375 | 14.7 % |
+| 1.5 | 2 | 0.537 | 5.9 % | 0.419 | 0.376 | 20.9 % |
+| 1.5 | 3 | 0.547 | 6.4 % | 0.430 | 0.381 | 21.4 % |
+
+1.25 and 2. A wider part and more looks raise the mean by up to 0.02 and go over to another person more often, which is
+the worse fault: a series over time then holds two people. The second look turns the picture so that the body is upright;
+for people who lie it raised the OKS from 0.423 to 0.452. In a video MediaPipe takes the second square from the
+points of the frame before; here it is from the same frame, since rows may be of any people and times. Given the same first square, the points equal those of the package up
+to 0.05 % of the box in the middle case, less than what a shift of the square by a tenth of a pixel changes (0.25 %).
+
+### rtmw
+
+1.25, the padding of the authors' configurations. On all 6,352 people it gave an OKS of 0.874, 0.9 % another's, and 0.834
+where people overlap (4.5 % another's); 1.0 gave 0.866, 0.8 %, 0.826, and 3.4 % on the half. The score is the lower of the
+heights of the two curves the network gives a point, which is no probability.
+
+Threads: ONNX Runtime starts one for each processor of the computer. In a job that may use fewer, those threads
+wait for each other and a person took several seconds; the worker starts as many as it may use.
+
 ## packages/senselab/src/senselab/video/data/face_landmarks.yaml
 
 Inherited from 1.x and unfitted, but for the meaning of the rate.

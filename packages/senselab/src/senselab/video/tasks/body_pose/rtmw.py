@@ -5,8 +5,9 @@ the settings in `params["backend_params"]["settings"]`. `cv2`, `onnxruntime` and
 """
 
 import hashlib
+import os
 import zipfile
-from collections.abc import Mapping
+from collections.abc import Callable, Collection, Mapping
 from typing import Any, NamedTuple, Protocol
 
 import numpy
@@ -73,6 +74,11 @@ class StubModel:
         return Axes(*(rng.random((len(POINTS), side * CELLS)) for side in SIZE))
 
 
+def threads(affinity: Callable[[int], Collection[int]] | None = getattr(os, "sched_getaffinity", None)) -> int:
+    """Return how many CPUs this process may run on; 0, which leaves it to ONNX Runtime, where that is not known."""
+    return 0 if affinity is None else len(affinity(0))
+
+
 class Onnx:
     """RTMW at its pinned commit, run by ONNX Runtime on the CPU."""
 
@@ -89,7 +95,9 @@ class Onnx:
         path = huggingface_hub.hf_hub_download(model["id"], MODEL_FILE, revision=model["identity"])
         with zipfile.ZipFile(path) as archive:
             network = archive.read(NETWORK_FILE)
-        self._network = onnxruntime.InferenceSession(network, providers=["CPUExecutionProvider"])
+        options = onnxruntime.SessionOptions()
+        options.intra_op_num_threads = threads()
+        self._network = onnxruntime.InferenceSession(network, options, providers=["CPUExecutionProvider"])
         [taken], given = self._network.get_inputs(), self._network.get_outputs()
         kinds = {"tensor(float)": "float32"}
         check_precision((kinds.get(one.type, one.type) for one in (taken, *given)), dtype, str(model["id"]))
