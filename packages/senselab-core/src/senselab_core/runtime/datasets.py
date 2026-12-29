@@ -441,7 +441,9 @@ def record_bind(dataset: Dataset, ports: Iterable[str], bind: Mapping[str, str] 
     fits = [n for n in shared if n not in read]
     if len(unbound) == 1 and shapes == [tuple(fits)] and len(fits) == 1:
         return {**chosen, unbound[0]: fits[0]}
-    missing = f"no input {', '.join(map(repr, unbound))}"
+    lacking = [r.id for r in records if any(p not in r.inputs for p in unbound)]
+    some = f" in {len(lacking)} of {len(records)} records, first {lacking[0]!r}" if len(lacking) < len(records) else ""
+    missing = f"no input {', '.join(map(repr, unbound))}{some}"
     held = (
         f"record inputs are {shared}"
         if len(shapes) == 1

@@ -14,6 +14,7 @@ from pydantic import ValidationError
 from senselab_core.kernel.declare import Registry, TaskParams, TaskSpec, kernel_types, task
 from senselab_core.kernel.graph import (
     LOOP_OUTPUTS,
+    Edge,
     Graph,
     GraphFormatRetired,
     LeafEdge,
@@ -259,7 +260,7 @@ def test_graph_round_trips_json() -> None:
     )
     back = Graph.model_validate_json(graph.model_dump_json())
     assert back == graph and back.model_dump() == graph.model_dump()
-    assert json.loads(graph.model_dump_json())["format"] == "graph@2.0"
+    assert json.loads(graph.model_dump_json())["format"] == "graph@2.1"
     assert graph_digest(back) == graph_digest(graph)
 
 
@@ -517,13 +518,13 @@ def _examples() -> dict[str, Graph]:
 
 @pytest.mark.logic
 def test_graph_1_refused_naming_migration() -> None:
-    """A `graph@1` document is refused by `read_graph` with a typed error naming `graph@2.0`, and by the model."""
+    """A `graph@1` document is refused by `read_graph` with a typed error naming `graph@2.1`, and by the model."""
     document = {"format": "graph@1.0", "nodes": [_node("e", "speech.embed")]}
     for given in (document, json.dumps(document)):
-        with pytest.raises(GraphFormatRetired, match=r"graph@1\.0 is retired.*graph@2\.0") as raised:
+        with pytest.raises(GraphFormatRetired, match=r"graph@1\.0 is retired.*graph@2\.1") as raised:
             read_graph(given)
         assert raised.value.found == "graph@1.0"
-    with pytest.raises(ValidationError, match=r"graph@2\.0"):
+    with pytest.raises(ValidationError, match=r"graph@2\.1"):
         Graph.model_validate(document)
     current = {**document, "format": "graph@2.0"}
     assert read_graph(current) == read_graph(json.dumps(current)) == Graph.model_validate(current)
@@ -681,10 +682,39 @@ def test_collect_identity_changes_with_order() -> None:
 
 @pytest.mark.logic
 def test_two_plain_edges_into_one_port_refused() -> None:
-    """Several edges may share a port only when every one is `collect`."""
+    """Several edges may share a port only when every one has a position."""
     edges = [{"source": "a.embedding", "target": "p.embeddings"}, {"source": "b.embedding", "target": "p.embeddings"}]
-    with pytest.raises(ValidationError, match="only collect edges share a port"):
+    with pytest.raises(ValidationError, match="only edges with a position share a port"):
         Graph.model_validate({"edges": edges})
+
+
+@pytest.mark.logic
+def test_a_map_edge_with_a_position_shares_a_port_with_collect_edges() -> None:
+    """The positions of a port are `0..n-1` over both kinds of edge, and an element is a member of the list."""
+    mapped = {"source": "input.clips", "target": "p.embeddings", "kind": "map"}
+    whole_value = _collect("input.all", "p.embeddings", 0)
+    document = {
+        "inputs": {"clips": "list[Embedding]", "all": "Embedding"},
+        "nodes": [_node("p", "speech.pool")],
+        "edges": [{**mapped, "position": 1}, whole_value],
+    }
+    graph = Graph.model_validate(document)
+    assert _codes(graph) == [] and collected(graph, "p.embeddings") == ("input.all", "map input.clips")
+    for position in (0, 2):
+        with pytest.raises(ValidationError, match="have positions"):
+            Graph.model_validate({**document, "edges": [{**mapped, "position": position}, whole_value]})
+    with pytest.raises(ValidationError, match="only edges with a position share a port"):
+        Graph.model_validate({**document, "edges": [mapped, whole_value]})
+    whole = {**document, "inputs": {"clips": "Embedding", "all": "Embedding"}}
+    assert ("type_mismatch", "p", "embeddings") in _codes(Graph.model_validate(whole))
+
+
+@pytest.mark.logic
+def test_only_collect_and_map_edges_have_a_position() -> None:
+    """A plain or gather edge with a position, and a collect edge without one, are refused."""
+    for kind, position in (("plain", 0), ("gather", 0), ("collect", None)):
+        with pytest.raises(ValidationError, match="a collect edge has a position"):
+            Edge(source="a.x", target="b.y", kind=kind, position=position)
 
 
 @pytest.mark.logic

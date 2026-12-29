@@ -490,7 +490,7 @@ class _Driver:
         self.handles: list[Any] = []
         self.checksums: set[str] = set()
         self.refs: dict[Job, ResultRef] = {}
-        self.given = Given()
+        self.given = Given(self.graph_inputs)
         self.first: dict[tuple[str, str], ResultRef] = {}
         self.twins: dict[str, dict[tuple[int, ...], Job]] = {}
         self.held: list[tuple[str, str]] = []
@@ -1072,7 +1072,7 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
             placement, env, expected, profile, job.call, decoder, *licensed, declared=not session.here
         )
         carry = JobCarry(
-            job=replace(job, values={}),
+            job=replace(job, values={}, members={}),
             key_digest=node.checksum,
             placement=placement,
             env=env,
@@ -1087,6 +1087,7 @@ def prepare(  # noqa: PLR0913 - the fragment and the run it is of
             store=Path(session.store.path),
             work=session.work,
             inputs={port: inputs(job.call.inputs[port], value) for port, value in job.values.items()},
+            members={identity: inputs(identity, value) for identity, value in job.members.items()},
             lookup=lookup,
             units=next((u for kind in UNIT_KINDS if (u := job_units(job, kind)) is not None), None),
         )

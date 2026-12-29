@@ -507,8 +507,14 @@ class AbsentRead(Frozen):
         return self
 
 
-Read = UpstreamRef | AbsentRead
-"""What a job reads for one value of an upstream input: a stored port or item, or an accepted `Absent` itself."""
+class GivenRead(Frozen):
+    """A graph input read as one member of a list: the identity the plan's manifest gives it."""
+
+    port_identity: InputIdentity
+
+
+Read = UpstreamRef | AbsentRead | GivenRead
+"""What a job reads for one value: a stored port or item, an accepted `Absent` itself, or a graph input in a list."""
 
 
 class ElementRef(Frozen):
@@ -622,13 +628,15 @@ order for a gather."""
 
 
 class PlanFragment(Formatted):
-    """A `plan-fragment@12.1` document: jobs of one node of one plan, their input identities, the placement.
+    """A `plan-fragment@12.2` document: jobs of one node of one plan, their input identities, the placement.
 
     `inputs` holds one mapping per job, in the order of `jobs`; every job names `plan_hash` and `node`. `reads` holds,
     per job in the same order, where each upstream input's value is stored, by its producer's entry, or the accepted
-    `Absent` it is (`AbsentRead`): one read for a plain edge or for an element of a list port (with its `item`), whose
+    `Absent` it is (`AbsentRead`), or the graph input it is in a list (`GivenRead`): one read for a plain edge or for
+    an element of a list port (with its `item`), whose
     `port_identity` is the input's identity, and the gathered reads in position order for a `gather:` input, whose
-    identity is `gather_identity` over theirs; `reads` is empty when no job reads an upstream node. A `gather:` input
+    identity is `gather_identity` over theirs; `reads` is empty when no job reads an upstream node
+    or has graph inputs in a list. A `gather:` input
     with no reads is a graph input given as a list.
     """
 

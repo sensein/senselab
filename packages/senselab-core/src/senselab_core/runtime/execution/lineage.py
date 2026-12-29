@@ -11,7 +11,7 @@ from senselab_core.kernel.absent import Absent, AbsentClass
 from senselab_core.kernel.content import input_identity
 from senselab_core.kernel.identity import ContentIdentity, IdentityPolicy, InputIdentity, is_gather
 from senselab_core.runtime.execution.absence import absent_read, to_pydra
-from senselab_core.runtime.execution.executor import AbsentRead, EntryAddress, Hex64, Producer, Read
+from senselab_core.runtime.execution.executor import AbsentRead, EntryAddress, GivenRead, Hex64, Producer, Read
 from senselab_core.runtime.execution.job import Job
 
 LINEAGE_TAG = "lineage@1"
@@ -90,7 +90,7 @@ def read_records(job: Job, dropped: Sequence[DroppedRead], policy: IdentityPolic
     found: list[ReadRecord] = []
     for port, identity in sorted(job.call.inputs.items()):
         if port in job.upstream:
-            found += [_record(port, ref) for ref in job.upstream[port].refs]
+            found += [_record(port, ref, position) for position, ref in enumerate(job.upstream[port].refs)]
         elif port in job.origins:
             found.append(_record(port, job.origins[port]))
         else:
@@ -117,7 +117,9 @@ def given_records(given: Mapping[str, tuple[InputIdentity, object]], policy: Ide
     return tuple(found)
 
 
-def _record(port: str, ref: Read) -> ReadRecord:
+def _record(port: str, ref: Read, position: int | None = None) -> ReadRecord:
+    if isinstance(ref, GivenRead):
+        return InputRead(port=port, port_identity=ref.port_identity, position=position)
     if isinstance(ref, AbsentRead):
         return AbsentValueRead(
             port=port,

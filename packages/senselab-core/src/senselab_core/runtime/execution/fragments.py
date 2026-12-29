@@ -20,6 +20,7 @@ from senselab_core.runtime.call import TaskCall, packaged
 from senselab_core.runtime.execution.executor import (
     AbsentRead,
     FaultRecord,
+    GivenRead,
     JobRef,
     PlanFragment,
     Read,
@@ -28,7 +29,7 @@ from senselab_core.runtime.execution.executor import (
 )
 from senselab_core.runtime.execution.job import Job, Upstream, job_length_ns, job_text_chars
 from senselab_core.runtime.execution.outputs import InputClocks, JobClocks, job_clocks
-from senselab_core.runtime.execution.stored_inputs import read_by
+from senselab_core.runtime.execution.stored_inputs import StoredRead, read_by
 from senselab_core.runtime.keys import Call, Placement, request_components
 from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.units import Unresolved, decoder_of
@@ -70,10 +71,13 @@ def node_fragment(
         node = graph.nodes[0].id
     leaf = round_of(graph, node)[0]
     feeds = {e.target.split(".", 1)[1]: e for e in edges_into(graph, node)}
-    given = {p: _source(e)[1] for p, e in feeds.items() if _source(e)[0] == "input"}
-    upstream = {p: e for p, e in feeds.items() if _source(e)[0] != "input"}
+    formed = formed_ports(placed, node)
+    given = {p: _source(e)[1] for p, e in feeds.items() if p not in formed}
+    upstream = {p: e for p, e in feeds.items() if p in formed}
     if upstream and reads is None:
-        raise ValueError(f"node {node!r} reads nodes {sorted({_source(e)[0] for e in upstream.values()})}; give reads")
+        raise ValueError(
+            f"node {node!r} reads nodes {sorted({s for fed in formed.values() for s, _ in fed})}; give reads"
+        )
     every = list(reads or {}) if upstream else _elements(node, placed, {feeds[p].kind for p in given}, given)
     chosen = every if elements is None else [tuple(e) for e in elements]
     if not set(chosen) <= set(every):
@@ -214,6 +218,15 @@ def _feeds(placed: Plan, node: str) -> dict[str, tuple[tuple[str, str], ...]]:
     return {p: tuple(_source(e) for e in sorted(es, key=lambda e: e.position or 0)) for p, es in found.items()}
 
 
+def formed_ports(placed: Plan, node: str) -> dict[str, tuple[tuple[str, str], ...]]:
+    """Return the sources (`_feeds`) of each port of `node` that is formed from reads.
+
+    Those are the ports fed by a node, and the lists made of graph inputs.
+    """
+    lists = {e.target.split(".", 1)[1] for e in edges_into(placed.graph, node) if e.position is not None}
+    return {p: fed for p, fed in _feeds(placed, node).items() if p in lists or any(s != INPUT for s, _ in fed)}
+
+
 def check_version(spec: TaskSpec, version: str) -> None:
     """Refuse a call or a plan's node that names another `version` of its task than the declared `spec`'s.
 
@@ -254,9 +267,9 @@ def awaiting(placed: Plan) -> list[str]:
 
 
 def waits(placed: Plan, node: str) -> bool:
-    """Whether node `node` (a loop round's too) reads an upstream node or is gated: its checksums await results."""
+    """Whether the checksums of `node` (a loop round's too) await results: it is gated, or has `formed_ports`."""
     gated = any(n.gates for n in placed.graph.nodes if n.id == round_of(placed.graph, node)[0])
-    return gated or any(s != "input" for fed in _feeds(placed, node).values() for s, _ in fed)
+    return gated or bool(formed_ports(placed, node))
 
 
 def node_jobs(placed: Plan, node: str, values: Mapping[InputIdentity, object]) -> list[Job] | None:
@@ -300,20 +313,28 @@ def fragment_jobs(
     registry = packaged().registry
     base = node_call(placed, fragment.node, registry)
     nodes = {n.id: n for n in placed.graph.nodes}
-    feeds = _feeds(placed, fragment.node)
+    feeds, formed = _feeds(placed, fragment.node), formed_ports(placed, fragment.node)
     jobs = []
     for index, (ref, identities) in enumerate(zip(fragment.jobs, fragment.inputs, strict=True)):
         held, upstream = {}, {}
+        members: dict[InputIdentity, object] = {}
         reads = fragment.job_reads(index)
         for port, identity in identities.items():
             if port not in feeds:
                 raise ValueError(f"{ref} names input {port!r}, which no edge of node {fragment.node!r} feeds")
-            if feeds[port][0][0] != "input":
+            if port in formed:
                 if port not in reads:
                     raise ValueError(
                         f"{ref} reads input {port!r} from node {feeds[port][0][0]!r}; the fragment says not where"
                     )
-                upstream[port] = _upstream_input(reads[port], identity, feeds[port], nodes, registry)
+                outside = [
+                    r for s, p in feeds[port] if s == INPUT and (r := read_by(placed, fragment.node, ref.element, p))
+                ]
+                upstream[port] = _upstream_input(reads[port], identity, feeds[port], nodes, registry, outside)
+                own = [r.port_identity for r in reads[port] if isinstance(r, GivenRead)]
+                if missing := [i for i in own if i not in values]:
+                    raise ValueError(f"no value is admitted for {missing} in input {port!r} of {ref}")
+                members |= {i: values[i] for i in own}
             elif (stored := read_by(placed, fragment.node, ref.element, feeds[port][0][1])) is not None:
                 upstream[port] = stored.upstream
             elif identity in values:
@@ -322,16 +343,27 @@ def fragment_jobs(
                 raise ValueError(f"no value is admitted for input {port!r} of {ref}")
         call = replace(base, inputs=dict(identities))
         origins = {port: placed.origins[port] for port in held if port in placed.origins}
-        jobs.append(Job(ref, call, held, _clocks(base.task, held, upstream), upstream, origins))
+        jobs.append(Job(ref, call, held, _clocks(base.task, held, upstream, members), upstream, members, origins))
     return jobs, placement_of_record(fragment.placement, base, registry)
 
 
-def _clocks(spec: TaskSpec, held: Mapping[str, object], upstream: Mapping[str, Upstream]) -> JobClocks | FaultRecord:
+def _clocks(
+    spec: TaskSpec, held: Mapping[str, object], upstream: Mapping[str, Upstream], members: Mapping[str, object]
+) -> JobClocks | FaultRecord:
     """Return a job's clocks from its graph inputs and its reads, or the fault that refuses it (`job_clocks`)."""
     inputs = {
         **{p: InputClocks.of_port(v) for p, v in held.items()},
         **{
-            p: [InputClocks(r.clocks, r.frame, frozenset(r.unbound)) for r in up.refs if isinstance(r, UpstreamRef)]
+            p: [
+                c
+                for r in up.refs
+                if not isinstance(r, AbsentRead)
+                for c in (
+                    InputClocks.of_port(members[r.port_identity])
+                    if isinstance(r, GivenRead)
+                    else [InputClocks(r.clocks, r.frame, frozenset(r.unbound))]
+                )
+            ]
             for p, up in upstream.items()
         },
     }
@@ -341,25 +373,30 @@ def _clocks(spec: TaskSpec, held: Mapping[str, object], upstream: Mapping[str, U
         return FaultRecord.from_exception(exc)
 
 
-def _upstream_input(
+def _upstream_input(  # noqa: PLR0913 - what is read, then the graph it is read from
     refs: Sequence[Read],
     identity: str,
     sources: tuple[tuple[str, str], ...],
     nodes: Mapping[str, Leaf],
     registry: Registry,
+    stored: Sequence[StoredRead],
 ) -> Upstream:
     """Return the upstream input `identity`, read from `refs` of the ports `sources` (node, port) of the graph.
 
     One source gives every ref; `collect` sources give one ref each, in order, but those whose absent value the
     port's mode dropped; a route's output port is fed by its branches' sources, of which one gives the ref. An
-    accepted `Absent` read names no port.
+    accepted `Absent` read and a graph input name no port. `stored` are the graph inputs among them that an earlier
+    run stored.
 
     Raises:
         ValueError: a ref is of another port than its edge's.
     """
+    outside: dict[Read, tuple[str, str]] = {r.ref: (r.task, r.declared) for r in stored}
     expected = iter([p for _, p in sources] * (len(refs) if len(sources) == 1 else 1))
-    if not all(isinstance(r, AbsentRead) or any(r.port == p for p in expected) for r in refs):
+    if not all(not isinstance(r, UpstreamRef) or r in outside or any(r.port == p for p in expected) for r in refs):
         raise ValueError(f"input {identity} reads ports {sources}, and is stored from others")
-    node, port = sources[0]
+    node, port = next((s for s in sources if s[0] != INPUT), sources[0])
+    if node == INPUT:
+        return Upstream(tuple(refs), INPUT, "", gathered=True, outside=outside)
     task = nodes[node].task
-    return Upstream(tuple(refs), task, registry.spec(task).outputs[port], gathered=is_gather(identity))
+    return Upstream(tuple(refs), task, registry.spec(task).outputs[port], is_gather(identity), outside)

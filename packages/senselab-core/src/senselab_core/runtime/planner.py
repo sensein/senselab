@@ -163,10 +163,6 @@ def check_runnable(graph: Graph) -> None:
         raise NotRunYet(None, f"a pipeline, route or loop the runner does not inline ({err})") from err
     axes = node_splits(flat)
     _check_element_splits(flat, axes)
-    for e in flat.edges:
-        target, source = split(e.target)[0], split(e.source)[0]
-        if e.kind == "collect" and source == INPUT:
-            raise NotRunYet(target, f"a collect of graph input {e.source}")
     _check_groups(graph, axes)
     _check_routes(graph, flat, axes)
     _check_loops(graph, flat, axes)
@@ -298,7 +294,9 @@ def _check_element_splits(graph: LeafGraph, axes: Mapping[str, tuple[str, ...]])
     """
     element_splits = {split(e.target)[0] for e in graph.edges if e.kind == "map" and split(e.source)[0] != INPUT}
     for node in (n.id for n in graph.nodes if n.id in element_splits):
-        maps = [e for e in graph.edges if e.kind == "map" and split(e.target)[0] == node]
+        maps = [
+            e for e in graph.edges if e.kind == "map" and split(e.target)[0] == node and split(e.source)[0] != INPUT
+        ]
         if len({e.source for e in maps}) != 1 or any(map(element_axis, axes.get(split(maps[0].source)[0], ()))):
             over = ", ".join(f"{e.source} -> {e.target}" for e in maps)
             raise NotRunYet(

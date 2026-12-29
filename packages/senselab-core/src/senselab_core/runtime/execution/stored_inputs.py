@@ -46,7 +46,7 @@ class StoredRead(Frozen):
     @property
     def upstream(self) -> Upstream:
         """What a job reads of it, as of a result of its own run."""
-        return Upstream((self.ref,), self.task, self.declared, outside=True)
+        return Upstream((self.ref,), self.task, self.declared, outside={self.ref: (self.task, self.declared)})
 
 
 class _Part(NamedTuple):
@@ -230,9 +230,14 @@ def stored_read(source: object) -> StoredRead | None:
     return None
 
 
+def record_of(placed: Plan, node: str, element: tuple[int, ...]) -> int:
+    """Return the manifest row whose graph inputs the job of `node` at `element` reads."""
+    per_record = node_splits(placed.graph)[round_of(placed.graph, node)[0]][:1] == (INPUT,)
+    return element[0] if per_record else 0
+
+
 def read_by(placed: Plan, node: str, element: tuple[int, ...], name: str) -> StoredRead | None:
     """Return the read of graph input `name` by the job of `node` at `element`, None when it is no stored output."""
     rows: Any = placed.sources.get("rows", ())
-    per_record = node_splits(placed.graph)[round_of(placed.graph, node)[0]][:1] == (INPUT,)
-    row = element[0] if per_record else 0
+    row = record_of(placed, node, element)
     return stored_read(rows[row].get(name)) if row < len(rows) else None

@@ -4,6 +4,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from senselab_core.kernel.declare import TaskSpec
+from senselab_core.kernel.graph import INPUT
 from senselab_core.kernel.identity import IdentityPolicy
 from senselab_core.kernel.time import ClockFrame
 from senselab_core.runtime.execution.absence import absent_read, from_pydra
@@ -13,15 +14,18 @@ from senselab_core.runtime.execution.executor import (
     ElementRef,
     EntryAddress,
     FaultRecord,
+    GivenRead,
+    InputRef,
     JobRef,
     Producer,
     Read,
     ResultRef,
     UpstreamRef,
 )
-from senselab_core.runtime.execution.fragments import absent_source, upstream_ref
+from senselab_core.runtime.execution.fragments import absent_source, formed_ports, upstream_ref
 from senselab_core.runtime.execution.lineage import DroppedRead
-from senselab_core.runtime.execution.nodes import joined_ports, port_input
+from senselab_core.runtime.execution.nodes import RECORDS, InputRefs, joined_ports, port_input
+from senselab_core.runtime.execution.stored_inputs import read_by, record_of
 from senselab_core.runtime.planner import Plan
 from senselab_core.vendor.pydra.engine.absent import WHOLE
 from senselab_core.vendor.pydra.engine.absent import Absent as PydraAbsent
@@ -31,8 +35,9 @@ from senselab_core.vendor.pydra.engine.runner import GraphRunner
 
 @dataclass
 class Given:
-    """What a run's jobs gave: each result by its entry and job."""
+    """What a run's jobs gave, each result by its entry and job, and the keys of the graph's `inputs`."""
 
+    inputs: InputRefs = field(default_factory=dict)
     entries: dict[EntryAddress, dict[JobRef, ResultRef]] = field(default_factory=dict)
 
     def add(self, ref: ResultRef) -> None:
@@ -57,10 +62,11 @@ def upstream_reads(  # noqa: PLR0913 - the plan and node, the runner, the jobs a
     each read at the port and item of the reference it resolved to (a list's in order), on that job's own clock frame.
     An input pydra reads through a nested workflow (a pipeline's input or output, or a route's merged output), or whose
     absent members its mode dropped, reads the result `given` holds of each reference's entry, on the frames of
-    every job that gave it merged (`read_given`). An accepted `Absent` is read as itself, its
+    every job that gave it merged (`read_given`). A graph input in a list is read as itself (`GivenRead`), or where an
+    earlier run stored it. An accepted `Absent` is read as itself, its
     identity under `policy`, naming the output port that stored it when a job did (`absent_read`).
     """
-    ports = sorted({f.port for f in feeds(placed, node) if f.source != "input"})
+    ports = sorted(formed_ports(placed, node))
     joined = joined_ports(placed.graph, node)
     found: dict[tuple[int, ...], dict[str, list[Read]]] = {}
     for element, job in jobs.items():
@@ -69,23 +75,41 @@ def upstream_reads(  # noqa: PLR0913 - the plan and node, the runner, the jobs a
         for port in ports:
             field = port_input(port)
             resolved = getattr(job.task, field)
-            held = resolved if isinstance(resolved, list) else [resolved]
-            members = named.get(field, ())
-            if len(members) == len(held):
-                held = [r if own is None else own for r, (_, own) in zip(held, members, strict=True)]
-                givers = [None if other is None else refs.get(other) for other, _ in members]
-            else:
-                givers = [None] * len(held)
+            held = list(resolved) if isinstance(resolved, list) else [resolved]
+            members = [m for m in named.get(field, ()) if m[0] is None or m[0].name != RECORDS]
+            made = [i for i, r in enumerate(held) if not isinstance(r, InputRef)]
+            givers: list[ResultRef | None] = [None] * len(held)
+            if len(members) == len(made):
+                for i, (other, own) in zip(made, members, strict=True):
+                    held[i] = held[i] if own is None else own
+                    givers[i] = None if other is None else refs.get(other)
+            fed = _given_reads(placed, node, element, port, given.inputs)
             absent = iter(_absents(graph, job, field, refs, [r.cause for r in held if isinstance(r, PydraAbsent)]))
             read[port] = [
                 absent_read(*next(absent), policy)
                 if isinstance(r, PydraAbsent)
+                else fed.pop([key for key, _ in fed].index(r))[1]
+                if isinstance(r, InputRef)
                 else read_given(given.entries[r.entry], r.port, _item(r))
                 if giver is None
                 else upstream_ref(giver, r.port, _item(r))
                 for r, giver in zip(held, givers, strict=True)
             ]
         found[element] = read
+    return found
+
+
+def _given_reads(
+    placed: Plan, node: str, element: tuple[int, ...], port: str, inputs: InputRefs
+) -> list[tuple[object, Read]]:
+    """Return the key and the read of each graph input fed to `port` by `node`'s job at `element`, in position order."""
+    held = placed.manifest.rows[record_of(placed, node, element)].inputs
+    found: list[tuple[object, Read]] = []
+    for source, name in formed_ports(placed, node)[port]:
+        if source == INPUT:
+            stored = read_by(placed, node, element, name)
+            read = GivenRead(port_identity=held[name]) if stored is None else stored.ref
+            found.append((inputs[held[name]], read))
     return found
 
 
