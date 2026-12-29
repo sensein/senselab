@@ -130,7 +130,7 @@ def test_the_area_is_a_column_or_a_share_of_the_box() -> None:
 @pytest.mark.logic
 def test_constants_that_are_given_say_which_points_are_compared() -> None:
     """A point that is not in `spread` is not compared; one that COCO has no constant for can be."""
-    toe = {"points": ("nose", "left_heel")}
+    toe: dict[str, Any] = {"points": ("nose", "left_heel")}
     reference = poses((0, {"nose": (0, 0), "left_heel": (50, 50)}), extra={"area": [AREA]}, **toe)
     found = poses((0, {"nose": (400, 0), "left_heel": (50, 50)}), **toe)
     assert parts(reference, found, "oks", spread={"left_heel": 0.09}) == (1, 1)
@@ -178,7 +178,9 @@ def test_two_units_are_refused() -> None:
 @given(st.lists(st.tuples(st.integers(0, 500), st.integers(0, 500)), min_size=1, max_size=6), st.integers(0, 6))
 def test_people_with_and_without_a_pose_are_all_of_them(places: list[tuple[int, int]], given_poses: int) -> None:
     """The labels are fully alike themselves, and as many people lack a pose as there are poses too few."""
-    people = [(0, {"nose": place, "left_wrist": (place[0] + 5, place[1] + 9)}) for place in places]
+    people: list[tuple[int, Pose]] = [
+        (0, {"nose": place, "left_wrist": (place[0] + 5, place[1] + 9)}) for place in places
+    ]
     reference = labeled(*people)
     assert parts(reference, poses(*people), "oks") == (pytest.approx(len(people)), len(people))
     found = poses((0, {}), *people[:given_poses])
