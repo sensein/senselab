@@ -943,6 +943,20 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
 - A worker's error object has the same as `raised`, and an older reader ignores it. The pool keeps only the text of a
   fault, so it passes through the pool as the last line of the message and is taken off again.
 
+## Amendment 2026-12-29: the languages of a model (#876)
+
+- `catalogue@2.6` adds an entry's `languages`, the ISO 639 codes its model card names. It is stated for a model that takes
+  fewer languages than its backend, or whose backend does not list them. A call or a transcript in another language is
+  refused, which names the model. The languages belong to the model and not to the tool, so a model that is not in the
+  catalogue is never refused.
+- `run-event@11.4` adds `not-stated` to `language_from`: the item was read by a model that is not in the catalogue. It holds
+  the language of the item, `und` when nobody said. The runtime writes this note, and the one that a language was assumed,
+  for the tasks with the param `language`. A worker's own note stays beside them: `language` is now a list of notes, and
+  a line before `@11.4`, with one note or none, is read as such a list.
+- A language is given as a code in either case, with or without a region, or by its English name, and held as its code
+  (`language_code`), in params, transcripts, and the catalogue: no packaged model tells regions apart, so `en-US` and
+  `en` are one key. `zh-yue` is Cantonese, `yue`. A model that does would need its own param. An unknown word is refused.
+
 ## Amendment 2026-12-29: the cache has a result store for each identity
 
 - The default result store is `<cache root>/2x/results-<n>`, where `n` is the number of `senselab-identity@<n>`. It was

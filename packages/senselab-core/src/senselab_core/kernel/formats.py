@@ -97,7 +97,7 @@ RETIRED_PLAN_FRAGMENT_FORMATS = frozenset(
 )
 """Plan-fragment formats 2.x no longer reads, as `<name>@<major>`."""
 
-RUN_EVENT_FORMAT = "run-event@11.3"
+RUN_EVENT_FORMAT = "run-event@11.4"
 RETIRED_RUN_EVENT_FORMATS = frozenset(
     {
         "run-event@2",
@@ -134,7 +134,7 @@ RETIRED_EXECUTION_PROFILE_FORMATS = frozenset(
 )
 """Execution-profile formats 2.x no longer reads, as `<name>@<major>`."""
 
-CATALOGUE_FORMAT = "catalogue@2.5"
+CATALOGUE_FORMAT = "catalogue@2.6"
 """The format of a model catalogue."""
 RETIRED_CATALOGUE_FORMATS = frozenset({"catalogue@1"})
 """Catalogue formats 2.x no longer reads, as `<name>@<major>`."""

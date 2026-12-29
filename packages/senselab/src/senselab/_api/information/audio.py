@@ -67,7 +67,7 @@ ABOUT: dict[str, About] = {
             "crisperwhisper": "Verbatim transcription that keeps fillers (um, uh) and repetitions, with word "
             "times; its model is not for commercial use.",
             "qwen-asr": "Qwen3-ASR, multilingual, with word times from the Qwen3 aligner; also serves a child-speech "
-            "fine-tune.",
+            "fine-tune for English.",
             "canary-qwen": "NVIDIA Canary-Qwen 2.5B: English only, inputs up to 40 s, text without word times.",
         },
     ),
@@ -267,7 +267,7 @@ ABOUT: dict[str, About] = {
         "categorical speech emotion scores as an exploratory measure.",
         limits=(
             "Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and `signal.resample`.",
-            "Emotion models are trained on acted speech in a few categories; their scores are not validated as "
+            "The emotion model is trained on acted English speech in a few categories; its scores are not validated as "
             "measures of a person's mood or of any clinical state.",
             "Scores are model outputs, not calibrated probabilities across models.",
             "The AudioSet model takes at most about 10 s per window.",
@@ -498,8 +498,8 @@ ABOUT: dict[str, About] = {
         },
         use="Studying how the two people in a conversation coordinate turns.",
         limits=(
-            "The models were trained on English conversations; audio in another language is projected all the same. "
-            "The result records that English was assumed.",
+            "The models were trained on English conversations. Give `language` when you know it: another one is "
+            "refused, and with none given the result records that English was assumed.",
             "Needs two channels at 16 kHz, one speaker on each; `signal.resample` changes the rate.",
             "The whole recording is read into memory, so memory grows with its length.",
             "For now no faster on a GPU than on 8 CPU cores ([#874](https://github.com/sensein/senselab/issues/874)).",

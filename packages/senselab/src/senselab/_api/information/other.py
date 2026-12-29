@@ -475,6 +475,9 @@ ABOUT: dict[str, About] = {
             "which states no license.",
             "A text longer than the model takes (512 tokens for both packaged models) is scored in windows, or on the "
             'first alone with `long_text="truncate"`.',
+            "Both packaged models are for English. A text in another language is refused: one with that `language`, "
+            "or a transcript that names it. With no language known the result records that English was assumed; "
+            "with a model of your own, that its languages are not known to senselab.",
             "A model whose labels do not exclude each other is refused.",
         ),
         backends={"transformers": "Hugging Face sequence classifiers, on a CPU or a GPU."},
@@ -730,6 +733,8 @@ ABOUT: dict[str, About] = {
             "Not calibrated to a person or a camera, and no constant is fitted: compare `toward_camera` within one "
             "tile only.",
             _CAMERAS,
+            "Each tile is another camera. With a target, faces of more than one tile are refused; without one, the "
+            "result's record says how many tiles had a face (`tiles_with_a_face`).",
             "The target applies to every row: run the task once per person, and keep the rows of that person's face, "
             "chosen by its tile and its box, as in the example. A tile can show several faces. It runs no model.",
             "Do not compare people in different places by `toward_camera`: it depends on where the person sits. To "

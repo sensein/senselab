@@ -454,6 +454,8 @@ ABOUT: dict[str, About] = {
         use="Finding when a measure changes, such as the layout of a recorded call from frame to frame.",
         limits=(
             "Rows must be in order of their starts, and the columns compared in one unit.",
+            "One thing at a time: rows that start together with different values, such as those of several tiles or "
+            "faces, are refused. Keep those of one with `signal.select_rows`.",
             "A missing reading is passed over.",
             "Any difference counts, so use it on flags and counts rather than on continuous measures.",
         ),
@@ -570,6 +572,8 @@ ABOUT: dict[str, About] = {
             "Missing readings are left out. `counts` says how many were measured; with 0, a statistic is NaN.",
             "With `over_column`, the rows without a value there are a group of their own, the last, labeled `missing`. "
             "It is not one person: leave it out with `signal.select_rows` on that column.",
+            "It does not know what the rows are of. Boxes, places, and gaze of several tiles of a video call are of "
+            'several cameras, and a mean over them says nothing: use `over="label"`, one row per tile.',
         ),
         backends=_NO_MODEL,
     ),
