@@ -1,0 +1,68 @@
+"""The task `video.track_people`."""
+
+from pydantic import Field
+from senselab_core.kernel.declare import InputsAgree, task
+from senselab_core.kernel.media import Video
+from senselab_core.kernel.results import Intervals
+
+from senselab.video.params import TileParams
+
+
+class TrackPeopleParams(TileParams):
+    """Params of `video.track_people`: the rate `fps`, and the word for what is followed."""
+
+    prompt: str = Field(
+        default="person",
+        min_length=1,
+        description="What is followed, as a short English noun phrase.",
+        examples=["child"],
+        json_schema_extra={"contract_probe": "child"},
+    )
+
+
+@task(
+    name="video.track_people",
+    version="1",
+    kind="transform",
+    constraints=(InputsAgree(ports=("video", "tiles"), property="clock_id"),),
+    input_forms={"tiles": "senselab.video.tasks.forms:timed"},
+)
+class TrackPeople:
+    """Find the people in each tile of a video and follow each one: a box per person and frame, with a number.
+
+    `tiles` says where to look and when: the output of `video.tiles`, or any `Intervals` on the video's clock, a row
+    without columns being the whole frame. `people` has a row per person, tile, and analyzed frame, labeled by the tile,
+    from the frame's time to the next one's. A frame with nobody is one row with `person_present` and `n_people` 0 and
+    the rest missing (NaN). The frames looked at are the first at or after each instant of the rate `fps`, 10 frames a
+    second when none is given, or every frame of a slower video.
+
+    The columns: `person_present`; `n_people`, the number of people found in the tile; `track`, the person's number;
+    `person_score`, how sure the model is that the person is in this frame, from 0 to 1; and the box around what is
+    seen of the person (`person_x`, `person_y`, `person_width`, `person_height`), in pixels of the video at the size
+    of its first frame, as the boxes in `tiles`.
+
+    `track` is a whole number from 1 on. No two tiles have one in common, and each recording starts again: track 1 of
+    one is nobody of another. A number says nothing about who the person is. A frame in which the person was not found
+    has no row for them: nothing is filled in.
+
+    The video is followed in pieces that share some frames with the next. A person of one piece and one of the next get
+    the same number when their boxes overlap in the shared frames. `tracks` has a row for each number, from its first
+    box to its last, with the number of its `boxes`, the `longest_gap` without one in seconds, how many `joins` of
+    two pieces it goes over, and `ended_unclear`, 1 where the person was in the shared frames and nobody in the next
+    piece fit. The result's record, under `senselab:validation`, counts the `pieces`, the people `joined`, and those of
+    either piece who were `not_joined`, beside how much time was covered (`covered_ns`) and which instants of the rate
+    have no frame of their own (`held_frames`, `late_frames`, `passed_over`).
+
+    Limits: a track can go over to someone else, and nothing shows it. Someone who comes back within a piece often
+    keeps the number; after it, always gets a new one. Each tile is a camera of its own, and one that moves on the
+    screen starts anew. A cut within a tile is not looked for: give each shot as a tile of its own name to be sure that
+    no track goes over it.
+
+    A rotation that the file states, as many phone videos do, is applied: frames are upright. A file that states a
+    mirroring, an angle that is no multiple of 90 degrees or a rotation that changes is refused. Frames of another size
+    are measured at the first frame's; another shape is refused, and so is a box that is not inside the frame.
+    """
+
+    inputs = {"video": Video, "tiles": Intervals}
+    outputs = {"people": Intervals, "tracks": Intervals}
+    Params = TrackPeopleParams

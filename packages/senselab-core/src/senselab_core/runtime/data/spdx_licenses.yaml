@@ -55,6 +55,15 @@ groups:
   attribution: true
   ids: [MPL-2.0, MPL-1.1, LGPL-2.0-only, LGPL-2.0-or-later, LGPL-2.1-only, LGPL-2.1-or-later, LGPL-3.0-only, LGPL-3.0-or-later, OFL-1.1, Ubuntu-font-1.0]
 - derivation: >-
+    The SAM License of Meta (the LICENSE file of facebookresearch/sam3, last updated 2025-11-19): use, copies, and
+    changes are allowed, commercial use with them, but no military, nuclear, espionage, or weapons use, which the flags
+    cannot say. The licensed material and works derived from it are passed on under the same agreement with a copy of
+    it, and a publication names it.
+  commercial_use: true
+  copyleft: weak
+  attribution: true
+  ids: [LicenseRef-SAM]
+- derivation: >-
     Strong copyleft: a work that incorporates or is derived from the licensed work is distributed under the same
     license. CC-BY-SA-4.0 carries the same share-alike condition. Commercial use is allowed.
   commercial_use: true

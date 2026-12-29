@@ -93,6 +93,8 @@ import senselab.video.tasks.face_landmarks.api
 import senselab.video.tasks.face_landmarks.mediapipe_backend
 import senselab.video.tasks.gaze
 import senselab.video.tasks.track
+import senselab.video.tasks.track_people.api
+import senselab.video.tasks.track_people.transformers_backend
 import senselab.video.tasks.face_embeddings.api
 import senselab.video.tasks.face_embeddings.sface_backend
 import senselab.video.tasks.face_boxes.api
@@ -10420,6 +10422,159 @@ class video:
             backend_params=backend_params,
         )(boxes)
 
+    class TrackPeople(ConfiguredTask):
+        """Find the people in each tile of a video and follow each one: a box per person and frame, with a
+        number.
+
+        The configured, immutable task video.track_people v1 (transform): video, tiles -> people, tracks.
+        `help(senselab.video.track_people)` says what it takes and gives and where it fails.
+        """
+
+        name = "video.track_people"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            fps: int | float | str | None = None,
+            prompt: str = "person",
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "fps": fps,
+                    "prompt": prompt,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            fps: int | float | str | None = UNSET,
+            prompt: str = UNSET,
+        ) -> "video.TrackPeople":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "fps": fps,
+                    "prompt": prompt,
+                },
+            )
+
+        def call(
+            self,
+            video: Video | str | PathLike[str],
+            tiles: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "video": video,
+                    "tiles": tiles,
+                },
+            )
+
+        def __call__(
+            self,
+            video: Video | str | PathLike[str],
+            tiles: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "video": video,
+                    "tiles": tiles,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("video.track_people")
+    def track_people(
+        video: Video | str | PathLike[str],
+        tiles: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        fps: int | float | str | None = None,
+        prompt: str = "person",
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Find the people in each tile of a video and follow each one: a box per person and frame, with a
+        number.
+
+        Limits:
+            - It is strong with few people, also where they dance, cross, and leave and come back, and weak
+              in crowds. Counted at 10 frames a second in 12 videos of dancers (105 people) and 14 of
+              pedestrians (462, labels 5 times a second): it found 94 and 80 % of the labeled bodies, a
+              track went over to someone else 257 and 269 times, and people got 71 and 188 new tracks. The
+              share of boxes that are right when each person has one track (IDF1) was 75.1 and 65.6 %.
+            - Known trackers on the boxes of a person detector, RT-DETR, in the same videos: IDF1 at most
+              41.3 and 51.5 % (C-BIoU). On the labeled boxes themselves, which no detector gives, at most
+              59.7 % (ByteTrack) and 68.1 % (C-BIoU), so with perfect boxes C-BIoU was better in the crowds.
+            - Of the people who were away for a second or longer, 48 of 102 dancers and 245 of 465
+              pedestrians had the same number again. After the end of a piece someone who comes back always
+              has a new one.
+            - A track that goes over to someone else shows nowhere. Look at the video before you use a track
+              for one person, first where `ended_unclear` is 1 or people overlap.
+            - It also finds people whom nobody labeled, such as those who watch in the background, and it
+              misses small ones in a crowd.
+            - The box is around what is seen of the person: smaller behind a table, larger with an arm
+              stretched out.
+            - Speed and memory depend on the number of people, not on the length: on an H100, 5 to 10 frames
+              a second and 3 to 6 GB with up to 20 people, and 1.5 to 7 frames a second and up to 14 GB with
+              up to 60. Ten minutes with up to 24 people took 20 minutes, and never more than 6 GB. A longer
+              `piece_s` finds more of those who come back and takes more of both.
+            - A cut within a tile is not looked for, and a track can go over it. Give each shot as a tile
+              with a name of its own.
+            - Children were not measured in videos. In 2,100 pictures of Open Images V7 it found 94 % of
+              1,004 labeled children and 96 % of 1,593 adults.
+            - The license of SAM 3 allows research and commercial use, but no military, weapons, or
+              espionage use, and asks a publication to name SAM 3.
+            - Each tile is one camera's picture, from its own place and with its own lens: do not compare
+              positions or sizes between tiles, and do not conclude that two people look at each other. The
+              tiles share the recording's clock, but each picture came with a delay of its own, which is not
+              known. A tile is not a person: several can be in it.
+
+        Args:
+            video: The video that shows the people.
+            tiles: Where to look and when: the output of `video.tiles`, or any spans of the video to look at
+                the whole frame.
+
+        Outputs:
+            people: Each person found in each tile: a number that stays the same (`track`), a box around
+                what is seen of the person, and how sure the model is, with the number of people found
+                (`n_people`).
+            tracks: Each number: how many boxes it has, the longest time without one, how many `joins` of
+                two pieces of the video it goes over, and whether nobody in the next piece fit
+                (`ended_unclear`).
+
+        `senselab.describe("video.track_people")` has every setting, with its default and range.
+
+        Run `video.TrackPeople` on the inputs: exactly `video.TrackPeople(model, **params)(...)`.
+        """
+        return _video_TrackPeople(
+            model,
+            fps=fps,
+            prompt=prompt,
+            backend_params=backend_params,
+        )(video, tiles)
+
     class FaceEmbeddings(ConfiguredTask):
         """Find the faces in each tile of a video, frame by frame, and give for each a vector made to tell
         people apart.
@@ -10929,3 +11084,4 @@ _video_SampleFrames = video.SampleFrames
 _video_Standardize = video.Standardize
 _video_Tiles = video.Tiles
 _video_Track = video.Track
+_video_TrackPeople = video.TrackPeople

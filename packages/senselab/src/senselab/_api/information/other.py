@@ -521,6 +521,65 @@ ABOUT: dict[str, About] = {
         },
         example=CODE_EXAMPLES["video.face_boxes"],
     ),
+    "video.track_people": About(
+        questions=("events-in-video",),
+        inputs={
+            "video": "The video that shows the people.",
+            "tiles": _TILES_IN,
+        },
+        outputs={
+            "people": Output(
+                measures="Each person found in each tile: a number that stays the same (`track`), a box around what is "
+                "seen of the person, and how sure the model is, with the number of people found (`n_people`).",
+                units=f"{_NS} on the video's clock; boxes in pixels of the upright frame; the rest without a unit.",
+                resolution="One row per person, tile, and analyzed frame: 10 frames a second unless you set `fps`, or "
+                "every frame of a slower video. A tile without a person is one row.",
+                columns={"transformers": "senselab.video.tasks.track_people.transformers:COLUMNS"},
+            ),
+            "tracks": Output(
+                measures="Each number: how many boxes it has, the longest time without one, how many `joins` of two "
+                "pieces of the video it goes over, and whether nobody in the next piece fit (`ended_unclear`).",
+                units=f"{_NS} on the video's clock; `longest_gap` in s; the rest without a unit.",
+                resolution="One row per number, from its first box to the end of its last.",
+                columns={"transformers": "senselab.video.tasks.track_people.transformers:TRACKS"},
+            ),
+        },
+        use="Following each person in view through a video, to measure one of them alone. It finds the people itself, "
+        "where `video.track` follows boxes that you give.",
+        limits=(
+            "It is strong with few people, also where they dance, cross, and leave and come back, and weak in crowds. "
+            "Counted at 10 frames a second in 12 videos of dancers (105 people) and 14 of pedestrians (462, labels 5 "
+            "times a second): it found 94 and 80 % of the labeled bodies, a track went over to someone else 257 and "
+            "269 times, and people got 71 and 188 new tracks. The share of boxes that are right when each person has "
+            "one track (IDF1) was 75.1 and 65.6 %.",
+            "Known trackers on the boxes of a person detector, RT-DETR, in the same videos: IDF1 at most 41.3 and "
+            "51.5 % (C-BIoU). On the labeled boxes themselves, which no detector gives, at most 59.7 % (ByteTrack) "
+            "and 68.1 % (C-BIoU), so with perfect boxes C-BIoU was better in the crowds.",
+            "Of the people who were away for a second or longer, 48 of 102 dancers and 245 of 465 pedestrians had the "
+            "same number again. After the end of a piece someone who comes back always has a new one.",
+            "A track that goes over to someone else shows nowhere. Look at the video before you use a track for one "
+            "person, first where `ended_unclear` is 1 or people overlap.",
+            "It also finds people whom nobody labeled, such as those who watch in the background, and it misses "
+            "small ones in a crowd.",
+            "The box is around what is seen of the person: smaller behind a table, larger with an arm stretched out.",
+            "Speed and memory depend on the number of people, not on the length: on an H100, 5 to 10 frames a second "
+            "and 3 to 6 GB with up to 20 people, and 1.5 to 7 frames a second and up to 14 GB with up to 60. Ten "
+            "minutes with up to 24 people took 20 minutes, and never more than 6 GB. A longer `piece_s` finds more of "
+            "those who come back and takes more of both.",
+            "A cut within a tile is not looked for, and a track can go over it. Give each shot as a tile with a name "
+            "of its own.",
+            "Children were not measured in videos. In 2,100 pictures of Open Images V7 it found 94 % of 1,004 "
+            "labeled children and 96 % of 1,593 adults.",
+            "The license of SAM 3 allows research and commercial use, but no military, weapons, or espionage use, and "
+            "asks a publication to name SAM 3.",
+            _CAMERAS,
+        ),
+        backends={
+            "transformers": "The only backend: SAM 3, on an NVIDIA GPU. Meta gives the model to those who ask for it "
+            "and accept its license on the hub.",
+        },
+        example=CODE_EXAMPLES["video.track_people"],
+    ),
     "video.face_landmarks": About(
         questions=("emotion-and-affect", "events-in-video"),
         inputs={

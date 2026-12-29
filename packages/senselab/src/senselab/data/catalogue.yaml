@@ -345,6 +345,18 @@ entries:
     source: drivendata/pasketti-phonetic README.md at 675dfe392a2af7050f1374eeab4458cb1f003b3e (license bigcode-openrail-m; the repository ships no license file)
     verified: {date: 2026-12-16, how: hf-card}
     gated: false
+- id: facebook/sam3
+  revision: 3c879f39826c281e95690f02c7821c4de09afae7
+  tasks: [video.track_people]
+  backends: [transformers]
+  stacks: [transformers]
+  unused: [sam3.pt]
+  default_for: [video.track_people]
+  license:
+    expression: LicenseRef-SAM
+    source: facebook/sam3 LICENSE at 3c879f39826c281e95690f02c7821c4de09afae7 (license other)
+    verified: {date: 2026-12-29, how: hf-card}
+    gated: true
 - id: facebook/vjepa2-vitl-fpc64-256
   revision: b3c1679b7c34d3255ef3547f27c7b226aefab26f
   tasks: [video.embeddings]

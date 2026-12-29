@@ -2896,6 +2896,86 @@ camera that only shakes, 39 against 29 in 80 clips at 12 a second and 79 against
 6. Swaps in 1,000 boxes of the third set: 0.4 at 30 a second, 1.3 at 12, 2.2 at 6, 6.4 at 4, 9.5 at 2, and 9.5 at 1. The step
 is between 6 and 4.
 
+## packages/senselab/src/senselab/video/data/track_people.yaml
+
+SAM 3 (`facebook/sam3`), read by transformers 5.27.1, finds and follows by what people look like, which `video.track`
+and the known trackers cannot: they have the places of boxes alone. Measured on 2026-12-29 on 12 validation videos of
+DanceTrack (105 people, 46,522 labeled boxes, 10 a second) and 14 of PersonPath22 (462 people, 19,814 labeled boxes, 5 a
+second, the video read at about 10). A box is right when it shares at least half of the area that both cover together.
+Swaps, breaks, IDF1 (the share of boxes that are right when each person has one track), labeled boxes found, boxes
+without a label, and people who have the same number again after a second or longer away:
+
+| | DanceTrack | PersonPath22 |
+|---|---|---|
+| SAM 3, as packaged | 257/71/75.1, 94.2 %, 5,526, 48 of 102 | 269/188/65.6, 80.2 %, 6,587, 245 of 465 |
+| SAM 3, the whole video at once, every part of a mask | 264/55/72.7, 89.4 %, 9,526, 49 of 102 | 280/134/64.2, 79.0 %, 7,970, 255 of 465 |
+| boxes of RT-DETR, `video.track` | 300/1,669/24.7, 86.8 %, 1,480, 2 of 102 | 216/860/46.7, 63.8 %, 1,253, 6 of 465 |
+| boxes of RT-DETR, SORT | 497/621/34.6 | 151/608/49.1 |
+| boxes of RT-DETR, OC-SORT | 688/451/36.6 | 213/503/50.2 |
+| boxes of RT-DETR, ByteTrack | 569/398/38.6 | 215/509/50.3 |
+| boxes of RT-DETR, C-BIoU | 601/329/41.3 | 254/450/51.5 |
+| labeled boxes, `video.track` | 106/1,189/41.5 | 289/1,467/59.2 |
+| labeled boxes, SORT | 314/211/56.7 | 163/843/64.2 |
+| labeled boxes, OC-SORT | 497/140/51.7 | 251/695/65.7 |
+| labeled boxes, ByteTrack | 345/116/59.7 | 248/609/67.3 |
+| labeled boxes, C-BIoU | 361/93/58.0 | 296/570/68.1 |
+
+RT-DETR is `PekingU/rtdetr_r50vd_coco_o365` at a score of 0.5. The trackers are those of `trackers` 2.7.1, wait 1 s for a
+person, and were not tuned. Labels are never given to SAM 3, so the last five rows favor the others. The counting was done
+by scripts outside of the repository.
+
+SAM 3.1 (`facebook/sam3.1`) has no code in transformers. By Meta's own code it was about twice as fast on six of the
+DanceTrack videos (9 to 18 frames a second), but held 28 to 52 GB there and ran out of the 80 GB of an H100 on the
+seventh. IDF1 on the six was 62.6.
+
+transformers takes two operations on masks from a compiled kernel that it loads from the hub as it runs, by a version and
+not a commit, and leaves both out with a log line when that fails. The worker has its own: on 40 made sets of masks and
+overlaps they gave the same as the kernel. They take 12 ms a call where the kernel takes 0.2, on an H100.
+
+### max_fps
+
+10. Trackers do worse at fewer (see `track.yaml`), and the time grows with each frame.
+
+### tile_width
+
+1792. The model reads a square of 1008 pixels, and a 16:9 frame of that width is 1008 high, so it loses nothing.
+
+### piece_s
+
+10 s. The model never drops a person who has left, so in one go the time and memory of a frame grow: in a video with many
+who pass, the first minute took 75 s, the first five 732 s, and all ten 2,206 s, and the memory rose from 4 to 16 GB. In pieces of
+10 s the same 10 minutes took 1,164 s, never more than 6 GB. Pieces also gave better boxes on DanceTrack, as an error of the
+model ends with the piece. In pieces of 60 s it took 1,106 s and 7 GB. Lengths between were not tried.
+
+### shared_s
+
+1 s: ten frames, so that one missed frame or one wrong box decides nothing. It was not varied.
+
+### join_overlap
+
+0.5, the overlap from which a box counts as right in the tables above. It was not varied.
+
+### least_part
+
+0.05. The box is the extent of the mask, and a mask can have specks far from the person, which made boxes too large: in
+one video of six dancers only 55 % of the boxes were right, and the joins failed too. `bfloat16` was not the cause: with
+`float32` it was 55 % as well. The largest part alone is no better, as someone behind another person has two. Boxes found,
+swaps, breaks, and IDF1 by the share:
+
+| Share | DanceTrack | PersonPath22 |
+|---|---|---|
+| 0 | 93.1 %, 255/86/70.8 | 79.9 %, 267/188/65.4 |
+| 0.02 | 93.9 %, 253/77/73.0 | 80.1 %, 267/188/65.5 |
+| 0.05 | 94.2 %, 257/71/75.1 | 80.2 %, 269/188/65.6 |
+| 0.1 | 93.8 %, 255/70/75.0 | 80.2 %, 269/189/65.6 |
+| 0.2 | 92.3 %, 248/71/73.9 | 79.8 %, 266/188/65.3 |
+| 0.3 | 91.0 %, 249/70/73.7 | 79.4 %, 273/187/64.9 |
+| 0.5 | 89.4 %, 239/68/72.4 | 78.6 %, 278/190/64.2 |
+| 1 | 87.1 %, 188/66/71.1 | 76.5 %, 279/184/62.5 |
+
+It was chosen on the videos that the results above are from. It hardly matters on PersonPath22, and any from 0.02 to 0.2 is
+better than none on DanceTrack.
+
 ## packages/senselab/src/senselab/video/data/face_boxes_mediapipe.yaml
 
 The owner chose this model as the default on 2026-12-29: it needs no permission, and from 64 pixels on it finds about
@@ -3307,6 +3387,13 @@ and 2504 for 6. In the 6 minutes the peak was reached within the first 171 tiles
 ended at 1218, as with one size (1214). So the extra does not grow with time. The model alone, on 8 rounds of batches of 16, peaked
 at 1917 with one size, 2016 with two and 2292 with three, by the second round: it is working memory for each size, and how much is
 in use at once varies between runs.
+
+## packages/senselab/src/senselab/data/device_memory/track_people_transformers.yaml
+
+### device_memory_bytes
+
+8,008 MiB: the memory in use on an H100, as its driver tells it, after each of the 12 DanceTrack videos of the section of `track_people.yaml`,
+the most of them, for 19 people in view. The one with four people used 3,870 MiB.
 
 ## packages/senselab/src/senselab/data/device_memory/facial_affect_pyfeat.yaml
 

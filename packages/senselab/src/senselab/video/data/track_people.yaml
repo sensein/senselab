@@ -1,0 +1,12 @@
+format: track-people-settings@1.0
+# The frames read a second when the call gives no fps.
+max_fps: 10.0
+# The width that the widest tile is reduced to: a 16:9 tile is then as high as the square the model reads.
+tile_width: 1792
+# The seconds of video that are followed at a time, and those that each piece shares with the next.
+piece_s: 10.0
+shared_s: 1.0
+# The mean overlap of two boxes in the shared frames from which they are one person.
+join_overlap: 0.5
+# The smallest part of a person that counts for the box, as a share of the largest one.
+least_part: 0.05

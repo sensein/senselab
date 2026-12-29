@@ -40,6 +40,14 @@ READ_BY = {
     "facebook/mms-1b-all": (*ADAPTER_FILES, "adapter.eng.safetensors"),
     "facebook/vjepa2-vitl-fpc64-256": ("config.json", "model.safetensors", "video_preprocessor_config.json"),
     "facebook/vjepa2-vitg-fpc64-256": ("config.json", "model.safetensors", "video_preprocessor_config.json"),
+    "facebook/sam3": (
+        "config.json",
+        "model.safetensors",
+        "processor_config.json",
+        "tokenizer.json",
+        "tokenizer_config.json",
+        "special_tokens_map.json",
+    ),
 }
 """What the worker of each model with files left out reads of it."""
 

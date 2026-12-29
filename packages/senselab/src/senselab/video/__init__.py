@@ -23,6 +23,7 @@ __all__ = [
     "Standardize",
     "Tiles",
     "Track",
+    "TrackPeople",
     "describe_scene",
     "embeddings",
     "face_boxes",
@@ -36,6 +37,7 @@ __all__ = [
     "standardize",
     "tiles",
     "track",
+    "track_people",
 ]
 
 if TYPE_CHECKING:
@@ -54,6 +56,7 @@ if TYPE_CHECKING:
     Standardize = _namespace.Standardize
     Tiles = _namespace.Tiles
     Track = _namespace.Track
+    TrackPeople = _namespace.TrackPeople
     describe_scene = _namespace.describe_scene
     embeddings = _namespace.embeddings
     face_boxes = _namespace.face_boxes
@@ -67,6 +70,7 @@ if TYPE_CHECKING:
     standardize = _namespace.standardize
     tiles = _namespace.tiles
     track = _namespace.track
+    track_people = _namespace.track_people
 
 
 def __getattr__(name: str) -> Any:
