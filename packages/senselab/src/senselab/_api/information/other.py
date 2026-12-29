@@ -567,15 +567,16 @@ ABOUT: dict[str, About] = {
                 columns={"mediapipe": "senselab.video.tasks.face_landmarks.mediapipe:COLUMNS"},
             )
         },
-        use="Following head movement, blinks, mouth movement and expression of each participant.",
+        use="Following head movement, blinks, mouth movement and expression of each face.",
         limits=(
             "Small faces are neither counted nor measured: one photograph, at five places in tiles of 640 and 320 "
             "pixels, was always found when the face was 12 % of the tile's longer side wide (37 of 320 pixels; 62 of "
             "640 was enough), and never below 8 %.",
             "`n_faces` is the number of faces the model could find: 1 does not mean that one person is in view.",
-            "With the backend's `num_faces` 1 the model follows one face and smooths its measures over time, which "
-            "assumes one person in the tile. The result's record counts the frames of a tile with more faces than such "
-            "a limit (`frames_over_num_faces`).",
+            "With a limit, the backend's `num_faces`, the model follows the faces it has and looks for no other while "
+            "it has that many; a frame in which it loses them can have none measured. With 1 it also smooths the "
+            "measures over time, which assumes one person in the tile. The result's record counts the frames of a "
+            "tile with more faces than the limit (`frames_over_num_faces`).",
             _TWO_PEOPLE,
             _CAMERAS,
             "The head's position, in cm from the camera (right in the image, up, and negative in front), and its "
@@ -600,17 +601,17 @@ ABOUT: dict[str, About] = {
                 resolution="The rows of `video.face_landmarks`.",
             )
         },
-        use="Ranking the moments of one tile by how much a person looks toward the camera.",
+        use="Ranking the moments of one face in a tile by how much it looks toward the camera.",
         limits=(
             "Not calibrated to a person or a camera, and no constant is fitted: compare `toward_camera` within one "
             "tile only.",
             _CAMERAS,
-            "The target applies to every row: for a call, run the task once per person's camera, and keep the rows of "
-            "that tile, as in the example. It runs no model.",
-            "Do not compare people in different places by `toward_camera`: it depends on where the person sits. "
-            "To correct for one place, set `target_pitch_deg` and `target_yaw_deg` to the median angles over a stretch "
-            "in which the person is known to look at the camera, as in the example. The angles do not change, and a "
-            "person who moves to another place needs new values.",
+            "The target applies to every row: run the task once per person, and keep the rows of that person's face, "
+            "chosen by its tile and its box, as in the example. A tile can show several faces. It runs no model.",
+            "Do not compare people in different places by `toward_camera`: it depends on where the person sits. To "
+            "correct for one place, set `target_pitch_deg` and `target_yaw_deg` to the median angles of that face "
+            "over a stretch in which the person is known to look at the camera, as in the example. The angles do not "
+            "change, and a person who moves to another place needs new values.",
             "With a camera above the screen, looking at the screen reads as looking down; set `target_pitch_deg` for "
             "looks at the screen.",
         ),
@@ -687,7 +688,7 @@ ABOUT: dict[str, About] = {
                 columns={"pyfeat": "senselab.video.tasks.facial_affect.pyfeat:COLUMNS"},
             )
         },
-        use="Scoring the facial expression of each participant over a call.",
+        use="Scoring the facial expression of each face over a call.",
         limits=(
             "Scores what a face shows, as raters labeled other faces; it does not measure what a person feels.",
             "Small faces are missed: one photograph, at five places in a tile of 480 pixels, was always found when "

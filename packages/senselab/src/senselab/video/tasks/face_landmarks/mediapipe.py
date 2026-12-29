@@ -36,7 +36,7 @@ DETECTOR_FILE = "face_detector.tflite"
 """The face detector inside `MODEL_FILE`, which the landmarker looks for faces with."""
 PROPOSED = 896  # invariant: the boxes the detector proposes in a picture, so the most faces there can be
 OVER = "frames_over_num_faces"
-"""The note's count: the frames in which some tile had more faces than were measured, as `num_faces` says."""
+"""The note's count: the frames in which some tile had more faces than `num_faces`."""
 MESH = 478  # invariant: the points of the face mesh, iris included
 EYES = ((468, 33, 133), (473, 362, 263))
 """The iris center and the corners at the image's left and right of each eye, as points of the mesh."""
@@ -320,7 +320,7 @@ class _Tracks:
         self._frame_ns = -1
         self.rows = Rows()
         self.over: set[int] = set()
-        """The times of the frames in which a tile had more faces than `num_faces`, and as many measured."""
+        """The times of the frames in which a tile had more faces than `num_faces`."""
 
     def visit(self, sample: Sample, pixels: numpy.ndarray) -> None:
         """Measure one tile in one frame; a frame's time is at least 1 ms after the one before."""
@@ -333,7 +333,7 @@ class _Tracks:
         faces = self._held[key].detect(pixels, self._last_ms)
         counted = self._held[key].count(pixels)
         self.rows.add(*rows_of(faces, counted, self._motion(key, sample.at, pixels), sample.region))
-        if counted > len(faces) == self._settings["num_faces"]:
+        if counted > (self._settings["num_faces"] or PROPOSED):
             self.over.add(sample.start_ns)
         if sample.last:
             self._held.pop(key).close()

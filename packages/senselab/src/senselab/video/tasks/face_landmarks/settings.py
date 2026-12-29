@@ -24,9 +24,10 @@ class LandmarksSettings(SampledSettings):
     )
     num_faces: int | None = Field(
         ge=1,
-        description="The most faces measured in a tile; None: every face the model finds. With 1 the model stays on "
-        "the face it found first while that one is seen, and smooths its measures over time: for a tile with one "
-        "person. The result says in how many frames a tile had more faces than that "
+        description="The most faces measured in a tile; None: every face the model finds. With a limit the model "
+        "follows the faces it found first, looks for no other while it has that many, and can measure "
+        "none in a frame in which it loses them. With 1 it also smooths the measures over time: for a "
+        "tile with one person. The result says in how many frames a tile had more faces than that "
         "(`frames_over_num_faces`).",
     )
     min_face_detection_confidence: float = Field(

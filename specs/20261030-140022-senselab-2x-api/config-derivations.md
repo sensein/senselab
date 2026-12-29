@@ -2478,8 +2478,11 @@ drawn several times in a tile, 12 frames, each moved by a pixel):
 | 640 x 640 | 4 | 2, 4, 896 | 2, 4, 4 | 13, 24, 25 ms |
 | 640 x 640 | 9 | 2, 9, 896 | 2, 9, 9 | 13, 50, 56 ms |
 
-With one face looked for, the model smooths its values over time and stays on that face; with more, they are those of a
-new model at each frame (within 4e-5). On one video of one face the change from 1 to 2 moved the yaw by up to 1.3 degrees
+With a limit, the model follows the faces it has and runs its detector only when it has fewer than the limit; without one
+it always runs. So with a full limit it looks for no other face, and when it loses those it follows a frame can have none:
+with three moving faces and a limit of 2, no face was measured in 5 of 10 frames, and without a limit 2 or 3 in each. With one
+face looked for, the model also smooths its values over time; with more, they are those of a new model at each frame (within
+4e-5). On one video of one face the change from 1 to 2 moved the yaw by up to 1.3 degrees
 and one blendshape by 0.39. 1.x looks for one: `num_faces: 1` equals it.
 
 `n_faces` comes from the face detector inside the pinned model file, run on its own at `min_face_detection_confidence`: with

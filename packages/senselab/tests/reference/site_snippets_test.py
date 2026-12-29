@@ -31,6 +31,7 @@ from senselab.reference import _site, _specs
 from senselab.signal.tasks.group_embeddings import GroupEmbeddingsParams, group
 from senselab.video.tasks.face_embeddings import sface
 from senselab.video.tasks.facial_affect import pyfeat
+from senselab.video.tasks.gaze import KEPT
 from senselab.video.tile_rows import BOX
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Record
@@ -200,9 +201,9 @@ SAMPLES = {
         label=numpy.array(["T0"] * 80),
         clock_id="sample",
         time_step_ns=1,
-        value_names=("gaze_pitch", "gaze_yaw", "toward_camera"),
-        value_units=("deg", "deg", "1"),
-        values=numpy.zeros((80, 3)),
+        value_names=("gaze_pitch", "gaze_yaw", "toward_camera", *KEPT),
+        value_units=("deg", "deg", "1", "1", *("px",) * 4),
+        values=numpy.zeros((80, 3 + len(KEPT))),
     ),
     ("video.tiles", "tiles"): Intervals(
         start_ns=[0],
