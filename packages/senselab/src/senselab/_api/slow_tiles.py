@@ -14,11 +14,7 @@ TASK = "video.track"
 
 
 def warn_of_run(run: Run) -> None:
-    """Log one line when a run followed boxes in tiles that had few a second.
-
-    Raises:
-        FileNotFoundError, OSError, ValueError, LookupError: as `senselab.unread.noted`.
-    """
+    """Log one line when a run followed boxes in tiles that had few a second."""
     _warn(sum(number for _, _, number in noted(run, TASK, SLOW_TILES)))
 
 

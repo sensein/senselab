@@ -373,6 +373,17 @@ def test_contract_cases_load_the_declared_stub() -> None:
         _case(_registry({}, {**worker, "load_stub": weights}), "fake::content_fault_isolated")()
 
 
+@pytest.mark.contract
+@pytest.mark.usefixtures("stub_worker_importable")
+def test_a_count_the_task_does_not_declare_fails_the_case() -> None:
+    """A count in a note is declared, as a change of a reply or as another count."""
+    worker = {"worker": "counting_worker_fixture"}
+    with pytest.raises(AssertionError, match=r"notes \['new_count'\]: say what each means"):
+        _case(_registry({}, worker), "fake::content_fault_isolated")()
+    for kind in ("reply_changes", "other_counts"):
+        _case(_registry({kind: {"new_count": "a count"}}, worker), "fake::content_fault_isolated")()
+
+
 def _reader(monkeypatch: pytest.MonkeyPatch, read: Callable[[Any], object]) -> dict[str, Any]:
     """Return the worker of a toy backend whose `handle` answers what `read` makes of an item's audio."""
     module = ModuleType("toy_reader")
