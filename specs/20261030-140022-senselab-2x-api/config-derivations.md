@@ -4258,11 +4258,27 @@ recording whose lengths are new to the process (GPU jobs 34954637, 34955331, 349
 With the lock's versions two of three recordings got the same words with and without it, and the third 99% of them. The same
 model and recordings then ran with this code, transformers 5.22.1: 1.1 to 1.7 s without timestamps, new lengths included.
 
+## packages/senselab/src/senselab/audio/data/speech_to_text_pieces.yaml
+
+Whisper hears 30 s at once. The transformers pipeline can cut a longer recording into windows that overlap by 10 s and join
+their texts, but it joins them wrongly (#1182), so the backend cuts it into pieces that do not overlap. The last two pieces
+are of like length, so that no piece is too short to hold a sentence.
+
+### cut_within_s
+
+5.0: chosen, not fitted. More finds a longer pause, and gives shorter pieces, so less context and more decodes; less cuts
+into words more often. 0 cuts every 30 s.
+
+### quiet_s
+
+0.2: chosen, not fitted. It is longer than the closure of a stop inside a word (about 0.1 s) and shorter than most pauses
+between phrases, so the quietest 0.2 s are seldom inside a word.
+
 ## packages/senselab/src/senselab/audio/data/speech_to_text.yaml
 
 How the language of a recording is detected when the call names none (#919). `heard_language.window_starts` gives the windows
-in which the transformers pipeline runs Whisper: 30 s every 20 s, with 5 s of context on each side. The pipeline detects a
-language in each; `crisperwhisper` detects in the same ones. A recording gets the label of its likeliest language, the one
+of `crisperwhisper`: 30 s every 20 s, with 5 s of context on each side. `transformers` had the same windows when this was
+measured; since #1182 it detects a language in each of its pieces, which do not overlap. A recording gets the label of its likeliest language, the one
 with the greatest sum of squared probabilities, when a window has it at `min_language_probability` or more and no window has another
 at that. Otherwise it is `und`. A wrong label is worse than none: an aligner given it places the words wrongly and says
 nothing, and one given `und` refuses the recording and says what to set.

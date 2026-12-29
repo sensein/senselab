@@ -40,7 +40,7 @@ class Heard:
 
 
 def window_starts(total: int, window: int) -> range:
-    """Return where the windows of `window` samples start in `total` samples of audio, cut as the pipeline does.
+    """Return where the windows of `window` samples start in `total` samples, as the transformers pipeline cuts them.
 
     Each has a sixth of its length in common with the one before it, on each side: a step is two thirds of a window.
     """
