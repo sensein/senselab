@@ -103,7 +103,7 @@ environment, for the backends that run in your own Python; leave it out if you o
 |---|---|---|
 | Linux, x86-64 | Supported. CI runs here. | CPU; NVIDIA GPUs through CUDA |
 | macOS, Apple silicon | Partial: backends that declare `mps` use the GPU; others run on CPU | CPU; Apple GPU (`mps`) |
-| Windows | Not natively: `import senselab` stops with an error. Use [WSL 2](https://learn.microsoft.com/windows/wsl/install), where the row for Linux should hold; we have not tested it | As WSL 2 gives them |
+| Windows | Not tested for the first release. senselab does not start natively; use [WSL 2](https://learn.microsoft.com/windows/wsl/install), which is Linux and not tested by us either | As WSL 2 gives them |
 
 senselab picks the device for each task from your execution profile: by default the first of `cuda`, `mps` and
 `cpu` that the machine has and the backend supports. A backend's environment installs PyTorch from the wheel index

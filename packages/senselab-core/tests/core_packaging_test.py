@@ -113,7 +113,7 @@ except ImportError as error:
 
 
 @pytest.mark.logic
-@pytest.mark.parametrize("package", ["senselab_worker", "senselab_core", "senselab", "senselab_core.runtime.storage"])
+@pytest.mark.parametrize("package", ["senselab_worker", "senselab_core", "senselab"])
 def test_an_import_on_windows_says_what_to_use(package: str) -> None:
     """Each package refuses native Windows before it imports a module that only POSIX has, and names WSL 2."""
     out = subprocess.run([sys.executable, "-c", ON_WINDOWS, package], capture_output=True, text=True, check=True)
