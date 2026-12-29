@@ -4452,6 +4452,24 @@ once the oldest supported release has it: the `transformers` case of
 `test_word_times_are_made_without_the_encoders_attentions` then fails. CrisperWhisper 2.0.1 asks for `output_attentions`
 itself, and keeps the hook until its library no longer does or asks for the cross-attentions alone.
 
+`cut_repeats`, `decode_again` (#923): what CrisperWhisper 2.0.1 and qwen-asr 0.0.6 do to the model's text, on by default as before.
+
+- CrisperWhisper cuts a piece of 1, 2, 3, 4, or 5 tokens that stands 8, 8, 4, 3, or 3 times on end to one copy
+  (`hallucination.DEFAULT_REPAIR_THRESHOLDS`), bans the piece's first token for one step, and decodes the rest of the window anew, at
+  most 3 times a window. Its copies are counted at each find, those after the first.
+- It decodes a window again in two cases, which `decode_again` turns off together (`temperature_fallback`, `early_eot_recovery`): under 0.5
+  words per second of at least 5 s of speech, when the model's other mode finds at least 8 words and twice as many; and a stop with
+  probability under 0.7 that leaves 2 s of speech (4 s when another window follows). A window counts when its text was replaced, not when a
+  second decode was made and dropped. A replaced text has no repeats cut, so its count of them is 0.
+- Qwen cuts a piece of 1 to 20 characters that stands 20 times or more on end (`inference.utils.detect_and_fix_repetitions`). `REPEATED` finds the
+  same pieces in the text before the cut, and a piece still whole in the text after it is not counted. On 20 000 made-up texts of
+  repeated syllables, run through the library's function, the characters counted were those it removed, in each one. A long run of spaces
+  next to a repeated piece can be counted as one copy fewer.
+- The time of a change by CrisperWhisper is its window of 30 s. That of Qwen, which has no windows, is from the end of the word before
+  to the start of the word after, as the aligner placed them; all the audio when no times were asked for.
+- No unit of a count is a word: a token can be a part of one.
+- Whisper's guard against words in silence is not here: the decoding of `transformers` changes with #1182.
+
 `loses_the_end`, `crisperwhisper._cut_off` (#918): a transcript that lost text at `max_new_tokens` is a content fault, unless the
 caller sets `accept_cut_off`.
 Whether a stop at the limit loses text depends on what decodes the rest of the window:

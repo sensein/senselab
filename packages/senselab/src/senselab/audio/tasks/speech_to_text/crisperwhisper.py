@@ -325,12 +325,7 @@ class Library:
         return found
 
     def transcribe(  # noqa: PLR0913 - the audio, and how it is decoded and scored
-        self,
-        samples: numpy.ndarray,
-        language: str,
-        max_new_tokens: int,
-        confidence: bool,
-        edits: Edits = Edits(),
+        self, samples: numpy.ndarray, language: str, max_new_tokens: int, confidence: bool, edits: Edits = Edits()
     ) -> Decoded:
         """Return the decode of `samples` under `edits`, with its mean and word confidences if `confidence`.
 

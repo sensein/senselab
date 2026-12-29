@@ -243,12 +243,16 @@ class Removed:
 
 
 def removed_repeats(text: str, kept: str) -> list[Removed]:
-    """Return what the library took out of `text` to give `kept`."""
-    if text == kept:
-        return []
-    found = [(m.start(), m.group(1), (m.end() - m.start()) // len(m.group(1)) - 1) for m in REPEATED.finditer(text)]
-    gone = [len(piece) * copies for _, piece, copies in found]
-    return [Removed(piece, copies, len(kept) - start + sum(gone[:i])) for i, (start, piece, copies) in enumerate(found)]
+    """Return what the library took out of `text` to give `kept`; it can leave a repeat near the end as it is."""
+    found: list[Removed] = []
+    gone = 0
+    for match in REPEATED.finditer(text):
+        repeats, piece = match.group(), match.group(1)
+        at = match.start() - gone
+        if not kept.startswith(repeats, at):
+            found.append(Removed(piece, len(repeats) // len(piece) - 1, len(kept) - at))
+            gone += len(repeats) - len(piece)
+    return found
 
 
 def _place(removed: Removed, text: str, words: list[tuple[str, float, float]], total_ns: int) -> tuple[int, int]:
