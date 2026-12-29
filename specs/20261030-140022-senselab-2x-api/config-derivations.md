@@ -2327,7 +2327,17 @@ every element absent the joined result is the first absence, and `absent` holds 
 ## packages/senselab/src/senselab/signal/tasks/summarize.py (#828)
 
 Version 2 adds `min` and `max`, which 1.x's scene summary gave for the counts of tiles and of people. As values on the column's
-scale they read the floor in a level column with nothing measured, as `mean` and `median` do.
+scale they read the floor in a level column with nothing measured, as `mean` and `median` did.
+
+Version 3 (#1148) gives NaN there, for every statistic and unit: the floor, about -138.47, was read by tables and rules as a very
+quiet recording, and a spread of 0 as a steady one. The counts are an output of their own, `counts`, and not columns of `summary`:
+`labels.membership` and `signal.changes` read every column, a score shares the unit `1` with a count, so the counts were ranked
+as scores, and columns in another unit were refused as mixed.
+
+## packages/senselab/src/senselab/labels/tasks/check_rules.py (#1148)
+
+Version 2 leaves out the float32 nearest to the floor too, as `signal.summarize` does. A track held in float32 has that value and
+not the float64 one, so a rule such as `mean < -60` fired on digital silence.
 
 ## packages/senselab/src/senselab/multimodal/frames.py (#828)
 

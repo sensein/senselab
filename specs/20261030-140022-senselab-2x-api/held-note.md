@@ -29,6 +29,10 @@ How far a hold reaches comes from the level, so a rough, breathy, or creaky voic
 - **The levels in the example are those of 1.x**: 10 dB, 0.25 s, 2 s, and 80 to 4000 Hz. 1.x states that the 0.25 s is
   not fitted between 0.15 and 0.4 s. They are arguments of the tools, not defaults.
 
+- **Movements add up across a step that `max_step` leaves out**, as in 1.x. A pitch that sinks from 220 to 147 Hz five
+  times, with a jump back up each time, has a fall of 34.9 semitones, while it spans 7. A step across a gap is left out
+  too when it is over the limit: 110, 115, gap, 215, 220 Hz rise by 1.2 semitones with `max_step=9`, and by 12 without.
+
 ## Compared with 1.x
 
 1.x is `measure_phonation` of branch `alpha` with the profile `adult_clinical_speech`, without the enhanced and residual
@@ -50,6 +54,8 @@ to one channel at 16 kHz. Times are in seconds; rise and fall are in semitones.
 
 - Creak: 1.x takes the 600 Hz resonance of the pulses for the pitch and reads a movement from it. 2.x has no pitch there,
   so the movement is NaN and `measured` is 0. The hold is the same in both.
+- Sung note: the rise is 1.59 semitones in 1.x and 2.14 in 2.x, as the pitch trackers differ. FCPE keeps the quiet tail
+  of the note, which Praat drops. The last 0.2 semitones of it are doubtful.
 - An RMS window makes a break shorter by about its own length: with 0.1 s the break of 0.5 s reads 0.41 s, and with the
   0.04 s of the example it reads 0.47 s.
 - A note that fills the recording is its own quietest moment, so no hold is found. That is so in 1.x too.

@@ -2133,7 +2133,7 @@ class labels:
         )(turns)
 
     class CheckRules(ConfiguredTask):
-        """The configured, immutable task labels.check_rules v1 (transform): measures -> answer, evidence."""
+        """The configured, immutable task labels.check_rules v2 (transform): measures -> answer, evidence."""
 
         name = "labels.check_rules"
 
@@ -3927,6 +3927,7 @@ class signal:
             *,
             gap_s: float,
             min_duration_s: float = 0.0,
+            score: Literal["agreement", "max", "mean"] | None = None,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -3935,6 +3936,7 @@ class signal:
                 {
                     "gap_s": gap_s,
                     "min_duration_s": min_duration_s,
+                    "score": score,
                 },
                 backend_params,
             )
@@ -3944,12 +3946,14 @@ class signal:
             *,
             gap_s: float = UNSET,
             min_duration_s: float = UNSET,
+            score: Literal["agreement", "max", "mean"] | None = UNSET,
         ) -> "signal.MergeWindows":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
                 {
                     "gap_s": gap_s,
                     "min_duration_s": min_duration_s,
+                    "score": score,
                 },
             )
 
@@ -4003,6 +4007,7 @@ class signal:
         model: ModelRef | str | None = None,
         gap_s: float,
         min_duration_s: float = 0.0,
+        score: Literal["agreement", "max", "mean"] | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Run `signal.MergeWindows` on the inputs: exactly `signal.MergeWindows(model, **params)(...)`.
@@ -4013,6 +4018,7 @@ class signal:
             model,
             gap_s=gap_s,
             min_duration_s=min_duration_s,
+            score=score,
             backend_params=backend_params,
         )(elements, windows)
 
@@ -4885,7 +4891,7 @@ class signal:
         )(series)
 
     class Summarize(ConfiguredTask):
-        """The configured, immutable task signal.summarize v2 (transform): measures -> summary."""
+        """The configured, immutable task signal.summarize v3 (transform): measures -> summary, counts."""
 
         name = "signal.summarize"
 

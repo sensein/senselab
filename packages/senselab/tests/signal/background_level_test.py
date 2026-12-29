@@ -1,6 +1,7 @@
 """`signal.background_level`: the level of the quietest stretch of a level track, per channel."""
 
 import math
+import tracemalloc
 from typing import Any
 
 import numpy
@@ -190,6 +191,18 @@ def test_the_work_does_not_grow_with_the_window(monkeypatch: pytest.MonkeyPatch)
         assert size <= _Counted.made <= 3 * (size + width)
 
 
+@pytest.mark.logic
+def test_a_window_longer_than_the_track_reserves_no_window() -> None:
+    """The memory taken is that of the track at most, however long the window."""
+    values = numpy.full(1000, -60.0)
+    tracemalloc.start()
+    try:
+        assert background_level.quietest(values, 1_000_000) is None
+        assert tracemalloc.get_traced_memory()[1] < 2 * values.nbytes
+    finally:
+        tracemalloc.stop()
+
+
 def _pauses(valid: numpy.ndarray, track: Any) -> Intervals:  # noqa: ANN401
     firsts, stops = series_helpers.true_runs(valid)
     pauses: Intervals = series_helpers.intervals_of(track, firsts.tolist(), stops.tolist())
@@ -204,6 +217,14 @@ def _lowest_of_pauses(run: Run, track: Any, pauses: Intervals) -> float:  # noqa
     summary = run(summarize, {"stats": ["min"]}, measures=by_pause)["summary"]
     assert summary.value_names[0] == "level.min" and summary.values is not None
     return float(summary.values[0, 0])
+
+
+@pytest.mark.logic
+def test_with_no_pause_as_long_as_the_window_the_lowest_is_missing(run: Run) -> None:
+    """Two pauses of two samples, for a stretch of three: no number that could be read as a quiet recording."""
+    valid = numpy.array([True] * 2 + [False] * 5 + [True] * 2)
+    track = _track([-60.0] * 9)
+    assert math.isnan(_lowest_of_pauses(run, track, _pauses(valid, track)))
 
 
 @pytest.mark.logic

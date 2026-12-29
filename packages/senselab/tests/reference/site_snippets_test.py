@@ -20,6 +20,7 @@ from typing import Any
 import huggingface_hub
 import numpy
 import pytest
+from huggingface_hub import constants
 from senselab._api import facade
 from senselab._api.call import ConfiguredTask, callable_names
 from senselab._api.information import ABOUT
@@ -454,7 +455,7 @@ def scratch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
-    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    monkeypatch.setattr(constants, "HF_HUB_OFFLINE", True)
     monkeypatch.setattr(huggingface_hub, "hf_hub_download", download)
     return tmp_path
 

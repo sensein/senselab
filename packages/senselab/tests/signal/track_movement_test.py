@@ -118,6 +118,15 @@ def test_an_octave_jump_is_movement_unless_a_step_limit_leaves_it_out(run: Run) 
 
 
 @pytest.mark.logic
+def test_movements_add_up_across_a_step_that_is_left_out(run: Run) -> None:
+    """Two falls of 7 with a jump back up between them are a fall of 14; a step across a gap is left out too."""
+    row = _only(run, [10.0, 6.5, 3.0, 10.0, 6.5, 3.0], max_step=6.0)
+    assert (row["fall"], row["rise"], row["highest"] - row["lowest"], row["jumps"]) == (14.0, 0.0, 7.0, 1.0)
+    row = _only(run, [1.0, 2.0, NAN, 12.0, 13.0], max_step=9.0)
+    assert (row["rise"], row["jumps"]) == (2.0, 1.0)
+
+
+@pytest.mark.logic
 def test_a_span_without_a_reading_is_missing(run: Run) -> None:
     """All NaN, or no frame at all, gives NaN, and only a span with frames has a share."""
     out = run(

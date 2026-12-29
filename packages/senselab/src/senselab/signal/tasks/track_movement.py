@@ -53,7 +53,8 @@ class TrackMovementParams(TaskParams):
         gt=0,
         allow_inf_nan=False,
         description="A step from one reading to the next over this, in the unit of `scale`, is counted in `jumps` and "
-        "is no part of `rise` and `fall`; None: every step is part of them.",
+        "left out of `rise` and `fall`, also when it goes across a gap; the movements before and after it add up. "
+        "None: no step is left out.",
         examples=[6.0],
     )
 
@@ -74,8 +75,10 @@ class TrackMovement:
     `movement` has `median`, `lowest`, and `highest` in the track's units, and in the unit of `scale` `rise`, the
     largest movement from a reading up to a later one, `fall`, the largest down to a later one, and `largest_step`, the
     largest from one reading to the next, whichever way. All are of the smoothed readings when `smooth_s` is given, and
-    NaN in a span without a reading. `readings` says what they rest on: `measured`, the share of the track's times in
-    the span that have a reading (NaN when it holds no time), and with `max_step` also `jumps`, the steps over it.
+    NaN in a span without a reading. With `max_step`, a step over it is left out and the movements on both sides of it
+    add up, so `rise` and `fall` can be more than `highest` less `lowest`. `readings` says what they rest on:
+    `measured`, the share of the track's times in the span that have a reading (NaN when it holds no time), and with
+    `max_step` also `jumps`, the steps over it.
     """
 
     inputs = {"track": Recording, "spans": Intervals}
