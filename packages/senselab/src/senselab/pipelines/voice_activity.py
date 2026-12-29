@@ -6,13 +6,11 @@ channels (`signal.channels`) at the rate the diarization takes (`signal.resample
 name the diarization `model`; with none the task's catalogue default is used.
 """
 
-from collections.abc import Mapping
-
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.pipeline import Pipeline, PipelineError
-from senselab_core.runtime.layers import LoadedProfile
 
 import senselab as sl
+from senselab.pipelines import Config, run_config_section
 
 NAME = "voice_activity"
 LABEL = "voice"
@@ -21,29 +19,13 @@ SETTINGS = ("model",)
 """The keys of `pipelines.voice_activity` that `build` reads."""
 
 
-def _model(config: LoadedProfile | None) -> str | None:
-    """Return the `model` of `config`'s `pipelines.voice_activity` mapping, or None when it names none.
+def _model(config: Config) -> str | None:
+    """Return the `model` of the pipeline's settings, or None when they name none.
 
     Raises:
-        PipelineError: `config` is not a run config, `pipelines` or `pipelines.voice_activity` is not a mapping, or
-            the latter has a key other than `SETTINGS` or a `model` that is not text.
+        PipelineError: as `run_config_section`, or the `model` is not text.
     """
-    if config is None:
-        return None
-    if config.kind != "run":
-        raise PipelineError(f"{NAME} reads a run config, not a {config.kind} profile")
-    section = config.document.get("pipelines")
-    if section is not None and not isinstance(section, Mapping):
-        raise PipelineError(f"pipelines of the run config is a mapping, not {type(section).__name__}")
-    settings = None if section is None else section.get(NAME)
-    if settings is None:
-        return None
-    if not isinstance(settings, Mapping):
-        raise PipelineError(f"pipelines.{NAME} of the run config is a mapping, not {type(settings).__name__}")
-    unknown = sorted(set(settings) - set(SETTINGS))
-    if unknown:
-        raise PipelineError(f"pipelines.{NAME} of the run config has no key {unknown}; its keys are {list(SETTINGS)}")
-    model = settings.get("model")
+    model = run_config_section(config, NAME, (), SETTINGS).get("model")
     if model is not None and not isinstance(model, str):
         raise PipelineError(f"pipelines.{NAME}.model of the run config is text, not {type(model).__name__}")
     return model
@@ -55,16 +37,17 @@ def _rate() -> int:
     return rate
 
 
-def build(config: LoadedProfile | None = None) -> Pipeline:
+def build(config: Config = None) -> Pipeline:
     """Return the pipeline: `audio.diarize` on a mono copy of `audio` at its rate, then the union as `voice`.
 
     Raises:
         PipelineError: as `_model` reads `config`.
     """
-    pipeline = Pipeline(NAME)
+    model = _model(config)
+    pipeline = Pipeline(NAME, settings={"model": model}, defaults={"model": None})
     mono = pipeline.add(sl.signal.Channels(op="mean"), id="mono", series=pipeline.input("audio", "Audio"))
     resampled = pipeline.add(sl.signal.Resample(target_rate=_rate()), id="rate", series=mono.out.channels)
-    turns = pipeline.add(sl.audio.Diarize(_model(config)), audio=resampled.out.series)
+    turns = pipeline.add(sl.audio.Diarize(model), audio=resampled.out.series)
     union = pipeline.add(sl.signal.Spans(op="union", label=LABEL), spans=[turns.out.turns])
     pipeline.output(voice=union.out.spans)
     return pipeline

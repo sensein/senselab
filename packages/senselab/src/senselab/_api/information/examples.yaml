@@ -85,7 +85,7 @@ packaged_pipeline: |
   from pathlib import Path
 
   import senselab as sl
-  ${imports}from senselab.pipelines import $name
+  from senselab.pipelines import $name
 
   batch = sl.Pipeline("${name}_over_files")
   ${converted}found = batch.add($name.build($config), $port=$mapped)

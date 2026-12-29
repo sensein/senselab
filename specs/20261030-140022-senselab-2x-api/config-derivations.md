@@ -1241,7 +1241,36 @@ A group of its own: the BigCode OpenRAIL-M license a hub card names `bigcode-ope
 | 1.0 s, 1e-4 | 6.0 | 5.0 | 5 | 2 | 2.0 |
 | 1.0 s, 1e-3 | 6.0 | 5.0 | 7 | 2 | 1.0 |
 
-No setting meets 2 frames of MMS: the 6.0 frames at the start of the chosen setting are the size of the phone the margin took (the first word was placed from its second phone), not MMS's own movement. The setting with the smallest worst case against MMS, the smallest shift of its own and the smallest median is 0.5 s and 1e-4, which is kept. With the words that reach into the margin left without a span instead, the largest difference between the start of a `pasketti-phonetic` word and the start of the MMS word at the same index (the counts agree, 8, 9 and 17, on the three utterances and on every variant), over the first and last word excepted, is 3.25 frames, and `EDGE_FRAMES` is 4; an MMS word ends where the next one starts, so of the ends only the last word's is compared. On spans cut inside the first words of `6930-75918-0000` (frames 45-175, 35-72 and 0-70 of 20 ms; MMS's CONCORD is frames 29 to 61, RETURNED 63 to 83), a word the span cuts has no span in all three backends and every other word is placed inside the span: `mms` within 1 frame of MMS's words (`CUT_FRAMES` 1), `qwen-aligner` within 6 frames, one step of its 80 ms grid and the largest of its words differing from MMS's (`CUT_FRAMES` 6), `pasketti-phonetic` within 4 (`CUT_FRAMES` 4). In the first span `pasketti-phonetic` also leaves the last word (TENTS) without a span, the recording ending in it, and in the third the first, CONCORD, which starts at the recording's start; no other backend does. With the text of the whole utterance and spans that start after CONCORD (frames 62-175 and 70-175), `mms` keeps CONCORD with no span (RETURNED too from 70, which it places at 63-83 in the context) and places the rest within 1 frame of MMS. The Qwen3 aligner gives a word no length on the clean, uncut utterance as well: PLACE 112-112, and stretches the word before it, ITS, to 88-112 where MMS has 90-97 (1.x does the same, PLACE 2.24-2.24 s); the cause is the aligner's own, not text that does not match the audio. A word of no length is no placement, so it and the words that share its boundaries (the word before it that ends where it is, the word after it that starts there) have no span and are named in a note (`unspan_collapsed`, applied by `confine` to an aligner and to the word times of `qwen-asr`, which do not pass through it). In the two spans `qwen-aligner` keeps CONCORD, RETURNED, ITS, PLACE and AMIDST with no span (TO too from 70) and places TO, THE and TENTS within 6 frames; `WHOLE_FRAMES` is retired. The parity comparison skips a word 1.x gives no length and its neighbours (ITS and PLACE in the first utterance) and requires them to have no span. The Qwen3 aligner's 24 frames at the start and 32 at the end, when the audio was cut to a frame of the speech, were a word cut by an edge, which it now leaves without a span when the edge is a segment's; it and `mms` are not padded at a recording's end, so a recording that ends in a word has the word placed as it was. `DTYPE` float32 is the one precision `pasketti-phonetic` runs in: its card says WavLM's relative position bias gives NaNs in half precision, so the backend's `dtype` param admits no other value and the load refuses a model that is not float32.
+No setting meets 2 frames of MMS: the 6.0 frames at the start of the chosen setting are the size of the phone the margin took (the first word was placed from its second phone), not MMS's own movement. The setting with the smallest worst case against MMS, the smallest shift of its own and the smallest median is 0.5 s and 1e-4, which is kept. With the words that reach into the margin left without a span instead, the largest difference between the start of a `pasketti-phonetic` word and the start of the MMS word at the same index (the counts agree, 8, 9 and 17, on the three utterances and on every variant), over the first and last word excepted, is 3.25 frames, and `EDGE_FRAMES` is 4; an MMS word ends where the next one starts, so of the ends only the last word's is compared. On spans cut inside the first words of `6930-75918-0000` (frames 45-175, 35-72 and 0-70 of 20 ms; MMS's CONCORD is frames 29 to 61, RETURNED 63 to 83), a word the span cuts has no span in all three backends and every other word is placed inside the span: `mms` within 1 frame of MMS's words (`CUT_FRAMES` 1), `qwen-aligner` within 6 frames, one step of its 80 ms grid and the largest of its words differing from MMS's (`CUT_FRAMES` 6), `pasketti-phonetic` within 4 (`CUT_FRAMES` 4). In the first span `pasketti-phonetic` also leaves the last word (TENTS) without a span, the recording ending in it, and in the third the first, CONCORD, which starts at the recording's start; no other backend does. With the text of the whole utterance and spans that start after CONCORD (frames 62-175 and 70-175), `mms` keeps CONCORD with no span (RETURNED too from 70, which it places at 63-83 in the context) and places the rest within 1 frame of MMS. The Qwen3 aligner gives a word no length on the clean, uncut utterance as well: PLACE 112-112, and stretches the word before it, ITS, to 88-112 where MMS has 90-97 (1.x does the same, PLACE 2.24-2.24 s); the cause is the aligner's own, not text that does not match the audio. A word of no length is no placement, so it has no span, nor have the words that share its boundaries unless the model itself gave the times of both (`Word.own`, see "Words of no length" below; the times of `qwen-asr` are never known to be), and they are named in a note (`unspan_collapsed`, applied by `confine` to an aligner and to the word times of `qwen-asr`, which do not pass through it). In the two spans `qwen-aligner` keeps CONCORD, RETURNED, ITS, PLACE and AMIDST with no span (TO too from 70) and places TO, THE and TENTS within 6 frames; `WHOLE_FRAMES` is retired. The parity comparison requires a word 1.x gives no length to have no span, and lets a neighbor of it have none (ITS and PLACE in the first utterance). The Qwen3 aligner's 24 frames at the start and 32 at the end, when the audio was cut to a frame of the speech, were a word cut by an edge, which it now leaves without a span when the edge is a segment's; it and `mms` are not padded at a recording's end, so a recording that ends in a word has the word placed as it was. `DTYPE` float32 is the one precision `pasketti-phonetic` runs in: its card says WavLM's relative position bias gives NaNs in half precision, so the backend's `dtype` param admits no other value and the load refuses a model that is not float32.
+
+### Words of no length of `qwen-aligner`
+
+For every word the model gives a start and an end on its 80 ms grid, each chosen alone. The library then looks for the longest series of times that do not decrease and replaces every other time by one near it (`fix_timestamp`, run by its `align`, so by 1.x too). A word can thus have no length because the model gave one time twice, or because the library made it so. No word is without an entry. 1.x kept every one of these times.
+
+Measured on the 9,467 words of 480 LibriSpeech clips (dev-clean and dev-other) and the 7,118 words of all speakers of three AMI meetings (ES2004a, IS1009a and TS3003a) from the table microphone, in segments of about 10 s. The error is that of the start and the end of the word against the reference, median / 95th percentile in seconds; "outside" is the share of the words wholly outside their time widened by 0.3 s:
+
+| | LibriSpeech words | start | end | meeting words | start | end | outside |
+|---|---|---|---|---|---|---|---|
+| times of the model, no neighbor of no length | 94.6 % | 0.02 / 0.07 | 0.02 / 0.07 | 58.9 % | 0.04 / 0.25 | 0.05 / 0.90 | 2.0 % |
+| a time the library made, no neighbor of no length | 0.7 % | 0.04 / 0.13 | 0.02 / 0.10 | 4.2 % | 0.15 / 1.08 | 0.12 / 1.24 | 15.2 % |
+| beside a word of no length, both with the times of the model | 2.8 % | 0.04 / 0.07 | 0.03 / 0.06 | 3.1 % | 0.04 / 0.45 | 0.04 / 0.73 | 3.1 % |
+| beside a word the library gave no length | 0.2 % | 0.02 / 0.07 | 0.06 / 0.25 | 8.5 % | 0.08 / 1.31 | 0.14 / 1.38 | 13.2 % |
+| beside a word of no length, with a time the library made | 0 | | | 1.5 % | 0.25 / 2.06 | 0.32 / 2.42 | 29.1 % |
+| no length, from the model | 1.6 % | 0.03 / 0.09 | 0.05 / 0.07 | 6.4 % | 0.08 / 1.24 | 0.08 / 1.23 | |
+| no length, from the library | 0.2 % | 0.10 / 0.30 | 0.04 / 0.08 | 13.8 % | 0.28 / 2.23 | 0.23 / 1.96 | |
+| across the edge of the segment | 0 | | | 3.6 % | 0.42 / 0.97 | 0.30 / 1.13 | |
+
+So a neighbor keeps its time when the model gave the times of both words, which are as good as those of other words, and loses it when the library made one of them. The words without a time go from 4.8 % to 2.0 % of the read ones and from 36.9 % to 33.7 % of those of the meetings. The rest come from the model: words shorter than its step (46 % of those under 0.08 s in the meetings have no length, 17 % of those over 0.16 s) and times out of order, more often where people talk at once (34 % against 16 %).
+A time the library made for a word that has a length is kept, and a note of the item, `changed_times`, counts such words and has their spans. With them 66.3 % of the words of the meetings have a time, and 2.9 % of those are wholly outside it by more than 0.3 s; without them it would be 62.0 % and 2.0 %. Dropping them would silence more whole segments, and `expand_to_neighbors` covers most of the error.
+
+More words with a time make a narrow mask narrower. The mask of each of the 7,118 words alone, before and after the neighbors kept their time; "others" is the other words silenced for each word masked:
+
+| `expand_to_neighbors` | `pad_s` | audible in part | wholly outside the mask | others |
+|---|---|---|---|---|
+| off | 0 | 28.0 to 29.0 % | 2.92 to 3.15 % | 7.2 to 6.6 |
+| off | 0.3 | 10.0 to 10.5 % | 1.53 to 1.63 % | 9.1 to 8.5 |
+| on | 0 | 6.6 to 7.0 % | 1.19 to 1.28 % | 9.4 to 8.5 |
+| on | 0.3 | 2.3 to 2.4 % | 0.67 to 0.69 % | 11.6 to 10.8 |
 
 ### Input of `mms`
 
@@ -1801,7 +1830,9 @@ index installs are not in the body, so they have no record yet (R-389).
 
 ## packages/senselab/src/senselab/pipelines/speech_pii.py (Task 29c)
 
-`pad_s` and `fill` are required settings with no default: `audio.redact` has none (the margin and the fill that damage a downstream measure least were never measured), so a pipeline that chose them would make that unmeasured choice for every caller. The listing is built from `EXAMPLE` (`pad_s` 0, `fill` silence), which only gives `packaged_pipelines` a valid run config; it is no default.
+The pipeline has a default for every setting, so it runs with none; the mask's are in `data/pipelines/speech_pii.yaml`. `audio.redact` has none for `pad_s` and `fill`: it acts on the spans it is given, whoever made the transcript.
+
+A packaged pipeline reads its settings when it is built, from the run config given to `build` or from the session's, and the graph then holds them. A run config that comes later cannot change the graph, so a plan compares: settings of a pipeline in the target that no `build` read are refused, as the mask would be another than asked for, and settings for any other name give a warning, as the session may hold them for a later pipeline.
 
 The soundtrack is mixed down by `mean` and resampled to the ASR model's `input.audio_rate` in the catalogue (read from its processor config), the rate its worker takes; the pipeline refuses an aligner whose `max_input.sampling_rate` differs. The redacted audio is the demuxed audio, not the mono copy: the copy is on the same clock (`signal.channels` and `signal.resample` keep the anchor, so a transcript timed on the copy places on the original) and redaction then keeps the soundtrack's channels and rate.
 
@@ -1826,6 +1857,33 @@ A `Transcript` is a `Text`: `content` is its segments' canonical texts joined by
 ### align_model
 
 `Qwen/Qwen3-ForcedAligner-0.6B`: no catalogue model is the default of `audio.align`, and of the three that serve it this is the one with a permissive license (Apache-2.0; `facebook/mms-1b-all` is CC-BY-NC-4.0, `drivendata/pasketti-phonetic` bigcode-openrail-m) and which takes the default ASR model's 16 kHz and 180 s per segment.
+
+### expand_to_neighbors
+
+`true`, with a `pad_s` of 0.3 s: the owner chose the wide mask as the default on 2026-12-28, "as long as the setting is adjustable and noted". Neighbors are not taken into the span, which leaves less audible and silences more ("both" below).
+
+Every word was masked alone by the code of `audio.redact`, with `pad_s` 0.3 and the transcript of the reference, its words placed by `qwen-aligner` version 5 or `mms` version 6. Each cell has the share of the words with more than 5 ms outside the mask / wholly outside it / the other words silenced for each word masked. LibriSpeech is 480 clips of dev-clean and dev-other, 9,467 words, one speaker each. The meetings are ES2004a, IS1009a and TS3003a of the AMI corpus: the clips of one speaker (1,437 words; 2,252 where people talk at once), and "all speakers", the 7,118 words of everybody in one transcript with segments of about 10 s or up to 30 s.
+
+| | `mms`: pad only | option | both | `qwen-aligner`: pad only | option | both |
+|---|---|---|---|---|---|---|
+| LibriSpeech | 0.3 % / 0 / 1.9 | 0 / 0 / 2.6 | 0 / 0 / 4.4 | 0.1 % / 0 / 3.0 | 0 / 0 / 3.2 | 0 / 0 / 5.6 |
+| headset | 13.8 % / 0.3 % / 2.0 | 0.6 % / 0 / 2.8 | 0 / 0 / 4.5 | 9.9 % / 0.1 % / 3.9 | 0.1 % / 0 / 4.4 | 0 / 0 / 7.5 |
+| table microphone | 15.0 % / 1.0 % / 2.0 | 2.1 % / 0.4 % / 2.8 | 0.4 % / 0 / 4.5 | 10.0 % / 0.4 % / 6.6 | 0.6 % / 0 / 7.4 | 0 / 0 / 12.3 |
+| table microphone, people talk at once | 21.3 % / 5.5 % / 1.9 | 9.2 % / 3.6 % / 2.7 | 3.6 % / 2.4 % / 4.3 | 12.7 % / 2.4 % / 6.7 | 2.8 % / 0.8 % / 7.5 | 0.4 % / 0.2 % / 11.6 |
+| table microphone, all speakers, 10 s | 18.8 % / 4.1 % / 3.3 | 8.8 % / 3.0 % / 4.3 | 3.6 % / 1.6 % / 7.5 | 10.5 % / 1.6 % / 8.5 | 2.4 % / 0.7 % / 10.8 | 0.5 % / 0.2 % / 16.4 |
+| table microphone, all speakers, 30 s | 18.5 % / 2.9 % / 3.1 | 7.8 % / 1.9 % / 4.1 | 3.0 % / 1.0 % / 7.2 | 11.8 % / 2.7 % / 18.3 | 3.8 % / 1.5 % / 20.7 | 1.1 % / 0.6 % / 33.2 |
+
+With 2 % of the words masked, drawn 40 times, `qwen-aligner` silenced 15, 19 and 27 % of the others (pad only, option, both) at 10 s, and 29, 32 and 45 % at 30 s. `qwen-aligner` leaves 2.0 % of the words of LibriSpeech without a time, and 33.8 % of those of all speakers at 10 s; `audio.redact` masks their whole segment, so it silences more than with `mms` and leaves less audible.
+
+Not measured: the words the recognizer or the identifier misses, and the segments of the default recognizer. `benchmarks/word_masks.py` measures the meetings again.
+
+### pad_s
+
+0.3 s, from the table above. Without `expand_to_neighbors` it is all that covers the error of a word's time.
+
+### fill
+
+`silence`: it needs no second setting, and nothing of the sound under it is left. A `bleep` has the peak of the samples it replaces.
 
 ## packages/senselab/src/senselab/data/server_settings/pii_spans_vllm.yaml
 
