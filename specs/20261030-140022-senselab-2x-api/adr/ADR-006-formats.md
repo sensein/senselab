@@ -883,6 +883,13 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
 - `catalogue@2.5` adds an entry's `unused`, patterns of the files of its revision that no backend reads.
 - `run-licenses@1` may hold `accept`, written only when it is not empty, so older documents keep their digest.
 
+## Amendment 2026-12-29: the processor of a result (#1111)
+
+- `execution-context@4.3` adds `cpu`, the `vendor` and `model` of the processor of the computer that ran the job, on the
+  GPU too, since steps there also compute on the CPU. Each is `unknown` when the host does not tell it; an ARM core
+  without a name is given by its part number. It is null when the document does not say. It is not fingerprinted and in no
+  key: a result of another processor is reused.
+
 ## Amendment 2026-12-27: the JSON form of a value keeps each array's number type (#978)
 
 - `kernel.wire.json_form` writes a value, its wire form or a list of them as JSON: the wire form with each array as

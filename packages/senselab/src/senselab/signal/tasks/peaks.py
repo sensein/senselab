@@ -1,8 +1,7 @@
 """`signal.detect_peaks`: the peaks of a one-channel series, one detector over a profile of data per signal type.
 
 The backend `numpy` and its worker (`load`, `handle`) are this module; `detect` is the detector, run over a series
-in blocks, and the profiles are `data/peak_profiles/<name>.yaml`, read by `profile`. `check_fitted` is the plan-time
-check of the dataset's slice.
+in blocks, and the profiles are `data/peak_profiles/<name>.yaml`, read by `profile`.
 """
 
 import math
@@ -11,14 +10,13 @@ from importlib import resources
 from typing import Any
 
 import numpy
-from pydantic import Field, field_validator
+from pydantic import Field, model_validator
 from scipy import signal as scipy_signal
-from senselab_core.kernel.dataset_profile import unfitted
 from senselab_core.kernel.declare import TaskParams, task
 from senselab_core.kernel.results import Events
 from senselab_core.kernel.signals import RegularSeries
 from senselab_core.runtime.config import load_yaml
-from senselab_worker.faults import ContentFault, UnsupportedInput
+from senselab_worker.faults import UnsupportedInput
 
 from senselab.signal.tasks import filter as band_filter
 from senselab.signal.tasks import series
@@ -35,7 +33,6 @@ _PROFILE_DATA: dict[str, dict[str, Any]] = {
 }
 PROFILES = tuple(_PROFILE_DATA)
 """The peak profiles, each `data/peak_profiles/<name>.yaml`."""
-FITTED_SLICE = "dataset.fitted.peaks.{profile}"
 BLOCK_FRAMES = 1 << 20
 """The samples of a block's core: 2**20, so a block with its halos is some tens of MB whatever the series' length."""
 MIN_WLEN = 2
@@ -43,7 +40,7 @@ MIN_WLEN = 2
 
 
 def profile(name: str) -> dict[str, Any]:
-    """Return the packaged profile `name`: its channel type, band, windows, spacing, rate cap and prominence.
+    """Return the packaged profile `name`: its channel type, band, window, spacing and rate cap.
 
     Raises:
         ValueError: `name` is not one of `PROFILES`.
@@ -66,29 +63,87 @@ def default_profile(channel_type: str) -> str:
 
 
 class PeaksParams(TaskParams):
-    """Params of `signal.detect_peaks`: the `profile`, a packaged one, whose dataset-fitted values are a slice."""
+    """Params of `signal.detect_peaks`: the `prominence`, the `profile`, and values in place of the profile's."""
 
+    prominence: float = Field(
+        ge=0,
+        allow_inf_nan=False,
+        description="How far a peak must stand above its surroundings, in the series' units after the band-pass. It "
+        "depends on the sensor and the person, so it has no default.",
+        examples=[0.3],
+        json_schema_extra={"contract_probe": 0.0},
+    )
     profile: str = Field(
         default="ecg_rpeak",
-        description="The peak profile (`default_profile` gives the one of a channel type); its values a dataset fits "
-        "are read from `dataset.fitted.peaks.<profile>`.",
+        description="The peak profile, which has every other value: `ecg_rpeak` for channels of type `ecg`, "
+        "`accel_step` for `accel`.",
         examples=["accel_step"],
         json_schema_extra={"contract_probe": "accel_step"},
     )
+    low_hz: float | None = Field(
+        default=None,
+        gt=0,
+        allow_inf_nan=False,
+        description="Lower edge of the band the peaks are looked for in; None takes the profile's.",
+        examples=[1.0],
+    )
+    high_hz: float | None = Field(
+        default=None,
+        gt=0,
+        allow_inf_nan=False,
+        description="Upper edge of that band; None takes the profile's.",
+        examples=[20.0],
+    )
+    wlen_s: float | None = Field(
+        default=None,
+        gt=0,
+        allow_inf_nan=False,
+        description="Length in seconds of the window around a peak its prominence is measured in; None takes the "
+        "profile's.",
+        examples=[1.5],
+    )
+    refractory_s: float | None = Field(
+        default=None,
+        ge=0,
+        allow_inf_nan=False,
+        description="Of two peaks closer than this many seconds the higher stays; None takes the profile's.",
+        examples=[0.3],
+    )
+    max_rate_hz: float | None = Field(
+        default=None,
+        gt=0,
+        allow_inf_nan=False,
+        description="The most peaks a second, on average over the series; None takes the profile's.",
+        examples=[4.0],
+    )
 
-    @field_validator("profile")
-    @classmethod
-    def _is_packaged(cls, value: str) -> str:
-        profile(value)
-        return value
+    @model_validator(mode="after")
+    def _values_agree(self) -> "PeaksParams":
+        band = self.values()["band"]
+        if band["low_hz"] >= band["high_hz"]:
+            raise ValueError(f"the band of {self.profile} would be {band['low_hz']} to {band['high_hz']} Hz")
+        return self
+
+    def values(self) -> dict[str, Any]:
+        """Return the values of the profile with the given ones in their place, and the `prominence`.
+
+        Raises:
+            ValueError: `profile` is not one of `PROFILES`.
+        """
+        held = profile(self.profile)
+        for name in ("wlen_s", "refractory_s", "max_rate_hz"):
+            if (given := getattr(self, name)) is not None:
+                held[name] = given
+        for name in ("low_hz", "high_hz"):
+            if (given := getattr(self, name)) is not None:
+                held["band"][name] = given
+        return {**held, "prominence": self.prominence}
 
 
 @task(
     name="signal.detect_peaks",
-    version="1",
+    version="2",
     kind="transform",
-    profile_slices=(FITTED_SLICE,),
-    slice_checks={FITTED_SLICE: "senselab.signal.tasks.peaks:check_fitted"},
     data_sources=_READS,
 )
 class DetectPeaks:
@@ -102,10 +157,7 @@ class DetectPeaks:
     its memory does not grow with the series' length and a block gives what the whole series would, up to peaks whose
     heights differ by less than float32's resolution, which are ordered by position.
 
-    The packaged profile leaves `prominence` to the dataset: the task reads the slice `dataset.fitted.peaks.<profile>`,
-    which must give it (a missing one is a `MissingProfileSlice` at plan time, a `null` one an `Absent` (`unfitted`)
-    node), may override any other value of the profile, and gives no key the profile lacks (`check_fitted`). A series
-    of several channels, or of another channel type than the profile's, is refused.
+    A series of several channels, or of another channel type than the profile's, is refused.
     """
 
     inputs = {"series": RegularSeries}
@@ -117,6 +169,7 @@ class DetectPeaks:
     "signal.detect_peaks",
     WORKER_MODULE,
     requirements=("numpy", "pyyaml", "scipy"),
+    version="2",
     data_sources=_READS,
 )
 class Numpy:
@@ -175,7 +228,7 @@ def detect(
     """Return the index, band-limited value and prominence of each peak of a series of `frames` samples at `rate` Hz.
 
     `read(first, stop)` gives samples `[first, stop)`. `values` are a profile's `band`, `wlen_s`, `refractory_s`,
-    `max_rate_hz` and `prominence`, none of them `null`. The series is filtered and searched in blocks of `block`
+    `max_rate_hz` and `prominence` (`PeaksParams.values`). The series is filtered and searched in blocks of `block`
     samples, each read with a halo of the filter's settling length and half the prominence window, and contributes the
     local maxima of its core that are `prominence` high within `wlen_s`. Among all of those, each, highest first,
     removes the others under `refractory_s` from it, so the result does not depend on `block`, up to peaks whose heights
@@ -212,44 +265,9 @@ def load(init: dict[str, Any]) -> None:
     series.check_init("numpy", init)
 
 
-def check_fitted(value: Any, params: Mapping[str, Any]) -> None:  # noqa: ANN401 - a slice's JSON value
-    """Check the dataset's `dataset.fitted.peaks.<profile>` against the packaged profile `params["profile"]`.
-
-    Raises:
-        LookupError: the slice gives no value for a key the profile leaves `null`.
-        ValueError: the slice gives a key the profile lacks, or a mapping where it has a number or the reverse.
-    """
-    _checked(profile(params["profile"]), value, "")
-
-
-def _checked(packaged: Mapping[str, Any], given: Any, where: str) -> None:  # noqa: ANN401
-    if not isinstance(given, Mapping):
-        raise ValueError(f"gives {given!r} for {where or 'the profile'}, which is a mapping of values")
-    unknown = sorted(set(given) - set(packaged))
-    if unknown:
-        raise ValueError(f"gives {where}{unknown}, which the profile does not have; it has {sorted(packaged)}")
-    for key, value in packaged.items():
-        if value is None and key not in given:
-            raise LookupError(f"gives no `{where}{key}`, which the profile leaves to the dataset")
-        if isinstance(value, Mapping) and given.get(key) is not None and key in given:
-            _checked(value, given[key], f"{where}{key}.")
-        elif key in given and given[key] is not None and isinstance(given[key], Mapping) != isinstance(value, Mapping):
-            raise ValueError(f"gives {given[key]!r} for `{where}{key}`, whose type differs from the profile's")
-
-
-def _merged(packaged: Mapping[str, Any], fitted: Mapping[str, Any]) -> dict[str, Any]:
-    """Return `packaged` with each entry of `fitted` over it, to any depth."""
-    return {
-        k: _merged(v, fitted[k]) if isinstance(v, Mapping) and isinstance(fitted.get(k), Mapping) else fitted.get(k, v)
-        for k, v in packaged.items()
-    }
-
-
 def _work(inputs: Mapping[str, Any], params: PeaksParams) -> dict[str, Any]:
     source = series.series_of(inputs["series"])
-    given = series.declared_slice(inputs, FITTED_SLICE.format(profile=params.profile))
-    check_fitted(given, {"profile": params.profile})
-    values = _merged(profile(params.profile), given)
+    values = params.values()
     if len(source.channels) != 1:
         raise UnsupportedInput(
             f"signal.detect_peaks reads one channel, the series has {len(source.channels)}; "
@@ -259,10 +277,6 @@ def _work(inputs: Mapping[str, Any], params: PeaksParams) -> dict[str, Any]:
     if kind != values["channel_type"]:
         raise UnsupportedInput(
             f"profile {params.profile} reads {values['channel_type']} channels, the series is {kind}"
-        )
-    if unfitted(values):
-        raise ContentFault(
-            f"profile {params.profile} has an unfitted value that the plan should have made the node absent"
         )
     rate = source.sampling_rate
 

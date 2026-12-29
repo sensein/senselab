@@ -5748,7 +5748,7 @@ class signal:
         )(recording)
 
     class DetectPeaks(ConfiguredTask):
-        """The configured, immutable task signal.detect_peaks v1 (transform): series -> peaks, prominences."""
+        """The configured, immutable task signal.detect_peaks v2 (transform): series -> peaks, prominences."""
 
         name = "signal.detect_peaks"
 
@@ -5756,14 +5756,26 @@ class signal:
             self,
             model: ModelRef | str | None = None,
             *,
+            prominence: float,
             profile: str = "ecg_rpeak",
+            low_hz: float | None = None,
+            high_hz: float | None = None,
+            wlen_s: float | None = None,
+            refractory_s: float | None = None,
+            max_rate_hz: float | None = None,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
             super().__init__(
                 model,
                 {
+                    "prominence": prominence,
                     "profile": profile,
+                    "low_hz": low_hz,
+                    "high_hz": high_hz,
+                    "wlen_s": wlen_s,
+                    "refractory_s": refractory_s,
+                    "max_rate_hz": max_rate_hz,
                 },
                 backend_params,
             )
@@ -5771,12 +5783,24 @@ class signal:
         def with_params(
             self,
             *,
+            prominence: float = UNSET,
             profile: str = UNSET,
+            low_hz: float | None = UNSET,
+            high_hz: float | None = UNSET,
+            wlen_s: float | None = UNSET,
+            refractory_s: float | None = UNSET,
+            max_rate_hz: float | None = UNSET,
         ) -> "signal.DetectPeaks":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
                 {
+                    "prominence": prominence,
                     "profile": profile,
+                    "low_hz": low_hz,
+                    "high_hz": high_hz,
+                    "wlen_s": wlen_s,
+                    "refractory_s": refractory_s,
+                    "max_rate_hz": max_rate_hz,
                 },
             )
 
@@ -5822,7 +5846,13 @@ class signal:
         series: RegularSeries | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
+        prominence: float,
         profile: str = "ecg_rpeak",
+        low_hz: float | None = None,
+        high_hz: float | None = None,
+        wlen_s: float | None = None,
+        refractory_s: float | None = None,
+        max_rate_hz: float | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Run `signal.DetectPeaks` on the inputs: exactly `signal.DetectPeaks(model, **params)(...)`.
@@ -5831,7 +5861,13 @@ class signal:
         """
         return _signal_DetectPeaks(
             model,
+            prominence=prominence,
             profile=profile,
+            low_hz=low_hz,
+            high_hz=high_hz,
+            wlen_s=wlen_s,
+            refractory_s=refractory_s,
+            max_rate_hz=max_rate_hz,
             backend_params=backend_params,
         )(series)
 

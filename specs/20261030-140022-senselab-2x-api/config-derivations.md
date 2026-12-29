@@ -251,14 +251,19 @@ which PyPI refuses. A tag whose upload was never finished is a gap in the number
 last and pins its parts. After a tag such as `v2.0.0a1`, `2.0.0.devN` would sort before the release, so the run stops
 until the rule is changed.
 
-Runs that upload wait for each other, up to 100 of them (`queue: max`); GitHub cancels one beyond that. With GitHub's default a newer run cancels a waiting one.
-That would mostly be harmless, as the newer build holds the older change, but not when the newer merge has the label
-`skip-release` or fails its tests. For the same reason the packages are compared with those of the last tag, and not with
-the commit before the push: a change whose run failed, or whose pull request had the label, goes up with the next merge
-that has no label, as on `alpha`.
+Runs that upload wait for each other, and a newer run cancels a waiting one (GitHub's default). With `queue: max`, 12 runs
+of 30 minutes waited on 2026-12-29: a merge would have reached PyPI six hours later, and the runs took the machines of the
+pull requests. The newer build holds the change of the merge it replaced. The packages are compared with those of the last
+tag, and not with the commit before the push, so a change whose run was replaced or failed, or whose pull request had the
+label, goes up with the next merge that has no label, as on `alpha`.
+
+If the newer merge has the label `skip-release`, the change it replaced waits as well. The plan could look at all merges
+since the last tag and upload if one has no label, but it can only upload the newest commit, which holds the labeled
+change too. The label would then no longer keep a change off PyPI. A replaced run never set a tag, so no number is lost or
+given twice. A rerun of an old run counts as a new one: it replaces a waiting merge, and stops if a later build has its tag.
 
 GitHub refuses a tag from a workflow's token when the commit holds a workflow file that is on no branch. The branch holds
-the files of its last commit, so this can stop only a run that waited while a later merge changed a workflow file; then
+the files of its last commit, so this can stop only a run during which a later merge changed a workflow file; then
 nothing is uploaded, and the later run takes the number. GitHub starts no workflow for a tag that a workflow's token set.
 
 No person approves an upload, by the owner's choice: whoever can merge into the branch can cause one. PyPI's trusted
@@ -750,7 +755,7 @@ One entry per channel type; `signal.qc` refuses a type with none. Every value is
 
 ## packages/senselab/src/senselab/signal/data/peak_profiles/ecg_rpeak.yaml
 
-One profile of `signal.detect_peaks`, the R wave of an electrocardiogram. A `null` is a value the dataset fits (`dataset.fitted.peaks.ecg_rpeak.<key>`): a node whose dataset has none is `Absent` (`unfitted`) at plan time. Every other value is a convention, not a fit to any recording.
+One profile of `signal.detect_peaks`, the R wave of an electrocardiogram. Every value is a convention, not a fit to any recording, and a param of the task can replace it. The prominence is not here: it is in the units of the recording (mV, a count, a gain) and depends on the sensor and the person, so no packaged number holds, and the task requires it as a param (#959).
 
 ### channel_type
 
@@ -770,15 +775,11 @@ One profile of `signal.detect_peaks`, the R wave of an electrocardiogram. A `nul
 
 ### max_rate_hz
 
-200 beats a minute, 10/3 Hz: the highest sustained heart rate of all but the youngest healthy adults (about 220 less the age in years). A series with more peaks a second on average keeps the most prominent, so a noisy stretch cannot read as a tachycardia; a recording of a younger subject or a bird sets it in its dataset profile.
-
-### prominence
-
-`null`, fitted: a prominence is in the units of the recording (mV, a count, a gain), so no packaged number holds across sensors.
+200 beats a minute, 10/3 Hz: the highest sustained heart rate of all but the youngest healthy adults (about 220 less the age in years). A series with more peaks a second on average keeps the most prominent, so a noisy stretch cannot read as a tachycardia; for a recording of a younger subject or a bird, give `max_rate_hz`.
 
 ## packages/senselab/src/senselab/signal/data/peak_profiles/accel_step.yaml
 
-One profile of `signal.detect_peaks`, the steps of walking and running in the magnitude of a body-worn accelerometer. `null` and the other values are as for `ecg_rpeak.yaml`.
+One profile of `signal.detect_peaks`, the steps of walking and running in the magnitude of a body-worn accelerometer. The values are as for `ecg_rpeak.yaml`.
 
 ### channel_type
 
@@ -799,10 +800,6 @@ One profile of `signal.detect_peaks`, the steps of walking and running in the ma
 ### max_rate_hz
 
 3.5 steps a second, 210 a minute: above the cadence of a fast run (about 3 steps a second) and below the point where a stride is no longer a step; a design choice, not a fit.
-
-### prominence
-
-`null`, fitted: as for `ecg_rpeak.yaml`, in the sensor's units and the wearer's gait.
 
 ## packages/senselab/src/senselab/signal/data/units.yaml
 
@@ -4091,6 +4088,11 @@ The card of the children's recordings asks every user not to try to find out who
 ### not_for_children
 
 The other tasks tried on sound: those that tell speakers apart, take or give an embedding of a voice, or read the turns of a diarizer. It decides nothing. It is there so that a test fails for a new task until somebody has put it in one of the lists.
+
+### not_tried
+
+`signal.detect_peaks` reads channels of type `ecg` or `accel`. Every recording here is sound, video, or text, so it would
+refuse each one, which says nothing about it.
 
 ### params
 
