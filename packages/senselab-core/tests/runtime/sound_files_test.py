@@ -7,7 +7,7 @@ from typing import Any, Literal
 import numpy
 import pytest
 import soundfile
-from senselab_core.kernel.signals import Audio
+from senselab_core.kernel.signals import Audio, RegularRecording
 from senselab_core.kernel.wire import wire_form
 from senselab_core.runtime import pcm, sound_files
 from senselab_core.runtime.audio_io import READER, open_audio
@@ -238,3 +238,11 @@ def test_what_flac_holds_is_what_the_library_writes() -> None:
         except soundfile.LibsndfileError:
             wrote = False
         assert sound_files.flac_holds(rate, channels) == wrote
+
+
+def test_a_level_is_refused_by_name() -> None:
+    """An envelope, as a call or a run gives it, is named as what it is, not as a mapping."""
+    level = RegularRecording.from_group(Audio.from_array(numpy.zeros(8, dtype=numpy.float32), 8000).group)
+    for value, name in ((level, "RegularRecording"), (wire_form(level), "regular-recording@1.0")):
+        with pytest.raises(TypeError, match=f"{name}.*envelope"):
+            sound_files.sound_of(value)

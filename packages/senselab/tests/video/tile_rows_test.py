@@ -56,7 +56,7 @@ def test_a_box_between_pixels_is_the_nearest_whole_one() -> None:
 
 
 def test_a_row_with_no_box_is_the_whole_frame() -> None:
-    """Intervals with other columns or none, and a row of NaN boxes, name a time and not a place."""
+    """Intervals without columns, and a row of NaN boxes, name a time and not a place."""
     plain = {**_rows([[0] * 8]), "value_names": [], "value_units": [], "values": None}
     blank = _rows([[NAN] * 8])
     assert [p.box for p in tile_rows.placements(plain) + tile_rows.placements(blank)] == [None, None]
@@ -73,12 +73,15 @@ def test_a_box_that_is_none_is_refused(values: list[float], match: str) -> None:
     assert "Jane" not in str(raised.value)
 
 
-def test_a_missing_box_column_is_refused_by_name() -> None:
-    """Three of the four columns name no box."""
+@pytest.mark.parametrize("names", [["x", "y", "width"], ["face_x", "face_y", "face_width", "face_height"], ["score"]])
+def test_columns_without_a_box_are_refused_by_name(names: list[str]) -> None:
+    """The refusal has the columns given, the four needed, and how to get the times alone."""
     wire = _rows([[0, 0, 4, 4, 0, 0, 0, 0]])
-    wire = {**wire, "value_names": ["x", "y", "width"], "values": wire["values"][:, :3]}
-    with pytest.raises(UnsupportedInput, match=r"\['height'\] are missing"):
+    wire = {**wire, "value_names": names, "values": wire["values"][:, : len(names)]}
+    with pytest.raises(UnsupportedInput) as refused:
         tile_rows.placements(wire)
+    said = str(refused.value)
+    assert str(names) in said and str(list(BOX)) in said and "signal.spans" in said
 
 
 def test_two_places_of_one_tile_at_one_time_are_refused() -> None:

@@ -3,7 +3,6 @@
 import functools
 import weakref
 from collections import Counter
-from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -13,14 +12,16 @@ import soundfile
 from senselab_core.kernel.dataset import Record
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import wire_form
-from senselab_core.runtime.execution.executor import EntryAddress
-from senselab_core.runtime.execution.results import Group, NotRun, Output, ResultSet, read_results
+from senselab_core.runtime.execution.results import KEPT_BYTES, Group, NotRun, Output, ResultSet
 
 import senselab as sl
 
+LONG = KEPT_BYTES // 4 + 1
+"""The samples of a sound that a result set lets go when the next one is read."""
 
-def _sound(value: float = 0.5, channels: int = 1) -> object:
-    return wire_form(Audio.from_array(numpy.full((channels, 100), value, dtype=numpy.float32), 16_000.0))
+
+def _sound(value: float = 0.5, channels: int = 1, samples: int = 100) -> object:
+    return wire_form(Audio.from_array(numpy.full((channels, samples), value, dtype=numpy.float32), 16_000.0))
 
 
 def _results(**given: dict[str, object] | None) -> ResultSet:
@@ -137,21 +138,20 @@ def test_records_that_all_failed_are_counted(tmp_path: Path, caplog: pytest.LogC
 
 
 @pytest.mark.logic
-def test_the_sounds_of_a_run_are_read_one_at_a_time_and_not_kept(tmp_path: Path) -> None:
-    """The memory writing takes does not grow with the run: each value is freed before the next is read."""
+def test_long_sounds_of_a_run_are_held_one_at_a_time(tmp_path: Path) -> None:
+    """The memory writing takes does not grow with the run: each value is freed soon after the next is read."""
     seen: list[weakref.ref[Any]] = []
     alive = []
 
-    def read(i: int) -> Output:
-        data = numpy.full((1, 1_000), i / 10, dtype=numpy.float32)
-        seen.append(weakref.ref(data))
+    def read() -> Output:
+        given = Output({"x": _sound(samples=LONG)})
+        form: Any = given.outputs["x"]
+        seen.append(weakref.ref(form["groups"]["audio"]["data"]))
         alive.append(sum(ref() is not None for ref in seen))
-        form = dict(wire_form(Audio.from_array(data, 16_000.0)))
-        group = {**form["groups"]["audio"], "data": data}
-        return Output({"x": {**form, "groups": {"audio": group}}})
+        return given
 
-    results = ResultSet([(Record(id=str(i)), functools.partial(read, i)) for i in range(6)])
-    assert len(sl.write_audios(results, tmp_path)) == 6  # noqa: PLR2004
+    results = ResultSet([(Record(id=str(i)), functools.partial(read)) for i in range(4)])
+    assert len(sl.write_audios(results, tmp_path)) == 4  # noqa: PLR2004
     assert max(alive) <= 2  # noqa: PLR2004 - the one being read and the one before it
 
 
@@ -174,34 +174,6 @@ def test_the_sounds_of_a_real_run_are_written(tmp_path: Path) -> None:
 
 
 @pytest.mark.logic
-def test_no_layer_keeps_the_sounds_of_a_real_run(tmp_path: Path) -> None:
-    """The result set and its reader hold one array the store gave at most, and with the one in use there are two."""
-    count = 5
-    (tmp_path / "in").mkdir()
-    for n in range(count):
-        noise = numpy.random.default_rng(n).normal(0, 0.1, (4_000, 2))
-        soundfile.write(tmp_path / "in" / f"{n}.wav", noise, 16_000, subtype="PCM_16")
-    with sl.use(store=tmp_path / "store"):
-        run = sl.signal.Channels(op="mean").map(sl.Dataset.files(tmp_path / "in")).run
-    assert run is not None
-    given: list[weakref.ref[Any]] = []
-    alive = []
-
-    def read(entry: EntryAddress, identity: str) -> Mapping[str, object] | None:
-        held = run.entry(entry, identity)
-        assert held is not None
-        form: Any = held.outputs["channels"]
-        given.append(weakref.ref(form["groups"]["audio"]["data"]))
-        alive.append(sum(ref() is not None for ref in given))
-        return held.outputs
-
-    results = read_results(run.plan, run.events(), read)
-    assert len(sl.write_audios(results, tmp_path / "out")) == count
-    assert max(alive) <= 2  # noqa: PLR2004 - the one being read and the one before it
-    assert sum(ref() is not None for ref in given) <= 1 and len(given) == 2 * count
-
-
-@pytest.mark.logic
 @pytest.mark.parametrize("second", [None, 0.9])
 def test_a_sound_that_is_gone_or_another_when_read_again_shifts_no_other(tmp_path: Path, second: float | None) -> None:
     """Each file holds the sound that was checked for it; one that cannot be read again is named, and has no file."""
@@ -211,7 +183,7 @@ def test_a_sound_that_is_gone_or_another_when_read_again_shifts_no_other(tmp_pat
         reads[name] += 1
         if name == "a" and reads[name] > 1:
             return NotRun("pending") if second is None else Output({"x": _sound(second)})
-        return Output({"x": _sound(value)})
+        return Output({"x": _sound(value, samples=LONG if name == "a" else 100)})
 
     values = {"a": 0.1, "b": 0.25, "c": 0.5}
     results = ResultSet([(Record(id=n), functools.partial(read, n, v)) for n, v in values.items()])

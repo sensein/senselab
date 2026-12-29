@@ -5,6 +5,7 @@ import inspect
 import json
 import operator
 import os
+import pickle
 import pkgutil
 import platform
 import re
@@ -41,7 +42,7 @@ from senselab_core.kernel.declare import (
 from senselab_core.kernel.graph import Graph
 from senselab_core.kernel.identity import TEXT_IDENTITY_FORMS
 from senselab_core.kernel.results import TextSpans, Transcript
-from senselab_core.kernel.signals import Audio, PlainText
+from senselab_core.kernel.signals import Audio, PlainText, RegularRecording
 from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.call import (
     Packaged,
@@ -381,12 +382,53 @@ def test_signatures_are_real(generated: ModuleType) -> None:
     assert init["colour"].default is Colour.RED and init["pair"].default == (1, "a")
     assert init["colours"].default == (Colour.RED, Colour.BLUE)
     assert init["required"].kind is inspect.Parameter.KEYWORD_ONLY
-    with pytest.raises(TypeError, match="windw"):
-        generated.speech.Embed(required=1, windw=3)
     assert list(inspect.signature(generated.speech.Embed.call).parameters) == ["self", "audio"]
     assert list(inspect.signature(generated.speech.Embed.__call__).parameters) == ["self", "audio"]
     assert list(inspect.signature(generated.speech.FitSpace.call).parameters) == ["self", "first", "second"]
     assert list(inspect.signature(generated.speech.embed).parameters)[0] == "audio"
+
+
+@pytest.mark.logic
+def test_arguments_that_do_not_fit_are_an_api_error(generated: ModuleType) -> None:
+    """A missing input or param and an unknown name are the same `ApiError` in the class form and the function."""
+    embed, given = generated.speech.Embed(required=1), {"required": 1}
+    unknown = [
+        lambda: generated.speech.Embed(required=1, windw=3),
+        lambda: embed.with_params(windw=3),
+        lambda: embed(_AUDIO, windw=3),
+        lambda: generated.speech.embed(_AUDIO, windw=3),
+    ]
+    missing = [embed, embed.call, embed.map, lambda: generated.speech.embed(**given), generated.speech.Embed]
+    missing.append(generated.speech.Embed.from_mapping)
+    for code, fields, wrong in (
+        ("unknown_param", ["windw"] * 4, unknown),
+        ("wrong_inputs", ["audio", "audio", "dataset", "audio", "required", "required"], missing),
+    ):
+        for field, wrongly in zip(fields, wrong, strict=True):
+            with pytest.raises(ApiError) as refused:
+                wrongly()
+            assert (refused.value.envelope.code, refused.value.envelope.field) == (code, field)
+            assert str(refused.value).startswith("speech.embed(): ") and field in str(refused.value)
+    with pytest.raises(ApiError, match="'windw'. Did you mean 'window'\\?"):
+        embed.with_params(windw=3)
+    with pytest.raises(ApiError, match="multiple values for argument 'audio'") as twice:
+        embed(_AUDIO, audio=_AUDIO)
+    assert twice.value.envelope.field == "audio"
+
+
+@pytest.mark.logic
+def test_an_api_error_is_the_same_in_another_process() -> None:
+    """A pickled error has its message, envelope, and class, also a class that is made otherwise."""
+    for error in (ApiError("unknown_param", "no", "yes", "speed", ("rate",)), _Told(3)):
+        again = pickle.loads(pickle.dumps(error))
+        assert (type(again), str(again), again.to_dict()) == (type(error), str(error), error.to_dict())
+
+
+class _Told(ApiError):
+    """An `ApiError` whose constructor takes something else."""
+
+    def __init__(self, times: int) -> None:
+        super().__init__("told", f"told {times} times", "listen")
 
 
 @pytest.mark.logic
@@ -980,11 +1022,22 @@ def test_boxes_from_a_detector_are_given_as_an_array() -> None:
 @pytest.mark.parametrize("name", ["face_embeddings", "face_landmarks", "facial_affect"])
 def test_a_call_without_tiles_is_refused_with_an_example_of_both_ways(name: str) -> None:
     """The example runs on a video of one camera first, and on a call by its tiles second."""
-    with pytest.raises(TypeError, match="missing a required argument: 'tiles'") as refused:
+    with pytest.raises(ApiError, match="missing a required argument: 'tiles'") as refused:
         getattr(senselab.video, name)("a.mp4")
     said = str(refused.value)
     configured = getattr(senselab.video, "".join(w.capitalize() for w in name.split("_")))()
-    with pytest.raises(TypeError, match="missing a required argument: 'tiles'") as also:
+    with pytest.raises(ApiError, match="missing a required argument: 'tiles'") as also:
         configured("a.mp4")
     assert str(also.value) == said
     assert 0 < said.index("clock_id=video.anchor.clock_id") < said.index("sl.video.tiles(")
+
+
+@pytest.mark.logic
+def test_a_series_given_as_sound_is_told_where_it_goes() -> None:
+    """An envelope given to a task for sound is refused with the tasks that take it."""
+    level = RegularRecording.from_group(Audio.from_array(numpy.zeros(8, dtype=numpy.float32), 8000).group)
+    with pytest.raises(ApiError) as refused:
+        senselab.audio.Enhance().call(cast(Any, level))
+    envelope = refused.value.envelope
+    assert envelope.message.endswith("is of type Audio, got RegularRecording")
+    assert envelope.fix is not None and envelope.fix.endswith("the `signal` tasks take any series")

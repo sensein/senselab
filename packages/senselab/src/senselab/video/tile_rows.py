@@ -51,16 +51,23 @@ def rows_wire(  # noqa: PLR0913 - the columns of the rows, their clock and their
 def placements(tiles: Mapping[str, Any]) -> list[Placement]:
     """Return the rows of the `intervals@` wire form `tiles`, tile by tile as first given, each tile's in time order.
 
-    A row's box is its `BOX` columns and its name label its `LABEL_BOX` columns; without the columns, or with a NaN in
-    each of them, a row is the whole frame and has no label. A label of no area is none.
+    A row's box is its `BOX` columns and its name label its `LABEL_BOX` columns. Rows without any column, and a row with
+    a NaN in each of the four, are the whole frame. A row without a label's columns, with a NaN in each of them, or with
+    a label of no area has none.
 
     Raises:
-        UnsupportedInput: when some but not all columns of a box are given, a box has no area or a negative corner, or
-            two rows of one tile overlap in time.
+        UnsupportedInput: when the rows have columns but not the four of a box, some but not all of a label's, a box has
+            no area or a negative corner, or two rows of one tile overlap in time.
     """
     names = list(tiles["value_names"])
     starts, ends = (numpy.asarray(tiles[k]).tolist() for k in ("start_ns", "end_ns"))
     labels = numpy.asarray(tiles["label"]).tolist()
+    if names and not set(BOX) <= set(names):
+        raise UnsupportedInput(
+            f"the rows given as tiles have the columns {names}, and a tile's box is the columns {list(BOX)}, in pixels "
+            "of the video. For the whole frame at the times of these rows, give rows without columns, as "
+            '`signal.spans` with `op="union"` makes them'
+        )
     boxes = _boxes(tiles, names, BOX)
     masks = _boxes(tiles, names, LABEL_BOX)
     found = [
@@ -111,6 +118,21 @@ def check_inside(rows: Iterable[Placement], size: tuple[int, int]) -> None:
                 f"the box {list(one.box)} of a tile at {one.start_ns} ns is not inside the video's frames of "
                 f"{size[0]} x {size[1]} pixels"
             )
+
+
+def in_video(pairs: numpy.ndarray, shown: Sequence[float], region: Box) -> numpy.ndarray:
+    """Return the points `pairs`, `(n, 2)`, of a picture of size `shown` (width, height) in the video's pixels.
+
+    `region` is the part of the video's frame that the picture shows.
+    """
+    placed: numpy.ndarray = numpy.asarray(region[:2]) + lengths_in_video(pairs, shown, region)
+    return placed
+
+
+def lengths_in_video(pairs: numpy.ndarray, shown: Sequence[float], region: Box) -> numpy.ndarray:
+    """Return the widths and heights `pairs`, `(n, 2)`, as `in_video` does points."""
+    scaled: numpy.ndarray = pairs * (numpy.asarray(region[2:], dtype=numpy.float64) / shown)
+    return scaled
 
 
 def widest(rows: Iterable[Placement], frame_width: int) -> int:

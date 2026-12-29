@@ -17,7 +17,7 @@ from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.consolidation import load_inventory
 from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.signal_samples import Refused, Run
-from senselab_worker.faults import ContentFault
+from senselab_worker.faults import ContentFault, UnsupportedInput
 
 LOCK_RECORDS = packaged_lock_records("senselab")
 HERE = Path(__file__).resolve().parent
@@ -57,6 +57,14 @@ def test_vector_magnitude_is_the_euclidean_norm(run: Run) -> None:
     assert [(c.name, c.type, c.units) for c in out.channels] == [("magnitude", "accel", "g")]
     numpy.testing.assert_array_equal(out.read(), [[5.0, 0.0]])
     assert out.read().dtype == numpy.float32
+
+
+@pytest.mark.logic
+def test_the_magnitude_of_sound_is_refused(refused: Refused) -> None:
+    """It would be an envelope, not a sound; the error names the task that gives one."""
+    stereo = Audio.from_array(numpy.full((2, 8), 0.9, dtype=numpy.float32), 16_000.0)
+    error = refused(ch, {"op": "vector_magnitude", "channels": []}, series=stereo)
+    assert isinstance(error, UnsupportedInput) and "signal.envelope" in str(error)
 
 
 @pytest.mark.logic

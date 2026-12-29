@@ -90,10 +90,10 @@ def test_a_face_has_the_same_measures_in_a_tile_of_any_shape(tile: tuple[int, in
     pixels = _points(iris=(0.2, -0.075), gap=0.05) * 200
     shares = pixels / [*tile, 1]
     face = worker.Face(shares, None, dict.fromkeys(worker.BLENDSHAPES, 0.5))
-    [row] = worker.rows_of([face], 1, 0.0, "tracked", tile)
+    [row] = worker.rows_of([face], 1, 0.0, "tracked", (0, 0, *tile))
     found = dict(zip(NAMES, row, strict=True))
     assert [found[n] for n in ("eye_horizontal", "eye_vertical", "mouth_aspect")] == pytest.approx([0.2, -0.075, 0.25])
-    assert found["face_width"] == pytest.approx(float(numpy.ptp(pixels[:, 0])) / tile[0])
+    assert found["face_width"] == pytest.approx(float(numpy.ptp(pixels[:, 0])))
 
 
 class _Tracker:
@@ -192,7 +192,7 @@ def test_the_face_measured_is_the_one_asked_for() -> None:
         assert model.most == [most] and _column(out, "n_faces")[0] == 2
         assert result.get("notes", []) == ([NOTE] if face == "tracked" else [])
     widths = {face: [round(w, 3) for w in _column(out, "face_width")] for face, out in found.items()}
-    one, two = (float(numpy.ptp(_points()[:, 0])) * s for s in (0.5, 1.0))
+    one, two = (float(numpy.ptp(_points()[:, 0])) * s * 16 for s in (0.5, 1.0))
     assert widths["tracked"] == pytest.approx([one, one], abs=1e-3)
     assert widths["largest"] == pytest.approx([two, one], abs=1e-3)
     assert widths["all"] == pytest.approx([two, one, one], abs=1e-3)
@@ -209,11 +209,11 @@ def test_motion_is_read_at_the_same_width_whatever_the_tile() -> None:
 
 
 @logic
-def test_a_face_box_is_in_shares_of_its_tile() -> None:
-    """The box bounds the mesh, as fractions of the tile's sides."""
-    out = _faces(_run([_item("a", [("T0", (0, STEP), (0, 0, 16, 16))])], _Model([1]))[0])
-    points = _points() * 0.5
-    low, high = points[:, :2].min(axis=0), points[:, :2].max(axis=0)
+def test_a_face_box_is_at_its_place_in_the_video() -> None:
+    """The box bounds the mesh, in the video's pixels, whatever the tile's place."""
+    out = _faces(_run([_item("a", [("T0", (0, STEP), (8, 4, 8, 12))])], _Model([1]))[0])
+    points = _points()[:, :2] * 0.5 * (8, 12) + (8, 4)
+    low, high = points.min(axis=0), points.max(axis=0)
     assert [_column(out, n)[0] for n in ("face_x", "face_y", "face_width", "face_height")] == pytest.approx(
         [*low, *(high - low)]
     )
@@ -306,7 +306,7 @@ def test_an_injected_fault_and_a_missing_blendshape_are_typed() -> None:
     [result] = _run([_item("a", [])], None, **{FAULT_KEY: {"fail_items": ["a"]}})
     assert isinstance(result["error"], ContentFault)
     with pytest.raises(ValueError, match="blendshapes"):
-        worker.rows_of([worker.Face(_points(), None, {"jawOpen": 1.0})], 1, 0.0, "tracked", (8, 8))
+        worker.rows_of([worker.Face(_points(), None, {"jawOpen": 1.0})], 1, 0.0, "tracked", (0, 0, 8, 8))
 
 
 @logic

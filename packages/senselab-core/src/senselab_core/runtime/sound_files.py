@@ -75,7 +75,8 @@ def sound_of(value: object) -> Audio:
     """
     held = from_wire_form(value) if isinstance(value, Mapping) and is_sound(value) else value
     if not isinstance(held, Audio):
-        raise TypeError(f"not one sound, an `Audio`, but {type(value).__name__}")
+        found = value.get("format") if isinstance(value, Mapping) else None
+        raise TypeError(f"not one sound, an `Audio`, but {found or type(value).__name__}; an envelope is no sound")
     return held
 
 
