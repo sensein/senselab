@@ -8918,17 +8918,17 @@ class video:
               no event; `bad_label`, events with a label that was not asked for; `bad_order`, events that
               end before they start, or have no length; `outside`, events with a time outside the window,
               for which `glimmer` leaves out the reply; `clamped`, events with a time outside the window
-              that was moved to its edge; `folded`, labels that were matched after changes of case, spaces,
-              or hyphens.
+              that was moved to its edge.
             - The result's record, under `senselab:validation`, counts: `held_frames`, instants of the rate
               at which no new frame was there and the one before was still on screen; `late_frames`,
               instants whose frame may be one too late, by the rounding of the frame times; `passed_over`,
               instants that a frame is just too early for, so that the next one was taken; `empty`, replies
-              that say there is no event; `refused`, windows the model refused as too long;
-              `audio_filled_samples`, samples of silence added to sound that ends before the clip;
-              `audio_absent`, clips without sound; `audio_unused`, clips whose sound was not given to the
-              model; `first_frame_gap`, clips whose first frame is after their start; `upscaled_frames`,
-              frames that the model's processor enlarges.
+              that say there is no event; `folded`, labels that were matched after changes of case, spaces,
+              or hyphens; `refused`, windows the model refused as too long; `audio_filled_samples`, samples
+              of silence added to sound that ends before the clip; `audio_absent`, clips without sound;
+              `audio_unused`, clips whose sound was not given to the model; `first_frame_gap`, clips whose
+              first frame is after their start; `upscaled_frames`, frames that the model's processor
+              enlarges.
 
         Args:
             video: The clip to search: a video, or a part of one, short enough for the model.

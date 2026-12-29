@@ -249,8 +249,8 @@ def test_the_counts_of_an_item_are_on_the_event_of_its_result_and_in_reply_notes
         results = read_results(placed, events, lambda *_: None)
         assert results.reply_notes == [ReplyNote("r1", "a", (1,), NOTING.name, {"bad_label": 2}, 0)]
         assert repr(results) == (
-            "<results of 2 records\n  notes_test.align: part of a model's reply was left out or changed (bad_label 2) for "
-            "1 record: see results.reply_notes>"
+            "<results of 2 records\n  notes_test.align: part of a model's reply was left out or changed (bad_label 2) "
+            "for 1 record: see results.reply_notes>"
         )
 
 
