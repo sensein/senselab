@@ -34,6 +34,11 @@ class FaceBoxes:
     Nothing says who a face is: the rows of a tile are in the detector's order, which can change from frame to frame,
     and rows of one tile overlap in time when it has several faces.
 
+    Limit: faces that overlap can be given as one. Two boxes that share more than the backend's `face_overlap` (0.3) of
+    the area they cover together are taken for one face. Of a face close to the camera, higher than its `close_height`
+    (480), and one in front of it, a wrong box can stand in the place of the one in front, or that one is left out.
+    `n_faces` shows none of this.
+
     A rotation that the file states, as many phone videos do, is applied: frames are upright, and the boxes in `tiles`
     are read in its pixels. A file that states a mirroring, an angle that is no multiple of 90 degrees or a rotation
     that changes is refused. Frames of another size are measured at the first frame's; another shape is refused, and so

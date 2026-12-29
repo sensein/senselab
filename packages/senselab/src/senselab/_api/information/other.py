@@ -89,6 +89,13 @@ _CAMERAS = (
     "between tiles, and do not conclude that two people look at each other. The tiles share the recording's clock, but "
     "each picture came with a delay of its own, which is not known. A tile is not a person: several can be in it."
 )
+_FACES_TOGETHER = (
+    "Faces that overlap can be given as one: two boxes that share more than 0.3 of the area they cover together, the "
+    "backend's `face_overlap`, are taken for one face, and `n_faces` does not say so. Of a face close to the camera, "
+    "higher than 480 pixels, and one in front of it, a wrong box can stand in the place of the one in front, and one "
+    "in front that is found in the large picture only is left out, without a sign. A row whose `face_height_read` is "
+    "well above 480 is normally a box that the smaller copy of the tile did not confirm: look at it."
+)
 _UNTESTED = "Tested on one photograph of one adult, not on children, dark scenes or side views."
 _REDUCE = (
     "In made-up landscape clips of 7 and 14 seconds, far fewer starts were right at 960x540 than at 640x360, so a "
@@ -573,6 +580,7 @@ ABOUT: dict[str, About] = {
             "`n_faces` is the number of faces the detector found: people who turn away or stand far off are not in it. "
             "Of one portrait, faces were found from 30 pixels high in a picture 960 wide, from 22 in an upright one, "
             "none at 10 or 20.",
+            _FACES_TOGETHER,
             "A face on a poster, a screen or a photograph in the room is a face, and a box need not be a face: look at "
             "`face_score`.",
             "Nothing says who a face is, and the order of the rows says nothing about it.",
@@ -690,9 +698,7 @@ ABOUT: dict[str, About] = {
             "Small faces are missed: of one portrait, faces were found from 30 pixels high in a picture 960 wide, from "
             "22 in an upright one, none at 10 or 20. Close faces, higher than 480 pixels, are found in a smaller copy "
             "of the tile. The numbers rest on one person, from the front, enlarged for all faces above 115 pixels.",
-            "Two errors with close faces are rare: a wrong box can stand in the place of a face in front of a close "
-            "one, and a face in front that is found in the large picture only is left out, without a sign. A row whose "
-            "`face_height_read` is well above 480 is normally a box that the smaller copy did not confirm: look at it.",
+            _FACES_TOGETHER,
             "A face on a poster, a screen or a photograph in the room is a face.",
             "A box need not be a face: in 2 of the 30 photographs one was not, and in 1 of them it was the largest. "
             "Look at `face_score`.",

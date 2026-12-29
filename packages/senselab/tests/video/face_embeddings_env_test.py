@@ -351,6 +351,18 @@ def test_a_face_is_there_once_on_both_sides_of_the_border(
 
 
 @pytest.mark.env
+@pytest.mark.parametrize("size", [(960, 1280), (1280, 960)], ids=["upright", "wide"])
+def test_no_height_around_the_border_loses_a_face(
+    size: tuple[int, int], real_worker: RealWorkers, draw: Callable[..., Path]
+) -> None:
+    """One face alone, from 440 to 560 pixels high, is there once in every frame."""
+    heights = range(440, 561, 5)
+    path = draw(size, [f"{height}:{size[0] // 2}:{size[1] // 2}" for height in heights])
+    faces, _ = _found(real_worker, path, len(heights), [(0, 0, *size)])
+    assert _columns(faces)["n_faces"].tolist() == [1] * len(heights)
+
+
+@pytest.mark.env
 def test_a_small_face_beside_or_inside_a_close_one_is_found(
     real_worker: RealWorkers, draw: Callable[..., Path]
 ) -> None:

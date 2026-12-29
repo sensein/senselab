@@ -2665,6 +2665,12 @@ When the face comes closer (heights of 400 to 560 in steps of 8 in the square pi
 tile to the copy is the largest: from one height to the next the cosine is 0.923 across it and at least 0.955 elsewhere,
 and the height of the box moves by 3.7 % of the drawn one against at most 3.1 %.
 
+### unseen_height
+
+400. The copy finds faces lower than `close_height` that the tile no longer shows: boxes of 448 and 468 pixels for faces
+drawn 536 and 552 high. At 400 the tile still finds a face with a score of 0.94 (tables above), so a lower one that only the
+copy shows is an error: with no lower limit, 3 of 294 pictures of two faces got a third one 74 pixels high, in the hair.
+
 ### close_reduction
 
 3: a face at `close_height` is then 160 pixels high, where the score was 0.94, and one that fills an upright tile of
@@ -2690,6 +2696,13 @@ A box of the tile that matches a face of the copy that is not close, by `face_ov
 a face in front, 490 high in the tile and 470 in the copy, would else be lost behind a closer one. A wrong box can match a
 face in front too, when that is higher than about 0.55 of it; the detector then leaves only one of the two in the tile, by
 the same `face_overlap`, so the number of faces is right and the box can be the wrong one.
+
+A face of the copy that is not close, but higher than `unseen_height`, is added when no face that stays is the same. Before, it was left out, on the
+ground that the tile shows it too, and a lone face of 500 or 510 pixels could be lost: the tile no longer showed it, and
+its box in the copy was not over `close_height`. In the review's 279 drawings of one face the lost ones went from 12 to 0.
+In 384 other pictures (one photograph and two drawn faces, 440 to 560 pixels high in 960 x 1280, plain, dark, pale,
+blurred, narrow, and turned by 15, 25, and 35 degrees) they went from 2 to 0. No face was there twice in either. Here the
+smaller of the two boxes is asked for its share, as either search can cut a box short.
 
 ## packages/senselab/src/senselab/video/data/facial_affect.yaml
 

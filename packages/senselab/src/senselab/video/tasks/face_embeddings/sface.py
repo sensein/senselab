@@ -176,13 +176,24 @@ def _repeats(face: Face, close: Face, settings: Mapping[str, Any]) -> bool:
     return bool(low or overlap(face, close) > settings["face_overlap"])
 
 
+def _shown(face: Face, kept: Sequence[Face], settings: Mapping[str, Any]) -> bool:
+    """Return whether `face`, of the copy and not close, is one of the faces `kept` of the tile, at times cut short."""
+    for one in kept:
+        shared, *areas = _areas(face, one)
+        if overlap(face, one) > settings["face_overlap"] or shared > settings["close_share"] * min(areas):
+            return True
+    return False
+
+
 def find(model: Detector, pixels: numpy.ndarray, settings: Mapping[str, Any]) -> list[Face]:
-    """Return the faces of a tile, the close ones from a smaller copy of it.
+    """Return the faces of a tile, the close ones, and those the tile does not show, from a smaller copy of it.
 
     A face is close when its box in the copy, back in the tile's pixels, is higher than `close_height`. A face of the
     tile that is the same as one of the copy that is not close stays. Any other is left out when it is a close one
     again: it overlaps that by more than `face_overlap`, or is itself higher than `close_height` and has more than
-    `close_share` of its box in it. A tile not higher than `close_height` has no second search.
+    `close_share` of its box in it. A face of the copy that is not close is added when it is higher than
+    `unseen_height` and no face that stays is the same: none overlaps it by more than `face_overlap`, or shares more
+    than `close_share` of the smaller of the two boxes. A tile not higher than `close_height` has no second search.
     """
     faces, times = model.detect(pixels, settings), settings["close_reduction"]
     if pixels.shape[0] <= settings["close_height"] or pixels.shape[1] < times:
@@ -190,12 +201,14 @@ def find(model: Detector, pixels: numpy.ndarray, settings: Mapping[str, Any]) ->
     again = [Face(f.placed * times, f.score, times) for f in model.detect(reduced(pixels, times), settings)]
     close = [f for f in again if f.placed[3] > settings["close_height"]]
     others = [f for f in again if f.placed[3] <= settings["close_height"]]
-    return close + [
+    kept = [
         f
         for f in faces
         if any(overlap(f, o) > settings["face_overlap"] for o in others)
         or not any(_repeats(f, c, settings) for c in close)
     ]
+    unseen = (o for o in others if o.placed[3] > settings["unseen_height"])
+    return [*close, *kept, *(o for o in unseen if not _shown(o, kept, settings))]
 
 
 def unit(vector: numpy.ndarray) -> numpy.ndarray | None:
