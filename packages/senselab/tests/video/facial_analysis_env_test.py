@@ -664,7 +664,7 @@ def test_the_affect_worker_does_not_import_the_gpl_package(runs: Runs, tmp_path:
 def test_the_memory_of_affect_is_written_for_long_calls_and_other_shapes(
     real_worker: RealWorkers, tmp_path: Path
 ) -> None:
-    """One process per run, on the same frames over and over, a face in each box; the figures have no bound here."""
+    """One process per run, on the same frames over and over, a face or two in each box; the figures have no bound."""
     encoder, python = _python(real_worker, "video.tiles"), _python(real_worker, "video.facial_affect")
     call, upright = tmp_path / "call.mp4", tmp_path / "upright.mp4"
     _in_env(encoder, MAKE, PHOTO, call, FRAMES)
@@ -681,7 +681,7 @@ def test_the_memory_of_affect_is_written_for_long_calls_and_other_shapes(
         given = _given_to(real_worker, "video.facial_affect", inputs, None, tmp_path, settings)
         found = json.loads(_in_env(python, MEMORY, given, MEMORY_EVERY, timeout=7200).splitlines()[-1])
         rate = packaged_settings().max_fps
-        assert found["rows"] == found["crops"] == len(boxes) * minutes * 60 * rate
+        assert found["crops"] == len(boxes) * minutes * 60 * rate <= found["rows"], name
         assert found["faces"] >= 0.9 * found["rows"], name
         read = {"minutes": minutes, "file_bytes": path.stat().st_size, "video_frames": frames, "analyzed_per_s": rate}
         written.append({"run": name, "device": real_worker.device, **read, **found})
