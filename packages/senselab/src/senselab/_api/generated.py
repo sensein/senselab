@@ -5467,7 +5467,7 @@ class signal:
         """A track less its own running background: at each sample, the `percentile` of the track in the window
         around it.
 
-        The configured, immutable task signal.above_background v1 (transform): series, within -> above.
+        The configured, immutable task signal.above_background v2 (transform): series, within -> above.
         `help(senselab.signal.above_background)` says what it takes and gives and where it fails.
         """
 
@@ -5560,6 +5560,7 @@ class signal:
         around it.
 
         Limits:
+            - The sound itself is refused: give its level, from `signal.envelope`.
             - `within` says where the background is read. With `signal.windows` over the whole recording a
               sound that fills much of the window becomes its own background and seems low. Take the sounds
               out with `signal.spans`, as in the example, or make the window several times as long as a
@@ -5607,7 +5608,7 @@ class signal:
     class Activity(ConfiguredTask):
         """The spans where a one-channel regularly sampled track is up, with hysteresis.
 
-        The configured, immutable task signal.activity v4 (transform): series -> spans.
+        The configured, immutable task signal.activity v5 (transform): series -> spans.
         `help(senselab.signal.activity)` says what it takes and gives and where it fails.
         """
 
@@ -5714,6 +5715,7 @@ class signal:
         """The spans where a one-channel regularly sampled track is up, with hysteresis.
 
         Limits:
+            - The sound itself is refused: give its level, from `signal.envelope`.
             - Any loud noise counts as activity; it does not tell speech from other sound.
             - `rise_s` ends where a track in dB is first within 1 dB of its highest value, as the highest
               value itself can be anywhere on a steady sound; with other units it ends at the highest value.
@@ -5749,7 +5751,7 @@ class signal:
         """How loud a recording is when nothing happens: the quietest stretch of `window_s` in each channel of
         its level.
 
-        The configured, immutable task signal.background_level v1 (transform): series -> background.
+        The configured, immutable task signal.background_level v2 (transform): series -> background.
         `help(senselab.signal.background_level)` says what it takes and gives and where it fails.
         """
 
@@ -5832,6 +5834,7 @@ class signal:
         its level.
 
         Limits:
+            - The sound itself is refused: give its level, from `signal.envelope`.
             - With no pause as long as `window_s`, it is the level of the quietest speech, not of the
               background.
             - `level` is a mean of decibels, which is at or below the level of the mean power.
@@ -5867,7 +5870,7 @@ class signal:
     class TrackMovement(ConfiguredTask):
         """How far one channel of a track moves up and down within each span, and between which values.
 
-        The configured, immutable task signal.track_movement v1 (transform): track, spans -> movement, readings.
+        The configured, immutable task signal.track_movement v2 (transform): track, spans -> movement, readings.
         `help(senselab.signal.track_movement)` says what it takes and gives and where it fails.
         """
 
@@ -5969,6 +5972,7 @@ class signal:
         """How far one channel of a track moves up and down within each span, and between which values.
 
         Limits:
+            - The sound itself is refused: give its level, from `signal.envelope`.
             - It says how a track moves, not whether that is good or what was meant: a held note and a
               failed glide can read the same.
             - `rise` and `fall` follow the order in time, so they are not the highest less the lowest value.

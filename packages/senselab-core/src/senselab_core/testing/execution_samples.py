@@ -25,6 +25,7 @@ from senselab_core.runtime.execution.executor import (
     PortRef,
     Producer,
     ResultRef,
+    Rounding,
     Unplaced,
     UpstreamRef,
     Validation,
@@ -517,6 +518,14 @@ def register_ending_samples(register: Register) -> None:
         Unplaced,
         lambda: [_UNPLACED, Unplaced(segment=0, backend="qwen-aligner", fault="resource", message="")],
         invalid_updates=[{"segment": -1}, {"backend": ""}, {"fault": "other"}],
+    )
+    register(
+        Rounding,
+        lambda: [
+            Rounding(port="audio", exponents=(0,), moved=0.0),
+            Rounding(port="clips", exponents=(1, -15), moved=3e-8),
+        ],
+        invalid_updates=[{"port": ""}, {"exponents": ()}, {"moved": -1.0}, {"moved": float("inf")}],
     )
     register(
         LanguageNote,

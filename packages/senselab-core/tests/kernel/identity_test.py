@@ -784,7 +784,7 @@ OTHER = TypeHasher(canonical="quantised", precision={"x": Grid(step=1e-3, relati
 def test_all_exact_slice_is_one_constant() -> None:
     """Exact hashers contribute nothing, so any set of them, from any policy, is one slice."""
     constant = policy_slice({})
-    assert policy_slice({"audio@3": EXACT}) == policy_slice({"a@1": EXACT, "b@1": TypeHasher()}) == constant
+    assert policy_slice({"audio@5": EXACT}) == policy_slice({"a@1": EXACT, "b@1": TypeHasher()}) == constant
     assert IdentityPolicy(name="one", types={"a@1": EXACT}).digest() != IdentityPolicy(name="two", types={}).digest()
 
 

@@ -73,7 +73,7 @@ not_tried:
 # The params of a backend, where those of its task's example do not fit it or the recordings.
 params:
   signal.activity:
-    numpy: {on_level: 0.1}
+    numpy: {on_level: -20.0}
   signal.select_embeddings:
     numpy: {labels: [spk0]}
   signal.select_rows:
@@ -93,8 +93,8 @@ notes:
     syllable or a full stop. A refusal of such a transcript says nothing about speech. The aligners also refuse what is
     longer than they take at once.
   signal.activity: >-
-    It is given the sound itself, on a scale from -1 to 1, and looks for values of 0.1 or more. The level of its example
-    is for a track in dB.
+    It is given the level of each recording, and looks for -20 dB of full scale or more. The level of its example is for
+    a track read above its own floor.
   signal.select_embeddings: >-
     It is asked for the rows of the first label of a small made-up value, as no recording gives embeddings by row here.
   signal.select_rows: >-
@@ -150,6 +150,7 @@ producers:
   filtered: {task: signal.filter, output: filtered}
   gaps: {task: signal.qc, output: gaps}
   measures: {task: signal.qc, output: measures}
+  level: {task: signal.envelope, output: envelope, params: {method: rms, smooth_s: 0.05, units: dbfs}}
   pitch_track: {task: audio.voice_features, output: tracks, params: {output: track, features: [f0_hz]}}
   sound: {task: multimodal.demux, output: audio}
   tiles: {task: video.tiles, output: tiles}
@@ -200,6 +201,9 @@ ports:
   signal.synchronize.other: recording
   signal.impute.gaps: gaps
   signal.select_embeddings.rows: made
+  signal.activity.series: level
+  signal.background_level.series: level
+  signal.above_background.series: level
   signal.above_background.within: windows
   signal.track_movement.track: pitch_track
   signal.track_movement.spans: windows

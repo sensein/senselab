@@ -8,6 +8,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+import numpy
 from senselab_worker.faults import ContentFault
 
 from senselab_core.kernel._base import Frozen
@@ -17,12 +18,13 @@ from senselab_core.kernel.declare import InconsistentInputs, InputsAgree, TaskSp
 from senselab_core.kernel.formats import FORMAT_PATTERN, readable
 from senselab_core.kernel.identity import IdentityPolicy
 from senselab_core.kernel.media import Video
-from senselab_core.kernel.signals import Recording
-from senselab_core.kernel.time import AmbiguousClock, ClockFrame, TimeAnchor, clocks_in, relabelled
+from senselab_core.kernel.signals import Audio, Recording, RegularGroup
+from senselab_core.kernel.time import AmbiguousClock, ClockFrame, TimeAnchor, TimeMap, clocks_in, relabelled
 from senselab_core.kernel.wire import WIRE_FORMATS, WireFormatRetired, from_wire_form, wire_form
+from senselab_core.runtime import pcm
 from senselab_core.runtime.audio_io import READER
 from senselab_core.runtime.execution.absence import ABSENT_FORMAT, absences_in, check_cause, check_rows, check_same_rows
-from senselab_core.runtime.execution.executor import ResultRef, ValueClocks, scalars_form
+from senselab_core.runtime.execution.executor import ResultRef, Rounding, ValueClocks, scalars_form
 
 
 class OutputTypeMismatch(ContentFault, ValueError):
@@ -521,17 +523,59 @@ def as_wire(values: Mapping[str, object]) -> dict[str, object]:
     return {port: [wired(e) for e in v] if isinstance(v, list) else wired(v) for port, v in values.items()}
 
 
-def as_stored(spec: TaskSpec, computed: Mapping[str, object]) -> tuple[dict[str, object], dict[str, object]]:
-    """Return computed outputs decoded, and as the store holds them.
+def as_stored(
+    spec: TaskSpec, computed: Mapping[str, object], sources: frozenset[str]
+) -> tuple[dict[str, object], dict[str, object], list[Rounding]]:
+    """Return computed outputs decoded, and as the store holds them, and how their sound was rounded (`pcm.held`).
 
+    `sources` are the identities of the job's input recordings. Both forms hold the rounded sound: a sound on a clock
+    of its own, named by its identity, is on the clock its rounded identity names, as is all else on that clock.
     Stored outputs keep the worker's canonical clocks with no absolute start on any anchor, as wire forms without the
     provenance fields a kernel value leaves out of its digest (`Frozen.digest_excluded`), so the same value from two
     nodes has one output identity. The decoded outputs keep the worker's anchors, for `value_clocks`.
     """
-    read = decoded(spec, computed)
+    given = decoded(spec, computed)
+    read, roundings = _rounded(given, sources)
     canonical = {p: _without_starts(v) for p, v in read.items()}
-    outputs = {p: _stored_form(v, read[p], computed[p]) for p, v in canonical.items()}
-    return read, {p: _without_provenance(v) for p, v in outputs.items()}
+    outputs = {p: _stored_form(v, given[p], computed[p]) for p, v in canonical.items()}
+    return read, {p: _without_provenance(v) for p, v in outputs.items()}, roundings
+
+
+def _rounded(given: Mapping[str, object], sources: frozenset[str]) -> tuple[dict[str, object], list[Rounding]]:
+    read, anchors, roundings = dict(given), dict[str, TimeAnchor](), []
+    for port, value in given.items():
+        items, sounds = list(value) if isinstance(value, list) else [value], []
+        for i, item in enumerate(items):
+            if isinstance(item, Audio):
+                held = pcm.held(item.read(reader=READER))
+                sounds.append(held)
+                items[i] = sound = _with_samples(item, held.samples, sources) if held.changed else item
+                if sound.anchor != item.anchor:
+                    anchors[item.anchor.clock_id] = sound.anchor
+        if sounds:
+            read[port] = items if isinstance(value, list) else items[0]
+            exponents = tuple(sound.exponent for sound in sounds)
+            roundings.append(Rounding(port=port, exponents=exponents, moved=max(sound.moved for sound in sounds)))
+    return {port: _on_clocks(value, anchors) for port, value in read.items()}, roundings
+
+
+def _with_samples(sound: Audio, samples: numpy.ndarray, sources: frozenset[str]) -> Audio:
+    """Return `sound` with `samples`; on a clock of its own, none of `sources`, it is on the one its identity names."""
+    group = RegularGroup(channels=sound.channels, sampling_rate=sound.sampling_rate, data=samples)
+    anchor, identity = sound.anchor, Audio.identity_of({Audio.GROUP: group})
+    if anchor.clock_id == sound.identity and sound.identity not in sources:
+        anchor = TimeAnchor(clock_id=identity, absolute_start_ns=anchor.absolute_start_ns)
+    return Audio(groups={Audio.GROUP: group}, anchor=anchor, identity=identity)
+
+
+def _on_clocks(value: object, anchors: Mapping[str, TimeAnchor]) -> object:
+    """Return `value` with each clock of `anchors` moved to its anchor's, the ends of a `TimeMap` too."""
+    frame = ClockFrame.of(anchors)
+    if isinstance(value, TimeMap):
+        return value.model_copy(
+            update={"source": frame.live_clock(value.source), "target": frame.live_clock(value.target)}
+        )
+    return frame.to_live(value)
 
 
 def _without_starts(value: object) -> object:

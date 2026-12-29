@@ -1109,7 +1109,7 @@ def _register_run_config_samples() -> None:
         ],
         invalid_updates=[{"by_name": {"a": 1}}, {"frames": {"t@1": -1}}, {"frames": {"t@1": 1.5}}],
     )
-    own = IdentitySection(policy="mine", policies={"mine": {"audio@3": {"canonical": "exact"}}})
+    own = IdentitySection(policy="mine", policies={"mine": {"audio@5": {"canonical": "exact"}}})
     register_samples(
         IdentitySection,
         lambda: [IdentitySection(policy="bytes"), own],
