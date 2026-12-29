@@ -253,7 +253,9 @@ class audio:
               stretches.
             - `transformers` hears 30 s at once. It cuts a longer recording into pieces that do not overlap,
               each at the quietest place of its last `cut_within_s` seconds (5 when not given). Where nobody
-              pauses in them, a word can be cut in two and heard wrongly.
+              pauses in them, a word can be cut in two and heard wrongly. Each piece has one language: where
+              a recording changes from one language to another inside a piece, one of the two can be
+              missing.
             - With `transformers` and `crisperwhisper` a recording fails when 30 seconds of it need more
               text than the model may write (`max_new_tokens`), as the rest would be missing. It happens in
               languages with many tokens a word, such as Hindi and Telugu, and when the model repeats a

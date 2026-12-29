@@ -4517,22 +4517,44 @@ Whisper hears 30 s at once. The transformers pipeline can cut a longer recording
 their texts, but it joins them wrongly (#1182), so the backend cuts it into pieces that do not overlap. The last two pieces
 are of like length, so that no piece is too short to hold a sentence.
 
+Measured with `openai/whisper-large-v3-turbo` on three AMI meetings (ES2004a, IS1009a, and TS3003a; each with the table
+microphone and with the mean of the headsets; 6 recordings, 2.0 h) against the word times of the corpus, which do not come from
+Whisper (jobs 35100365 and 35135560). `outside`: the share of matched words more than 1, 3, and 10 s outside their segment,
+the mean of the recordings.
+
+| | outside, > 1 s | > 3 s | > 10 s | word error rate | time |
+|---|---|---|---|---|---|
+| windows with overlap (before) | 14.5 % | 12.4 % | 10.0 % | 31.1 % | 57 s |
+| windows without overlap, joined by the library | 6.4 % | 2.5 % | 0.1 % | 30.0 % | 48 s |
+| one decode of the whole recording, times from the pipeline | 9.5 % | 3.3 % | 0.1 % | 29.2 % | 59 s |
+| the same decode, times from `generate` | 1.3 % | 0.1 % | 0.0 % | 29.2 % | 59 s |
+| pieces of 30 s | 2.7 % | 0.7 % | 0.1 % | 29.8 % | 65 s |
+| **pieces, `cut_within_s` 5** | 1.3 % | 0.1 % | 0.0 % | 28.9 % | 13 s |
+| pieces, `cut_within_s` 10 | 1.1 % | 0.1 % | 0.1 % | 28.9 % | 22 s |
+| pieces, `cut_within_s` 15 | 1.3 % | 0.3 % | 0.1 % | 29.0 % | 23 s |
+
+The times are of one run each on a shared node with an H100, 24 pieces at once, so upper bounds. One decode of the whole
+recording was not taken: it cannot hear recordings of different length in one batch, it names one language, from the first
+30 s, and it wrote French after English in English.
+
 ### cut_within_s
 
-5.0: chosen, not fitted. More finds a longer pause, and gives shorter pieces, so less context and more decodes; less cuts
-into words more often. 0 cuts every 30 s.
+5.0: chosen; 10 and 15 were measured beside it and are no better. More gives shorter pieces, so less context and more
+decodes. 0 cuts every 30 s. In these meetings, where four people talk over each other, the quietest place is no safe place:
+115 of 245 cuts were inside a word of someone, as were 108 of 222 cuts every 30 s. Of the words within 2 s of a cut 71.8 % were
+found, elsewhere 72.7 %.
 
 ### quiet_s
 
 0.2: chosen, not fitted. It is longer than the closure of a stop inside a word (about 0.1 s) and shorter than most pauses
-between phrases, so the quietest 0.2 s are seldom inside a word.
+between phrases, so that with one speaker who pauses the quietest 0.2 s are in the pause.
 
 ## packages/senselab/src/senselab/audio/data/speech_to_text.yaml
 
 How the language of a recording is detected when the call names none (#919). `heard_language.window_starts` gives the windows
 of `crisperwhisper`: 30 s every 20 s, with 5 s of context on each side. `transformers` had the same windows when this was
-measured; since #1182 it detects a language in each of its pieces, which do not overlap. A recording gets the label of its likeliest language, the one
-with the greatest sum of squared probabilities, when a window has it at `min_language_probability` or more and no window has another
+measured; since #1182 it detects a language in each of its pieces, which do not overlap. A recording gets the label of its
+likeliest language, the one with the greatest sum of squared probabilities, when a window has it at `min_language_probability` or more and no window has another
 at that. Otherwise it is `und`. A wrong label is worse than none: an aligner given it places the words wrongly and says
 nothing, and one given `und` refuses the recording and says what to set.
 

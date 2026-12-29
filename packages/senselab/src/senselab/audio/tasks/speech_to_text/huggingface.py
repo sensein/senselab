@@ -304,7 +304,7 @@ def _joined(outputs: Sequence[Mapping[str, Any]], spans: Sequence[tuple[int, int
     return {"text": "".join(str(o.get("text", "")) for o in outputs), "chunks": chunks}
 
 
-def _attention_without_cudnn(pipe: Any) -> contextlib.AbstractContextManager[None]:  # noqa: ANN401 - as `_windows`
+def _attention_without_cudnn(pipe: Any) -> contextlib.AbstractContextManager[None]:  # noqa: ANN401 - as above
     """Keep a `pipe` on a GPU from cuDNN's attention, which compiles anew for every length a decode reaches."""
     if getattr(getattr(pipe, "device", None), "type", None) != "cuda":
         return contextlib.nullcontext()
