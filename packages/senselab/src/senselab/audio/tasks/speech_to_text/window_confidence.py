@@ -33,6 +33,8 @@ __all__ = [
     "window_confidence",
 ]
 
+FIND_LOOP = "find_token_loop"
+"""The library function `(ids, ...)` returning `(start, tokens)` of a repeated piece: a decode keeps one."""
 DECODES = ("generate_with_repair", "generate_with_repair_and_attention")
 """The engine methods that decode one window, each `(features, prompt_tokens, ...)` returning its ids first."""
 REPLACES = "cross_attention_for_tokens"
@@ -45,8 +47,9 @@ SEGMENT = "generate_greedy_with_attention"
 class Window:
     """One decoded window: its encoder input, its prompt, the ids it emits, and its decode's encoder output if seen.
 
-    Once scored, `token_logprob` holds the log-probability of each id, `encoded` is released, and `reused` says
-    whether the score read the decode's encoder output.
+    `repeats_removed` counts the copies its decode took out of the ids, and `decoded_again` says whether the ids are of
+    another decode than the first. Once scored, `token_logprob` holds the log-probability of each id, `encoded` is
+    released, and `reused` says whether the score read the decode's encoder output.
     """
 
     features: Any
@@ -55,6 +58,8 @@ class Window:
     encoded: Any = None
     token_logprob: list[float] | None = None
     reused: bool = False
+    repeats_removed: int = 0
+    decoded_again: bool = False
 
 
 @dataclass
@@ -84,22 +89,24 @@ class Capture:
 def capture_windows(
     engine: Any,  # noqa: ANN401 - a crisperwhisper engine
     score: Callable[[Window], list[float]] | None = None,
+    loops: Any = None,  # noqa: ANN401 - the library module of `FIND_LOOP`
 ) -> Iterator[list[Window]]:
     """Wrap the `DECODES` and `REPLACES` of `engine` (and, with `score`, its `SEGMENT`), recording each window.
 
-    A decode records a window (with `score`, also the encoder output of its first `SEGMENT` call on its own prompt);
-    a `REPLACES` call on the same `features` and prompt replaces that window's ids and keeps its encoder output
-    (coverage fallback, early-EOT recovery). With `score`, a window is scored and its encoder output released as
-    soon as a decode on other features starts, and the rest at the end of the block; a window replaced after it
-    was scored is scored again, on its mel. Yields the windows in decode order. The wrappers return what the caller
-    would have received and are removed on exit.
+    A decode records a window (with `score`, also the encoder output of its first `SEGMENT` call on its own prompt); a
+    `REPLACES` call on the same `features` and prompt replaces that window's ids and keeps its encoder output (coverage
+    fallback, early-EOT recovery). With `score`, a window is scored and its encoder output released as soon as a decode
+    on other features starts, and the rest at the end of the block; a window replaced after it was scored is scored
+    again, on its mel. With `loops`, the copies a decode takes out are counted. Yields the windows in decode order. The
+    wrappers return what the caller would have received and are removed on exit.
     """
     recorder = _Recorder(score)
     wrappers: dict[str, Callable[[Callable[..., Any]], Callable[..., Any]]] = dict.fromkeys(DECODES, recorder.decode)
     wrappers[REPLACES] = recorder.replacement
     if score is not None and callable(getattr(engine, SEGMENT, None)):
         wrappers[SEGMENT] = recorder.segment
-    with _patched(engine, wrappers):
+    counting = _patched(loops, {FIND_LOOP: recorder.loop}) if loops is not None else contextlib.nullcontext()
+    with _patched(engine, wrappers), counting:
         yield recorder.windows
         recorder.settle()
 
@@ -113,8 +120,17 @@ class _Recorder:
         self.index: dict[tuple[int, tuple[int, ...]], int] = {}
         self.segments: list[tuple[Any, list[int]]] = []
         self.pending: list[int] = []
+        self.removed: int | None = None
 
-    def record(self, features: Any, prompt_tokens: Sequence[int], ids: Sequence[int], encoded: Any) -> None:  # noqa: ANN401
+    def record(  # noqa: PLR0913 - a decode's input and what came of it
+        self,
+        features: Any,  # noqa: ANN401
+        prompt_tokens: Sequence[int],
+        ids: Sequence[int],
+        encoded: Any,  # noqa: ANN401
+        removed: int = 0,
+        again: bool = False,
+    ) -> None:
         key = (id(features), tuple(int(t) for t in prompt_tokens))
         given = [int(t) for t in ids]
         at = self.index.setdefault(key, len(self.windows))
@@ -125,6 +141,7 @@ class _Recorder:
             self.windows[at] = replace(old, ids=given, encoded=encoded if old.encoded is None else old.encoded)
         else:
             self.windows[at] = replace(self.windows[at], ids=given, token_logprob=None, reused=False)
+        self.windows[at] = replace(self.windows[at], repeats_removed=removed, decoded_again=again)
         if at not in self.pending:
             self.pending.append(at)
 
@@ -141,11 +158,13 @@ class _Recorder:
         def call(features: Any, prompt_tokens: Sequence[int], *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401
             self.settle(keep=features)
             self.segments.clear()
+            self.removed = 0
             result = original(features, prompt_tokens, *args, **kwargs)
+            removed, self.removed = self.removed, None
             prompt = [int(t) for t in prompt_tokens]
             encoded = next((enc for enc, p in self.segments if p == prompt), None)
             self.segments.clear()
-            self.record(features, prompt, result[0] if isinstance(result, tuple) else result, encoded)
+            self.record(features, prompt, result[0] if isinstance(result, tuple) else result, encoded, removed)
             return result
 
         return call
@@ -153,8 +172,23 @@ class _Recorder:
     def replacement(self, original: Callable[..., Any]) -> Callable[..., Any]:
         def call(features: Any, prompt_tokens: Sequence[int], gen_ids: Sequence[int]) -> Any:  # noqa: ANN401
             result = original(features, prompt_tokens, gen_ids)
-            self.record(features, prompt_tokens, gen_ids, None)
+            self.record(features, prompt_tokens, gen_ids, None, again=True)
             return result
+
+        return call
+
+    def loop(self, original: Callable[..., Any]) -> Callable[..., Any]:
+        """Count the copies after the first of each piece found during a window's decode, which takes them out."""
+
+        def call(ids: Sequence[int], *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401
+            found = original(ids, *args, **kwargs)
+            if found is not None and self.removed is not None:
+                start, piece = found
+                size = len(piece)
+                while tuple(ids[start + size : start + 2 * size]) == tuple(piece):
+                    start += size
+                    self.removed += 1
+            return found
 
         return call
 

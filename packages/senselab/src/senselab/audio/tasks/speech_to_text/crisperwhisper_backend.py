@@ -47,6 +47,22 @@ class CrisperWhisperParams(BackendParams):
     confidence: bool = Field(
         default=True, description="Give each word a confidence. False saves the time that takes and gives none."
     )
+    cut_repeats: bool = Field(
+        default=True,
+        description=(
+            "Whether text the model writes many times on end is cut to one copy: 8 copies of one or two tokens, 4 of "
+            "three, 3 of four or five. What follows it in the window of 30 s is then written anew. False keeps every "
+            "repeat, those a speaker said and those the model made up. The run counts the copies removed, and where."
+        ),
+    )
+    decode_again: bool = Field(
+        default=True,
+        description=(
+            "Whether a window of 30 s is decoded again when its text seems too short: under 0.5 words per second of "
+            "at least 5 s of speech, or an end before the speech ends. The first case draws words at random, from a "
+            "fixed seed. False keeps the first text. The run counts the windows whose text is from a second decode."
+        ),
+    )
     min_language_probability: LanguageProbability = SETTINGS["min_language_probability"]
 
 

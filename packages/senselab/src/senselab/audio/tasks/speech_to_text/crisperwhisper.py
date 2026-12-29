@@ -9,7 +9,9 @@ builds the engine `backend_params["engine"]` names (`ct2` or `transformers`) on 
 import contextlib
 import functools
 import hashlib
+import importlib
 import importlib.metadata
+import itertools
 import json
 import math
 import os
@@ -36,7 +38,14 @@ from senselab.audio.tasks.speech_to_text.heard_language import (
     whisper_code,
     window_starts,
 )
-from senselab.audio.tasks.speech_to_text.transcript_wire import doc, node
+from senselab.audio.tasks.speech_to_text.transcript_wire import (
+    DECODED_AGAIN,
+    REPEATS_REMOVED,
+    Changes,
+    changed_notes,
+    doc,
+    node,
+)
 from senselab.audio.tasks.speech_to_text.whisper_frontend import (
     CHUNK_LENGTH_S,
     MAX_SOURCE_POSITIONS,
@@ -58,6 +67,8 @@ MAX_NEW_TOKENS = 256
 MOST_NEW_TOKENS = POSITIONS - 9  # invariant: the prompt of a first window has 9 tokens; later ones have more
 EXPECTED_RATE = 16_000
 LONGFORM_STRATEGY = "continuation"
+LOOPS = "crisperwhisper.hallucination"
+"""The library module that finds the repeats a decode cuts."""
 _INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 DIAGNOSTICS_KEY = "_diagnostics"
 """The request param that adds the `diagnostics` output: windows, chunks, the worker's seconds per phase, and how
@@ -69,6 +80,7 @@ class Decoded:
     """One decode: `words` as `(text, start_s, end_s)`, a confidence per word (or none), and the mean confidence.
 
     `cut_off` holds the windows that lost their end at the token limit: the span in ns, or none when it is not known.
+    `changes` says what the library changed in the text, and in which windows.
     """
 
     words: list[tuple[str, float, float]]
@@ -80,6 +92,15 @@ class Decoded:
     confidence_s: float = 0.0
     encode_reused: int = 0
     cut_off: tuple[tuple[int, int] | None, ...] = ()
+    changes: Changes = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Edits:
+    """What the library may do to a window's text: cut repeats down to one copy, and decode it again."""
+
+    cut_repeats: bool = True
+    decode_again: bool = True
 
 
 def snapshot_time_step_ns(snapshot: Path) -> int:
@@ -98,8 +119,15 @@ class StubModel:
         """Return English, whatever `samples` holds."""
         return Heard(ENGLISH, ((ENGLISH, 1.0),))
 
-    def transcribe(self, samples: numpy.ndarray, language: str, max_new_tokens: int, confidence: bool) -> Decoded:
-        """Return three words spaced over `samples`; `language`, `max_new_tokens` and `confidence` are unused."""
+    def transcribe(  # noqa: PLR0913 - the library's arguments
+        self,
+        samples: numpy.ndarray,
+        language: str,  # noqa: ARG002
+        max_new_tokens: int,  # noqa: ARG002
+        confidence: bool,  # noqa: ARG002
+        edits: Edits = Edits(),  # noqa: ARG002
+    ) -> Decoded:
+        """Return three words spaced over `samples`, whatever the others are."""
         digest = hashlib.sha256(samples.astype(numpy.float32).tobytes()).hexdigest()
         step = samples.size / EXPECTED_RATE / 3
         words = [(f"w{digest[4 * i : 4 * i + 4]}", i * step, (i + 1) * step) for i in range(3)]
@@ -138,7 +166,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     The transcript holds the language: the call's, or the one the model detects, which a note says too.
     One whose language could not be told is decoded in the likeliest. `params` holds the task's `language` and
     `timestamps` and `backend_params` (`engine`, `max_new_tokens`, `accept_cut_off`, `confidence`,
-    `min_language_probability`).
+    `min_language_probability`, `cut_repeats`, `decode_again`). A note counts what those two changed.
 
     Raises:
         ValueError: on an unknown engine or backend param, or an unknown `timestamps` level.
@@ -151,6 +179,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     built = time.perf_counter()
     engine = _engine(state, tuning["engine"])
     engine_build_s = time.perf_counter() - built
+    edits = Edits(tuning["cut_repeats"], tuning["decode_again"])
     faults = injected(params)
     results: list[dict[str, Any]] = []
     for item in items:
@@ -158,7 +187,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
             samples, clock_id = mono_samples(item, faults, EXPECTED_RATE, "crisperwhisper", MIN_INPUT_NS)
             found = engine.detect(samples, tuning["min_language_probability"]) if language is None else None
             decode_in = whisper_code(language) if found is None else found.likeliest
-            decoded = engine.transcribe(samples, decode_in, tuning["max_new_tokens"], tuning["confidence"])
+            decoded = engine.transcribe(samples, decode_in, tuning["max_new_tokens"], tuning["confidence"], edits)
             if decoded.cut_off and not tuning["accept_cut_off"]:
                 raise ContentFault(cut_off_message(tuning["max_new_tokens"], MOST_NEW_TOKENS))
             duration_ns = round(samples.size / EXPECTED_RATE * NS_PER_S)
@@ -177,6 +206,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
                 }
             notes = [] if found is None else [found.note("crisperwhisper")]
             notes += [cut_off_note("crisperwhisper", decoded.cut_off)] if tuning["accept_cut_off"] else []
+            notes += changed_notes("crisperwhisper", decoded.changes)
             results.append({"outputs": outputs, **({"notes": notes} if notes else {})})
         except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's typed fault
             results.append({"error": exc})
@@ -184,12 +214,19 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
 
 
 def _backend_params(given: Mapping[str, Any]) -> dict[str, Any]:
-    known = ["accept_cut_off", "confidence", "engine", "max_new_tokens", "min_language_probability"]
-    unknown = sorted(set(given) - set(known))
+    defaults = {
+        "accept_cut_off": False,
+        "confidence": True,
+        "cut_repeats": True,
+        "decode_again": True,
+        "engine": DEFAULT_ENGINE,
+        "max_new_tokens": MAX_NEW_TOKENS,
+        "min_language_probability": None,
+    }
+    unknown = sorted(set(given) - set(defaults))
     if unknown:
-        raise ValueError(f"unknown backend params {unknown}; known: {known}")
-    defaults = {"engine": DEFAULT_ENGINE, "max_new_tokens": MAX_NEW_TOKENS, "confidence": True}
-    tuning = defaults | {"accept_cut_off": False, "min_language_probability": None} | dict(given)
+        raise ValueError(f"unknown backend params {unknown}; known: {list(defaults)}")
+    tuning = defaults | dict(given)
     if tuning["engine"] not in ENGINES:
         raise ValueError(f"engine is one of {list(ENGINES)}, got {tuning['engine']!r}")
     return tuning
@@ -287,8 +324,15 @@ class Library:
         assert found is not None  # noqa: S101 - any audio has a window
         return found
 
-    def transcribe(self, samples: numpy.ndarray, language: str, max_new_tokens: int, confidence: bool) -> Decoded:
-        """Return the decode of `samples`, with its mean and word confidences unless `confidence` is false.
+    def transcribe(  # noqa: PLR0913 - the audio, and how it is decoded and scored
+        self,
+        samples: numpy.ndarray,
+        language: str,
+        max_new_tokens: int,
+        confidence: bool,
+        edits: Edits = Edits(),
+    ) -> Decoded:
+        """Return the decode of `samples` under `edits`, with its mean and word confidences if `confidence`.
 
         Each window's final ids are scored by raw-logit log-probability, excluding the engine's `all_special_ids`:
         on `transformers` from the decode's own logits, on `ct2` from one decoder pass over the decode's own
@@ -327,12 +371,13 @@ class Library:
             return list(block["token_logprob"])
 
         score_now = score if confidence and not logits_of_decode else None
+        loops = importlib.import_module(LOOPS) if edits.cut_repeats else None
         started = time.perf_counter()
         with contextlib.ExitStack() as stack, tempfile.TemporaryDirectory(prefix="senselab-crisperwhisper-") as scratch:
             if logits_of_decode:
                 capture = stack.enter_context(capture_decodes(engine.model))
-            windows = stack.enter_context(capture_windows(engine, score_now))
-            result = self._decode(samples, language, max_new_tokens, Path(scratch) / "audio.wav")
+            windows = stack.enter_context(capture_windows(engine, score_now, loops))
+            result = self._decode(samples, language, max_new_tokens, edits, Path(scratch) / "audio.wav")
         decode_s = time.perf_counter() - started - capture.scoring_s
         scoring = time.perf_counter()
 
@@ -340,7 +385,9 @@ class Library:
             return str(engine.tokenizer.decode([token]))
 
         chunks = getattr(result, "chunks", None) or []
-        cut_off = _cut_off([w.ids for w in windows], engine.eot_id, max_new_tokens, chunks, samples.size)
+        spans = _window_spans(len(windows), chunks, samples.size)
+        cut_off = _cut_off([w.ids for w in windows], engine.eot_id, max_new_tokens, spans)
+        changes = _changes(windows, spans)
         kept = [len(chunk.text.split()) for chunk in chunks]
         captured = len(windows)
         if captured > 1 or kept:
@@ -377,9 +424,12 @@ class Library:
             time.perf_counter() - scoring + capture.scoring_s if confidence else 0.0,
             encode_reused if blocks else 0,
             cut_off,
+            changes,
         )
 
-    def _decode(self, samples: numpy.ndarray, language: str, max_new_tokens: int, wav: Path) -> Any:  # noqa: ANN401
+    def _decode(  # noqa: PLR0913 - as `transcribe`, and the file
+        self, samples: numpy.ndarray, language: str, max_new_tokens: int, edits: Edits, wav: Path
+    ) -> Any:  # noqa: ANN401
         """Return the library's result for `samples`, which it reads from the file `wav` this writes."""
         import soundfile  # noqa: PLC0415 - loads in the engine only
 
@@ -390,28 +440,47 @@ class Library:
             word_timestamps=True,
             longform_strategy=LONGFORM_STRATEGY,
             max_new_tokens=max_new_tokens,
+            hallucination_mitigation=edits.cut_repeats,
+            temperature_fallback=edits.decode_again,
+            early_eot_recovery=edits.decode_again,
         )
 
 
-def _cut_off(
-    windows: Sequence[Sequence[int]], end: int | None, limit: int, chunks: Sequence[Any], size: int
-) -> tuple[tuple[int, int] | None, ...]:
-    """Return the windows of `limit` ids and no `end` among them: the text between them and the next one is lost.
+def _window_spans(count: int, chunks: Sequence[Any], size: int) -> list[tuple[int, int] | None]:
+    """Return the span in ns of each of `count` windows: of its chunk of `chunks`, or of all `size` samples for one.
 
-    The library does not go on from there: the next window starts at a fixed time. A window is its span in ns, read
-    from its chunk of `chunks`, or all `size` samples when it is the only one; none when the chunks are not the windows.
+    It is none when the chunks are not the windows.
 
     Raises:
         InfrastructureFault: no window was recorded, so whether one was cut off is not known.
     """
-    if not windows:
+    if not count:
         raise InfrastructureFault("no window was recorded: whether the transcript is complete is not known")
-    lost = [i for i, ids in enumerate(windows) if len(ids) >= limit and end not in ids]
-    if len(windows) == 1:
-        return tuple((0, round(size / EXPECTED_RATE * NS_PER_S)) for _ in lost)
-    if len(chunks) != len(windows):
-        return (None,) * len(lost)
-    return tuple((round(chunks[i].start_sec * NS_PER_S), round(chunks[i].end_sec * NS_PER_S)) for i in lost)
+    if count == 1:
+        return [(0, round(size / EXPECTED_RATE * NS_PER_S))]
+    if len(chunks) != count:
+        return [None] * count
+    return [(round(c.start_sec * NS_PER_S), round(c.end_sec * NS_PER_S)) for c in chunks]
+
+
+def _cut_off(
+    windows: Sequence[Sequence[int]], end: int | None, limit: int, spans: Sequence[tuple[int, int] | None]
+) -> tuple[tuple[int, int] | None, ...]:
+    """Return the `spans` of the windows of `limit` ids and no `end` among them: the text up to the next one is lost.
+
+    The library does not go on from there: the next window starts at a fixed time.
+    """
+    return tuple(itertools.compress(spans, (len(ids) >= limit and end not in ids for ids in windows)))
+
+
+def _changes(windows: Sequence[Any], spans: Sequence[tuple[int, int] | None]) -> Changes:
+    """Return what the library changed in the text of `windows`, each at its span of `spans`."""
+    removed = [w.repeats_removed for w in windows]
+    again = [w.decoded_again for w in windows]
+    return {
+        REPEATS_REMOVED: (sum(removed), list(itertools.compress(spans, removed))),
+        DECODED_AGAIN: (sum(again), list(itertools.compress(spans, again))),
+    }
 
 
 def _check_known(engine: Any, language: str) -> None:  # noqa: ANN401 - an engine of the library

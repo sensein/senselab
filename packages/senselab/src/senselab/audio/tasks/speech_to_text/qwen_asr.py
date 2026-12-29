@@ -7,8 +7,10 @@ builds the forced-aligner companion on the first item that asks for word or segm
 """
 
 import hashlib
+import importlib
+import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy
@@ -34,7 +36,7 @@ from senselab.audio.tasks.forced_alignment.common import (
     unspan_collapsed,
 )
 from senselab.audio.tasks.forced_alignment.qwen_aligner import MIN_INPUT_NS, SPLITTER, STEP_NS
-from senselab.audio.tasks.speech_to_text.transcript_wire import doc, node
+from senselab.audio.tasks.speech_to_text.transcript_wire import REPEATS_REMOVED, Changes, changed_notes, doc, node
 from senselab.item_faults import check_packaged, in_seconds, init_companion, max_new_tokens_params, mono_samples
 from senselab.languages import DETECTED, UNDETERMINED
 
@@ -47,6 +49,10 @@ MAX_NEW_TOKENS = 512
 """The library's own limit on the generated tokens."""
 BATCH_SIZE = 1
 """The chunks the library runs at once: one, so memory is bounded by a chunk, not by an item."""
+REPEATED = re.compile(r"(.{1,20}?)\1{19,}", re.DOTALL)
+"""What the library cuts to one copy: 20 or more copies on end of a piece of at most 20 characters."""
+CUTTER = "detect_and_fix_repetitions"
+"""The function of the library's `inference.utils` that cuts them."""
 MAX_INPUT_SAMPLES = 120 * EXPECTED_RATE
 """The longest audio of one item, set by the memory of one pass."""
 LANGUAGES = {
@@ -89,11 +95,13 @@ class Decoded:
     """One decode: the text, and the `(word, start_s, end_s)` the aligner placed (none when not asked).
 
     `languages` holds the codes of the languages the model wrote it in: none when it heard no speech.
+    `changes` says how many repeats the library cut, and where.
     """
 
     text: str
     words: list[tuple[str, float, float]]
     languages: tuple[str, ...] = ()
+    changes: Changes = field(default_factory=dict)
 
 
 class StubModel:
@@ -101,7 +109,14 @@ class StubModel:
 
     time_step_ns = STEP_NS
 
-    def transcribe(self, samples: numpy.ndarray, language: str | None, timed: bool, max_new_tokens: int) -> Decoded:  # noqa: ARG002
+    def transcribe(  # noqa: PLR0913 - the library's arguments
+        self,
+        samples: numpy.ndarray,
+        language: str | None,
+        timed: bool,
+        max_new_tokens: int,  # noqa: ARG002
+        cut_repeats: bool = True,  # noqa: ARG002
+    ) -> Decoded:
         """Return `w` and four hex digits of the samples' digest, placed over all of `samples` when `timed`.
 
         It detects English.
@@ -136,6 +151,9 @@ class Library:
         check_module(self.asr.model, dtype, str(model["id"]))
         self._cut_off = False
         self._record_cut_offs()
+        self._cut_repeats = True
+        self._removed: list[Removed] = []
+        self._count_repeats()
 
     @property
     def time_step_ns(self) -> int:
@@ -171,8 +189,30 @@ class Library:
 
         self.asr.model.generate = recording
 
-    def transcribe(self, samples: numpy.ndarray, language: str | None, timed: bool, max_new_tokens: int) -> Decoded:
+    def _count_repeats(self) -> None:
+        library = importlib.import_module("qwen_asr.inference.utils")
+        cut = getattr(library, CUTTER)
+
+        def counting(text: str) -> str:
+            if not self._cut_repeats:
+                return text
+            kept = str(cut(text))
+            self._removed += removed_repeats(text, kept)
+            return kept
+
+        setattr(library, CUTTER, counting)
+
+    def transcribe(  # noqa: PLR0913 - the audio, and how it is decoded
+        self,
+        samples: numpy.ndarray,
+        language: str | None,
+        timed: bool,
+        max_new_tokens: int,
+        cut_repeats: bool = True,
+    ) -> Decoded:
         """Return the decode of `samples`, its words placed by the aligner when `timed`.
+
+        Without `cut_repeats` the text is what the model wrote, else the library cuts what `REPEATED` finds.
 
         Raises:
             ContentFault: the answer reached `max_new_tokens` with no end token.
@@ -180,13 +220,55 @@ class Library:
         if timed:
             self.aligner()
         self.asr.max_new_tokens = max_new_tokens
-        self._cut_off = False
+        self._cut_off, self._removed, self._cut_repeats = False, [], cut_repeats
         [result] = self.asr.transcribe(audio=(samples, EXPECTED_RATE), language=language, return_time_stamps=timed)
         if self._cut_off:
             raise ContentFault(f"the transcript was cut off at {max_new_tokens} tokens; raise max_new_tokens")
         words = [(i.text, float(i.start_time), float(i.end_time)) for i in result.time_stamps or []]
         names = dict.fromkeys(name.strip() for name in (result.language or "").split(",") if name.strip())
-        return Decoded(result.text.strip(), words, tuple(CODES[name] for name in names))
+        text = result.text.strip()
+        total = round(samples.size / EXPECTED_RATE * NS_PER_S)
+        where = [_place(removed, text, words, total) for removed in self._removed]
+        changes = {REPEATS_REMOVED: (sum(removed.copies for removed in self._removed), where)}
+        return Decoded(text, words, tuple(CODES[name] for name in names), changes)
+
+
+@dataclass(frozen=True)
+class Removed:
+    """`copies` of `piece` taken out of a text after the one that stands `from_end` characters before its end."""
+
+    piece: str
+    copies: int
+    from_end: int
+
+
+def removed_repeats(text: str, kept: str) -> list[Removed]:
+    """Return what the library took out of `text` to give `kept`."""
+    if text == kept:
+        return []
+    found = [(m.start(), m.group(1), (m.end() - m.start()) // len(m.group(1)) - 1) for m in REPEATED.finditer(text)]
+    gone = [len(piece) * copies for _, piece, copies in found]
+    return [Removed(piece, copies, len(kept) - start + sum(gone[:i])) for i, (start, piece, copies) in enumerate(found)]
+
+
+def _place(removed: Removed, text: str, words: list[tuple[str, float, float]], total_ns: int) -> tuple[int, int]:
+    """Return the span in ns, of `total_ns` of audio, between the `words` of `text` that stand around `removed`.
+
+    It is all the audio when they are not timed. A word that is part of the repeated piece is not one around it.
+    """
+    at = len(text) - removed.from_end
+    start, end, place = 0, total_ns, 0
+    for word, begins, ends in words:
+        place = text.find(word, place)
+        if place < 0:
+            return 0, total_ns
+        if place + len(word) <= at:
+            start = round(ends * NS_PER_S)
+        elif place >= at + len(removed.piece) and word not in removed.piece:
+            end = round(begins * NS_PER_S)
+            break
+        place += len(word)
+    return (start, min(end, total_ns)) if start < min(end, total_ns) else (0, total_ns)
 
 
 def load(init: dict[str, Any]) -> State:
@@ -208,7 +290,8 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
 
     The transcript holds the language: the call's, or the one the model detects, which a note says too.
     `params` holds the task's `language` (an ISO 639-1 code of `LANGUAGES`, or none to detect) and `timestamps`, and
-    `backend_params` (`max_new_tokens`). `word` places each word, `segment` the text as one span, `none` neither.
+    `backend_params` (`max_new_tokens`, `cut_repeats`: a note counts the repeats it removed). `word` places each word,
+    `segment` the text as one span, `none` neither.
 
     Raises:
         ValueError: on an unknown backend param, a `max_new_tokens` under 1, an unknown `timestamps` level or language.
@@ -230,11 +313,12 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
                     f"qwen-asr takes at most {in_seconds(MAX_INPUT_SAMPLES * NS_PER_S / EXPECTED_RATE)} of audio, "
                     f"got {in_seconds(samples.size * NS_PER_S / EXPECTED_RATE)}"
                 )
-            decoded = state.model.transcribe(samples, language, timestamps != "none", tuning["max_new_tokens"])
+            decoded = state.model.transcribe(samples, language, timestamps != "none", **tuning)
             wire, left = transcript(decoded, timestamps, clock_id, samples.size, step, params.get("language"))
             notes = [unplaced(0, "qwen-asr", ContentFault(left_message(left)))] if left else []
             if language is None and decoded.languages:
                 notes.append(language_note("qwen-asr", DETECTED, decoded.languages))
+            notes += changed_notes("qwen-asr", decoded.changes)
             results.append({"outputs": {"transcript": wire}, **({"notes": notes} if notes else {})})
         except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's typed fault
             results.append({"error": exc})
@@ -285,4 +369,5 @@ def _language(code: Any) -> str | None:  # noqa: ANN401 - a task param
 
 
 def _backend_params(given: Mapping[str, Any]) -> dict[str, Any]:
-    return max_new_tokens_params(given, MAX_NEW_TOKENS)
+    limits = {name: value for name, value in given.items() if name != "cut_repeats"}
+    return {**max_new_tokens_params(limits, MAX_NEW_TOKENS), "cut_repeats": bool(given.get("cut_repeats", True))}

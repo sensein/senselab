@@ -13,7 +13,8 @@ from senselab.audio.tasks.speech_to_text import (
     crisperwhisper_backend,  # noqa: F401 - declares the backend
 )
 from senselab.audio.tasks.speech_to_text.crisperwhisper_backend import CrisperWhisperParams
-from senselab.audio.tasks.speech_to_text.whisper_frontend import MIN_INPUT_NS
+from senselab.audio.tasks.speech_to_text.transcript_wire import DECODED_AGAIN, REPEATS_REMOVED, Changes
+from senselab.audio.tasks.speech_to_text.whisper_frontend import CUT_OFF, MIN_INPUT_NS
 from senselab_core.kernel.declare import REGISTRY, BackendSpec, Env, TaskParams, TaskSpec
 from senselab_core.kernel.results import Transcript
 from senselab_core.kernel.signals import Audio
@@ -113,6 +114,41 @@ def test_a_transcript_that_lost_its_end_is_a_fault_unless_the_caller_accepts_it(
     assert taken["outputs"]["transcript"]["segments"]
     found = {"counts": {"cut_off_windows": 2}, "spans_ns": {"cut_off_windows": [[0, 5]]}}
     assert taken["notes"][-1] == {"backend": "crisperwhisper", **found}
+
+
+@pytest.mark.logic
+def test_the_result_counts_what_the_library_changed_and_a_setting_turns_each_change_off() -> None:
+    """The model gets what the caller allows; the note has the counts that are not 0, with the places known."""
+    asked: list[cw.Edits] = []
+
+    class Changing(cw.StubModel):
+        """Cuts seven repeats, in windows of which one has a known place, when it may."""
+
+        def transcribe(
+            self,
+            samples: numpy.ndarray,
+            language: str,
+            max_new_tokens: int,
+            confidence: bool,
+            edits: cw.Edits = cw.Edits(),
+        ) -> cw.Decoded:
+            asked.append(edits)
+            changes: Changes = {REPEATS_REMOVED: (7, [(0, 5), None]), DECODED_AGAIN: (0, [])}
+            whole = super().transcribe(samples, language, max_new_tokens, confidence, edits)
+            return replace(whole, changes=changes if edits.cut_repeats else {})
+
+    state = cw.State(None, "cpu", None, {e: Changing() for e in cw.ENGINES})
+    given: list[dict[str, Any]] = [{}, {"cut_repeats": False}, {"decode_again": False}]
+    params = {**PARAMS, "language": "en"}
+    changed, kept, _ = (cw.handle(state, [_item("a", _tone())], {**params, "backend_params": g})[0] for g in given)
+    [note] = changed["notes"]
+    assert note == {
+        "backend": "crisperwhisper",
+        "counts": {REPEATS_REMOVED: 7},
+        "spans_ns": {REPEATS_REMOVED: [[0, 5]]},
+    }
+    assert "notes" not in kept
+    assert asked == [cw.Edits(), cw.Edits(cut_repeats=False), cw.Edits(decode_again=False)]
 
 
 @pytest.mark.logic
@@ -299,6 +335,34 @@ def test_long_form_decode_is_scored_with_real_weights(real_worker: RealWorkers, 
     [segment] = transcript.segments
     assert segment.confidence is not None and len(segment.children) > 10, diagnostics
     assert all(word.confidence is not None for word in segment.children), diagnostics
+
+
+@pytest.mark.env
+@pytest.mark.model
+@pytest.mark.parametrize("engine", cw.ENGINES)
+def test_a_spoken_piece_said_30_times_and_silence_count_what_was_changed(real_worker: RealWorkers, engine: str) -> None:
+    """With both changes off no count is given; with them, the text differs exactly when a count says so."""
+    piece = _long_speech().samples[0, : cw.EXPECTED_RATE // 2]
+    items = [
+        _item("said", Audio.from_array(numpy.tile(piece, 30)[None, :], cw.EXPECTED_RATE)),
+        _item("silent", Audio.from_array(numpy.zeros((1, 10 * cw.EXPECTED_RATE), numpy.float32), cw.EXPECTED_RATE)),
+    ]
+    worker = real_worker("audio.speech_to_text", "crisperwhisper")
+
+    def run(**backend: bool) -> list[tuple[set[str], list[str]]]:
+        """Return the counts of the changes of each item, and its text."""
+        backend_params = {"engine": engine, "accept_cut_off": True, **backend}
+        results = worker.run(items, {**PARAMS, "language": "en", "backend_params": backend_params})
+        return [
+            (
+                {name for note in r["notes"] for name in note["counts"]} - {CUT_OFF},
+                [s["text"] for s in r["outputs"]["transcript"]["segments"]],
+            )
+            for r in results
+        ]
+
+    for (counts, text), (none, plain) in zip(run(), run(cut_repeats=False, decode_again=False), strict=True):
+        assert not none and bool(counts) == (text != plain)
 
 
 @pytest.mark.logic
