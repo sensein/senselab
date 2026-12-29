@@ -104,7 +104,7 @@
         "senselab.multimodal.vllm_settings": "fab141498777f24df9ab90844b455bf791964c7d7fa6ffd5554ec0edeaf83e2c",
         "senselab.signal.tasks.above_background": "8581c4e6030dbf15361cece6676bb7134baebdc1ef1e0721bd6de7751662663d",
         "senselab.signal.tasks.activity": "70645d1150d0c308ff56a16f678e8bb0d65a4c78c722fd7ec0f05d51400b6837",
-        "senselab.signal.tasks.background_level": "d56b29b8953208fe308a4db7544e315e441179811f8beb637c8835cfd205ccc4",
+        "senselab.signal.tasks.background_level": "a3c1c341ed70d11c721d1d5778082609b084888fe61b1637c0237bf8e1d5d152",
         "senselab.signal.tasks.changes": "35da6b1dc2c5ed69d5160f26a7c7d8b3a77e2da3d25bb15009b600bb3397c22b",
         "senselab.signal.tasks.channels": "3600312b1e4ba92a8b1513db8be703bd9835f001c680422d9cd5e7e6e0f6930a",
         "senselab.signal.tasks.columns": "886b6e2286876248998f062c8f43bf1baddac5e7d4ddd4683565d3028b30ab90",
@@ -2106,7 +2106,7 @@
             ]
         },
         "signal.background_level": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.signal.tasks.background_level",
                 "senselab.signal.tasks.columns",
@@ -2133,7 +2133,7 @@
             ]
         },
         "signal.background_level/numpy": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.signal.tasks.background_level",
                 "senselab.signal.tasks.columns",

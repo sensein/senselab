@@ -4598,7 +4598,7 @@ class signal:
         )(series)
 
     class BackgroundLevel(ConfiguredTask):
-        """The configured, immutable task signal.background_level v1 (transform): series -> background."""
+        """The configured, immutable task signal.background_level v2 (transform): series -> background."""
 
         name = "signal.background_level"
 

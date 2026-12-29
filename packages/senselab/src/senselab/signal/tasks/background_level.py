@@ -34,19 +34,24 @@ class BackgroundLevelParams(TaskParams):
     )
 
 
-@task(name="signal.background_level", version="1", kind="transform")
+@task(
+    name="signal.background_level",
+    version="2",
+    kind="transform",
+    input_forms={"series": "senselab.signal.tasks.forms:in_decibels"},
+)
 class BackgroundLevel:
     """How loud a recording is when nothing happens: the quietest stretch of `window_s` in each channel of its level.
 
-    The input is a level track, such as `signal.envelope` with `rms` and `dbfs` gives, so the caller chooses how the
-    level is measured. The result has a row per channel, labeled by its index: the stretch, for listening to it, its
-    mean `level` in the track's units, and `measured_s`, its length. The mean of a track in decibels is a mean of
-    decibels, which is at or below the level of the mean power. Of equally quiet stretches the first is taken.
+    The input is a level track in `dB` or `dBFS`, such as `signal.envelope` with `rms` and `dbfs` gives, so the caller
+    chooses how the level is measured. Any other, such as the recording itself, is refused. The result has a row per
+    channel, labeled by its index: the stretch, for listening to it, its mean `level` in the track's units, and
+    `measured_s`, its length. The mean of a track in decibels is a mean of decibels, which is at or below the level of
+    the mean power. Of equally quiet stretches the first is taken.
 
-    A `dB` or `dBFS` sample at `FLOOR_DBFS` has no level, and no stretch holds one. On a linear
-    track digital silence reads 0.0 and does count as background. A channel without a stretch, as in digital silence or
-    a track shorter than `window_s`, has a `level` of NaN, a `measured_s` of 0 and the whole track as its row. Channels
-    in several units are refused.
+    A sample at `FLOOR_DBFS` has no level, and no stretch holds one. A channel without a stretch, as in digital silence
+    or a track shorter than `window_s`, has a `level` of NaN, a `measured_s` of 0 and the whole track as its row.
+    Channels in several units are refused.
 
     To measure outside some spans, such as speech, cut the level at the pauses with `signal.crop`, measure each clip,
     and put the rows back with `signal.place`: the result is the background of each pause.
@@ -57,7 +62,7 @@ class BackgroundLevel:
     Params = BackgroundLevelParams
 
 
-@series.host_backend("signal.background_level", WORKER_MODULE, requirements=("numpy",))
+@series.host_backend("signal.background_level", WORKER_MODULE, requirements=("numpy",), version="2")
 class Numpy:
     """The quietest stretch in numpy."""
 
@@ -86,12 +91,16 @@ def _work(inputs: Mapping[str, Any], params: BackgroundLevelParams) -> dict[str,
     units = sorted({channel.units for channel in source.channels})
     if len(units) != 1:
         raise UnsupportedInput(f"the channels are in {units}; give one unit, or one channel with signal.channels")
+    if units[0] not in LEVEL_UNITS:
+        raise UnsupportedInput(
+            f"signal.background_level reads a level in {' or '.join(sorted(LEVEL_UNITS))}, the series is in "
+            f"{units[0]!r}; measure the level of a recording first, with signal.envelope and units='dbfs'"
+        )
     width = max(1, round(series.samples_in(params.window_s, source.sampling_rate)))
     firsts, stops, values = [], [], []
     for samples in series.samples_of(source):
         level = samples.astype(numpy.float64)
-        if units[0] in LEVEL_UNITS:
-            level[unmeasured(samples)] = numpy.inf
+        level[unmeasured(samples)] = numpy.inf
         found = quietest(level, width)
         first, mean = found or (0, numpy.nan)
         firsts.append(first)

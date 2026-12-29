@@ -40,6 +40,7 @@
 #### 🐛 Bug Fix
 
 - `signal.activity` (2.x, version 3) takes the lowest level for digital silence in a track in `dB` too, as it did in `dBFS` only. Before, silence in such a track set the floor of `relative` ([#1123](https://github.com/sensein/senselab/issues/1123)).
+- `signal.background_level` (2.x, version 2) refuses what is not a level in `dB` or `dBFS`, and names `signal.envelope`. Before, the recording itself gave a wrong number without an error ([#1205](https://github.com/sensein/senselab/issues/1205)).
 - A loop over the results of a run (2.x) no longer keeps every sound in memory: a value over 64 MB is let go when the next one is read, smaller ones are kept up to 64 MB in all, and what was let go is read again when it is asked for ([#1172](https://github.com/sensein/senselab/issues/1172)).
 - `import senselab` (2.x) on native Windows says that senselab runs on Linux and macOS and that WSL 2 is the way on Windows. Before, it failed with `No module named 'pwd'`, and the install page called Windows partly supported ([#760](https://github.com/sensein/senselab/issues/760))
 - A long recording no longer needs several times its size in memory for a moment while senselab (2.x) computes its identity: for an hour at 48 kHz in stereo (1.4 GB) this took up to 8.3 GB, and now takes 4 MB. All identities stay as they were ([#1108](https://github.com/sensein/senselab/issues/1108)).
