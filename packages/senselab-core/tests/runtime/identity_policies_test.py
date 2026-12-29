@@ -135,7 +135,7 @@ def test_close_audio_identity_ignores_bytes_identity_field() -> None:
     samples = _centres()
     a, b = _audio(samples), _audio(samples + THRESHOLDS.by_name["samples"].atol / 1000)
     assert a.identity != b.identity
-    close, exact = policies["close"].hasher("audio@3"), policies["bytes"].hasher("audio@3")
+    close, exact = policies["close"].hasher("audio@5"), policies["bytes"].hasher("audio@5")
     assert input_identity(a, close) == input_identity(b, close)
     assert input_identity(a, exact) != input_identity(b, exact)
 
@@ -150,7 +150,7 @@ def test_a_recording_is_its_samples_not_its_place_under_every_packaged_policy() 
         return Recording(groups={"e": group}, anchor=TimeAnchor(clock_id=clock, absolute_start_ns=None))
 
     for policy in packaged_policies(THRESHOLDS).values():
-        audio, generic = policy.hasher("audio@3"), policy.hasher("recording@3")
+        audio, generic = policy.hasher("audio@5"), policy.hasher("recording@3")
         assert input_identity(_audio(samples, "a"), audio) == input_identity(_audio(samples, "b"), audio)
         assert input_identity(recording("a"), generic) == input_identity(recording("b"), generic)
 
@@ -183,7 +183,7 @@ def test_a_zero_atol_keeps_the_field_exact_and_blocks_no_policy() -> None:
     close = identity_policy("close", zero)
     assert close.hasher("text-spans@1") == EXACT
     assert close.hasher("annotation@1").grid("span.start_ns") is not None
-    assert identity_policy("bytes", zero).hasher("audio@3") == EXACT
+    assert identity_policy("bytes", zero).hasher("audio@5") == EXACT
 
 
 def test_a_policy_table_sets_environment_modes() -> None:
@@ -212,10 +212,10 @@ def test_a_user_policy_registers_and_resolves(user_policies: list[str]) -> None:
 
 
 def test_a_user_policy_cannot_unignore_what_a_type_ignores(user_policies: list[str]) -> None:
-    """A user's hasher for `audio@3` still leaves out the identity leaf and the anchor."""
-    mine = IdentityPolicy(name="mine", types={"audio@3": TypeHasher()})
+    """A user's hasher for `audio@5` still leaves out the identity leaf and the anchor."""
+    mine = IdentityPolicy(name="mine", types={"audio@5": TypeHasher()})
     _register(user_policies, mine)
-    hasher = identity_policy("mine").hasher("audio@3")
+    hasher = identity_policy("mine").hasher("audio@5")
     assert input_identity(_audio(_centres(), "a"), hasher) == input_identity(_audio(_centres(), "b"), hasher)
     with pytest.raises(ValueError, match="ignore"):
         TypeHasher.model_validate({"ignore": []})
@@ -262,13 +262,13 @@ def _table(body: str) -> str:
         "format: identity-policies@3.0\npolicies: {}\n",
         "format: identity-policies@1.0\npolicies: {}\n",
         _table("  close:\n    text@1: {canonical: quantised}\n"),
-        _table("  close:\n    audio@3: {canonical: fuzzy}\n"),
-        _table("  close:\n    audio@3: {canonical: close}\n"),
-        _table("  close:\n    audio@3: {ignore: [identity]}\n"),
-        _table("  close:\n    audio@3: {extra: 1}\n"),
-        _table("  close:\n    audio@33: {canonical: quantised}\n"),
-        _table("  close: [audio@3]\n"),
-        _table("  bytes:\n    audio@33: {}\n"),
+        _table("  close:\n    audio@5: {canonical: fuzzy}\n"),
+        _table("  close:\n    audio@5: {canonical: close}\n"),
+        _table("  close:\n    audio@5: {ignore: [identity]}\n"),
+        _table("  close:\n    audio@5: {extra: 1}\n"),
+        _table("  close:\n    audio@55: {canonical: quantised}\n"),
+        _table("  close: [audio@5]\n"),
+        _table("  bytes:\n    audio@55: {}\n"),
         _table("  bytes:\n    environment: {'*': sometimes}\n"),
         _table("  bytes:\n    environment: [keyed]\n"),
     ],
@@ -309,12 +309,12 @@ GOLDEN_VALUES: dict[str, Callable[[], object]] = {
 (a `text-spans@1` score above the seam `step / relative` of its `close` grid)."""
 
 GOLDEN = {
-    ("bytes", "audio"): "content:eff82c2a3ebf26621523f15ec91009ca00187f73814fac441083d6facf120bae",
+    ("bytes", "audio"): "content:e64c575dbaf9641efc4d8ca297327a1bb3e2929c263727e9ff3f391f97bca59e",
     ("bytes", "embedding"): "content:026c392620fa588911fb14b98f216497c290acf465974c14fecb303c20a9be6f",
-    ("close", "audio"): "content:e563bc4a9a9e45445253e1020ebb710c502ae441a6fb1a4773e1f925654ac9d8",
+    ("close", "audio"): "content:20f7f59dd5fa6bdfcde67317ed17dca67c6aaf08e7a35f98694cce90218d0c81",
     ("close", "embedding"): "content:026c392620fa588911fb14b98f216497c290acf465974c14fecb303c20a9be6f",
-    ("bytes", "audio-between-steps"): "content:c68bee2d61b76e1de3022113ba1becb59535b2bb9a27820e64717f34f778481c",
-    ("close", "audio-between-steps"): "content:d78a3eb9b5202eba08da17abbd9aee659b3cf9000397a85e7616b638ad084c08",
+    ("bytes", "audio-between-steps"): "content:35607a97848ed6c777b413927f31ad3bb9646ea08fc7109d26678f6e1914c869",
+    ("close", "audio-between-steps"): "content:887ce5a5c9eb857697c9d6271af545392a3a0fb3d72f935fcb90faa6f53de8b3",
     ("bytes", "embedding-between-steps"): "content:7b8d6f4cc94a5f5b534e34068819c429edde794804ba656e7328faba020c10b4",
     ("close", "embedding-between-steps"): "content:7b8d6f4cc94a5f5b534e34068819c429edde794804ba656e7328faba020c10b4",
     ("bytes", "metric-above-seam"): "content:f40c8a36eac49be392fc4f02c710aa420cf5f143e238fa6b88d829cd407ce6c0",

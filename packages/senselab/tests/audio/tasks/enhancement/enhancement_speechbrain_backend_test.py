@@ -85,7 +85,7 @@ def _stub(x: numpy.ndarray) -> numpy.ndarray:
 
 @pytest.mark.contract
 def test_output_is_audio_of_the_inputs_rate_length_and_clock() -> None:
-    """The output round-trips as `audio@3.0`: the input's rate, channel layout, length and clock, held samples."""
+    """The output round-trips as `audio@5.0`: the input's rate, channel layout, length and clock, held samples."""
     audio = _audio(5_001)
     out = _enhanced(_run([_item("a", audio)])[0])
     assert out.sampling_rate == audio.sampling_rate and out.frames == audio.frames

@@ -299,7 +299,7 @@ def test_a_clip_of_more_pictures_than_a_request_may_carry_is_refused_with_what_t
 def test_sound_that_was_given_is_noted_as_not_used() -> None:
     """The result's note counts a sound the model was not given."""
     item = _item()
-    item["inputs"]["audio"] = {"format": "audio@3.0"}
+    item["inputs"]["audio"] = {"format": "audio@5.0"}
     [result] = _run(Said(Generated(_framed(_events()), "stop")), [item])
     assert result["notes"][0]["counts"][worker.AUDIO_UNUSED] == 1
 

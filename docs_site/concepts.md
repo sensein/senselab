@@ -69,7 +69,10 @@ do not depend on the profile, so a plan has the same hash under both.
 
 `sl.use(store=Path("/secure/study"))` chooses the folder for what senselab writes about your data. It holds for `sl.run`,
 `sl.resume`, `.map` and single calls, and a plan keeps the folder it was made with, also for `plan.run()` and
-`plan.explain()`. Without it, the same files are in the cache root, the results under `2x/results/`.
+`plan.explain()`. Without it, the same files are in the cache root, the results under
+`2x/results-<number>/`. A new version of senselab that identifies results in another way starts such a folder of its
+own, and says once which old one you can remove if no version uses it. A folder you chose is refused by it, and stays as
+it is.
 
 | In the chosen folder | What it holds of your data |
 |---|---|
@@ -103,6 +106,13 @@ Every value has an **identity** derived from its content: a recording's comes fr
 not from its file name or path. A result is stored under the identity of its inputs, the task and its version, the
 params and the model's commit. When the same job comes again, senselab reads the stored result instead of
 running the model.
+
+The store holds sound as FLAC files, which take less room than arrays of decimals. A result has a folder of its own
+under `results@1` in the store; each sound in it is one file whose name ends in `.bin`. It is a whole FLAC file, so a
+copy named `.flac` opens in any player. Its loudness can differ from that of the sound by a power of two, which
+`entry.json` beside it states as `exponent`; `sl.write_audio` writes a file at the right loudness. Read stored sound
+through a run or a call, not from these files. Sound of more than 8 channels, or at a rate that is no whole number, is
+held as an array (`.npy`).
 
 A stored result made on another machine or with another backend version is reused when the two are known to give
 the same output. That is the default `equivalent` policy; `exact` reuses only results from an identical setup.

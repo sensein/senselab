@@ -4,6 +4,7 @@ import numpy
 from senselab_core.kernel.results import Intervals
 
 from senselab.video.tasks import gaze
+from senselab.video.tile_rows import BOX
 
 DIVISOR = 10.0  # invariant: keeps the angles of a planted value apart and far from a right angle
 """What each value of the contract's column is divided by."""
@@ -32,3 +33,21 @@ def posed(turns: Intervals) -> Intervals:
 def timed(turns: Intervals) -> Intervals:
     """Return the rows of `turns` without columns, which a tool that takes tiles reads as the whole frame."""
     return turns.model_copy(update={"value_names": (), "value_units": (), "values": None})
+
+
+def boxed(turns: Intervals) -> Intervals:
+    """Return the rows of `turns` with a box of 100 by 100 at the place that the first column of `turns` says.
+
+    Raises:
+        ValueError: `turns` has no column.
+    """
+    if turns.values is None:
+        raise ValueError("the rows have no column to place a box by")
+    place = turns.values[:, 0]
+    return turns.model_copy(
+        update={
+            "value_names": BOX,
+            "value_units": ("px",) * len(BOX),
+            "values": numpy.column_stack([place, place, numpy.full((len(place), 2), 100.0)]),
+        }
+    )

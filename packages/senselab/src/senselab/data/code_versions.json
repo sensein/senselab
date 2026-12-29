@@ -17,7 +17,7 @@
         "senselab.audio.tasks.embeddings.transformers": "8daf529d2a16e1394622f1fd023a3a98360fbe57763b8190c623dd29faab19e1",
         "senselab.audio.tasks.embeddings.transformers_backend": "67ef5375585d2e1454db6080dc831cd890bbf6520bf8bbcbc2b162499068db7e",
         "senselab.audio.tasks.enhancement.data.sepformer_memory": "417e8a63c6dc66a869f47b8597ec7c4dc10e9bc3f95ec6e7df2d42dd772eb54a",
-        "senselab.audio.tasks.enhancement.speechbrain": "93cbcce00ab530456c59cc6ac149ea90f0447fd1390535215dc52b5b5baead6f",
+        "senselab.audio.tasks.enhancement.speechbrain": "0a7a14b2e20de0e6285ddbd734c7401ef9176da3dafaf5b47b7db17cb781bdaf",
         "senselab.audio.tasks.enhancement.speechbrain_backend": "ccdd3b40381993bc53eb43b6bc07b6454f0a49bb0f3282f0c4c6a1ccc7cc7e20",
         "senselab.audio.tasks.forced_alignment.common": "5243673ef5927576638abdc10f2eaa52b3b85f970f2b21ff9dcb94c29ee381e9",
         "senselab.audio.tasks.forced_alignment.ctc": "8d9583bad57726de9c2f8e24a5867a5aea3a393854f6c68043f242fb3ec595fc",
@@ -98,13 +98,13 @@
         "senselab.multimodal.backend": "7422e0874dd571fb6442fb16df4b5a5eae9cab211d1807b5a48ef2517b9e7d97",
         "senselab.multimodal.frames": "9f589cd3655f85a86534f6032cf50081892677521dadf15e7aa7db63f5f261f8",
         "senselab.multimodal.tasks.demux.declaration": "fcbff8461874e6ef82915a2d60b1ac39377974929c7fdb4d0f5da826df012ff9",
-        "senselab.multimodal.tasks.demux.pyav": "3ad66e310814ba27cf1a755d8aa93717927fe70fcd258cf1863fb6b069abea4c",
+        "senselab.multimodal.tasks.demux.pyav": "0af7fefc99f3f839c628e4ace02575eef04abb114d0013e38df7cda6ef49bdce",
         "senselab.multimodal.tasks.demux.pyav_backend": "b1243bf41f6f9bdd61f0921bee713dadef47523063cf1c230776e6bf82efaed7",
         "senselab.multimodal.vllm_engine": "73b4f3909751034a205772fe60fd5495751fb52ad43ac2f0039f623f1265d7cb",
         "senselab.multimodal.vllm_settings": "fab141498777f24df9ab90844b455bf791964c7d7fa6ffd5554ec0edeaf83e2c",
-        "senselab.signal.tasks.above_background": "8581c4e6030dbf15361cece6676bb7134baebdc1ef1e0721bd6de7751662663d",
-        "senselab.signal.tasks.activity": "70645d1150d0c308ff56a16f678e8bb0d65a4c78c722fd7ec0f05d51400b6837",
-        "senselab.signal.tasks.background_level": "d56b29b8953208fe308a4db7544e315e441179811f8beb637c8835cfd205ccc4",
+        "senselab.signal.tasks.above_background": "0209525066013de45b7e88bc2c4040808e5047d6d85e076db00a571efe751587",
+        "senselab.signal.tasks.activity": "2e81d7464cfbb7a5a55197956d6c3384af843bf2d22d765da7bc6912f0d10114",
+        "senselab.signal.tasks.background_level": "d34bd16fffda82446ae62c917444bdfd89e24531d76be945f613df2c3f95335e",
         "senselab.signal.tasks.changes": "3ca2a54840635a287cb6c3609a475bf35910aa5563116c41a6b8888cfca97795",
         "senselab.signal.tasks.channels": "3600312b1e4ba92a8b1513db8be703bd9835f001c680422d9cd5e7e6e0f6930a",
         "senselab.signal.tasks.columns": "886b6e2286876248998f062c8f43bf1baddac5e7d4ddd4683565d3028b30ab90",
@@ -126,12 +126,12 @@
         "senselab.signal.tasks.resample": "127c7a46dee7bf551eea3796de121ffb2d67814fa5d651fb4d68d02f5e9ad435",
         "senselab.signal.tasks.rescale": "315a398b3fba0ea25a1e03084a4b99fa391a8468a1068a6641362a7df4e76f36",
         "senselab.signal.tasks.select_rows": "2d5e2fe9dc1d984751c9f7626537de14fd25df4d00494e05770775de7ebbeca5",
-        "senselab.signal.tasks.series": "5b5eb22c4ea06027eae215aa443e46cbf1b76289bd131bc601c2b32bf29d43ad",
+        "senselab.signal.tasks.series": "1bd7f5b2c1ae549cd6b775e8f321bd4956c7b10603868faba475febff42fc965",
         "senselab.signal.tasks.spans": "0577ce447235d027190f477488160942f89cbe7ec11e1470324bdde3de16ae14",
         "senselab.signal.tasks.spectrum": "29888cb0b1a43e7ada38d1edada853fd91b0c9a10bf6f946937a78832139cd5d",
         "senselab.signal.tasks.summarize": "a9e02644b9ca87c60c07610edb1c2b7b5b2be36cae886a81576a49ba15d26806",
         "senselab.signal.tasks.synchronize": "465cce076eecda3c2f99269ccc34577cc4dfa5f1c45dbdf16c74b89602664a82",
-        "senselab.signal.tasks.track_movement": "da1c8535ad28de56ddd04495b4394dd7ef1c784fca5a67329f9868db7691b7f7",
+        "senselab.signal.tasks.track_movement": "2638cbbbf5a39d6f1eb7e74da4b6cd87fece12e76cb13fd56d8f9129567671cc",
         "senselab.signal.tasks.window_sums": "fdf09ebb7429612227d749f2354b5407465dd6496556604b825f292c093465a9",
         "senselab.signal.tasks.windowing": "cb89e718f6a48ef95927103a6a0876053e622e0e3c70c1f33b6d334af1fd639d",
         "senselab.signal.tasks.windows": "c080d8ae1c3c42877cb8c5bb293233999b3489680b74507c6e58d6cae99a0f21",
@@ -214,6 +214,7 @@
         "senselab.video.tasks.tiles.opencv_backend": "674e47d650176728986219eac2882ed4405d60f1a24ae37efbc4bfd0e6f64541",
         "senselab.video.tasks.tiles.settings": "28a6be9b0820728549d40feeeb6d17a59eaff5e9f897c18eb9da1a5c0951965b",
         "senselab.video.tasks.tiles.splits": "6014b7a2a8caf8117ca88e786687091b9b3fce41ee9f702e55d5b83924c8b9c2",
+        "senselab.video.tasks.track": "b10da1bd09a565e2d15625793f76f839203b7ccef9abd44b60f0bd4510eb04d4",
         "senselab.video.tile_frames": "2ada985c4f9b2eab916eeb68834fe321726f51d020e164074cba240ef49676d6",
         "senselab.video.tile_rows": "c736d5cd0a5f58aeb4c3a805e224639b0a8c545b36c6f3950c8a8a5c39313bc0",
         "senselab.words": "592dc6863201028a194230427942edee2666991d8316c743dcd3b37024bf8423",
@@ -266,6 +267,7 @@
         "senselab/video/data/sample_frames.yaml": "d61fd38decb13143734702eb481b50d797d563a49470366b3e882786bbf74230",
         "senselab/video/data/standardize.yaml": "7c043e93feab684ad8d667db512abb9525914fc2c908d49790644cdd4b7d433b",
         "senselab/video/data/tiles.yaml": "85f6091c1de9134351eab9fd400727868b4289d9780cb442ce876d0e37a0b096",
+        "senselab/video/data/track.yaml": "9c1f24d5b0cf3bd1e555406676c9f7b54520875aa063f3db0b69aa507e8decad",
         "senselab_core.kernel._base": "d0317bed9292f95a991838bd69055338874aa5eb3a0ddb71b2a92878eec65bf4",
         "senselab_core.kernel._kinds": "0433a0d29695d37e125f4af649ac96ffcce01b1dab3f29fdd2b59f59841aa949",
         "senselab_core.kernel._param_values": "cf7f8e50937a2cfe5aa87f3305f818c901a5509ca8b441d6f0a3f83bcaceb0f3",
@@ -279,7 +281,7 @@
         "senselab_core.kernel.embedding_groups": "b57a37502a457997482b97aeaf2e03f64c59be01254e56f99380b55da294933c",
         "senselab_core.kernel.embedding_purposes": "365b2bf1abca0a2da31772fccc5a8cb438dd75876bb6b26e4eeb3259ffd1656a",
         "senselab_core.kernel.embedding_space": "452e06a0c83e3d86eb337b22f1b93ff553ca5b55e88b3e13161ce7f30a0c8e25",
-        "senselab_core.kernel.formats": "a0e16676d3ef99fa195fbeb0507ce5f4300188fd61d73b5b3a2a97a4b10f39a6",
+        "senselab_core.kernel.formats": "230c718b308c02749bdb4a7818e1f32884de8cc25cbb6f16fc1b101cdb5dd8c9",
         "senselab_core.kernel.graph": "3fca237b0ca3f077cc80fdf4e2d57e76ab8616ae2439b96598b013be1dcddb8e",
         "senselab_core.kernel.graph_form": "53b5b0e4307e230355ef8e435ef33b7642d9965125ec05722ae68417d80f4380",
         "senselab_core.kernel.identity": "e9d285175b69c94429e215bf6db3b2284adf71e57c374714ca432fc7d0ab9753",
@@ -296,7 +298,7 @@
         "senselab_core.kernel.schemas": "a6f47b399bb5ce49e257da720611d438e26ee154824a5939b1a78f007a33df15",
         "senselab_core.kernel.signals": "570d36845e2e4e82e70563f6ce34c808c6fb3b36788d67c63e8063619b41f742",
         "senselab_core.kernel.time": "d9dd11f73b42245997d7e506d56fd0bbd81a0c8a221ec1cc7e486afc21853be0",
-        "senselab_core.kernel.wire": "9f411eb690ce485919c82df86fd4b66ef3d33517fb10e270af675e7d8e8478f6",
+        "senselab_core.kernel.wire": "2ea0524a6cc1d8ffa9656bc12ac5137659c09bc3d6a216df8c771a6875f33fd4",
         "senselab_core.kernel.word_agreement": "ae3610344f0ef399e34887200c179e504731569051e8323961161793b927eb7c",
         "senselab_core.kernel.word_comparison": "b413f778a4c58d01b123ac2ce2fff053187093120611a12fa31b3a701b6aa1f6",
         "senselab_core.runtime.audio_io": "413ee8b8739cfda9f3df1e8cdf0c76080fe6f4b2dc143e8f15b89163ba2984b7",
@@ -306,7 +308,7 @@
         "senselab_core.runtime.clock": "3a7734eb2b20d3a4eadf7d840030d64513f5fe51738dbfab9cadc018b1d8c7dd",
         "senselab_core.runtime.compare": "6bcf9ef44b03e8a3931a6fdb658428d86e2b5135efc308a0aad4cb2c87986157",
         "senselab_core.runtime.config": "22a671b2c3dbcc7d21993815469299b9ac5d582ca46f1496e5c73cf8590cb561",
-        "senselab_core.runtime.execution.executor": "f207de17ad420469881002428647b648668fde655cd9baa0c845365b9d76d7e1",
+        "senselab_core.runtime.execution.executor": "1126475aeffd8aedb5af07e8064990d041adf83931e1ecca5b65323ac33a9014",
         "senselab_core.runtime.execution_settings": "8e904b0b0eb59d78e955ecc2c83f3fdc8c9973927f0bc6736f7d4c3c13fddcd5",
         "senselab_core.runtime.faults": "82a93ab50e2f95d5915f9aebc0d12e7231322a3b233fb410808a3822807aba85",
         "senselab_core.runtime.fetch": "50e2974c345e7b8a239cd7782362598413b5d978e45dc7b12e32afb7d1fdae11",
@@ -329,12 +331,13 @@
         "senselab_worker.container": "347bb3df27865e44cd8ab6f3d4a917660daa7fe484f9e5b592b57956736f7337",
         "senselab_worker.digest": "2926bb154ec72e4812d6fddc450201ff033fd5382cd31f0e385e8c3367017555",
         "senselab_worker.fake": "8b95e2d5402617c54e2b019877d09eff30fd38e58ce51caa524f7a70be103347",
-        "senselab_worker.faults": "8f15ccd67f6d9476ee4010f81bcae4f36a4108afc1d836340eec70d588f8cdfb",
+        "senselab_worker.faults": "e182c7bf9d7e3b70318cca20761bc8299d756126512b8b218eb80e5e4d088df2",
         "senselab_worker.files": "e92af462c8a3fcb8973aa36dd26352972de179d2b8b0e1790b9243058fe2cecd",
         "senselab_worker.hashing": "83f5edc350553a82204bc6bc6e2b0a23c0bd644c7c886ca5d247eafb423311fe",
         "senselab_worker.notes": "df6023d7195fcc806133fd8f51b4a5b5b5f26fdc4c5696defb82c30b20ab58e6",
         "senselab_worker.ownership": "56ff8374bb5b9034c156ed2961a10f0c963ef8db82d32e0e1b14730ac37203c5",
         "senselab_worker.precision": "2bc9adeab40ba51869972720424118c7636eb89977c741446882a689cd654adf",
+        "senselab_worker.raised": "995d539f3143805f20a0ae58bacabc6b51e440cdd4c7974ac4d66891d90b0ad4",
         "senselab_worker.stage": "e9fe36181bc1f7f5c6d31ff7be8e098bfdf54f326d5666acec7ed03404b5651a",
         "senselab_worker.units": "3f6e16de7a240ed55726ebda93fe387cb88ad791262a7eea8c45fc808b5089c8"
     },
@@ -363,6 +366,7 @@
         "senselab_worker.digest",
         "senselab_worker.faults",
         "senselab_worker.precision",
+        "senselab_worker.raised",
         "senselab_worker.units"
     ],
     "declarations": {
@@ -1986,7 +1990,7 @@
             ]
         },
         "signal.above_background": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.signal.tasks.above_background",
                 "senselab.signal.tasks.columns",
@@ -2016,7 +2020,7 @@
             ]
         },
         "signal.above_background/numpy": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.signal.tasks.above_background",
                 "senselab.signal.tasks.columns",
@@ -2046,7 +2050,7 @@
             ]
         },
         "signal.activity": {
-            "version": "4",
+            "version": "5",
             "sources": [
                 "senselab.signal.tasks.activity",
                 "senselab.signal.tasks.columns",
@@ -2076,7 +2080,7 @@
             ]
         },
         "signal.activity/numpy": {
-            "version": "4",
+            "version": "5",
             "sources": [
                 "senselab.signal.tasks.activity",
                 "senselab.signal.tasks.columns",
@@ -2106,7 +2110,7 @@
             ]
         },
         "signal.background_level": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.signal.tasks.background_level",
                 "senselab.signal.tasks.columns",
@@ -2133,7 +2137,7 @@
             ]
         },
         "signal.background_level/numpy": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.signal.tasks.background_level",
                 "senselab.signal.tasks.columns",
@@ -3287,7 +3291,7 @@
             ]
         },
         "signal.track_movement": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.signal.tasks.columns",
                 "senselab.signal.tasks.floor",
@@ -3314,7 +3318,7 @@
             ]
         },
         "signal.track_movement/numpy": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.signal.tasks.columns",
                 "senselab.signal.tasks.floor",
@@ -4372,6 +4376,64 @@
                 "senselab_worker.container",
                 "senselab_worker.fake",
                 "senselab_worker.hashing",
+                "senselab_worker.ownership"
+            ]
+        },
+        "video.track": {
+            "version": "3",
+            "sources": [
+                "senselab.signal.tasks.series",
+                "senselab.signal.tasks.windowing",
+                "senselab.video.tasks.rows",
+                "senselab.video.tasks.track",
+                "senselab.video.tile_rows",
+                "senselab/video/data/track.yaml",
+                "senselab_core.kernel.embedding_groups",
+                "senselab_core.kernel.embedding_space",
+                "senselab_core.kernel.media",
+                "senselab_core.kernel.places",
+                "senselab_core.kernel.wire",
+                "senselab_core.kernel.word_agreement",
+                "senselab_core.kernel.word_comparison",
+                "senselab_core.runtime.audio_io",
+                "senselab_core.runtime.config",
+                "senselab_core.runtime.stamping",
+                "senselab_worker._raw_digest",
+                "senselab_worker.chunked",
+                "senselab_worker.codec",
+                "senselab_worker.fake",
+                "senselab_worker.files",
+                "senselab_worker.hashing",
+                "senselab_worker.notes",
+                "senselab_worker.ownership"
+            ]
+        },
+        "video.track/numpy": {
+            "version": "3",
+            "sources": [
+                "senselab.signal.tasks.series",
+                "senselab.signal.tasks.windowing",
+                "senselab.video.tasks.rows",
+                "senselab.video.tasks.track",
+                "senselab.video.tile_rows",
+                "senselab/video/data/track.yaml",
+                "senselab_core.kernel.embedding_groups",
+                "senselab_core.kernel.embedding_space",
+                "senselab_core.kernel.media",
+                "senselab_core.kernel.places",
+                "senselab_core.kernel.wire",
+                "senselab_core.kernel.word_agreement",
+                "senselab_core.kernel.word_comparison",
+                "senselab_core.runtime.audio_io",
+                "senselab_core.runtime.config",
+                "senselab_core.runtime.stamping",
+                "senselab_worker._raw_digest",
+                "senselab_worker.chunked",
+                "senselab_worker.codec",
+                "senselab_worker.fake",
+                "senselab_worker.files",
+                "senselab_worker.hashing",
+                "senselab_worker.notes",
                 "senselab_worker.ownership"
             ]
         }

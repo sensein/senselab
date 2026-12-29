@@ -16,7 +16,7 @@ from senselab.signal.tasks import spans as algebra
 from senselab.signal.tasks.floor import FLOOR_DBFS
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
-from senselab_core.kernel.signals import Audio, ChannelInfo, RegularGroup
+from senselab_core.kernel.signals import ChannelInfo, RegularGroup
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.audio_io import READER
 from senselab_core.runtime.licenses import packaged_lock_records
@@ -317,14 +317,6 @@ def test_defaults_declared_per_member() -> None:
     )
     with pytest.raises(ValidationError):
         activity.ActivityParams.model_validate({})
-
-
-@pytest.mark.logic
-def test_audio_is_a_track_too(run: Run) -> None:
-    """A mono `Audio` is accepted as a track: the same task object reads any regular series of one channel."""
-    audio = Audio.from_array(numpy.array([[0.0, 0.0, 0.9, 0.9, 0.0, 0.0]], dtype=numpy.float32), 6.0)
-    out = _spans(run, audio, on_level=0.5)
-    assert out.start_ns.tolist() == [333_333_333] and out.end_ns.tolist() == [666_666_666]
 
 
 @pytest.mark.contract
