@@ -11,6 +11,7 @@ from typing import Any
 import localize_requests_fixture
 import numpy
 import pytest
+from huggingface_hub import constants
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from pydantic import ValidationError
@@ -815,7 +816,7 @@ def test_a_fault_of_one_item_leaves_the_others() -> None:
 @logic
 def test_an_engine_that_does_not_start_is_an_infrastructure_fault(monkeypatch: pytest.MonkeyPatch) -> None:
     """An engine that fails to start (here: no model files offline) is a typed infrastructure fault naming the model."""
-    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    monkeypatch.setattr(constants, "HF_HUB_OFFLINE", True)
     state = worker.State({"source": "hf", "id": "nobody/none", "identity": "0" * 40}, "bfloat16", frames.StubFrames())
     with pytest.raises(vllm_engine.EngineStartFailed, match="nobody/none") as raised:
         state.started(_params(fps="5")["backend_params"]["settings"])
