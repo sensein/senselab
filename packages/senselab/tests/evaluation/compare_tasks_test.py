@@ -65,7 +65,7 @@ def _backend(spec: TaskSpec, stack: str, device: str, worker: str, env: Env = En
     )
 
 
-METRICS = ("metrics.wer", "metrics.der", "metrics.event_detection", "metrics.box_detection")
+METRICS = ("metrics.wer", "metrics.der", "metrics.event_detection", "metrics.box_detection", "metrics.pose_similarity")
 TOYS = Registry()
 for _spec in (
     *(TALK, GPU_TALK, FAR_TALK, LISTEN, READ),
@@ -350,7 +350,38 @@ def test_two_finders_are_compared_on_labeled_boxes() -> None:
     }
 
 
-NOBODY = (float("nan"),) * 4
+def test_two_pose_tools_are_compared_on_labeled_points() -> None:
+    """A person without a pose counts as 0 in the mean, which pools over people, not recordings."""
+    labeled = {"r0": _noses(10, 20, area=100), "r1": _noses(10, area=100)}
+    tools = {
+        "all": {"r0": _noses(10, 20), "r1": _noses(10)},
+        "some": {"r0": _noses(10, NAN), "r1": _noses(NAN)},
+    }
+    recordings = sl.Dataset.from_records({"id": i, "inputs": {"payload": i}} for i in labeled)
+    found = {}
+    for measure in ("oks", "without_pose"):
+        result = compare(tools, recordings, sl.metrics.PoseSimilarity(measure=measure), labeled)
+        found[measure] = (result.better, *(row.own.value for row in result.scores))
+    assert found == {"oks": ("higher", 1.0, 1 / 3), "without_pose": ("lower", 0.0, 2 / 3)}
+
+
+NAN = float("nan")
+NOBODY = (NAN,) * 4
+
+
+def _noses(*places: float, area: float | None = None) -> Intervals:
+    """Return a frame for each place of a nose."""
+    extra = () if area is None else (area,)
+    return Intervals(
+        start_ns=[frame * 1_000_000_000 for frame in range(len(places))],
+        end_ns=[(frame + 1) * 1_000_000_000 for frame in range(len(places))],
+        label=["camera"] * len(places),
+        clock_id="c",
+        time_step_ns=1,
+        value_names=("nose_x", "nose_y", "area")[: 2 + len(extra)],
+        value_units=("px", "px", "px^2")[: 2 + len(extra)],
+        values=[[place, place, *extra] for place in places],
+    )
 
 
 def _boxes(*rows: tuple[int, tuple[float, ...]]) -> Intervals:

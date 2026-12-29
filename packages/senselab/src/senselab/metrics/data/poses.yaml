@@ -1,0 +1,22 @@
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+# The least likeness of a pose with a labeled one for the person's pose to be found, when a call gives none.
+min_oks: 0.5
+# How far each point may be off, as a share of the root of the person's area, when a call gives none.
+spread:
+  nose: 0.026
+  left_eye: 0.025
+  right_eye: 0.025
+  left_ear: 0.035
+  right_ear: 0.035
+  left_shoulder: 0.079
+  right_shoulder: 0.079
+  left_elbow: 0.072
+  right_elbow: 0.072
+  left_wrist: 0.062
+  right_wrist: 0.062
+  left_hip: 0.107
+  right_hip: 0.107
+  left_knee: 0.087
+  right_knee: 0.087
+  left_ankle: 0.089
+  right_ankle: 0.089

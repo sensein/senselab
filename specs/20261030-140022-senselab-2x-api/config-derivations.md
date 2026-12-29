@@ -831,6 +831,16 @@ How many frames of the reference's `time_step_ns` two events may be apart and st
 
 0.005 s, so that a labeled frame and the tool's reading of it are one although their times were rounded differently: a container that counts in milliseconds is off by up to 0.5 ms, and labels written in hundredths of a second by up to 5 ms. It is less than half the time between two frames at up to 100 frames a second, so the neighbor is never taken.
 
+## packages/senselab/src/senselab/metrics/data/poses.yaml
+
+### min_oks
+
+0.5, the first of the ten likenesses at which COCO counts a pose as found. It is a convention, not a fit; a call states the one it means.
+
+### spread
+
+COCO's constants for its 17 points (`kpt_oks_sigmas` of `pycocotools`): the standard deviation of the places that several people gave the same point, as a share of the root of the person's area. COCO judges a distance by twice the constant. The factor 8 in the task's formula has that in it, so the numbers here are those of `pycocotools`.
+
 ## packages/senselab/src/senselab/metrics/data/asr_agreement.yaml
 
 Both values are inherited from 1.x (`src/senselab/audio/tasks/speech_to_text_evaluation/data/accuracy_calibration.yaml` at `156acfc2a3befcca4d38fb44d240e61bd89c0ca5`; derived in `specs/20261017-104000-asr-apple-silicon/design.md` section 5, commit `31b5e8f1a8c0bb83b457424961bc1324ecdd3a06`). **Neither is fitted, or checked, on a transcript of a 2.x backend.**

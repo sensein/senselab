@@ -17,6 +17,7 @@ __all__ = [
     "EventDetection",
     "ExpectedWords",
     "IntervalDetection",
+    "PoseSimilarity",
     "ResampleError",
     "SpanF1",
     "Wer",
@@ -27,6 +28,7 @@ __all__ = [
     "event_detection",
     "expected_words",
     "interval_detection",
+    "pose_similarity",
     "resample_error",
     "span_f1",
     "wer",
@@ -42,6 +44,7 @@ if TYPE_CHECKING:
     EventDetection = _namespace.EventDetection
     ExpectedWords = _namespace.ExpectedWords
     IntervalDetection = _namespace.IntervalDetection
+    PoseSimilarity = _namespace.PoseSimilarity
     ResampleError = _namespace.ResampleError
     SpanF1 = _namespace.SpanF1
     Wer = _namespace.Wer
@@ -52,6 +55,7 @@ if TYPE_CHECKING:
     event_detection = _namespace.event_detection
     expected_words = _namespace.expected_words
     interval_detection = _namespace.interval_detection
+    pose_similarity = _namespace.pose_similarity
     resample_error = _namespace.resample_error
     span_f1 = _namespace.span_f1
     wer = _namespace.wer

@@ -48,6 +48,47 @@ metrics.expected_words: |
   expected_count = len(words.status) - words.status.count("added")
   share_said = words.status.count("as_expected") / expected_count
   error_rate = (len(words.status) - words.status.count("as_expected")) / expected_count
+metrics.pose_similarity: |
+  from senselab_core.kernel.results import Intervals
+  from senselab_core.runtime.video_io import open_video
+
+  import senselab as sl
+
+  video = open_video("home.mp4")
+  frames = [0, 500_000_000]  # nanoseconds from the start
+
+
+  def poses(places, area=()):
+      """A row for each frame: the nose and the left wrist of one person, in pixels."""
+      names = ("nose_x", "nose_y", "left_wrist_x", "left_wrist_y") + (("area",) if area else ())
+      return Intervals(
+          start_ns=frames,
+          end_ns=[start + 1 for start in frames],
+          label=["camera"] * len(frames),
+          clock_id=video.anchor.clock_id,
+          time_step_ns=1,
+          value_names=names,
+          value_units=("px",) * 4 + (("px^2",) if area else ()),
+          values=[[*place, *area] for place in places],
+      )
+
+
+  # Your labels, with the area that the person fills in the picture, in square pixels.
+  labeled = poses([(310, 90, 250, 300), (312, 91, 252, 280)], area=(42_000,))
+
+  # What two tools gave: the second found nobody in the second frame, so its values are missing (NaN).
+  nobody = (float("nan"),) * 4
+  tools = {
+      "one": {"home": poses([(311, 92, 262, 310), (313, 90, 240, 285)])},
+      "two": {"home": poses([(310, 91, 251, 301), nobody])},
+  }
+  print(sl.metrics.pose_similarity(labeled, tools["one"]["home"], measure="oks").metric.value)
+
+  # Both, over all your recordings: how alike the poses are, and how many people got none.
+  recordings = sl.Dataset.from_records([{"id": "home", "inputs": {"video": video}}])
+  for measure in ("oks", "without_pose"):
+      metric = sl.metrics.PoseSimilarity(measure=measure)
+      print(sl.evaluation.compare(tools, recordings, metric=metric, references={"home": labeled}))
 metrics.box_detection: |
   import numpy
   from senselab_core.kernel.results import Intervals

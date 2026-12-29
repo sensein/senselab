@@ -35,6 +35,24 @@ def timed(turns: Intervals) -> Intervals:
     return turns.model_copy(update={"value_names": (), "value_units": (), "values": None})
 
 
+def pointed(turns: Intervals) -> Intervals:
+    """Return the rows of `turns` with a nose at the place that the first column of `turns` says, and an area.
+
+    Raises:
+        ValueError: `turns` has no column.
+    """
+    if turns.values is None:
+        raise ValueError("the rows have no column to place a point by")
+    place = turns.values[:, 0]
+    return turns.model_copy(
+        update={
+            "value_names": ("nose_x", "nose_y", "area"),
+            "value_units": ("px", "px", "px^2"),
+            "values": numpy.column_stack([place, place, numpy.full(len(place), 1e4)]),
+        }
+    )
+
+
 def boxed(turns: Intervals) -> Intervals:
     """Return the rows of `turns` with a box of 100 by 100 at the place that the first column of `turns` says.
 

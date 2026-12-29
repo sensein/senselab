@@ -11,7 +11,21 @@ from senselab_worker.faults import ContentFault
 from senselab_worker.notes import validation
 
 from senselab.metrics.tasks import _worker
-from senselab.metrics.tasks._boxes import SETTINGS, SETTINGS_FILE, Boxes, Overlap, frames, overlaps, read_both
+from senselab.metrics.tasks._boxes import (
+    IGNORE,
+    SETTINGS,
+    SETTINGS_FILE,
+    SKIPPED,
+    TOLERANCE_S,
+    Boxes,
+    Overlap,
+    Skipped,
+    check_seen,
+    frames,
+    overlaps,
+    ratio,
+    read_both,
+)
 from senselab.metrics.tasks._detection import SETTINGS_FILE as COUNTS_FILE
 from senselab.metrics.tasks._detection import prf_metric
 from senselab.video.tile_rows import shared_area
@@ -19,8 +33,6 @@ from senselab.video.tile_rows import shared_area
 WORKER_MODULE = "senselab.metrics.tasks.box_detection"
 load = _worker.load
 NAME = "box_detection"
-IGNORE = "ignore"
-"""The column of the reference that marks what is neither to be found nor false."""
 
 
 class BoxDetectionParams(TaskParams):
@@ -85,19 +97,8 @@ class BoxDetectionParams(TaskParams):
         description="The same for the height that a box is under. None: any.",
         examples=[64.0],
     )
-    tolerance_s: float | None = Field(
-        default=None,
-        ge=0,
-        allow_inf_nan=False,
-        description="The most seconds between the start of a labeled frame and that of the tool's for them to be one. "
-        "None: the packaged value.",
-        examples=[0.005],
-    )
-    skipped: Literal["left_out", "missed"] = Field(
-        default="left_out",
-        description="What a labeled frame is that the tool did not look at, one where it has no row: `left_out` of the "
-        "count, or its boxes `missed`.",
-    )
+    tolerance_s: float | None = TOLERANCE_S
+    skipped: Skipped = SKIPPED
 
 
 @task(
@@ -280,26 +281,11 @@ def metric(held: Counts, params: BoxDetectionParams) -> Metric:
         ContentFault: the tool looked at none of the labeled frames, and they are left out.
     """
     if params.measure == "frames":
-        return _ratio("frames", held.seen, held.seen + held.skipped)
-    if not held.frames:
-        raise ContentFault(
-            f"the tool looked at none of the {held.skipped} labeled frames: compare the times of both, or give "
-            "`tolerance_s`"
-        )
+        return ratio(f"{NAME}_frames", held.seen, held.seen + held.skipped)
+    check_seen(held.frames, held.skipped)
     if params.measure == "false_per_frame":
-        return _ratio("false_per_frame", held.false, held.frames)
+        return ratio(f"{NAME}_false_per_frame", held.false, held.frames)
     return prf_metric(NAME, params.measure, held.found, held.labeled, held.found + held.false)
-
-
-def _ratio(measure: str, numerator: int, denominator: int) -> Metric:
-    return Metric(
-        name=f"{NAME}_{measure}",
-        value=numerator / denominator,
-        unit="ratio",
-        items=denominator,
-        numerator=float(numerator),
-        denominator=float(denominator),
-    )
 
 
 def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:

@@ -40,6 +40,7 @@ import senselab.metrics.tasks.span_f1
 import senselab.metrics.tasks.interval_detection
 import senselab.metrics.tasks.event_detection
 import senselab.metrics.tasks.box_detection
+import senselab.metrics.tasks.pose_similarity
 import senselab.metrics.tasks.resample_error
 import senselab.metrics.tasks.asr_agreement
 import senselab.metrics.tasks.expected_words
@@ -3685,6 +3686,165 @@ class metrics:
             only=only,
             min_height=min_height,
             max_height=max_height,
+            tolerance_s=tolerance_s,
+            skipped=skipped,
+            backend_params=backend_params,
+        )(reference, hypothesis)
+
+    class PoseSimilarity(ConfiguredTask):
+        """Score the body points of a tool against labeled ones, person by person, by COCO's object keypoint
+        similarity.
+
+        The configured, immutable task metrics.pose_similarity v1 (transform): reference, hypothesis -> metric.
+        `help(senselab.metrics.pose_similarity)` says what it takes and gives and where it fails.
+        """
+
+        name = "metrics.pose_similarity"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            measure: Literal["oks", "recall", "without_pose", "frames"],
+            spread: dict[str, float] | None = None,
+            min_oks: float | None = None,
+            box_share: float | None = None,
+            reference_box: str | None = None,
+            only: str | None = None,
+            tolerance_s: float | None = None,
+            skipped: Literal["left_out", "missed"] = "left_out",
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "measure": measure,
+                    "spread": spread,
+                    "min_oks": min_oks,
+                    "box_share": box_share,
+                    "reference_box": reference_box,
+                    "only": only,
+                    "tolerance_s": tolerance_s,
+                    "skipped": skipped,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            measure: Literal["oks", "recall", "without_pose", "frames"] = UNSET,
+            spread: dict[str, float] | None = UNSET,
+            min_oks: float | None = UNSET,
+            box_share: float | None = UNSET,
+            reference_box: str | None = UNSET,
+            only: str | None = UNSET,
+            tolerance_s: float | None = UNSET,
+            skipped: Literal["left_out", "missed"] = UNSET,
+        ) -> "metrics.PoseSimilarity":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "measure": measure,
+                    "spread": spread,
+                    "min_oks": min_oks,
+                    "box_share": box_share,
+                    "reference_box": reference_box,
+                    "only": only,
+                    "tolerance_s": tolerance_s,
+                    "skipped": skipped,
+                },
+            )
+
+        def call(
+            self,
+            reference: Intervals | str | PathLike[str],
+            hypothesis: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def __call__(
+            self,
+            reference: Intervals | str | PathLike[str],
+            hypothesis: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("metrics.pose_similarity")
+    def pose_similarity(
+        reference: Intervals | str | PathLike[str],
+        hypothesis: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        measure: Literal["oks", "recall", "without_pose", "frames"],
+        spread: dict[str, float] | None = None,
+        min_oks: float | None = None,
+        box_share: float | None = None,
+        reference_box: str | None = None,
+        only: str | None = None,
+        tolerance_s: float | None = None,
+        skipped: Literal["left_out", "missed"] = "left_out",
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Score the body points of a tool against labeled ones, person by person, by COCO's object keypoint
+        similarity.
+
+        Limits:
+            - Read `oks` beside `without_pose`: a person without a pose counts as 0 in the first, so a tool
+              that leaves out the hard people and one that gets them wrong can have the same `oks`.
+            - COCO's constants were measured on its own pictures. How well they fit small children is not
+              known.
+            - With `box_share` the area is a guess, and the result is not comparable with one from an
+              outline.
+
+        Args:
+            reference: The labeled points, a row for each person and labeled frame, with the tile as its
+                label, and the person's area. A frame without anybody is a row with missing (NaN) values.
+            hypothesis: The points to score, in columns of the same names.
+
+        Outputs:
+            metric: How alike the poses are to the labeled ones, or the share of people without one.
+
+        `senselab.describe("metrics.pose_similarity")` has every setting, with its default and range.
+
+        Run `metrics.PoseSimilarity` on the inputs: exactly `metrics.PoseSimilarity(model, **params)(...)`.
+        """
+        return _metrics_PoseSimilarity(
+            model,
+            measure=measure,
+            spread=spread,
+            min_oks=min_oks,
+            box_share=box_share,
+            reference_box=reference_box,
+            only=only,
             tolerance_s=tolerance_s,
             skipped=skipped,
             backend_params=backend_params,
@@ -10293,6 +10453,7 @@ _metrics_Eer = metrics.Eer
 _metrics_EventDetection = metrics.EventDetection
 _metrics_ExpectedWords = metrics.ExpectedWords
 _metrics_IntervalDetection = metrics.IntervalDetection
+_metrics_PoseSimilarity = metrics.PoseSimilarity
 _metrics_ResampleError = metrics.ResampleError
 _metrics_SpanF1 = metrics.SpanF1
 _metrics_Wer = metrics.Wer

@@ -1,10 +1,11 @@
-"""What the metrics of boxes in a video share: reading the boxes of a side, and pairing the frames of the two."""
+"""What the metrics of a video's frames share: reading the columns of a side, and pairing the frames of the two."""
 
 from importlib import resources
 from typing import Any, Literal, NamedTuple
 
 import numpy
-from senselab_core.kernel.results import Intervals
+from pydantic import Field
+from senselab_core.kernel.results import Intervals, Metric
 from senselab_core.runtime.config import load_yaml
 from senselab_worker.faults import ContentFault, UnsupportedInput
 from senselab_worker.units import NS_PER_S
@@ -14,6 +15,36 @@ from senselab.video.tile_rows import box_columns, shared_area, with_box
 SETTINGS_FILE = "metrics/data/boxes.yaml"
 SETTINGS: dict[str, Any] = load_yaml(resources.files("senselab").joinpath(SETTINGS_FILE), "boxes.yaml")
 Overlap = Literal["union", "smaller"]
+Skipped = Literal["left_out", "missed"]
+IGNORE = "ignore"
+"""The column of the reference that marks what is neither to be found nor false."""
+TOLERANCE_S: Any = Field(
+    default=None,
+    ge=0,
+    allow_inf_nan=False,
+    description="The most seconds between the start of a labeled frame and that of the tool's for them to be one. "
+    "None: the packaged value.",
+    examples=[0.005],
+)
+SKIPPED: Any = Field(
+    default="left_out",
+    description="What a labeled frame is that the tool did not look at, one where it has no row: `left_out` of the "
+    "count, or what is labeled in it `missed`.",
+)
+
+
+def column(rows: Intervals, name: str, needed_by: str) -> numpy.ndarray:
+    """Return the values of the column `name` of `rows`.
+
+    Raises:
+        UnsupportedInput: they have no such column; `needed_by` says what asks for it.
+    """
+    if name not in rows.value_names or rows.values is None:
+        raise UnsupportedInput(
+            f"{needed_by} reads the column {name!r}, and the rows have only {list(rows.value_names)}"
+        )
+    values: numpy.ndarray = rows.values[:, rows.value_names.index(name)]
+    return values
 
 
 class Boxes(NamedTuple):
@@ -34,12 +65,7 @@ class Boxes(NamedTuple):
         Raises:
             UnsupportedInput: there is none; the message names `needed_by`.
         """
-        if name not in self.rows.value_names or self.rows.values is None:
-            raise UnsupportedInput(
-                f"{needed_by} reads the column {name!r}, and the rows have only {list(self.rows.value_names)}"
-            )
-        values: numpy.ndarray = self.rows.values[:, self.rows.value_names.index(name)]
-        return values
+        return column(self.rows, name, needed_by)
 
 
 class Frames(NamedTuple):
@@ -65,23 +91,35 @@ def read(rows: Intervals, start: str | None, param: str) -> Boxes:
     return Boxes(rows, places, with_box(places), start, rows.value_units[columns[0]])
 
 
+def check_frames(reference: Intervals, hypothesis: Intervals) -> None:
+    """Check that the reference has labeled frames, and that the two sides have a tile in common.
+
+    Raises:
+        ContentFault: the reference has no row, so no frame is labeled.
+        UnsupportedInput: the two have no tile in common.
+    """
+    if not len(reference.start_ns):
+        raise ContentFault(
+            "the reference has no row: a labeled frame without anybody is a row with missing (NaN) values"
+        )
+    some, others = (sorted({str(tile) for tile in rows.label.tolist()}) for rows in (reference, hypothesis))
+    if others and not set(some) & set(others):
+        raise UnsupportedInput(f"the labels of the rows are tiles, and none of {some} is in {others}: name them alike")
+
+
 def read_both(
     reference: Intervals, hypothesis: Intervals, reference_box: str | None, hypothesis_box: str | None
 ) -> tuple[Boxes, Boxes]:
     """Return the boxes of both sides.
 
     Raises:
-        ContentFault: the reference has no row, so no frame is labeled.
-        UnsupportedInput: as `read`; the two are of different units, or of no tile in common.
+        ContentFault: as `check_frames`.
+        UnsupportedInput: as `read` and `check_frames`; the two are of different units.
     """
-    if not len(reference.start_ns):
-        raise ContentFault("the reference has no row: a labeled frame without a box is a row with a missing (NaN) box")
+    check_frames(reference, hypothesis)
     ours, theirs = read(reference, reference_box, "reference_box"), read(hypothesis, hypothesis_box, "hypothesis_box")
     if ours.unit != theirs.unit:
         raise UnsupportedInput(f"the reference's box is in {ours.unit!r}, the hypothesis's in {theirs.unit!r}")
-    some, others = (sorted({str(tile) for tile in rows.label.tolist()}) for rows in (reference, hypothesis))
-    if others and not set(some) & set(others):
-        raise UnsupportedInput(f"the labels of the rows are tiles, and none of {some} is in {others}: name them alike")
     return ours, theirs
 
 
@@ -128,3 +166,28 @@ def overlaps(some: numpy.ndarray, others: numpy.ndarray, over: Overlap) -> numpy
     whole: numpy.ndarray = mine + theirs - shared if over == "union" else numpy.minimum(mine, theirs)
     overlap: numpy.ndarray = shared / whole
     return overlap
+
+
+def check_seen(frames: int, skipped: int) -> None:
+    """Check that a frame counts.
+
+    Raises:
+        ContentFault: the tool looked at none of the labeled frames, and they are left out.
+    """
+    if not frames:
+        raise ContentFault(
+            f"the tool looked at none of the {skipped} labeled frames: compare the times of both, or give `tolerance_s`"
+        )
+
+
+def ratio(name: str, numerator: float, denominator: int, empty_value: float | None = None) -> Metric:
+    """Return `numerator` over `denominator`; with a denominator of 0 the value is `empty_value`."""
+    return Metric(
+        name=name,
+        value=numerator / denominator if denominator else empty_value,
+        unit="ratio",
+        items=denominator,
+        numerator=float(numerator),
+        denominator=float(denominator),
+        empty_value=empty_value,
+    )

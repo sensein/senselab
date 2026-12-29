@@ -8,6 +8,7 @@
 
 #### 🚀 Enhancement
 
+- `metrics.pose_similarity` (2.x) scores the body points of a tool against labeled ones, person by person, by COCO's object keypoint similarity, and says how many people got no pose. `sl.evaluation.compare` takes it ([#1239](https://github.com/sensein/senselab/issues/1239)).
 - `metrics.box_detection` (2.x) scores the boxes of a tool, such as faces or people, against labeled ones: how many it found, how many were wrong, and how many false boxes it gives a frame, at an overlap you name. `sl.evaluation.compare` takes it, so face finders are compared in a few lines. Frames a tool did not look at are left out by default, and counted in the result ([#1239](https://github.com/sensein/senselab/issues/1239)).
 - `signal.activity` (2.x, version 4) also says how long each span takes to its highest value, in the column `rise_s` ([#1123](https://github.com/sensein/senselab/issues/1123)).
 - `signal.select_rows` (2.x) keeps the rows of a result by label or by the value of a column, with a rule you write in the pipeline, and `signal.select_embeddings` keeps the embeddings of the same rows with them. `signal.summarize` (version 4) also groups by the value of a column with `over_column`, such as the number of each person's track ([#885](https://github.com/sensein/senselab/issues/885)).

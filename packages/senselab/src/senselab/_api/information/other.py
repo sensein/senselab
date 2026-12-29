@@ -344,6 +344,27 @@ ABOUT: dict[str, About] = {
         limits=("Results depend on the tolerance; report it.",),
         backends={"numpy-event-detection": _METRIC_ONLY},
     ),
+    "metrics.pose_similarity": About(
+        questions=("evaluating-models", "events-in-video"),
+        inputs={
+            "reference": "The labeled points, a row for each person and labeled frame, with the tile as its label, and "
+            "the person's area. A frame without anybody is a row with missing (NaN) values.",
+            "hypothesis": "The points to score, in columns of the same names.",
+        },
+        outputs=_metric(
+            "How alike the poses are to the labeled ones, or the share of people without one.",
+            "A fraction; for `oks`, 1 where every point is on its label.",
+        ),
+        use="Comparing tools that find body points, on videos you have labeled.",
+        limits=(
+            "Read `oks` beside `without_pose`: a person without a pose counts as 0 in the first, so a tool that leaves "
+            "out the hard people and one that gets them wrong can have the same `oks`.",
+            "COCO's constants were measured on its own pictures. How well they fit small children is not known.",
+            "With `box_share` the area is a guess, and the result is not comparable with one from an outline.",
+        ),
+        backends={"numpy-pose-similarity": _METRIC_ONLY},
+        example=CODE_EXAMPLES["metrics.pose_similarity"],
+    ),
     "metrics.box_detection": About(
         questions=("evaluating-models", "events-in-video"),
         inputs={
