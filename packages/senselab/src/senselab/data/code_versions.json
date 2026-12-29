@@ -125,7 +125,7 @@
         "senselab.signal.tasks.regularize": "4e47cae515a92ea151d00647ef72445bceb9dfc9c87d0425a3a22bddd00d309e",
         "senselab.signal.tasks.resample": "127c7a46dee7bf551eea3796de121ffb2d67814fa5d651fb4d68d02f5e9ad435",
         "senselab.signal.tasks.rescale": "315a398b3fba0ea25a1e03084a4b99fa391a8468a1068a6641362a7df4e76f36",
-        "senselab.signal.tasks.select_rows": "8cf837828927b298e32264a631692f7742850fe239e188f190b070d19ec10461",
+        "senselab.signal.tasks.select_rows": "2d5e2fe9dc1d984751c9f7626537de14fd25df4d00494e05770775de7ebbeca5",
         "senselab.signal.tasks.series": "5b5eb22c4ea06027eae215aa443e46cbf1b76289bd131bc601c2b32bf29d43ad",
         "senselab.signal.tasks.spans": "0577ce447235d027190f477488160942f89cbe7ec11e1470324bdde3de16ae14",
         "senselab.signal.tasks.spectrum": "29888cb0b1a43e7ada38d1edada853fd91b0c9a10bf6f946937a78832139cd5d",

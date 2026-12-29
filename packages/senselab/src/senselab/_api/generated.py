@@ -4858,7 +4858,6 @@ class signal:
                 },
             )
 
-        @with_example("signal.select_rows")
         def __call__(
             self,
             rows: Intervals | str | PathLike[str],
@@ -4885,7 +4884,7 @@ class signal:
             return self._map(dataset, bind)
 
     @staticmethod
-    @with_example("signal.select_rows")
+    @checked("signal.select_rows")
     def select_rows(
         rows: Intervals | str | PathLike[str],
         *,
@@ -4979,7 +4978,6 @@ class signal:
                 },
             )
 
-        @with_example("signal.select_embeddings")
         def __call__(
             self,
             rows: Intervals | str | PathLike[str],
@@ -5008,7 +5006,7 @@ class signal:
             return self._map(dataset, bind)
 
     @staticmethod
-    @with_example("signal.select_embeddings")
+    @checked("signal.select_embeddings")
     def select_embeddings(
         rows: Intervals | str | PathLike[str],
         embeddings: EmbeddingRows | str | PathLike[str],

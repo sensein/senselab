@@ -8,6 +8,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 from pydantic import ValidationError
+from senselab._api.describe import describe
 from senselab.signal.tasks import select_rows, summarize
 from senselab.signal.tasks.columns import COMPARISONS
 from senselab.signal.tasks.floor import FLOOR_DBFS
@@ -137,6 +138,14 @@ def test_a_rule_that_is_not_whole_is_refused(params: dict[str, Any]) -> None:
     """Either labels, or a column with its operator, value, and unit."""
     with pytest.raises(ValidationError):
         select_rows.SelectRowsParams(**params)
+
+
+@pytest.mark.logic
+def test_describe_says_that_a_rule_is_needed() -> None:
+    """No param is required alone, so the two ways to give a rule are named, and the example call has one."""
+    document = describe("signal.select_rows")
+    assert "['labels'] or ['column', 'op', 'value', 'unit'] must be given" in document["call"]["keys"]["params"]
+    assert document["call"]["example"]["params"] == {"labels": ["P0"]}
 
 
 @pytest.mark.logic

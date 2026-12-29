@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from typing import Any
 
 import numpy
-from pydantic import Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
 from senselab_core.kernel.declare import TaskParams, task
 from senselab_core.kernel.results import EmbeddingRows, Intervals
 from senselab_worker.faults import ContentFault
@@ -23,6 +23,10 @@ class SelectRowsParams(TaskParams):
 
     A comparison is whole: `column`, `op`, `value`, and `unit`. `if_missing` belongs to it.
     """
+
+    model_config = ConfigDict(
+        json_schema_extra={"anyOf": [{"required": ["labels"]}, {"required": ["column", "op", "value", "unit"]}]}
+    )
 
     labels: tuple[str, ...] | None = Field(
         default=None,
