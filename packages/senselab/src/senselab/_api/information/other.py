@@ -199,6 +199,7 @@ ABOUT: dict[str, About] = {
         limits=(
             "The table compares the transcript, not the speech: a mistake of the recognizer looks like one of the "
             "reader, and a recognizer that tidies speech hides repetitions.",
+            "The words of all speakers count, an examiner's too, so give the transcript of one speaker.",
             "Only the words are compared. Their times decide nothing, so a pause does not change which word counts.",
             "The words are matched with the fewest edits (words replaced, left out, or added), and of these matches "
             "with the most words as expected. If the whole text was said in order, every word is `as_expected`, each "
@@ -206,17 +207,23 @@ ABOUT: dict[str, About] = {
             "`I went` counts. Of one word said several times in a row the first counts. Of two words that changed "
             "places the one said first is `as_expected`, and the other is both `left_out` and `added`.",
             "A text read twice therefore shows the first reading, and the second as `added`. A word that was wrong in "
-            "the first reading and right in the second is taken from the second, and the words after it too; the wrong "
-            "word is then `added`, not `replaced`. To judge each reading, cut the recording between them.",
+            "the first reading and right in the second is taken from the next place it is said, and the words after it "
+            "from there on; the wrong word is then `added`, not `replaced`. To judge each reading, cut the recording "
+            "between them.",
             "Of a text read in part the rest is `left_out`. Whether enough was read is your rule, from the counts.",
             "Fillers such as `um`, words broken off, and what a recognizer writes in brackets are words like any "
-            "other: most are `added`, but one said where an expected word is missing stands as its replacement.",
+            "other: most are `added`, but one said where an expected word is missing stands as its replacement. "
+            "Of several words said at one place the first is shown as the replacement: of `the um dog sat` for `the "
+            "cat sat`, `cat` is `replaced` by `um`, with its time, and `dog` is `added`.",
             "A number written `20` and `twenty`, or two spellings of a word, are different words, and so are `cowshed` "
-            "and `cow shed`. Case and punctuation do not count.",
+            "and `cow shed`, `dont` and `don't`, and `cafe` and `café`. Case and punctuation do not count.",
+            "Signs are ignored: `-5` and `5%` are the word `5`, so of `5 percent off`, said as `5% off`, `percent` is "
+            "`left_out`.",
             "In scripts written without spaces each letter is a word, with the time of the transcript's word it is "
             "part of. So are the parts of a compound such as `ice-cream`.",
-            "The rate from the counts is that of `metrics.wer` on the same words. By default `metrics.wer` first "
-            "rewrites English numbers and spellings, and takes `cowshed` and `cow shed` as equal, so its rate differs.",
+            "The rate from the counts can differ from that of `metrics.wer`, which always takes `cowshed` and `cow "
+            "shed` as equal. By default it also rewrites English numbers and spellings and leaves out fillers; with "
+            '`normalise="none"` it counts a difference in case or punctuation as an error.',
             "An hour of speech, 9,000 words, takes about 5 seconds and 0.1 GB of memory; both grow with the "
             "square of the length.",
         ),
