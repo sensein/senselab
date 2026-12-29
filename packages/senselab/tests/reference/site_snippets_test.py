@@ -215,6 +215,7 @@ SAMPLES = {
             values=numpy.array([[100.0 if unit == "px" else 0.2 for unit in columns.values()]] * INTERVALS),
         )
         for output, columns in (
+            (("video.face_boxes", "faces"), sface.COLUMNS),
             (("video.face_embeddings", "faces"), sface.COLUMNS),
             (("video.facial_affect", "affect"), pyfeat.COLUMNS),
         )
