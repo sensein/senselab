@@ -3,13 +3,14 @@
 from importlib import resources
 
 from senselab.device_memory import stated_bytes
-from senselab.text.tasks.pii_spans.loaded import loaded_backend
+from senselab.text.tasks.loaded import loaded_backend
 from senselab.text.tasks.pii_spans.transformers import MODEL_ID, WORKER_MODULE
 
 MEMORY_FILE = "data/device_memory/pii_spans_transformers.yaml"
 
 
 @loaded_backend(
+    task="text.pii_spans",
     name="transformers",
     version="2",
     env="pii-spans",

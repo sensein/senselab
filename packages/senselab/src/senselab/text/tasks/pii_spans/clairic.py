@@ -6,11 +6,9 @@ is marked wherever the text has it. `load` takes the pinned model in `init["mode
 when the model is built.
 """
 
-import importlib.util
+import importlib
 import os
 import shutil
-import sys
-import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,6 +18,7 @@ from senselab_worker.faults import ContentFault
 from senselab_worker.precision import check_module
 
 from senselab.item_faults import init_model
+from senselab.text.tasks.model_code import SDPA, imported, refuse_unread
 from senselab.text.tasks.pii_spans.engine import digit_runs, each_text, guidance_of, located
 
 __all__ = [
@@ -44,7 +43,6 @@ REVIEWED_COMMITS = {
 }
 """The commits of the model repositories whose code has been read, and whose functions `read_every_query` replaces."""
 _INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
-_JIT_CACHES = ("DG_JIT_CACHE_DIR", "TRITON_CACHE_DIR", "FLASHINFER_WORKSPACE_BASE")
 
 
 def require_nvcc() -> None:
@@ -94,43 +92,20 @@ class Extractor:
     def __init__(self, model: Mapping[str, Any], device: str, dtype: str) -> None:
         """Download the snapshot at the model's commit, import its loader from it and load the weights.
 
-        The kernels the model's libraries compile, and Python's bytecode, go to a directory of this process, so nothing
-        is written into the snapshot and nothing already compiled there is run. Attention is PyTorch's, so that the
-        model's code fetches no compiled kernel from the hub.
-
         Raises:
             ValueError: the commit is not one of `REVIEWED_COMMITS`, or no `nvcc` is found (`require_nvcc`).
             PrecisionMismatch: the model does not run in `dtype`.
         """
-        if model["identity"] not in REVIEWED_COMMITS.get(str(model["id"]), ()):
-            raise ValueError(
-                f"the code of {model['id']} at {model['identity']} has not been reviewed: it may skip or cut queries "
-                "unseen. Use a commit of REVIEWED_COMMITS, or read the new code and add its commit"
-            )
+        refuse_unread(model, REVIEWED_COMMITS)
         require_nvcc()
-        from huggingface_hub import snapshot_download  # noqa: PLC0415 - loads when the model is built
-
-        snapshot = snapshot_download(str(model["id"]), revision=str(model["identity"]))
-        scratch = tempfile.mkdtemp(prefix="senselab-clairic-")
-        sys.pycache_prefix = scratch
-        for name in _JIT_CACHES:
-            os.environ.setdefault(name, str(Path(scratch, name.lower())))
-        os.environ["USE_HUB_KERNELS"] = "NO"
-        # Last on the path: a file of the repository never stands for a module of Python or of an installed package.
-        sys.path.append(snapshot)
-        spec = importlib.util.spec_from_file_location(ENTRY, Path(snapshot, f"{ENTRY}.py"))
-        if spec is None or spec.loader is None:
-            raise ValueError(f"{model['id']} has no {ENTRY}.py")
-        self.module = importlib.util.module_from_spec(spec)
-        sys.modules[ENTRY] = self.module
-        spec.loader.exec_module(self.module)
+        self.module, snapshot = imported(model, ENTRY)
         self.queries = read_every_query()
         self.refusals = (importlib.import_module("clairic_runtime.errors").ClairRequestError,)
         self.model, self.processor = self.module.load_release_model(
             snapshot,
             device=device,
             dtype=dtype,
-            attn_implementation={"text_config": "sdpa", "vision_config": "sdpa"},
+            attn_implementation=SDPA,
         )
         check_module(self.model.backbone, dtype, str(model["id"]), quantized=False)
 

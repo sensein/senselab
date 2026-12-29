@@ -1,4 +1,4 @@
-"""The declaration shared by the backends of `text.pii_spans` that load their model in the worker."""
+"""The declaration shared by the backends of the text tasks that load their model in the worker."""
 
 from collections.abc import Callable
 from pathlib import Path
@@ -10,6 +10,7 @@ _HERE = Path(__file__).parent
 
 def loaded_backend(  # noqa: PLR0913 - what differs between the backends that load their model in the worker
     *,
+    task: str,
     name: str,
     version: str,
     env: str,
@@ -19,12 +20,14 @@ def loaded_backend(  # noqa: PLR0913 - what differs between the backends that lo
     data_sources: tuple[str, ...],
     params: type[BackendParams] = BackendParams,
 ) -> Callable[[type], type]:
-    """Return the decorator that declares a backend of `text.pii_spans` that loads `model` in its worker.
+    """Return the decorator that declares a backend of `task` that loads `model` in its worker.
 
-    `worker` is a module of this package, run in the isolated env `env` on a GPU.
+    `worker` is a module of a package beside this one, with the task's `engine`, run in the isolated env `env` on a GPU.
     """
+    package, _, module = worker.rpartition(".")
+    folder = _HERE / package.rpartition(".")[2]
     return backend(
-        task="text.pii_spans",
+        task=task,
         name=name,
         version=version,
         stack="transformers",
@@ -33,9 +36,10 @@ def loaded_backend(  # noqa: PLR0913 - what differs between the backends that lo
         params=params,
         worker=worker,
         worker_sources={
-            worker: str(_HERE / f"{worker.rpartition('.')[2]}.py"),
-            "senselab.text.tasks.pii_spans.engine": str(_HERE / "engine.py"),
-            "senselab.item_faults": str(_HERE.parents[2] / "item_faults.py"),
+            worker: str(folder / f"{module}.py"),
+            f"{package}.engine": str(folder / "engine.py"),
+            "senselab.text.tasks.model_code": str(_HERE / "model_code.py"),
+            "senselab.item_faults": str(_HERE.parents[1] / "item_faults.py"),
         },
         devices=("cuda",),
         precision={"cuda": "bfloat16"},
