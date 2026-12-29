@@ -362,6 +362,30 @@ def turning(fps: float, seed: int, degrees: float) -> tuple[Intervals, numpy.nda
     return rows_of(times, paths)
 
 
+def seated(fps: float, seed: int, degrees: float = 0.0) -> tuple[Intervals, numpy.ndarray]:
+    """Return `rows_of` 20 s of people who sit in a row, a box in twelve missed, seen by a camera that turns one way.
+
+    At 0 `degrees` a second all three to six stay in view. Otherwise the row is so long that people leave the picture at
+    one side and enter at the other.
+    """
+    rng = numpy.random.default_rng([seed, round(10 * fps), round(degrees), 43])
+    times, size = numpy.arange(round(20 * fps)) / fps, rng.uniform(60, 110)
+    step = size * rng.uniform(1.2, 2.0)
+    turn = times * degrees * 1280 / 60
+    people = int(rng.integers(3, 7)) if degrees == 0 else int((1280 + turn[-1]) / step)
+    paths = []
+    for i in range(people):
+        across = (640 + (i - (people - 1) / 2) * step if degrees == 0 else (i + 0.5) * step) + rng.normal(
+            0, 0.05 * size
+        )
+        middle = numpy.stack([across - turn, numpy.full(len(times), 300 + rng.uniform(-20, 20))], axis=1)
+        middle = middle + rng.normal(0, 0.03 * size, (len(times), 2))
+        half = size / 2 * numpy.array([1, 1.25]) * rng.uniform(0.96, 1.04, (len(times), 2))
+        out = (middle[:, 0] < 0) | (middle[:, 0] > 1280)
+        paths.append(without(numpy.hstack([middle - half, middle + half]), out | (rng.random(len(times)) < 0.08)))
+    return rows_of(times, paths)
+
+
 def swaps_and_breaks(people: numpy.ndarray, tracks: numpy.ndarray) -> tuple[int, int]:
     """Return how often a track goes over to another person, and how often a person gets a track that is new."""
     on: dict[float, int] = {}

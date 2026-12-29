@@ -6,8 +6,8 @@
 tracker: how often a track went over to another person, how often a person got a new track, and how many boxes got none.
 The known trackers get the box alone, with a score of 1, are told to give a track from the first box they can, and wait
 1 s for a person. Their other settings are their defaults, except as `KNOWN` says. BoT-SORT gets no pictures, so it
-cannot take out the camera. `video.track` was fitted by hand on `cases`, `crowd`, and other clips of a camera that
-turns; the known ones were not.
+cannot take out the camera. `video.track` was fitted by hand on `cases`, `crowd`, and other clips and seeds of a
+camera that turns; the known ones were not.
 """
 
 import argparse
@@ -26,8 +26,14 @@ sys.path.insert(0, str(Path(__file__).parents[1] / "packages/senselab/tests/vide
 import track_cases_fixture as made  # noqa: E402 - the tests are no package
 
 LOST_S = 1.0
-RATES = {"cases": (10, 5, 3, 2, 1), "crowd": (25, 10, 5, 3, 2, 1), "home": (30, 12, 6, 4, 2, 1), "turning": (30, 10, 6)}
-DEGREES = (10, 20, 30, 40, 50, 60)
+RATES = {
+    "cases": (10, 5, 3, 2, 1),
+    "crowd": (25, 10, 5, 3, 2, 1),
+    "home": (30, 12, 6, 4, 2, 1),
+    "turning": (10, 6),
+    "seated": (10, 6),
+}
+DEGREES = {"turning": (10, 20, 30, 40, 50, 60), "seated": (0, 4, 40)}
 KNOWN: dict[str, dict[str, Any]] = {
     "SORT": {"track_activation_threshold": 0.1},
     "ByteTrack": {},
@@ -40,12 +46,12 @@ Tracker = Callable[[Intervals, float], numpy.ndarray]
 
 
 def clips(which: str, fps: float) -> Iterator[tuple[str, list[Clip]]]:
-    """Yield the clips of a set at `fps`, those of `turning` for each speed of the camera."""
+    """Yield the clips of a set at `fps`, those of a camera that turns for each of its speeds."""
     if which == "cases":
         yield "", [made.drawn(case, fps, 1000 + seed) for case in made.CASES for seed in range(40)]
-    elif which == "turning":
-        for speed in DEGREES:
-            yield f", {speed} degrees a second", [made.turning(fps, seed, speed) for seed in range(100, 140)]
+    elif which in DEGREES:
+        for speed in DEGREES[which]:
+            yield f", {speed} degrees a second", [getattr(made, which)(fps, seed, speed) for seed in range(200, 240)]
     else:
         yield "", [getattr(made, which)(fps, seed) for seed in range(100)]
 

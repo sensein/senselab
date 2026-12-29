@@ -25,6 +25,7 @@ from track_cases_fixture import (
     home,
     meet_and_turn,
     rows_of,
+    seated,
     swaps_and_breaks,
     turning,
 )
@@ -133,11 +134,34 @@ def _row_that_moves(places: tuple[float, ...], shift: float) -> tuple[numpy.ndar
 
 @logic
 def test_a_turn_of_the_camera_does_not_hand_the_tracks_on() -> None:
-    """Four people whom the camera moves by one place keep their tracks; with two, both end, as it could be either."""
-    before, after = _row_that_moves((0, 70, 150, 215), 70)
+    """People at uneven places keep their tracks when all move; in an even row, or of two people, all end."""
+    before, after = _row_that_moves((0, 60, 170, 220, 340, 400), 85)
     assert (before == after).all()
-    before, after = _row_that_moves((0, 70), 70)
-    assert not set(before) & set(after)
+    for places in ((0, 70, 150, 215), (0, 70)):
+        before, after = _row_that_moves(places, 70)
+        assert not set(before) & set(after)
+
+
+@logic
+def test_a_missed_box_and_a_newcomer_do_not_shift_a_still_row() -> None:
+    """One end of a row is missed as someone appears at the other: nobody gets the neighbor's track."""
+    places = numpy.arange(5) * 52.0
+    paths = [numpy.array([[x, 0, x + 40, 50]] * 6) for x in places]
+    paths[0][5:], paths[4][:5] = numpy.nan, numpy.nan
+    rows, who = rows_of(numpy.arange(6) / 10, paths)
+    numbers = _column(_tracked(rows)[0], "track")
+    for number in set(numbers):
+        assert len(set(who[numbers == number])) == 1
+
+
+@logic
+@pytest.mark.parametrize("degrees", [0, 4])
+def test_a_row_with_missed_boxes_is_not_swapped(degrees: int, record_property: Callable[[str, object], None]) -> None:
+    """People who sit in a row, before a camera that is still or turns slowly as they leave and enter."""
+    swaps, breaks = _count([seated(10, seed, degrees) for seed in range(DRAWS)])
+    record_property("swaps and breaks", (swaps, breaks))
+    print(degrees, swaps, breaks)
+    assert swaps == 0
 
 
 @logic

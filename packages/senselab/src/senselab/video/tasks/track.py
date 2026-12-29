@@ -72,7 +72,7 @@ class TrackParams(TaskParams):
 
 @task(
     name="video.track",
-    version="2",
+    version="3",
     kind="transform",
     data_sources=(_SETTINGS_FILE,),
     input_forms={"boxes": "senselab.video.tasks.forms:boxed"},
@@ -123,7 +123,7 @@ class Track:
 
 
 @series.host_backend(
-    "video.track", WORKER_MODULE, version="2", requirements=("numpy", "pyyaml", "scipy"), data_sources=(_SETTINGS_FILE,)
+    "video.track", WORKER_MODULE, version="3", requirements=("numpy", "pyyaml", "scipy"), data_sources=(_SETTINGS_FILE,)
 )
 class Numpy:
     """The best assignment of boxes to tracks, and none where the next best is as good."""
@@ -216,6 +216,7 @@ def turned(  # noqa: PLR0913 - the four of `fits`, which tracks count, and the s
     one with the least cost over those tracks, one without a box having its `reach`, and `turn_cost` more for each size
     of a box that it is long. Another within `margin` of it, that gives as many tracks a box, leaves unclear those it
     gives another one. The best shift of fewer than `turn_tracks` is not taken out, and leaves them unclear too.
+    So does one where the boxes fit without a shift as well, but for a track that has none: a box may just be missed.
     """
     cost = fits(off, had, sizes, reach)
     if seen.sum() < 2 or len(sizes) < 2:  # noqa: PLR2004 - one box alone tells no turn
@@ -240,6 +241,9 @@ def turned(  # noqa: PLR0913 - the four of `fits`, which tracks count, and the s
         for total, _, found in tried
         if total < best + settings["margin"] and sum(i in found for i in each) >= count
     ]
+    _, still, unmoved = tried[0]
+    if sum(still[i, unmoved[i]] for i in each if i in unmoved) < best + settings["margin"]:
+        others.append(unmoved)
     return cost, {i for i in range(len(had)) if any(found.get(i) != pairs.get(i) for found in others)}
 
 
