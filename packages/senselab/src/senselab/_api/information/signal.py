@@ -17,7 +17,8 @@ _BY_ID = (
 
 _ONE_START = (
     "The first samples are taken as one instant. Inputs whose absolute starts are known and more than half a sample "
-    "apart are refused: cut them to one start with `signal.crop`, or give them without a start. A file has no start."
+    "apart are refused: cut them to one start with `signal.crop`, or give them without a start. A file has no "
+    "known start, nor has a clip of one."
 )
 
 

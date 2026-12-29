@@ -4417,7 +4417,7 @@ class signal:
         Limits:
             - The first samples are taken as one instant. Inputs whose absolute starts are known and more
               than half a sample apart are refused: cut them to one start with `signal.crop`, or give them
-              without a start. A file has no start.
+              without a start. A file has no known start, nor has a clip of one.
             - Two devices rarely start or run exactly together, and without known starts nothing is refused;
               `signal.synchronize` measures by how much.
             - Inputs of other rates or lengths are refused: use `signal.resample`, and `signal.crop` or
@@ -4540,7 +4540,7 @@ class signal:
               is.
             - The first samples are taken as one instant. Inputs whose absolute starts are known and more
               than half a sample apart are refused: cut them to one start with `signal.crop`, or give them
-              without a start. A file has no start.
+              without a start. A file has no known start, nor has a clip of one.
             - Inputs of other rates or lengths are refused: use `signal.resample`, and `signal.crop` or
               `signal.pad`.
             - An input of several channels is refused: use `signal.channels` first.

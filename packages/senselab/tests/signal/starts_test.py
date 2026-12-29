@@ -1,19 +1,22 @@
 """`signal.stack` and `signal.mix` take sample 0 of every recording as one instant: known starts apart are refused."""
 
 import platform
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 import numpy
 import pytest
 import soundfile
 from senselab._api.call import ApiError
+from senselab_core.kernel.dataset import Dataset, Record, StoredInput
 from senselab_core.kernel.declare import REGISTRY, BackendSpec
+from senselab_core.kernel.pipeline import Gathered, Port
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.time import TimeAnchor
 from senselab_core.runtime.call import Packaged, Result, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
+from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.results import ResultSet
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -122,3 +125,64 @@ def test_in_a_pipeline_they_are_refused_also_when_the_same_sound_was_combined_be
     results = _in_a_pipeline(task, _audio(1, 5 * S), _audio(2, 9 * S))
     [failure] = results.failures
     assert "value 1" in str(failure) and "starts 4 s after value 0" in str(failure), failure
+
+
+def _clips_of(starts: Sequence[float], length_s: float = 0.01) -> tuple[Audio, Intervals]:
+    """Return a recording that starts at 5 s and the spans of its clips, `length_s` each, from each of `starts`."""
+    begin = [round(s * S) for s in starts]
+    end = [b + round(length_s * S) for b in begin]
+    spans = Intervals(start_ns=begin, end_ns=end, label=["clip"] * len(begin), clock_id="device1", time_step_ns=1)
+    return _audio(1, 5 * S, seconds=max(starts) + 2 * length_s), spans
+
+
+def _cropping() -> tuple[sl.Pipeline, Port]:
+    """Return a pipeline that cuts the clips of each record, and the port that gives them."""
+    pipeline = sl.Pipeline("clips")
+    series = pipeline.map(pipeline.input("audio", "list[Audio]"))
+    cut = pipeline.add(sl.signal.Crop(), series=series, spans=pipeline.map(pipeline.input("spans", "list[Intervals]")))
+    return pipeline, cut.out.clips
+
+
+def _record(starts: Sequence[float]) -> Dataset:
+    audio, spans = _clips_of(starts)
+    return sl.Dataset.from_records(
+        [{"id": "r", "entities": {"person": "p1"}, "inputs": {"audio": audio, "spans": spans}}]
+    )
+
+
+def _crop_and_combine(task: Task, starts: Sequence[float], *, gather: bool, over: str | None) -> ResultSet:
+    """Cut clips in one step and combine them in the next: the list as it is, or gathered clip by clip."""
+    pipeline, cut = _cropping()
+    clips: Port | Gathered = cut
+    if gather:
+        clips = pipeline.gather(pipeline.add(sl.signal.Channels(op="mean"), series=pipeline.map(cut)).out.channels)
+    made = pipeline.add(task, series=clips, over=over)
+    pipeline.output(made=getattr(made.out, next(iter(task.spec.outputs))))
+    return sl.run(pipeline, _record(starts))
+
+
+@TASKS
+@pytest.mark.parametrize(
+    ("gather", "over"), [(False, None), (True, None), (True, "person")], ids=["list", "gather", "over"]
+)
+def test_clips_cut_apart_in_one_step_are_refused_in_the_next(task: Task, gather: bool, over: str | None) -> None:
+    """A list keeps the start of each of its clips however it is handed on; clips that start together are taken."""
+    assert not _crop_and_combine(task, (0.1, 0.1), gather=gather, over=over).failures
+    [failure] = _crop_and_combine(task, (0.0, 0.2), gather=gather, over=over).failures
+    assert "value 1" in str(failure) and "starts 0.2 s after value 0" in str(failure), failure
+
+
+@TASKS
+def test_clips_a_run_stored_are_refused_in_a_later_run(task: Task) -> None:
+    """`results.stored` names a list and hands on the start of each of its clips."""
+
+    def later(starts: Sequence[float]) -> ResultSet:
+        pipeline, clips = _cropping()
+        pipeline.output(clips=clips)
+        named = sl.run(pipeline, _record(starts)).stored("clips")["r"]
+        assert isinstance(named, StoredInput)
+        return sl.run(task, RecordSet([Record(id="r", inputs={"series": named})]))
+
+    assert not later((0.1, 0.1)).failures
+    [failure] = later((0.0, 0.2)).failures
+    assert "starts 0.2 s after value 0" in str(failure), failure

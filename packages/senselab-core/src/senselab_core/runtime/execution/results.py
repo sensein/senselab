@@ -834,7 +834,8 @@ class JobReader:
             return noted.ports[port]
         entry, frame = event.entry, event.port_frames.get(port, ClockFrame())
         address = {"checksum": entry.checksum, "fingerprint": entry.fingerprint}
-        return StoredInput(**address, outputs=event.output, port=port, frame=frame)
+        items = event.element_frames.get(port, ())
+        return StoredInput(**address, outputs=event.output, port=port, frame=frame, item_frames=items)
 
     def gave(self, name: str, scope: _Scope) -> tuple[EntryAddress | None, str | None, object] | Given:
         """Return graph output `name` of `scope` as (entry, output identity, value), or why it is not.
