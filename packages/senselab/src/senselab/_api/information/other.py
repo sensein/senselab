@@ -521,6 +521,8 @@ ABOUT: dict[str, About] = {
             "The default settings come from senselab 1.x and are not fitted; the scene-cut threshold has not been "
             "checked on recorded calls.",
             "Cuts are found at the rate frames are compared (`analysis_fps`), and a cross-fade gives one frame.",
+            "An interval in a gap of the frame times has no frame; the result's record says where (`held_frames`, "
+            "under `senselab:validation`).",
         ),
         backends={"pyav": "The only backend: PyAV, in its own environment."},
     ),
@@ -546,6 +548,10 @@ ABOUT: dict[str, About] = {
         use="Screening video recordings for dark, blurred or camera-off stretches.",
         limits=(
             "`laplacian_variance` (sharpness) compares only between frames measured at one size.",
+            "A gap in the frame times has no row of its own: the row before it lasts until the next frame, so a "
+            "row much longer than the others is a gap. With `fps` the result's record also says where "
+            "(`held_frames`, under `senselab:validation`); without it `held_frames` is 0. `covered_ns` there runs"
+            " from the first frame to the end of the last, gaps included.",
             "The dark-area, bar and camera-off thresholds come from senselab 1.x and are not fitted.",
             "Tiles are not detected: without boxes you give, `tiles` is absent.",
         ),
@@ -607,6 +613,8 @@ ABOUT: dict[str, About] = {
         limits=(
             "Each clip must be the model's length; window and crop a longer video first.",
             "A clip with too few frames, as a gap in its frame times leaves, is absent.",
+            "An `fps` above the video's own rate takes every frame, so 64 frames cover more time than asked for: the "
+            "result's record has the time (`covered_ns`, under `senselab:validation`).",
             "Whether a vector can identify a person in the clip is not known: treat it as if it can.",
         ),
         backends={"transformers": "Meta's V-JEPA 2 video encoders; a GPU is recommended."},

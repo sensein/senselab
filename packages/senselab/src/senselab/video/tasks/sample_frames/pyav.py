@@ -12,15 +12,18 @@ from typing import Any
 
 import numpy
 from senselab_worker.fake import injected
+from senselab_worker.notes import validation
 from senselab_worker.units import NS_PER_S
 
 from senselab.item_faults import per_item
-from senselab.multimodal.frames import PyAvFrames, Regular, StubFrames, load
+from senselab.multimodal.frame_notes import counted, covered, noted
+from senselab.multimodal.frames import PyAvFrames, Regular, StubFrames, Taken, Timeline, load, near_misses
 from senselab.signal.tasks.windowing import seconds_ns
 from senselab.video.tasks.rows import rows_wire
 
 __all__ = ["WORKER_MODULE", "handle", "load"]
 WORKER_MODULE = "senselab.video.tasks.sample_frames.pyav"
+BACKEND = "pyav"
 INTERVAL = "interval"
 SCENE_CUT = "scene_cut"
 COLUMNS = (("histogram_distance", "1"),)
@@ -43,9 +46,12 @@ def distance(a: numpy.ndarray, b: numpy.ndarray) -> float:
 
 @dataclass
 class Sampler:
-    """Chooses frames in one pass: `see` takes each frame in order, `kept` holds `(index, label, distance)` of each."""
+    """Chooses frames in one pass: `see` takes each frame in order, `kept` holds `(index, label, distance)` of each.
 
-    regular: Regular
+    `chosen` holds `(index, instant)` of the regular ones and `seen` how many frames were looked at.
+    """
+
+    fps: Fraction
     scene_threshold: float
     max_frames: int | None
     compare_ns: int
@@ -53,15 +59,22 @@ class Sampler:
     size: tuple[int, int]
     bins: int
     kept: list[tuple[int, str, float]] = field(default_factory=list)
+    chosen: list[tuple[int, int]] = field(default_factory=list)
+    seen: int = 0
+    regular: Regular = field(init=False)
     _next_compare: int = 0
     _last_kept: int | None = None
     _previous: numpy.ndarray | None = None
+
+    def __post_init__(self) -> None:
+        """Start at instant 0, the video's zero."""
+        self.regular = Regular(self.fps)
 
     @classmethod
     def of(cls, params: Mapping[str, Any]) -> "Sampler":
         """Return the sampler the task's `params` describe."""
         return cls(
-            regular=Regular(1 / Fraction(str(params["interval_s"]))),
+            fps=1 / Fraction(str(params["interval_s"])),
             scene_threshold=params["scene_threshold"],
             max_frames=params["max_frames"],
             compare_ns=round(NS_PER_S / Fraction(params["analysis_fps"])),
@@ -77,12 +90,23 @@ class Sampler:
         """
         if self.max_frames is not None and len(self.kept) == self.max_frames:
             return False
+        self.seen = index + 1
         found = self._distance(t_ns, frame)
-        if self.regular.takes(t_ns, early_ns) is not None:
+        if (instant := self.regular.takes(t_ns, early_ns)) is not None:
+            self.chosen.append((index, instant))
             self._keep(index, t_ns, INTERVAL, found)
         elif self._is_cut(t_ns, found):
             self._keep(index, t_ns, SCENE_CUT, found)
         return True
+
+    def note(self, line: Timeline) -> dict[str, Any]:
+        """Return the note of the regular instants without a frame of their own, and of the time looked at."""
+        at, early = numpy.array(self.chosen, dtype=numpy.int64), line.early_ns
+        whole = self.regular.reached(line.end_ns, early) if self.seen == line.times_ns.size else 0
+        near = near_misses(line.times_ns.tolist(), self.chosen, self.fps, early)
+        counts, spans = counted(line, Taken(at[:, 0], at[:, 1], whole, *near), self.fps, 0)
+        time, where = covered(line, 0, self.seen - 1)
+        return validation(BACKEND, counts | time, spans | where)
 
     def _keep(self, index: int, t_ns: int, label: str, found: float) -> None:
         self.kept.append((index, label, found))
@@ -108,6 +132,8 @@ class Sampler:
 def handle(state: StubFrames | PyAvFrames, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"frames": <intervals@3.0 wire form>}}` per item, or its typed fault.
 
+    Its note is `Sampler.note`.
+
     `params` holds the task's params; the backend takes no param.
 
     Raises:
@@ -116,10 +142,13 @@ def handle(state: StubFrames | PyAvFrames, items: list[dict[str, Any]], params: 
     if params.get("backend_params"):
         raise ValueError(f"pyav takes no backend params, got {sorted(params['backend_params'])}")
 
+    notes: dict[str, dict[str, Any]] = {}
+
     def sample(item: dict[str, Any]) -> dict[str, Any]:
         video = item["inputs"]["video"]
         sampler = Sampler.of(params)
         line = state.visit(video, sampler.see)
+        notes[item["id"]] = sampler.note(line)
         ends = [*line.times_ns[1:].tolist(), line.end_ns]
         wire = rows_wire(
             [int(line.times_ns[i]) for i, _, _ in sampler.kept],
@@ -132,4 +161,4 @@ def handle(state: StubFrames | PyAvFrames, items: list[dict[str, Any]], params: 
         )
         return {"frames": wire}
 
-    return per_item(items, injected(params), sample, ("frames",))
+    return noted(items, per_item(items, injected(params), sample, ("frames",)), notes)
