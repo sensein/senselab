@@ -39,7 +39,7 @@ from senselab_core.kernel.identity import (
 )
 from senselab_core.kernel.license import License
 from senselab_core.kernel.wire import RETIRED_WIRE_FORMATS
-from senselab_core.runtime import blobs
+from senselab_core.runtime import blobs, flac_entries
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.compare import compare
 from senselab_core.runtime.envs import EnvHandle
@@ -119,18 +119,16 @@ VALIDATION = "validation"
 """The key of `JOB`'s section listing what the job's backend counted validating a model reply, as `Validation`."""
 LANGUAGE = "language"
 """The key of `JOB`'s section listing how the language of the job's item came about, as `LanguageNote` records."""
+ROUNDING = "rounding"
+"""The key of `JOB`'s section listing how the sound of each output was rounded, as `Rounding` records."""
 CUT = "cut"
 """The key of `JOB`'s section listing the files the job read that end too early, as `CutFile` records."""
 FORMATS = "formats"
 """The key of `JOB`'s section listing the wire format tags the job's outputs hold (`outputs.wire_formats_in`)."""
 BLOBS = "blobs"
 """The key of `JOB`'s section listing the blobs the job's entry names, each `{blob, size}` (`blobs.listed`)."""
-ENCODING_ATTRIBUTE = "senselab:encoding"
-"""The attribute of an execution whose item reported how it encoded its output."""
-VALIDATION_ATTRIBUTE = "senselab:validation"
-"""The attribute of an execution whose item reported the counts of validating a model reply."""
-LANGUAGE_ATTRIBUTE = "senselab:language"
-"""The attribute of an execution whose item reported how its language came about."""
+_REPORTED = (ENCODING, VALIDATION, LANGUAGE, ROUNDING)
+"""The keys whose records are an attribute of the execution too, `senselab:<key>`."""
 LENGTHS = "lengths_ns"
 """The key of `JOB`'s section holding the span of each recording output, by port (`ResultRef.lengths_ns`)."""
 ELEMENT_LENGTHS = "element_lengths_ns"
@@ -370,6 +368,7 @@ def ran(  # noqa: PLR0913 - the job and what its call gave
     encodings: Sequence[Mapping[str, object]] = (),
     validations: Sequence[Mapping[str, object]] = (),
     languages: Sequence[Mapping[str, object]] = (),
+    roundings: Sequence[Mapping[str, object]] = (),
     cut: Sequence[Mapping[str, object]] = (),
     blobs: Sequence[Mapping[str, object]] = (),
     formats: Sequence[str] = (),
@@ -381,10 +380,11 @@ def ran(  # noqa: PLR0913 - the job and what its call gave
     `ELEMENT_CLOCKS`; `absent` the absence classes its outputs hold and `absent_ports` the `Absent` form of each port
     whose whole value is one; `notes` the segments its item left unplaced, as `Unplaced` records; `encodings` how its
     item encoded a video, as `EncodeMode` records; `validations` what its backend counted validating a model reply, as
-    `Validation` records; `languages` how its item's language came about, as `LanguageNote` records; `cut` the files it
-    read that end too early, as `CutFile` records; `blobs` the files its entry names, which reuse checks are still
-    there; `formats` the wire formats its outputs hold, which reuse refuses once one is retired; `outside` the entries
-    of earlier runs it read, for its activity alone.
+    `Validation` records; `languages` how its item's language came about, as `LanguageNote` records; `roundings`
+    how the sound it gave was rounded, as `Rounding` records; `cut` the files it read that end too early, as `CutFile`
+    records; `blobs` the files its entry names, which reuse checks are still there; `formats` the wire formats its
+    outputs hold, which reuse refuses once one is retired; `outside` the entries of earlier runs it read, for its
+    activity alone.
     """
     with _RAN_LOCK:
         _RAN[checksum] = {
@@ -399,6 +399,7 @@ def ran(  # noqa: PLR0913 - the job and what its call gave
             ENCODING: [dict(n) for n in encodings],
             VALIDATION: [dict(n) for n in validations],
             LANGUAGE: [dict(n) for n in languages],
+            ROUNDING: [dict(n) for n in roundings],
             CUT: [dict(c) for c in cut],
             BLOBS: [dict(b) for b in blobs],
             FORMATS: list(formats),
@@ -453,7 +454,7 @@ _PYDRA = PydraIdentityV2()
 """pydra's store identity, whose key and key check senselab's identity takes."""
 
 
-IDENTITY = "senselab-identity@9"
+IDENTITY = "senselab-identity@10"
 """The store identity senselab writes and reads; a store of any other is refused (`StoreIdentityMismatch`)."""
 
 
@@ -463,7 +464,7 @@ class StoreIdentityMismatch(StoreLayoutMismatch):  # type: ignore[misc]  # pydra
 
 @dataclass(frozen=True)
 class SenselabIdentity:
-    """`senselab-identity@9`: the key is the compiled node job's record, the slot its context's `context@5` fingerprint.
+    """`senselab-identity@10`: the key is the compiled node job's record, the slot its `context@5` fingerprint.
 
     The record is pydra's key of the job (`PydraIdentityV2.key`): its compiled node's record, plus `absent`, its
     absence triples in pydra's form, when it has any; its checksum is pydra's `record_checksum` of the record plus the
@@ -620,11 +621,6 @@ def recorded_notes(context: Mapping[str, Any]) -> list[Any]:
     section = context.get(JOB)
     notes = section.get(NOTES) if isinstance(section, Mapping) else None
     return notes if isinstance(notes, list) else []
-
-
-def recorded_encodings(context: Mapping[str, Any]) -> list[Any]:
-    """Return the encoding records an entry's recorded `context` holds (`ran`): none for an entry that recorded none."""
-    return _recorded(context, ENCODING)
 
 
 def recorded_validations(context: Mapping[str, Any]) -> list[Any]:
@@ -826,7 +822,8 @@ class SenselabReuse:
         A disagreement splits the class of the two contexts for every later lookup.
         """
         doc = doc_of(task)
-        comparison = compare(port_outputs(stored.outputs), port_outputs(fresh), doc.run.thresholds)
+        held, made = (flac_entries.resolved(port_outputs(found)) for found in (stored.outputs, fresh))
+        comparison = compare(held, made, doc.run.thresholds)
         evidence = EquivalenceEvidence(
             task=doc.job.call.task.name,
             backend=doc.backend,
@@ -884,12 +881,7 @@ def record_execution(  # noqa: PLR0913 - the run root, then pydra's `on_commit` 
         attributes[EXTERNAL_ATTRIBUTE] = outside
     if notes := recorded_notes(context):
         attributes[UNPLACED_ATTRIBUTE] = notes
-    if encodings := recorded_encodings(context):
-        attributes[ENCODING_ATTRIBUTE] = encodings
-    if validations := recorded_validations(context):
-        attributes[VALIDATION_ATTRIBUTE] = validations
-    if languages := recorded_languages(context):
-        attributes[LANGUAGE_ATTRIBUTE] = languages
+    attributes |= {f"senselab:{key}": found for key in _REPORTED if (found := _recorded(context, key))}
     verifies = _verifies(checksum)
     if verifies is not None:
         attributes["senselab:verifies"] = verifies
@@ -952,6 +944,8 @@ def record_reuse(
         own[EXTERNAL_ATTRIBUTE] = doc.outside
     if stored.env_license is None:
         own["senselab:unlicensedReuse"] = True
+    if rounding := _recorded(entry, ROUNDING):
+        own[f"senselab:{ROUNDING}"] = rounding
     if policy is ReusePolicy.EQUIVALENT:
         own["senselab:equivalence"] = equivalence_digest(doc.equivalence)
     now = datetime.now(timezone.utc)
@@ -1046,7 +1040,8 @@ def stored_port(store: PortableStore, entry: EntryAddress, port: str) -> object:
         OSError, ValueError: the entry cannot be read.
     """
     name = f"{PORT}{port}"
-    return blobs.resolved(store, {port: store.read(entry_ref(store, entry), None, outputs=(name,)).outputs[name]})[port]
+    found = {port: store.read(entry_ref(store, entry), None, outputs=(name,)).outputs[name]}
+    return flac_entries.resolved(blobs.resolved(store, found))[port]
 
 
 def reading_store(root: Path) -> PortableStore:
@@ -1162,7 +1157,7 @@ def read_entry(store: PortableStore, entry: EntryAddress, identity: str) -> Held
     """
     try:
         found = store.read(entry_ref(store, entry), None)
-        held = blobs.resolved(store, held_outputs(found))
+        held = flac_entries.resolved(blobs.resolved(store, held_outputs(found)))
     except FileNotFoundError:
         return None
     except (OSError, ValueError) as err:

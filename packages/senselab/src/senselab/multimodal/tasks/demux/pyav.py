@@ -1,4 +1,4 @@
-"""Worker of backend `pyav` of `multimodal.demux`: one `audio@3.0` wire form per `video@3.0` item, or its typed fault.
+"""Worker of backend `pyav` of `multimodal.demux`: one `audio@5.0` wire form per `video@3.0` item, or its typed fault.
 
 `load` takes `{"stub": True}` for the stub engine or `{}` for PyAV. Of a clip (a video with a span) only the samples in
 the span are held. Imports are stdlib, numpy, `senselab_worker`, `senselab.item_faults` and
@@ -154,17 +154,17 @@ def load(init: Mapping[str, Any]) -> State:
 
 
 def audio_wire(samples: numpy.ndarray, sampling_rate: float, anchor: Mapping[str, Any]) -> dict[str, Any]:
-    """Return the `audio@3.0` wire form of `samples` `(channels, n)` at `sampling_rate` on `anchor`'s clock."""
+    """Return the `audio@5.0` wire form of `samples` `(channels, n)` at `sampling_rate` on `anchor`'s clock."""
     channels = [
         {"name": f"ch{i}", "type": "audio", "units": "FS", "placement": None, "reference": None}
         for i in range(samples.shape[0])
     ]
     held = {"channels": channels, "sampling_rate": float(sampling_rate), "data": samples.astype(numpy.float32)}
-    return {"format": "audio@3.0", "groups": {"audio": held}, "anchor": dict(anchor)}
+    return {"format": "audio@5.0", "groups": {"audio": held}, "anchor": dict(anchor)}
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"audio": <audio@3.0 wire form>}}` per item, or its typed fault.
+    """Return one `{"outputs": {"audio": <audio@5.0 wire form>}}` per item, or its typed fault.
 
     `params` holds the task's `stream`; the backend takes no other param.
 

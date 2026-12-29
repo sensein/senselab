@@ -9,6 +9,8 @@ import traceback
 from enum import Enum
 from typing import Any
 
+from senselab_worker.raised import OWN, raised
+
 TRACEBACK_FRAMES = 8
 MAX_TEXT_CHARS = 2**16
 _QUERY = re.compile(r"(https?://[^\s?'\"<>]+)\?[^\s'\"<>]*")
@@ -187,6 +189,15 @@ def _safe_traceback(exc: BaseException) -> str:
         return f"<traceback could not be formatted: {wire_text(type(failure).__name__)}>"
 
 
+def _safe_raised(exc: BaseException) -> dict[str, Any]:
+    try:
+        return raised(exc)
+    except PASS_THROUGH:
+        raise
+    except BaseException:  # noqa: BLE001 - the record is total; a class that cannot be looked up is not named
+        return {"error": OWN, "at": []}
+
+
 def item_error_record(exc: BaseException) -> dict[str, Any]:
     """Return `error_record` of what a backend raised or returned for an item, with `refusal: true` when it refused it.
 
@@ -201,7 +212,8 @@ def error_record(exc: BaseException) -> dict[str, Any]:
     """Return the wire error object for an exception; total over every exception object.
 
     Keys: `type` (class name), `message` (`str(exc)`, else `repr(exc)`, else `<unprintable Type>`),
-    `fault`, `traceback` (the last 8 frames in total across the cause chain) and `gap`, which is false
+    `fault`, `traceback` (the last 8 frames in total across the cause chain), `raised` (`raised.raised`: its class and
+    code by the names of installed code alone) and `gap`, which is false
     only for a `ContentFault`, `ResourceFault` or `InfrastructureFault`, and true whenever the fallback
     table decided. Text
     fields are cut to `MAX_TEXT_CHARS`, and code points UTF-8 cannot encode, such as lone
@@ -213,5 +225,6 @@ def error_record(exc: BaseException) -> dict[str, Any]:
         "message": _safe_text(exc),
         "fault": fault.value,
         "traceback": _safe_traceback(exc),
+        "raised": _safe_raised(exc),
         "gap": gap,
     }

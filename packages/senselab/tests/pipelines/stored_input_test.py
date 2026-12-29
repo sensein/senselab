@@ -193,7 +193,7 @@ def test_a_run_of_stored_inputs_resumes_and_one_of_held_values_does_not(tmp_path
 def test_planning_does_not_read_the_sound_of_a_stored_input(tmp_path: Path) -> None:
     """The plan of a sound whose samples are gone is made; the worker that reads them says so."""
     sound = _sound(tmp_path, names=("a",))
-    for samples in _entry_of(sound, tmp_path).rglob("*.npy"):
+    for samples in _entry_of(sound, tmp_path).rglob("*.bin"):
         samples.unlink()
     run = sl.plan(sl.signal.Resample(target_rate=16000), _stored(sound, "audio")).run()
     assert run.wait(timeout=120).done

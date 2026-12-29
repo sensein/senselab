@@ -86,6 +86,7 @@ import senselab.video.tasks.tiles.opencv_backend
 import senselab.video.tasks.face_landmarks.api
 import senselab.video.tasks.face_landmarks.mediapipe_backend
 import senselab.video.tasks.gaze
+import senselab.video.tasks.track
 import senselab.video.tasks.face_embeddings.api
 import senselab.video.tasks.face_embeddings.sface_backend
 import senselab.video.tasks.face_boxes.api
@@ -5461,7 +5462,7 @@ class signal:
         """A track less its own running background: at each sample, the `percentile` of the track in the window
         around it.
 
-        The configured, immutable task signal.above_background v1 (transform): series, within -> above.
+        The configured, immutable task signal.above_background v2 (transform): series, within -> above.
         `help(senselab.signal.above_background)` says what it takes and gives and where it fails.
         """
 
@@ -5554,6 +5555,7 @@ class signal:
         around it.
 
         Limits:
+            - The sound itself is refused: give its level, from `signal.envelope`.
             - `within` says where the background is read. With `signal.windows` over the whole recording a
               sound that fills much of the window becomes its own background and seems low. Take the sounds
               out with `signal.spans`, as in the example, or make the window several times as long as a
@@ -5601,7 +5603,7 @@ class signal:
     class Activity(ConfiguredTask):
         """The spans where a one-channel regularly sampled track is up, with hysteresis.
 
-        The configured, immutable task signal.activity v4 (transform): series -> spans.
+        The configured, immutable task signal.activity v5 (transform): series -> spans.
         `help(senselab.signal.activity)` says what it takes and gives and where it fails.
         """
 
@@ -5708,6 +5710,7 @@ class signal:
         """The spans where a one-channel regularly sampled track is up, with hysteresis.
 
         Limits:
+            - The sound itself is refused: give its level, from `signal.envelope`.
             - Any loud noise counts as activity; it does not tell speech from other sound.
             - `rise_s` ends where a track in dB is first within 1 dB of its highest value, as the highest
               value itself can be anywhere on a steady sound; with other units it ends at the highest value.
@@ -5743,7 +5746,7 @@ class signal:
         """How loud a recording is when nothing happens: the quietest stretch of `window_s` in each channel of
         its level.
 
-        The configured, immutable task signal.background_level v1 (transform): series -> background.
+        The configured, immutable task signal.background_level v2 (transform): series -> background.
         `help(senselab.signal.background_level)` says what it takes and gives and where it fails.
         """
 
@@ -5826,6 +5829,7 @@ class signal:
         its level.
 
         Limits:
+            - The sound itself is refused: give its level, from `signal.envelope`.
             - With no pause as long as `window_s`, it is the level of the quietest speech, not of the
               background.
             - `level` is a mean of decibels, which is at or below the level of the mean power.
@@ -5861,7 +5865,7 @@ class signal:
     class TrackMovement(ConfiguredTask):
         """How far one channel of a track moves up and down within each span, and between which values.
 
-        The configured, immutable task signal.track_movement v1 (transform): track, spans -> movement, readings.
+        The configured, immutable task signal.track_movement v2 (transform): track, spans -> movement, readings.
         `help(senselab.signal.track_movement)` says what it takes and gives and where it fails.
         """
 
@@ -5963,6 +5967,7 @@ class signal:
         """How far one channel of a track moves up and down within each span, and between which values.
 
         Limits:
+            - The sound itself is refused: give its level, from `signal.envelope`.
             - It says how a track moves, not whether that is good or what was meant: a held note and a
               failed glide can read the same.
             - `rise` and `fall` follow the order in time, so they are not the highest less the lowest value.
@@ -9453,6 +9458,153 @@ class video:
             backend_params=backend_params,
         )(faces)
 
+    class Track(ConfiguredTask):
+        """Give each box a number, the same for the boxes of one person as long as that is clear, by their
+        places alone.
+
+        The configured, immutable task video.track v3 (transform): boxes -> boxes, tracks.
+        `help(senselab.video.track)` says what it takes and gives and where it fails.
+        """
+
+        name = "video.track"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            box: str | None = None,
+            min_score: float | None = None,
+            lost_s: float | None = None,
+            margin: float | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "box": box,
+                    "min_score": min_score,
+                    "lost_s": lost_s,
+                    "margin": margin,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            box: str | None = UNSET,
+            min_score: float | None = UNSET,
+            lost_s: float | None = UNSET,
+            margin: float | None = UNSET,
+        ) -> "video.Track":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "box": box,
+                    "min_score": min_score,
+                    "lost_s": lost_s,
+                    "margin": margin,
+                },
+            )
+
+        def call(
+            self,
+            boxes: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "boxes": boxes,
+                },
+            )
+
+        def __call__(
+            self,
+            boxes: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "boxes": boxes,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("video.track")
+    def track(
+        boxes: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        box: str | None = None,
+        min_score: float | None = None,
+        lost_s: float | None = None,
+        margin: float | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Give each box a number, the same for the boxes of one person as long as that is clear, by their
+        places alone.
+
+        Limits:
+            - A person normally has several tracks: one ends when the person is not found for `lost_s`, and
+              when two people could be exchanged. Join them by other means, such as `video.face_embeddings`.
+            - A track can still go over to someone else, and nothing says so. In 100 made clips of a room,
+              at 12 boxes a second, that was 61 times in 49,091 boxes, and people got 1,895 new tracks. With
+              `margin=0`, which always takes the best match, it was 91 and 1,560. Real videos were not tried
+              yet.
+            - A camera that turns fast ends many tracks. With a turn of 40 degrees a second, in 40 made
+              clips of people in a row, at 10 boxes a second, people got 5,766 new tracks in 19,280 boxes,
+              and a track went over to someone else 94 times. At 6 boxes a second and 60 degrees it was 418
+              times in 11,057 boxes; a separate check on its own clips of a fast turn counted 657 in 10,507.
+            - When the camera turns fast while people enter or leave, or with one or two people in view,
+              tracks go over to someone else often, and the boxes do not show it. Look at the video before
+              you use a track there.
+            - Set the finder's `fps` to 10 or more: at its packaged 2 frames a second a track went over
+              about four times as often as at 6, and half of the tracks were a single box. The log and the
+              result's record say how many tiles had fewer than 6 boxes a second.
+            - A cut, or another camera in the same tile, is not noticed, and can join two people in one
+              track.
+            - Where the finder gives two boxes for one face, the track ends each time.
+            - Many people in one tile take long: an hour at 10 frames a second about 20 seconds with 5
+              people, and about 20 minutes with 30.
+
+        Args:
+            boxes: The boxes to follow, from any tool that finds faces, people, or objects: a row for each
+                box in each frame, labeled by its tile, with columns for its `x`, `y`, `width`, and
+                `height`, such as `faces` of `video.face_boxes`.
+
+        Outputs:
+            boxes: The rows given, with the number of each box's track in the column `track`.
+            tracks: Each track: the number of its boxes, the longest time without one, and whether it ended
+                because two people could be exchanged (`ended_unclear`).
+
+        `senselab.describe("video.track")` has every setting, with its default and range.
+
+        Run `video.Track` on the inputs: exactly `video.Track(model, **params)(...)`.
+        """
+        return _video_Track(
+            model,
+            box=box,
+            min_score=min_score,
+            lost_s=lost_s,
+            margin=margin,
+            backend_params=backend_params,
+        )(boxes)
+
     class FaceEmbeddings(ConfiguredTask):
         """Find the faces in each tile of a video, frame by frame, and give for each a vector made to tell
         people apart.
@@ -9941,3 +10093,4 @@ _video_LocalizeEvents = video.LocalizeEvents
 _video_SampleFrames = video.SampleFrames
 _video_Standardize = video.Standardize
 _video_Tiles = video.Tiles
+_video_Track = video.Track

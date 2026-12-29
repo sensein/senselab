@@ -59,7 +59,7 @@ class AboveBackgroundParams(TaskParams):
 
 @task(
     name="signal.above_background",
-    version="1",
+    version="2",
     kind="transform",
     like={"above": "series"},
     constraints=(InputsAgree(ports=("series", "within"), property="clock_id"),),
@@ -76,6 +76,7 @@ class AboveBackground:
 
     A `dB` or `dBFS` sample at `FLOOR_DBFS` has no level: it is in no background and stays at `FLOOR_DBFS`. A channel
     with a level but none inside `within` is refused.
+    The sound itself (`Audio`) is refused: `signal.envelope` gives its level.
 
     A window of more than `WINDOW_POINTS` samples is read at that many of them, at uneven steps, and the background is
     found once in each step and is a straight line in between. A span of `within` shorter than a step can be missed.
@@ -86,7 +87,9 @@ class AboveBackground:
     Params = AboveBackgroundParams
 
 
-@series.host_backend("signal.above_background", WORKER_MODULE, requirements=("numpy",), data_sources=(_SETTINGS_FILE,))
+@series.host_backend(
+    "signal.above_background", WORKER_MODULE, requirements=("numpy",), version="2", data_sources=(_SETTINGS_FILE,)
+)
 class Numpy:
     """The running percentile in numpy."""
 
@@ -145,7 +148,7 @@ def _inside(times: numpy.ndarray, spans: Intervals) -> numpy.ndarray:
 
 
 def _work(inputs: Mapping[str, Any], params: AboveBackgroundParams) -> dict[str, Any]:
-    source, within = series.series_of(inputs["series"]), series.series_of(inputs["within"])
+    source, within = series.track_of(inputs["series"]), series.series_of(inputs["within"])
     rate = source.sampling_rate
     read, middles, half = grid(source.frames, float(series.samples_in(params.window_s, rate)))
     inside = _inside(numpy.array([series.ns_at(i, rate) for i in read.tolist()], dtype=numpy.int64), within)

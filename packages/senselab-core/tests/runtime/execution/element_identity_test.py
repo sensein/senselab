@@ -2,6 +2,7 @@
 
 import dataclasses
 import functools
+import io
 import itertools
 import json
 import os
@@ -10,18 +11,31 @@ from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+import numpy
 import pytest
 import soundfile
 from backends.elements_backend_fixture import COPIES, RATE, samples, segment
-from elements_fixture import CUT, FRAGILE, GATE, HEAR, HEAR_ALONE, OTHER_LICENSE, SPLIT, packaged_here
+from elements_fixture import (
+    CUT,
+    FRAGILE,
+    GATE,
+    HEAR,
+    HEAR_ALONE,
+    OTHER_LICENSE,
+    SPLIT,
+    _this_interpreter,
+    packaged_here,
+)
 from senselab_core.kernel import prov
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import FileInput, Record, ValueInput
 from senselab_core.kernel.declare import TaskSpec
 from senselab_core.kernel.graph import Edge, Graph, TaskNode
-from senselab_core.kernel.identity import EXACT_SLICE
+from senselab_core.kernel.identity import EXACT_SLICE, ReusePolicy
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.time import TimeAnchor
+from senselab_core.runtime import call, pcm
+from senselab_core.runtime.audio_io import READER
 from senselab_core.runtime.call import RunConfig, bind_input
 from senselab_core.runtime.compare import RunConfigFile
 from senselab_core.runtime.datasets import RecordSet
@@ -36,13 +50,14 @@ from senselab_core.runtime.execution.executor import (
 from senselab_core.runtime.execution.fragments import fragment_jobs, node_fragment, upstream_ref
 from senselab_core.runtime.execution.hashing import register_identity_digests
 from senselab_core.runtime.execution.job import read_inputs
-from senselab_core.runtime.execution.portable import stored_port
+from senselab_core.runtime.execution.portable import read_outputs, stored_evidence, stored_port
 from senselab_core.runtime.execution.records import CHECKSUM_ATTRIBUTE, add_plan_entity
 from senselab_core.runtime.execution.warm import read_held
 from senselab_core.runtime.keys import graph_input_identity
 from senselab_core.runtime.licenses import LicensePolicy
 from senselab_core.runtime.planner import Plan, plan
 from senselab_core.runtime.provenance import ProvStore
+from senselab_core.runtime.store import output_identity
 from senselab_core.testing.pools import POOL_PROFILE, served, session_root
 
 pydra_absent = pytest.importorskip("senselab_core.vendor.pydra.engine.absent")
@@ -77,6 +92,11 @@ def _plan(
     records = RecordSet([Record(id=f"r{i}", inputs={port: ValueInput(value=v)}) for i, v in enumerate(rows)])
     placed = plan(graph, records, config=config or RunConfig(), execution=POOL_PROFILE)
     return placed, {bind_input("x", "json", v)[0]: v for v in rows}
+
+
+def _stored(sound: Audio) -> Audio:
+    """Return `sound` with the samples the store holds."""
+    return Audio.from_array(pcm.held(sound.read(reader=READER)).samples, RATE)
 
 
 def _segments(rows: Sequence[str], config: RunConfig | None = None) -> tuple[Plan, dict[str, object]]:
@@ -119,15 +139,31 @@ def _terminal(events: Sequence[Any], node: str) -> dict[tuple[int, ...], tuple[s
 @pytest.mark.contract
 @pytest.mark.parametrize("policy", ["bytes", "close"])
 def test_element_identity_equals_graph_input_identity(policy: str, tmp_path: Path) -> None:
-    """Each element is keyed by the reference the same value has as a graph input, under each packaged policy."""
+    """Each element is keyed by the reference the same stored value has as a graph input, under each packaged policy."""
     config = RunConfig(config=RunConfigFile.load({"identity": {"policy": policy}}))
     placed, values = _segments(["a,b"], config)
     outcome, _ = _run(placed, values, tmp_path)
     [split] = outcome.results["split"]
-    held = [segment(letter, i) for i, letter in enumerate("ab")]
+    held = [_stored(segment(letter, i)) for i, letter in enumerate("ab")]
     refs = [graph_input_identity(bind_input("x", "Audio", v)[0], v, config.identity_policy) for v in held]
     assert outcome.done and split.element_identities == {"segments": tuple(r.input_identity for r in refs)}
     assert split.element_hashers == {"segments": tuple(r.input_hasher for r in refs)}
+
+
+@pytest.mark.contract
+def test_the_execution_and_a_reuse_record_how_the_sound_was_rounded(tmp_path: Path) -> None:
+    """The step that gives sound names the port, the exponent of each sound, and the most a sample moved."""
+    placed, values = _segments(["a,z", "a,z"])
+    outcome, _ = _run(placed, values, tmp_path)
+    run_dir = run_dir_of(placed.hash, session_root(tmp_path / "pool"))
+    provenance = ProvStore()
+    add_plan_entity(provenance, placed.hash)
+    provenance.write(run_dir)
+    noted = [n for a in ProvStore.read(run_dir).activities() if (n := a.node().get("senselab:rounding"))]
+    held = [pcm.held(samples(letter)[None]) for letter in "az"]
+    rounded = [{"port": "segments", "exponents": [h.exponent for h in held], "moved": max(h.moved for h in held)}]
+    assert outcome.done and [prov.literal_value(record) for record in noted] == [rounded, rounded]
+    assert held[0].exponent != held[1].exponent
 
 
 @pytest.mark.contract
@@ -296,7 +332,8 @@ def test_a_twin_records_items_are_not_on_the_first_records_clock(tmp_path: Path)
                 item = read.values["audio"]
                 assert isinstance(item, Audio)
                 clocks.add((ref.job.element, item.anchor.clock_id))
-    assert outcome.done and clocks == {((0,), on_x.identity), ((1,), on_x.identity)}
+    stored = _stored(on_x).identity
+    assert outcome.done and clocks == {((0,), stored), ((1,), stored)}
 
 
 @pytest.mark.contract
@@ -393,3 +430,32 @@ def _reuses(placed: Plan, key: str) -> int:
         "senselab:Reuse" in a.types() and prov.literal_value(a.node()[CHECKSUM_ATTRIBUTE]) == key
         for a in ProvStore.read(run_dir_of(placed.hash)).activities()
     )
+
+
+@pytest.mark.contract
+def test_a_run_keeps_its_sound_as_flac_files_and_reads_them(tmp_path: Path) -> None:
+    """Each sound is one whole FLAC file in the entry; the results and a run that verifies them read its samples."""
+    placed, values = _segments(["a,b"])
+    results = tmp_path / "store"
+    outcome, _ = _run(placed, values, tmp_path / "one", results)
+    [split] = outcome.results["split"]
+    kept = [soundfile.read(io.BytesIO(p.read_bytes()), dtype="float32")[0] for p in results.rglob("*.bin")]
+    given = [pcm.held(segment(letter, i).read()) for i, letter in enumerate("ab")]
+    numbers = {(sound.samples[0] / numpy.float32(2.0**sound.exponent)).tobytes() for sound in given}
+    assert outcome.done and {samples.tobytes() for samples in kept} == numbers
+    assert not list(results.rglob("*.npy"))
+
+    def elsewhere(*backend: Any) -> Any:  # noqa: ANN401 - an env opener
+        return dataclasses.replace(_this_interpreter(*backend), wheel_set="5" * 64)
+
+    call.use_packaged(dataclasses.replace(call.packaged(), open_env=elsewhere))
+    verifying = dataclasses.replace(placed, config=RunConfig(ReusePolicy.TOLERANT, 1.0))
+    with served(tmp_path / "two" / "pool", store=results) as (session, _):
+        again = runner.PydraRunner(profile=POOL_PROFILE, work_dir=tmp_path / "two" / "pydra").run_plan(
+            verifying, session, values=values, events=EventLog(tmp_path / "two" / "run", "a1", 1)
+        )
+        evidence = stored_evidence(session.store)
+        assert split.entry is not None and split.output_identity is not None
+        read = read_outputs(session.store, split.entry, split.output_identity)
+    assert again.done and len(evidence) == 3 and all(e.agree for e in evidence)
+    assert read is not None and output_identity(read) == split.output_identity

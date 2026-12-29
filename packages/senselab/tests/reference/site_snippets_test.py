@@ -32,6 +32,7 @@ from senselab.signal.tasks.group_embeddings import GroupEmbeddingsParams, group
 from senselab.video.tasks.face_embeddings import sface
 from senselab.video.tasks.facial_affect import pyfeat
 from senselab.video.tasks.gaze import KEPT
+from senselab.video.tasks.track import TrackParams, tracked
 from senselab.video.tile_rows import BOX
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Record
@@ -194,6 +195,20 @@ def _groups(count: int) -> object:
     return _grouped([ONE] * count)
 
 
+FOLLOWED = tracked(
+    Intervals(
+        start_ns=[0, 100_000_000],
+        end_ns=[100_000_000, 200_000_000],
+        label=["T0", "T0"],
+        clock_id="sample",
+        time_step_ns=1,
+        value_names=BOX,
+        value_units=("px",) * 4,
+        values=[[0.0, 0.0, 100.0, 100.0]] * 2,
+    ),
+    TrackParams(),
+)
+"""Two boxes of one person, and their track."""
 SAMPLES = {
     ("metrics.expected_words", "words"): samples_of(WordComparison)[0],
     ("video.gaze", "gaze"): Intervals(
@@ -206,6 +221,8 @@ SAMPLES = {
         value_units=("deg", "deg", "1", "1", *("px",) * 4),
         values=numpy.zeros((80, 3 + len(KEPT))),
     ),
+    ("video.track", "boxes"): FOLLOWED[0],
+    ("video.track", "tracks"): FOLLOWED[1],
     ("video.tiles", "tiles"): Intervals(
         start_ns=[0],
         end_ns=[INTERVALS * 500_000_000],

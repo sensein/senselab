@@ -84,7 +84,7 @@ class ActivityParams(TaskParams):
         return self
 
 
-@task(name="signal.activity", version="4", kind="transform", data_sources=(_SETTINGS_FILE,))
+@task(name="signal.activity", version="5", kind="transform", data_sources=(_SETTINGS_FILE,))
 class Activity:
     """The spans where a one-channel regularly sampled track is up, with hysteresis.
 
@@ -97,6 +97,7 @@ class Activity:
     track, and at the peak on any other. It is NaN for a span that begins with the track, whose start is not known. A
     `dB` or `dBFS` sample at `FLOOR_DBFS` is unmeasured: it is outside every span and out of the floor, and a track with
     none measurable is refused. A track of several channels is refused; take their mean with `signal.channels` first.
+    The sound itself (`Audio`) is refused: `signal.envelope` gives its level.
     """
 
     inputs = {"series": RegularSeries}
@@ -105,7 +106,7 @@ class Activity:
 
 
 @series.host_backend(
-    "signal.activity", WORKER_MODULE, requirements=("numpy", "scipy"), version="4", data_sources=(_SETTINGS_FILE,)
+    "signal.activity", WORKER_MODULE, requirements=("numpy", "scipy"), version="5", data_sources=(_SETTINGS_FILE,)
 )
 class Numpy:
     """The hysteresis detector in numpy."""
@@ -170,7 +171,7 @@ def _levels(x: numpy.ndarray, units: str, params: ActivityParams) -> numpy.ndarr
 
 
 def _work(inputs: Mapping[str, Any], params: ActivityParams) -> dict[str, Any]:
-    source = series.series_of(inputs["series"])
+    source = series.track_of(inputs["series"])
     if len(source.channels) != 1:
         raise UnsupportedInput(
             f"signal.activity reads one channel, the series has {len(source.channels)}; "

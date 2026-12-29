@@ -340,6 +340,9 @@ and `events@2` carry `time_step_ns`, the step of the model grid their times lie 
 stored output is recomputed; a hand-built value states the resolution its times were written at (1 ns for times
 rounded from seconds), and a timed transcript gains a step as it gained an extent.
 
+`audio@3` is retired likewise (#1108): a stored sound of `audio@5` is rounded to 24 bits below its peak. A stored output
+is recomputed. In an entry its samples are `flac-samples@1.0`, a FLAC file; an entry with an array is still read.
+
 - `pii-review-vllm` lock (1.x `redaction_review_vllm`): not ported; superseded by `Env.server("vllm-server")` (Task 17b).
 
 ## Retired store formats
