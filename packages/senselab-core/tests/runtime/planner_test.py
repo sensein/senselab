@@ -815,10 +815,6 @@ _TWICE = {
     [
         ({"input_absent": {"text": "drop"}, "nodes": [_score("n")], "edges": [_SCORED]}, "input_absent"),
         (
-            {"nodes": [{"id": "n", "kind": "pipeline", "graph": _TWICE}], "edges": [_SCORED]},
-            "a pipeline, route or loop the runner does not inline",
-        ),
-        (
             {"nodes": [{"id": "n", "kind": "route", "cases": [{"id": "c", "when": "input.text", "graph": _INNER}]}]},
             "are not all task nodes' outputs",
         ),
@@ -914,20 +910,6 @@ _TWICE = {
             {
                 "nodes": [
                     {"id": "s", "task": SPLIT.name, "task_version": "1"},
-                    {"id": "j", "task": PAIR.name, "task_version": "1"},
-                ],
-                "edges": [
-                    {"source": "input.text", "target": "s.text", "kind": "map"},
-                    {"source": "s.items", "target": "j.a", "kind": "map"},
-                    {"source": "s.items", "target": "j.b", "kind": "map"},
-                ],
-            },
-            "an element split over s.items -> j.a, s.items -> j.b",
-        ),
-        (
-            {
-                "nodes": [
-                    {"id": "s", "task": SPLIT.name, "task_version": "1"},
                     {"id": "c", "task": SPLIT.name, "task_version": "1"},
                     _score("h"),
                 ],
@@ -954,18 +936,6 @@ _TWICE = {
                 ],
             },
             "node 'j' uses an element split over c.items -> j.a, s.items -> j.b",
-        ),
-        (
-            {
-                "nodes": [{"id": "s", "task": SPLIT.name, "task_version": "1"}, _score("e"), _score("m"), _score("g")],
-                "edges": [
-                    {"source": "input.text", "target": "s.text", "kind": "map"},
-                    {"source": "s.items", "target": "e.text", "kind": "map"},
-                    {"source": "e.value", "target": "m.text"},
-                    {"source": "m.value", "target": "g.text", "kind": "gather"},
-                ],
-            },
-            "a gather over m.value, a per-element node not itself split over a list",
         ),
     ],
 )
@@ -1075,12 +1045,14 @@ def test_element_shapes_pydra_pairs_run(document: dict[str, Any]) -> None:
             {
                 "nodes": [
                     {"id": "s", "task": SPLIT.name, "task_version": "1"},
+                    {"id": "c", "task": SPLIT.name, "task_version": "1"},
                     {"id": "j", "task": PAIR.name, "task_version": "1"},
                 ],
                 "edges": [
                     {"source": "input.text", "target": "s.text", "kind": "map"},
+                    {"source": "input.text", "target": "c.text", "kind": "map"},
                     {"source": "s.items", "target": "j.a", "kind": "map"},
-                    {"source": "s.items", "target": "j.b", "kind": "map"},
+                    {"source": "c.items", "target": "j.b", "kind": "map"},
                 ],
             },
             "j",

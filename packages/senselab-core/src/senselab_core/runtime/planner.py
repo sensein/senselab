@@ -32,8 +32,6 @@ from senselab_core.kernel.graph import (
     element_axis,
     group_key,
     grouping_issues,
-    hoisted_nodes,
-    leaf_graph,
     map_tasks,
     node_splits,
     split,
@@ -42,6 +40,7 @@ from senselab_core.kernel.graph import (
     walk,
 )
 from senselab_core.kernel.identity import InputIdentity, ModelRef, ResolvedModel, ReusePolicy
+from senselab_core.kernel.leaves import leaf_graph
 from senselab_core.kernel.placement import NodePlacement, PlanPlacement
 from senselab_core.kernel.plan import LogicalPlan, plan_hash, slice_identity
 from senselab_core.kernel.refused import Refused
@@ -140,11 +139,9 @@ class NotRunYet(ValueError):
 def check_runnable(graph: Graph) -> None:
     """Refuse what the runner does not run yet.
 
-    That is a route or loop not at the root or one `leaf_graph` refuses, a pipeline in a pipeline or one reading
-    its input by other than a plain edge or passing it through, an `input_absent` mode, a task's `fill` absent mode,
-    an element split of any but the one shape run (one `map` edge, from a list port of a node not split per element),
-    a gather over a per-element node not itself split over a list, a pipeline whose nodes read a per-record input
-    beside a node split less than it (`_check_hoisted`), the reads `_check_groups` refuses, a route whose splits
+    That is a route or loop not at the root, a node `leaf_graph` refuses, an `input_absent` mode, a task's `fill`
+    absent mode, an element split over more than one list or over one made per element (`_check_element_splits`),
+    the reads `_check_groups` refuses, a route whose splits
     do not pair (`_check_routes`), and a loop `_check_loops` refuses. A pipeline's, route's and loop's nodes are checked
     inlined (`leaf_graph`).
 
@@ -165,15 +162,12 @@ def check_runnable(graph: Graph) -> None:
     except ValueError as err:
         raise NotRunYet(None, f"a pipeline, route or loop the runner does not inline ({err})") from err
     axes = node_splits(flat)
-    element_splits = _check_element_splits(flat, axes)
+    _check_element_splits(flat, axes)
     for e in flat.edges:
         target, source = split(e.target)[0], split(e.source)[0]
         if e.kind == "collect" and source == INPUT:
             raise NotRunYet(target, f"a collect of graph input {e.source}")
-        if e.kind == "gather" and any(map(element_axis, axes.get(source, ()))) and source not in element_splits:
-            raise NotRunYet(target, f"a gather over {e.source}, a per-element node not itself split over a list")
     _check_groups(graph, axes)
-    _check_hoisted(graph, axes)
     _check_routes(graph, flat, axes)
     _check_loops(graph, flat, axes)
 
@@ -296,35 +290,8 @@ def record_groups(graph: Graph, manifest: InputManifest) -> dict[str, tuple[tupl
     return {key: tuple(tuple(rows[v]) for v in sorted(rows)) for key, rows in found.items()}
 
 
-def _check_hoisted(graph: Graph, axes: Mapping[str, tuple[str, ...]]) -> None:
-    """Refuse a pipeline whose nodes read both a split node it runs beside (`hoisted_nodes`) and a per-record input.
-
-    Raises:
-        NotRunYet: naming the first such pipeline.
-    """
-    for pipeline, hoisted in hoisted_nodes(graph).items():
-        inner = next(n for n in graph.nodes if n.id == pipeline)
-        assert isinstance(inner, PipelineNode)
-        held = [e for e in inner.graph.edges if split(e.target)[0] not in hoisted]
-        beside = [
-            e.source
-            for e in held
-            if split(e.source)[0] in hoisted and axes[f"{pipeline}{PATH_SEPARATOR}{split(e.source)[0]}"]
-        ]
-        ports = {split(e.source)[1] for e in held if split(e.source)[0] == INPUT}
-        fed = [e for e in graph.edges if e.kind == "map" and split(e.source)[0] == INPUT]
-        records = sorted(
-            split(e.target)[1] for e in fed if split(e.target)[0] == pipeline and split(e.target)[1] in ports
-        )
-        if beside and records:
-            raise NotRunYet(
-                pipeline,
-                f"a read of {beside[0]}, split less than the pipeline, beside its per-record input {records[0]!r}",
-            )
-
-
-def _check_element_splits(graph: LeafGraph, axes: Mapping[str, tuple[str, ...]]) -> set[str]:
-    """Return the element splits of `graph`; refuse any but one `map`, from a node not split per element.
+def _check_element_splits(graph: LeafGraph, axes: Mapping[str, tuple[str, ...]]) -> None:
+    """Refuse a node of `graph` run over the elements of two lists, or of a list made per element.
 
     Raises:
         NotRunYet: naming the first such element split.
@@ -332,12 +299,11 @@ def _check_element_splits(graph: LeafGraph, axes: Mapping[str, tuple[str, ...]])
     element_splits = {split(e.target)[0] for e in graph.edges if e.kind == "map" and split(e.source)[0] != INPUT}
     for node in (n.id for n in graph.nodes if n.id in element_splits):
         maps = [e for e in graph.edges if e.kind == "map" and split(e.target)[0] == node]
-        if len(maps) != 1 or any(map(element_axis, axes.get(split(maps[0].source)[0], ()))):
+        if len({e.source for e in maps}) != 1 or any(map(element_axis, axes.get(split(maps[0].source)[0], ()))):
             over = ", ".join(f"{e.source} -> {e.target}" for e in maps)
             raise NotRunYet(
                 node, f"an element split over {over}; one runs over one list of a node not split per element"
             )
-    return element_splits
 
 
 class InvalidGraph(ValueError):

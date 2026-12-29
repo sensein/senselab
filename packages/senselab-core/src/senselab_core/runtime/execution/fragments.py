@@ -82,7 +82,11 @@ def node_fragment(
     axes = node_splits(graph)
     per_record = axes[leaf][:1] == (INPUT,)
     over = next(n for n in graph.nodes if n.id == leaf).over is not None
-    listed = {p for p, e in upstream.items() if e.kind in ("gather", "collect") or (over and _per_record(axes, e))}
+    listed = {
+        p
+        for p, e in upstream.items()
+        if e.kind == "gather" or e.position is not None or (over and _per_record(axes, e))
+    }
     inputs: list[dict[str, str]] = []
     held_reads: list[dict[str, tuple[Read, ...]]] = []
     for element in chosen:

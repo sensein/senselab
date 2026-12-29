@@ -20,8 +20,9 @@ from loops_fixture import loop_plan, looped
 from routes_fixture import CLASSIFIED, ONE_CASE, TWO_CASES, route_plan
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.declare import TaskSpec
-from senselab_core.kernel.graph import Edge, Graph, TaskNode, leaf_graph, node_splits
+from senselab_core.kernel.graph import Edge, Graph, TaskNode, node_splits
 from senselab_core.kernel.identity import EXACT_SLICE
+from senselab_core.kernel.leaves import leaf_graph
 from senselab_core.runtime.call import RunConfig, bind_input
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import compiler, fragments, reads, runner

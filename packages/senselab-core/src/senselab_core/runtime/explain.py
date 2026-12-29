@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import IgnoredReason
-from senselab_core.kernel.graph import leaf_graph
+from senselab_core.kernel.leaves import leaf_graph
 from senselab_core.kernel.license import LicenseSet
 from senselab_core.kernel.placement import NodePlacement, PlanPlacement
 from senselab_core.kernel.plan import LogicalPlan

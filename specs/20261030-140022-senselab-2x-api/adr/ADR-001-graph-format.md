@@ -247,3 +247,22 @@ representations are registered, and the second amendment's supplied checksums an
   - a carry into an input no body node reads;
   - a read of a loop's own `rounds`, `converged` or `stopped`;
   - a loop output used as a graph output.
+
+## Amendment 2026-12-29: pipelines at any depth (#1141)
+
+- **Two levels.** A root pipeline, a loop's body, and a route's branch are each compiled from their leaf graph: every
+  pipeline inside is inlined, its nodes at their whole paths. The pydra workflow therefore never has more than two
+  levels, and a node's key is the same however deep it is written, since keys hold no path.
+- **One item, read more than once.** pydra pairs the readers of one split, and makes a cross product of two splits over
+  the same list. A node that has an item on two ports or in a list reads it through a `select(1)` node split over that
+  list, one for all its readers. So does every reader of a list when a second step on each of its items is gathered.
+- **A gather of a second step per item.** It reads a `select(2)` split over the list itself, beside the second step. A
+  record whose list is empty then has its group, and the gather its empty list (#1150).
+- These `select` nodes are pydra's own function: they have no job, no key, and no record. A job's read names the job
+  that gave the value (`reads.upstream_reads`).
+- **Accepted at plan now:** a pipeline in a pipeline, a loop's body, or a branch; a branch's output read by a pipeline;
+  a gather over a second step per item; one item on several ports or in a list; and a pipeline that reads one record's
+  value beside an inner node split less than it.
+- **Still refused:** a node over the items of two lists, which have no common order, or over a list made per item; a
+  route or loop that is not at the root; a pipeline that maps its own input at its root; and a route's output as a
+  graph output, since results and lineage name one step per output, and each case has another.
