@@ -63,6 +63,6 @@ def test_each_setting_changes_the_turns(real_worker: RealWorkers, backend: str) 
 
     default, without = turns(), []
     for name, values in VALUES[backend].items():
-        if all(turns(**{name: value}) == default for value in values):
+        if {turns(**{name: value}) for value in values} == {default}:
             without.append(name)
     assert not without, f"these settings changed nothing: {without}"
