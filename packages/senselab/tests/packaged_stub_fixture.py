@@ -17,7 +17,7 @@ from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.interpreter import source_tree_python
-from senselab_core.testing.workers import mit_lock_records
+from senselab_core.testing.workers import mit_lock_records, on_devices
 
 UNMODELED = {
     "models": (),
@@ -25,11 +25,10 @@ UNMODELED = {
     "precision": {},
     "recorded_precision": False,
     "embedding_purpose": "not-known",
-    "devices": ("cpu",),
     "env": Env.host(),
     "worker_sources": {},
 }
-"""What a backend declares once its stub takes the place of its models and it runs in this process."""
+"""What a backend declares on a CPU once its stub takes the place of its models and it runs in this process."""
 
 
 def _this_interpreter(backend: BackendSpec, profile: ExecutionProfile, device: str) -> EnvHandle:  # noqa: ARG001 - an EnvOpener
@@ -74,10 +73,9 @@ def hosting(task: TaskSpec, backend: BackendSpec) -> Iterator[list[dict[str, Any
     """Make `backend`, on its stub, the one backend the runtime reads; yield the inputs its worker is given, by item."""
     given: list[dict[str, Any]] = []
     module = _on_stub(backend, given)
-    declared = {name: getattr(backend, name) for name in BackendSpec.model_fields}
     registry = Registry()
     registry.add_task(task)
-    registry.add_backend(BackendSpec(**{**declared, **UNMODELED, "worker": module.__name__}))
+    registry.add_backend(on_devices(backend, ("cpu",), **UNMODELED, worker=module.__name__))
     catalogue = Catalogue.load("format: catalogue@2.0\nentries: []\n")
     previous = use_packaged(Packaged(catalogue, _this_interpreter, registry, mit_lock_records))
     try:
