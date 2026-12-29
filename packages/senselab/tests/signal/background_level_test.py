@@ -110,10 +110,12 @@ def test_a_track_without_a_measurable_stretch_reads_nan(run: Run, values: list[f
 
 
 @pytest.mark.logic
-def test_digital_silence_has_no_level(run: Run) -> None:
-    """A sample at `FLOOR_DBFS` is in no stretch."""
+def test_digital_silence_has_no_level_in_decibels_only(run: Run) -> None:
+    """`FLOOR_DBFS` is skipped in a `dBFS` track; in a unit that is no level it is a value like any other."""
     values = [FLOOR_DBFS] * 5 + [-60.0] * 5
     assert _rows(_background(run, _track(values))) == [(0.5, 0.8, -60.0, 0.3)]
+    [(start, _, level, _)] = _rows(_background(run, _track(values, units="g")))
+    assert start == 0.0 and level == pytest.approx(FLOOR_DBFS, rel=1e-6)
 
 
 @pytest.mark.logic
@@ -128,22 +130,8 @@ def test_digital_silence_has_no_level_in_a_float64_track(run: Run) -> None:
 @pytest.mark.logic
 def test_channels_in_two_units_are_refused(refused: Refused) -> None:
     """The levels of all channels are one column, which has one unit."""
-    track = _track([-60.0] * 5, [-60.0] * 5, units=("dBFS", "dB"))
+    track = _track([-60.0] * 5, [1.0] * 5, units=("dBFS", "g"))
     assert isinstance(refused(background_level, {"window_s": WINDOW_S}, series=track), UnsupportedInput)
-
-
-@pytest.mark.logic
-@pytest.mark.parametrize("linear", [False, True])
-def test_what_is_not_in_decibels_is_refused_and_the_error_names_the_envelope(
-    run: Run, refused: Refused, linear: bool
-) -> None:
-    """The recording itself, or its linear envelope: the lowest mean of its samples is not its background."""
-    given: Any = _noise_beside_silence()
-    if linear:
-        given = run(envelope, {"method": "rms", "smooth_s": 0.05}, series=given)["envelope"]
-    error = refused(background_level, {"window_s": WINDOW_S}, series=given)
-    assert isinstance(error, UnsupportedInput)
-    assert "'FS'" in str(error) and "signal.envelope" in str(error) and "dbfs" in str(error)
 
 
 @pytest.mark.logic

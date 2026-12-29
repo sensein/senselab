@@ -5,6 +5,7 @@ from senselab._api.information.types import CODE_EXAMPLES, About, Output
 _NS = "`start_ns`/`end_ns`, integer nanoseconds on the input's clock"
 _NO_MODEL = {"numpy": "The only backend: plain signal processing, no model."}
 _PYAV = "Cuts a video without re-encoding it, in its own PyAV environment."
+_TRACK = "The sound itself is refused: give its level, from `signal.envelope`."
 _SERIES = "The series' own units, as the input."
 
 
@@ -177,6 +178,7 @@ ABOUT: dict[str, About] = {
         },
         use="Sound and pause detection from loudness, without a model: number and length of pauses.",
         limits=(
+            _TRACK,
             "Any loud noise counts as activity; it does not tell speech from other sound.",
             "`rise_s` ends where a track in dB is first within 1 dB of its highest value, as the highest value itself "
             "can be anywhere on a steady sound; with other units it ends at the highest value. It is missing (NaN) for "
@@ -199,11 +201,12 @@ ABOUT: dict[str, About] = {
         use="How noisy a recording is when nothing happens, and a level to find sound above: give `signal.activity` an "
         "`on_level` some decibels higher.",
         limits=(
+            _TRACK,
             "With no pause as long as `window_s`, it is the level of the quietest speech, not of the background.",
             "`level` is a mean of decibels, which is at or below the level of the mean power.",
             "Digital silence is left out only where the track reads the lowest level. Measure the level with `rms`: a "
             "`hilbert` envelope reads other low levels there, and they would be taken for the background.",
-            "It takes a level in `dB` or `dBFS`. The recording itself and a `linear` envelope are refused.",
+            "On a linear track digital silence reads 0.0 and does count as background.",
             "`signal.summarize` gives the lowest pause with `min`: NaN, with a `count` of 0, when no pause was as "
             "long as `window_s`.",
             "The `rms` level falls within `smooth_s` of digital silence, so keep `smooth_s` well below `window_s`.",
@@ -230,6 +233,7 @@ ABOUT: dict[str, About] = {
         "example measures each sound this way. It also finds short knocks and clicks, but only in quiet recordings "
         "without speech: it found 9 in 21 s of conversation without any knock, and 257 in 132 s of a rocket launch.",
         limits=(
+            _TRACK,
             "`within` says where the background is read. With `signal.windows` over the whole recording a sound that "
             "fills much of the window becomes its own background and seems low. Take the sounds out with "
             "`signal.spans`, as in the example, or make the window several times as long as a sound.",
@@ -276,6 +280,7 @@ ABOUT: dict[str, About] = {
         "much of it is voiced. The example finds the holds and the breaks from the level, so a rough or breathy voice "
         "is part of them. It also fits a level or a movement sensor.",
         limits=(
+            _TRACK,
             "It says how a track moves, not whether that is good or what was meant: a held note and a failed glide can "
             "read the same.",
             "`rise` and `fall` follow the order in time, so they are not the highest less the lowest value. Vibrato "

@@ -4381,7 +4381,7 @@ class signal:
         )(series, spans)
 
     class AboveBackground(ConfiguredTask):
-        """The configured, immutable task signal.above_background v1 (transform): series, within -> above."""
+        """The configured, immutable task signal.above_background v2 (transform): series, within -> above."""
 
         name = "signal.above_background"
 
@@ -4480,7 +4480,7 @@ class signal:
         )(series, within)
 
     class Activity(ConfiguredTask):
-        """The configured, immutable task signal.activity v4 (transform): series -> spans."""
+        """The configured, immutable task signal.activity v5 (transform): series -> spans."""
 
         name = "signal.activity"
 
@@ -4686,7 +4686,7 @@ class signal:
         )(series)
 
     class TrackMovement(ConfiguredTask):
-        """The configured, immutable task signal.track_movement v1 (transform): track, spans -> movement, readings."""
+        """The configured, immutable task signal.track_movement v2 (transform): track, spans -> movement, readings."""
 
         name = "signal.track_movement"
 

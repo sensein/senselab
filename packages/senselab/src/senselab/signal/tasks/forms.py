@@ -10,7 +10,6 @@ from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import ChannelInfo, IrregularGroup, Recording, RegularGroup
 
 from senselab.signal.tasks import impute, qc, regularize, series
-from senselab.signal.tasks.columns import RELATIVE_UNITS
 
 NOISE_SHARE = 0.25  # invariant: a level below every planted run's, so no noise sample joins one
 """The share of the range's top the noise peaks at."""
@@ -60,12 +59,6 @@ def short_gaps(turns: Intervals) -> Intervals:
 def last_absent(elements: Sequence[Any]) -> list[Any]:
     """Return `elements` with an absence in place of the last one."""
     return [*elements[:-1], Absent(cause_class="content", cause="not-measured")]
-
-
-def in_decibels(group: RegularGroup) -> RegularGroup:
-    """Return `group` with its samples read as levels in dB."""
-    channels = tuple(c.model_copy(update={"units": RELATIVE_UNITS}) for c in group.channels)
-    return RegularGroup(channels=channels, sampling_rate=group.sampling_rate, data=series.samples_of(group))
 
 
 def with_gap(recording: Recording) -> Recording:
