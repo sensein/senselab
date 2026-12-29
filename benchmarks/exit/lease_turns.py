@@ -23,9 +23,10 @@ from typing import Any
 
 from senselab_core.kernel.declare import Env
 from senselab_core.runtime import locks
-from senselab_core.runtime.envs import Uv, ensure_env
+from senselab_core.runtime.envs import ensure_env
 from senselab_core.runtime.hardware import host_token
 from senselab_core.runtime.profiles import ExecutionProfile
+from senselab_core.runtime.uv import Uv
 
 LOCK = "# senselab subprocess-venv lock: turns\n# python: 3.12\n# torch: none\n# torch-index: none\nnumpy==2.1.0 \\\n"
 """A lock with one pin and no torch; the stand-in uv installs it without a download."""

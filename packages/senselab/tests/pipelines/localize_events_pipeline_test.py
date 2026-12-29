@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from pathlib import Path
 from types import ModuleType
-from typing import Any
+from typing import Any, cast
 
 import canned_events_fixture
 import canned_unread_fixture
@@ -24,9 +24,9 @@ from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
 from senselab_core.runtime.layers import LoadedProfile, load_profile
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing import synth
-from senselab_core.testing.synth_video import scratch_directory, synth_video
+from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
 from senselab_worker.units import NS_PER_S
-from silent_run_fixture import run_silent, silent_recording
+from silent_run_fixture import canned_steps, run_silent, silent_recording
 from silent_video_fixture import demuxed_silent, reached
 
 import senselab as sl
@@ -301,6 +301,45 @@ def test_a_silent_video_runs_through_the_pool(
     assert list(zip(missing.start_ns.tolist(), missing.end_ns.tolist(), strict=True)) == failed
     assert missing.label.tolist() == ["content:too-long"] * len(failed)
     assert isinstance(segments, Absent) if failed else isinstance(segments, Intervals) and segments.start_ns.size > 0
+
+
+def _windowed(pipeline: sl.Pipeline, video: Any) -> dict[str, Any]:  # noqa: ANN401 - a port of `pipeline`
+    """Add to `pipeline` a task on each window of `video` beside its whole audio, and return the answers per video."""
+    sound = pipeline.add(sl.multimodal.Demux(), video=video)
+    windows = pipeline.add(sl.signal.Windows(length_s=1.0, hop_s=0.5), series=video)
+    clips = pipeline.add(sl.signal.Crop(), series=video, spans=windows.out.windows)
+    task = sl.video.LocalizeEvents(**cast("Any", GIVEN), fps="5")
+    found = pipeline.add(task, video=pipeline.map(clips.out.clips), audio=sound.out.audio)
+    placed = pipeline.add(sl.signal.Place(), elements=pipeline.gather(found.out.segments), spans=clips.out.extents)
+    return {"placed": placed.out.placed}
+
+
+@pytest.mark.logic
+def test_the_windows_of_several_videos_are_gathered_in_one_graph_as_in_an_inner_pipeline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two videos of three and five windows; the second form takes every result of the first from the store."""
+    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
+    flat, inner, nested = sl.Pipeline("flat"), sl.Pipeline("one_video"), sl.Pipeline("nested")
+    flat.output(**_windowed(flat, flat.map(flat.input("video", "list[Video]"))))
+    inner.output(**_windowed(inner, inner.input("video", "Video")))
+    added = nested.add(inner, video=nested.map(nested.input("video", "list[Video]")))
+    nested.output(placed=added.out.placed)
+    seconds = {"a": 2, "b": 3}
+    records = sl.Dataset.from_records(
+        [
+            {"id": r, "inputs": {"video": str(synth_video(tmp_path / f"{r}.avi", frames=s * AVI_FPS).source)}}
+            for r, s in seconds.items()
+        ]
+    )
+    with canned_steps(inner, tmp_path, canned_events_fixture.__name__, CANNED):
+        for form in (flat, nested):
+            run = sl.plan(form, records).run()
+            assert run.wait(60).done
+            assert not run.results().failures
+            placed = cast("dict[str, dict[str, Any]]", run.results().outputs("placed"))
+            assert {r: len(found["start_ns"]) for r, found in placed.items()} == {"a": 3, "b": 5}
+    assert {e.kind for e in run.events() if e.output is not None} == {"cache_hit"}
 
 
 @pytest.mark.logic
