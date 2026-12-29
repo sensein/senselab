@@ -29,6 +29,9 @@ from senselab.evaluation.table import Table, as_name, ordered
 
 NO_PREDICTED = "the table has no predicted= column"
 NO_SCORE = "the table has no score= column"
+RANKED_TOGETHER = (
+    "The scores of all {folds} folds are ranked together: folds with scores on different scales lower auroc and pr_auc."
+)
 
 
 @dataclass(frozen=True)
@@ -255,10 +258,7 @@ def _notes(report: ClassificationReport) -> Iterator[str]:
     if len(report.labels) - absent == 1:
         yield "Every scored row has one label, so no metric can be above chance."
     if ranks and report.folds > 1:
-        yield (
-            f"The scores of all {report.folds} folds are ranked together: folds with scores on different scales lower "
-            "auroc and pr_auc."
-        )
+        yield RANKED_TOGETHER.format(folds=report.folds)
     yield f"The largest group has {report.largest_group} of {_count(report.rows, 'row')}."
     yield from _interval_notes(report.metrics, report.groups, report.folds)
 
@@ -425,11 +425,13 @@ class ClassifierComparison:
         """What to know before reading the numbers."""
         declared = "At least one table has no split= or fold= column, so its split was not checked."
         first, second = self.without_prediction
+        ranks = "auroc" in self.metrics and self.metrics["auroc"].value is not None
         ranked = " but auroc and pr_auc" if "auroc" in self.metrics else ""
         missed = f"Rows without a prediction, a miss in every metric{ranked}: first {first}, second {second}."
         return (
             *([declared] if self.evidence == "declared" else []),
             *([missed] if first or second else []),
+            *([RANKED_TOGETHER.format(folds=self.folds)] if ranks and self.folds > 1 else []),
             f"The largest group has {self.largest_group} of {_count(self.rows, 'row')}.",
             *_interval_notes(self.metrics, self.groups, self.folds),
         )

@@ -267,6 +267,20 @@ def test_folds_are_said_to_share_training_groups() -> None:
         assert any("if it were trained again" in note for note in found.notes)
 
 
+def test_scores_of_folds_on_other_scales_are_said_to_lower_the_auroc() -> None:
+    """The note of the report is in the comparison, with several folds and scores only."""
+    y, s, g = _cohort()
+    fold = [int(name[1:]) % 3 for name in g]
+    tables = [_table(y, (s >= 0.5).astype(int), s + shift * numpy.array(fold), g, fold=fold) for shift in (0, 1)]
+    together, alone = (compare_classifiers(tables[0], tables[1], "unseen_group", fold=f) for f in (None, 1))
+    said = [
+        any("The scores of all 3 folds are ranked together" in n for n in found.notes) for found in (together, alone)
+    ]
+    assert said == [True, False]
+    labels = [_table(y, (s >= at).astype(int), group=g, fold=fold) for at in (0.5, 0.6)]
+    assert not any("ranked together" in n for n in compare_classifiers(*labels, "unseen_group").notes)
+
+
 def test_the_comparison_prints_and_is_plain_json() -> None:
     """The text has a p column and no verdict; the settings and the groups are in the JSON and the digest."""
     y, s, g = _cohort()
