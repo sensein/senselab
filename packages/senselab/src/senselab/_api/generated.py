@@ -10295,6 +10295,11 @@ class video:
         """Measure where the joints of the person in each box are: named points in pixels, each with a score.
 
         Limits:
+            - `mediapipe` is for upright bodies. In a person who lies, hangs, or is held across the picture,
+              or in a video that is turned without saying so, its points are often wrong while its scores
+              stay high: on one photograph turned by 90, 180, and 270 degrees they were off by 33 to 40 % of
+              the body's height, with 0.99 as the score of the nose. Use `rtmw` for such people: there it
+              was off by 1 to 2 %.
             - Every box gets a pose, also a box with nobody in it. Boxes that a finder got wrong give wrong
               poses.
             - Several people: where they overlap, a point can be on the other person. With the boxes of

@@ -41,8 +41,10 @@ class BodyPose:
 
     A row is measured once, in the first frame that starts in it. The result's record, under `senselab:validation`,
     counts the rows of several frames (`rows_of_several_frames`), the frames in them that were not measured
-    (`frames_not_measured`), and the rows in which no frame starts (`rows_without_a_frame`). For a pose in every frame,
-    give a row for every frame: set the finder's `fps`. A row without a box, or without a frame, has no pose (NaN).
+    (`frames_not_measured`), the rows in which no frame starts (`rows_without_a_frame`), and the boxes in a video whose
+    pixels are not square (`boxes_in_pixels_not_square`), in which the model sees people squeezed or stretched. For a
+    pose in every frame, give a row for every frame: set the finder's `fps`. A row without a box, or without a frame,
+    has no pose (NaN).
 
     Every box gets a pose, whoever is in it, and also when nobody is. Nothing is chosen, left out, or smoothed over
     time. "Left" and "right" are the person's.

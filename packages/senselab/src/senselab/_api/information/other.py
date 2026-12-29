@@ -807,6 +807,10 @@ ABOUT: dict[str, About] = {
         },
         use="Following how a person moves, sits, or holds the arms, as series over time.",
         limits=(
+            "`mediapipe` is for upright bodies. In a person who lies, hangs, or is held across the picture, or in a "
+            "video that is turned without saying so, its points are often wrong while its scores stay high: on one "
+            "photograph turned by 90, 180, and 270 degrees they were off by 33 to 40 % of the body's height, with "
+            "0.99 as the score of the nose. Use `rtmw` for such people: there it was off by 1 to 2 %.",
             "Every box gets a pose, also a box with nobody in it. Boxes that a finder got wrong give wrong poses.",
             "Several people: where they overlap, a point can be on the other person. With the boxes of labeled public "
             "pictures (COCO val2017), the pose was more like another labeled person's for 14 % of the people whose "
@@ -826,7 +830,8 @@ ABOUT: dict[str, About] = {
             "a speed from them.",
         ),
         backends={
-            "mediapipe": "33 points of the body, also in meters, by the network of Google's Pose Landmarker.",
+            "mediapipe": "33 points of an upright body, also in meters, by the network of Google's Pose Landmarker. "
+            "Wrong, with high scores, for people who lie or a picture that is turned: use `rtmw` for them.",
             "rtmw": "133 points of body, feet, face, and hands, and closer to the labels than `mediapipe`. Refused "
             "until you allow it: labels it was trained on are for research and non-commercial use only.",
         },

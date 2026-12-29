@@ -1,5 +1,6 @@
 """`video.body_pose` and its backends `mediapipe` and `rtmw`: the named points of the person in each box."""
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -10,7 +11,7 @@ import senselab.video.tasks.body_pose.rtmw_backend  # noqa: F401 - these declare
 from senselab._api.call import ApiError
 from senselab.multimodal.frames import StubFrames
 from senselab.video.tasks.body_pose import mediapipe, rtmw
-from senselab.video.tasks.body_pose.boxes import LEFT_OUT, LONG_ROWS, NO_FRAME, crop_of, posed
+from senselab.video.tasks.body_pose.boxes import LEFT_OUT, LONG_ROWS, NO_FRAME, NOT_SQUARE, crop_of, posed
 from senselab.video.tasks.body_pose.settings import packaged_mediapipe, packaged_rtmw
 from senselab.video.tile_rows import BOX, rows_wire
 from senselab_core.kernel.declare import REGISTRY
@@ -65,7 +66,19 @@ def test_each_row_is_kept_with_the_pose_of_its_own_frame(video: dict[str, Any]) 
     frames = StubFrames().pixels(video, numpy.array([4, 0]))
     numpy.testing.assert_allclose(found.values[:, 5], [frames[0].mean(), frames[1].mean(), frames[1].mean()])
     assert found.values[:, 0].tolist() == [0, 1, 2] and found.values[:, 6].tolist() == [1, 3, 0]
-    assert counts == {LONG_ROWS: 0, LEFT_OUT: 0, NO_FRAME: 0}
+    assert counts == {LONG_ROWS: 0, LEFT_OUT: 0, NO_FRAME: 0, NOT_SQUARE: 0}
+
+
+@logic
+def test_the_boxes_in_a_video_of_pixels_that_are_not_square_are_counted(video: dict[str, Any]) -> None:
+    """The model sees such a person squeezed or stretched."""
+
+    class Wide(StubFrames):
+        def square(self, video: Mapping[str, Any]) -> bool:
+            return False
+
+    rows = _rows(video, [(0, 1), (1, 2), (2, 3)], [[1, 1, 4, 4], [1, 1, 4, 4], [NAN] * 4])
+    assert posed(Wide(), video, rows, None, ADDED, _measure)[1][NOT_SQUARE] == 2
 
 
 @logic
@@ -77,7 +90,7 @@ def test_what_was_not_measured_is_counted_and_has_no_pose(video: dict[str, Any])
     values = numpy.asarray(wire["values"], dtype=float)
     assert values[0, 5] == pytest.approx(StubFrames().pixels(video, numpy.array([1]))[0].mean())
     assert numpy.isnan(values[1:, 5:]).all()
-    assert counts == {LONG_ROWS: 1, LEFT_OUT: 2, NO_FRAME: 1}
+    assert counts == {LONG_ROWS: 1, LEFT_OUT: 2, NO_FRAME: 1, NOT_SQUARE: 0}
 
 
 @logic
@@ -203,7 +216,7 @@ def test_a_worker_answers_with_the_rows_and_a_note(video: dict[str, Any], worker
     assert isinstance(found, Intervals) and found.values is not None
     assert found.value_names[5:] == tuple(worker.COLUMNS) and numpy.isfinite(found.values).all()
     [note] = result["notes"]
-    assert note["counts"] == {LONG_ROWS: 1, LEFT_OUT: 1, NO_FRAME: 0}
+    assert note["counts"] == {LONG_ROWS: 1, LEFT_OUT: 1, NO_FRAME: 0, NOT_SQUARE: 0}
 
 
 @logic

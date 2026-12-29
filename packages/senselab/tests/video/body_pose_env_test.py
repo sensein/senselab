@@ -14,6 +14,7 @@ import senselab.video.tasks.body_pose.mediapipe_backend
 import senselab.video.tasks.body_pose.rtmw_backend  # noqa: F401 - these declare the backends
 from facial_analysis_env_test import PHOTO, _in_env
 from senselab.video.tasks.body_pose import rtmw
+from senselab.video.tasks.body_pose.boxes import NOT_SQUARE
 from senselab.video.tile_rows import BOX
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
@@ -56,17 +57,19 @@ FPS = 10
 STEP = 1_000_000_000 // FPS
 MAKE = """
 import sys
+from fractions import Fraction
 
 import av
 import numpy
 
-photo, path = sys.argv[1:]
+photo, path, aspect = sys.argv[1:]
 pixels = next(av.open(photo).decode(video=0)).to_ndarray(format="rgb24")
 pair = numpy.concatenate([pixels, pixels[:, ::-1]], axis=1)
 out = av.open(path, "w")
 stream = out.add_stream("mpeg4", rate=10)
 context = stream.codec_context
 context.width, context.height, context.pix_fmt, context.bit_rate = pair.shape[1], pair.shape[0], "yuv420p", 20_000_000
+context.sample_aspect_ratio = Fraction(aspect)
 for shown in (pair, pair, numpy.full_like(pair, 90)):
     for packet in stream.encode(av.VideoFrame.from_ndarray(shown, format="rgb24")):
         out.mux(packet)
@@ -81,7 +84,7 @@ def people(real_worker: RealWorkers, tmp_path: Path) -> tuple[Any, Intervals]:
     """The video of the two, gray in its third frame, and a box of each in every frame."""
     backend = next(held for held in REGISTRY.backends(TASK) if held.name == "mediapipe")
     env = packaged().open_env(backend, real_worker.profile, real_worker.device_of(backend))
-    _in_env(str(env.python), MAKE, PHOTO, tmp_path / "pair.mp4")
+    _in_env(str(env.python), MAKE, PHOTO, tmp_path / "pair.mp4", "1")
     video = open_video(tmp_path / "pair.mp4")
     x, y, width, height = PERSON
     starts = [frame * STEP for frame in range(3) for _ in range(2)]
@@ -157,6 +160,35 @@ def test_rtmw_gives_the_hands_feet_and_face(real_worker: RealWorkers, people: tu
     far |= {toe: _far(held, toe, place, 0) for toe, place in TOES.items()}
     assert max(far.values()) < NEAR, far
     assert (held["nose_score"][:4] > held["nose_score"][4:].max()).all()
+
+
+@pytest.mark.env
+def test_a_file_that_states_its_pixels_are_not_square_is_told_from_one_that_does_not(
+    real_worker: RealWorkers, tmp_path: Path
+) -> None:
+    """The worker's reader takes it from the file."""
+    backend = next(held for held in REGISTRY.backends(TASK) if held.name == "mediapipe")
+    env = packaged().open_env(backend, real_worker.profile, real_worker.device_of(backend))
+    for aspect, counted in (("1", 0), ("4/3", 1)):
+        path = tmp_path / f"{aspect[0]}.mp4"
+        _in_env(str(env.python), MAKE, PHOTO, path, aspect)
+        video = open_video(path)
+        rows = Intervals(
+            start_ns=[0],
+            end_ns=[STEP],
+            label=["person"],
+            clock_id=video.anchor.clock_id,
+            time_step_ns=1,
+            value_names=BOX,
+            value_units=("px",) * len(BOX),
+            values=[PERSON],
+        )
+        params = REGISTRY.spec(TASK).params().model_dump(mode="json")
+        params["backend_params"] = backend.params().model_dump(mode="json")
+        item = {"id": "one", "inputs": {"video": wire_form(video), "boxes": wire_form(rows)}}
+        [result] = real_worker(TASK, "mediapipe").run([item], params)
+        [note] = result["notes"]
+        assert note["counts"][NOT_SQUARE] == counted, aspect
 
 
 @pytest.mark.env

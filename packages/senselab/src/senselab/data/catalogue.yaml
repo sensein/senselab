@@ -442,6 +442,7 @@ entries:
   tasks: [video.body_pose]
   backends: [rtmw]
   stacks: [body-pose]
+  unused: [rtmo/*, rtmposev1/*, rtmw/onnx_sdk/rtmw-x_*, rtmw/onnx_sdk/*-256x192_*]
   default_for: []
   license:
     expression: Apache-2.0

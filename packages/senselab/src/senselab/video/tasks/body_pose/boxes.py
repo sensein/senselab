@@ -27,6 +27,8 @@ LEFT_OUT = "frames_not_measured"
 """The note's count of the frames in those rows after the first, which was measured."""
 NO_FRAME = "rows_without_a_frame"
 """The note's count of the boxes in whose row no frame starts."""
+NOT_SQUARE = "boxes_in_pixels_not_square"
+"""The note's count of the boxes measured in a video whose pixels are not as wide as high; it is read as stored."""
 
 
 @dataclass(frozen=True)
@@ -150,6 +152,7 @@ def posed(  # noqa: PLR0913 - the video and its reader, the boxes and their colu
         LONG_ROWS: int((inside[use] > 1).sum()),
         LEFT_OUT: int((inside[use] - 1).sum()),
         NO_FRAME: int((given & (inside == 0)).sum()),
+        NOT_SQUARE: 0 if frames.square(video) else int(use.sum()),
     }
     added = {
         "value_names": [*names, *columns],
