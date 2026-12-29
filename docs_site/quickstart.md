@@ -54,7 +54,7 @@ results.table("turns").to_csv("turns.csv")
 `turns.csv` has a line for each turn, with the recording, its start and end in seconds and the speaker.
 
 The model takes mono sound at 16 kHz. The first two steps average the channels of each recording and resample it; a
-recording that is mono at 16 kHz already comes out with every sample unchanged. If each channel of your recordings holds
+recording that is mono at 16 kHz already comes out as it is stored. If each channel of your recordings holds
 one speaker, do not average them: take them one by one, with `sl.signal.Channels(op="select", channels=("ch0",))` and
 then `ch1`. A recording whose channels cancel each other completely is refused. If they cancel in part, the average is
 only quieter, and nothing says so ([#1069](https://github.com/sensein/senselab/issues/1069)).
@@ -84,7 +84,7 @@ embeddings have none. A table is a list of mappings, `to_csv` writes it and `pan
 that failed has no row, and a warning counts those. A recording without speech has no row either.
 
 Sound that senselab stores keeps 24 bits below its peak; source files are never changed. The provenance of a step says how
-far a sample of its sound moved.
+far a sample of its sound moved, and so does `lineage()` of a result.
 
 `sl.write_audios(results, "cleaned")` writes the sounds a run gave to a folder, one FLAC file each, such as
 `cleaned/visit1.wav_audio.flac` for the output `audio` of the record `visit1.wav`. `sl.write_audio` writes one sound, of

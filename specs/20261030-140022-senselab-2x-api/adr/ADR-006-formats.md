@@ -932,12 +932,14 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
 - `audio@3.0` → `audio@5.0`: every `Audio` a job gives is rounded in `as_stored`, before its identity is taken, so the
   value the next step reads is the stored one. A value is `n * 2^(e - 23)`: `n` has 24 bits and `e` is the smallest
   exponent, from -126 to 128, that holds the sound. The layout does not change; the major does, so that results stored
-  before are computed again. `audio@4` is left out, as it names an identity scheme.
+  before are not served. `audio@4` is left out, as it names an identity scheme.
 - The form of a source file or an array the user gives is not rounded. Its tag is the same.
 - A sound on a clock of its own, a clip, is named by its rounded identity. Everything else the job gives on that
   clock, the ends of a `TimeMap` too, is moved to that name. A clock named by an input recording stays.
 - `senselab-vocab@3.3` adds `senselab:rounding`: for each output port with sound, the exponents and the most a sample
-  moved. The stored entry holds it under `rounding`.
+  moved. The stored entry holds it under `rounding`; a reuse of the entry repeats it, and a lineage shows it.
+- The tag is in the content identity of a sound, so `senselab-identity@9` → `@10`: a results root from before is refused
+  (`StoreIdentityMismatch`).
 
 ## Amendment 2026-12-29: the samples of a stored sound are a FLAC file (#1108)
 

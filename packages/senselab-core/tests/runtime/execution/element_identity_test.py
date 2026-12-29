@@ -151,9 +151,9 @@ def test_element_identity_equals_graph_input_identity(policy: str, tmp_path: Pat
 
 
 @pytest.mark.contract
-def test_the_execution_records_how_its_sound_was_rounded(tmp_path: Path) -> None:
+def test_the_execution_and_a_reuse_record_how_the_sound_was_rounded(tmp_path: Path) -> None:
     """The step that gives sound names the port, the exponent of each sound, and the most a sample moved."""
-    placed, values = _segments(["a,z"])
+    placed, values = _segments(["a,z", "a,z"])
     outcome, _ = _run(placed, values, tmp_path)
     run_dir = run_dir_of(placed.hash, session_root(tmp_path / "pool"))
     provenance = ProvStore()
@@ -161,10 +161,8 @@ def test_the_execution_records_how_its_sound_was_rounded(tmp_path: Path) -> None
     provenance.write(run_dir)
     noted = [n for a in ProvStore.read(run_dir).activities() if (n := a.node().get("senselab:rounding"))]
     held = [pcm.held(samples(letter)[None]) for letter in "az"]
-    [record] = noted
-    assert outcome.done and prov.literal_value(record) == [
-        {"port": "segments", "exponents": [h.exponent for h in held], "moved": max(h.moved for h in held)}
-    ]
+    rounded = [{"port": "segments", "exponents": [h.exponent for h in held], "moved": max(h.moved for h in held)}]
+    assert outcome.done and [prov.literal_value(record) for record in noted] == [rounded, rounded]
     assert held[0].exponent != held[1].exponent
 
 

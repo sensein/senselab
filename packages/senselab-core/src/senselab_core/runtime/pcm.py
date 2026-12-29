@@ -1,5 +1,6 @@
 """Sound samples as whole numbers of 16 or 24 bits: how many bits they need, the range they fit, and the rounding."""
 
+import io
 import logging
 from collections.abc import Iterator
 from typing import Final, Literal, NamedTuple, get_args
@@ -30,7 +31,7 @@ class Measured(NamedTuple):
 
 
 class Held(NamedTuple):
-    """A sound as a store holds it: float32 samples, the exponent of their numbers, and the most a sample moved.
+    """A sound as a store holds it: frozen float32 samples, the exponent of their numbers, and the most a sample moved.
 
     `changed` is False when each sample is the one given, to the bit; -0 becomes 0, which moves no sample.
     """
@@ -133,13 +134,19 @@ def rounded(samples: numpy.ndarray, bits: int, gain: float = 1.0, exponent: int 
 def held(samples: numpy.ndarray) -> Held:
     """Return finite `(channels, frames)` float32 `samples` as a store holds them, rounded at their fitted exponent."""
     exponent, moved, changed = fitted_exponent(samples), 0.0, False
-    kept = numpy.empty(samples.shape, dtype=numpy.float32)
-    for out, block in zip(blocks(kept), blocks(samples), strict=True):
+    kept = io.BytesIO()
+    if samples.size:  # take the room for all of it at once
+        kept.seek(samples.size * _FLOAT32.dtype.itemsize - 1)
+        kept.write(b"\0")
+        kept.seek(0)
+    for block in (b for i in range(len(samples)) for b in blocks(samples[i : i + 1])):
         whole, by = rounded(block, LONG, exponent=exponent)
-        out[...] = whole * 2.0 ** (exponent - (LONG - 1))
+        out = (whole * 2.0 ** (exponent - (LONG - 1))).astype(numpy.float32)
+        kept.write(out.tobytes())
         moved = max(moved, by)
         changed = changed or not numpy.array_equal(out.view(numpy.int32), block.view(numpy.int32))
-    return Held(kept, exponent, moved, changed)
+    frozen = numpy.frombuffer(kept.getvalue(), numpy.float32).reshape(samples.shape)
+    return Held(frozen, exponent, moved, changed)
 
 
 def _nearest(samples: numpy.ndarray | float, bits: int, exponent: int) -> numpy.ndarray:
