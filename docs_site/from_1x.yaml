@@ -408,8 +408,8 @@ rows:
   in_2x: sl.write_audio
   status: partial
   note: >-
-    Writes FLAC, and WAV only for what FLAC cannot hold; the name ends in .flac or .wav. No other format, and no
-    choice of bit depth: 16 bits for samples that are 16-bit numbers, else 24. out_of_range is as in 1.x. A file that
+    Writes FLAC, and WAV only for what FLAC cannot hold; the name ends in .flac or .wav. No other format.
+    16 bits for samples that are 16-bit numbers, else 24, or bits=16 for bits_per_sample=16. out_of_range is as in 1.x. A file that
     is there already is refused without replace=True.
 - area: Input and output
   1x: Audio

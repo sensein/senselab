@@ -7,7 +7,7 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final, NamedTuple
+from typing import Final, NamedTuple, get_args
 
 import numpy
 import soundfile
@@ -18,7 +18,7 @@ from senselab_core.kernel.wire import WIRE_FORMATS, from_wire_form
 from senselab_core.runtime import pcm
 from senselab_core.runtime.audio_io import READER
 from senselab_core.runtime.pcm import OutOfRange
-from senselab_core.runtime.storage import publish, write_atomically
+from senselab_core.runtime.storage import caller_name, path_component, publish, write_atomically
 
 FLAC, WAV = "FLAC", "WAV"
 SUFFIXES = {".flac": FLAC, ".wav": WAV}
@@ -27,7 +27,8 @@ WAV_BYTES: Final = 2**32 - 2**10  # invariant: a WAV states its size in 32 bits;
 """The most bytes of samples a WAV file holds."""
 _FLOAT = "FLOAT"
 _AUDIO = next(tag for tag, kind in WIRE_FORMATS.items() if kind is Audio)
-_INT32_BITS: Final = 32
+_INT32_BITS = _FLOAT_BITS = 32
+MAX_RATE: Final = 2**31 - 1  # invariant: libsndfile takes a rate as a signed 32-bit number
 
 
 class AudioWriteReport(NamedTuple):
@@ -55,6 +56,7 @@ class Writing:
     path: Path
     format: str
     subtype: str
+    bits: pcm.Bits
     measured: pcm.Measured
     gain: float
     replace: bool
@@ -88,19 +90,47 @@ def flac_holds(rate: int, channels: int) -> bool:
     return True
 
 
-def prepared(audio: Audio, path: str | os.PathLike[str], *, out_of_range: OutOfRange, replace: bool) -> Writing:
+def _require_place(target: Path, *, replace: bool) -> None:
+    """Refuse a `target` that cannot be written: by its name, or by what is there already."""
+    caller_name(target.name)
+    for folder in target.parents:
+        if os.path.lexists(folder):
+            if not folder.is_dir():
+                raise NotADirectoryError(f"{str(folder)!r} is no folder to write {target.name!r} in")
+            break
+        path_component(folder.name)
+    if target.is_dir():
+        raise IsADirectoryError(f"{str(target)!r} is a folder; no sound is written over it")
+    if not replace and os.path.lexists(target):
+        raise FileExistsError(f"{str(target)!r} is there already; pass replace=True to write over it")
+
+
+def prepared(
+    audio: Audio,
+    path: str | os.PathLike[str],
+    *,
+    out_of_range: OutOfRange = "raise",
+    replace: bool = False,
+    bits: pcm.Bits | None = None,
+) -> Writing:
     """Return how `audio` is to be written at `path`, with every check `write_audio` makes; nothing is written.
 
+    The folder of `path` may be missing.
+
     Raises:
-        FileExistsError, ValueError: as `write_audio`.
+        OSError, ValueError: as `write_audio`.
     """
+    pcm.require_policy(out_of_range)
+    if bits is not None and bits not in get_args(pcm.Bits):
+        raise ValueError(f"bits is 16, 24 or None, got {bits!r}")
     target = Path(path)
     form = SUFFIXES.get(target.suffix.lower())
     if form is None:
         raise ValueError(f"{target.name!r}: sound is written as FLAC; give a name that ends in .flac")
-    if not replace and os.path.lexists(target):
-        raise FileExistsError(f"{str(target)!r} is there already; pass replace=True to write over it")
+    _require_place(target, replace=replace)
     rate, channels = audio.sampling_rate, len(audio.channels)
+    if rate > MAX_RATE:
+        raise ValueError(f"{target.name!r}: no sound file states a rate of {rate:.10g} Hz")
     if rate != int(rate):
         raise ValueError(f"{target.name!r}: a sound file has a whole rate, not {rate} Hz; use `signal.resample` first")
     if audio.frames == 0:
@@ -114,18 +144,20 @@ def prepared(audio: Audio, path: str | os.PathLike[str], *, out_of_range: OutOfR
     if form == WAV and fits:
         raise ValueError(f"{target.name!r}: FLAC can hold this sound; give a name that ends in .flac")
     measured = pcm.measure(audio.read(reader=READER))
-    if form == WAV and measured.bits != pcm.SHORT:
+    depth = bits or measured.bits
+    if form == WAV and bits is None and depth != pcm.SHORT:
         subtype, gain = _FLOAT, 1.0
     else:
-        subtype, gain = f"PCM_{measured.bits}", pcm.fitted_gain(measured, out_of_range, repr(target.name))
+        subtype, gain = f"PCM_{depth}", pcm.fitted_gain(measured, out_of_range, repr(target.name))
     if form == WAV and not wav_holds(audio.frames * channels, subtype):
         raise ValueError(f"{target.name!r}: a WAV file holds 4 GB, and this sound is larger; write it in parts")
-    return Writing(target, form, subtype, measured, gain, replace)
+    return Writing(target, form, subtype, depth, measured, gain, replace)
 
 
 def wav_holds(samples: int, subtype: str) -> bool:
     """Whether a WAV file can state the size of `samples` samples, of all channels, in `subtype`."""
-    return samples * numpy.dtype(numpy.float32 if subtype == _FLOAT else numpy.int16).itemsize <= WAV_BYTES
+    bits = _FLOAT_BITS if subtype == _FLOAT else int(subtype.removeprefix("PCM_"))
+    return samples * bits // 8 <= WAV_BYTES  # 8 bits a byte
 
 
 def written(audio: Audio, writing: Writing) -> AudioWriteReport:
@@ -133,6 +165,7 @@ def written(audio: Audio, writing: Writing) -> AudioWriteReport:
 
     Raises:
         FileExistsError: another file took the name, and `writing` does not replace.
+        IsADirectoryError: a folder took the name.
         OSError: the file cannot be written.
     """
     samples, moved, encoded = audio.read(reader=READER), 0.0, io.BytesIO()
@@ -144,9 +177,10 @@ def written(audio: Audio, writing: Writing) -> AudioWriteReport:
             if writing.subtype == _FLOAT:
                 f.write(block.T)
                 continue
-            whole, by = pcm.rounded(block, writing.measured.bits, writing.gain)
+            whole, by = pcm.rounded(block, writing.bits, writing.gain)
             moved = max(moved, by)
-            f.write(whole.T << (_INT32_BITS - writing.measured.bits))
+            f.write(whole.T << (_INT32_BITS - writing.bits))
+    _require_place(writing.path, replace=writing.replace)
     if writing.replace:
         write_atomically(writing.path, encoded.getvalue())
     else:
@@ -161,25 +195,28 @@ def write_audio(
     *,
     out_of_range: OutOfRange = "raise",
     replace: bool = False,
+    bits: pcm.Bits | None = None,
 ) -> AudioWriteReport:
     """Write one sound to `path`, a name that ends in `.flac`, and return what was done to its samples.
 
     `audio` is an `Audio`, as a call gives it, or an output of a run (`results.outputs("audio")["visit1"]`). Samples
     that are 16-bit numbers, as those of a 16-bit file, are written as such and read back equal; all others are rounded
-    to 24 bits. Sound above full scale is refused, or with `out_of_range` `"warn"` cut off there and with `"normalize"`
-    multiplied by the reciprocal of its peak. A name that ends in `.wav` is taken only for sound FLAC cannot hold, such
-    as more than 8 channels; it holds decimals as they are, above full scale too.
+    to 24 bits. `bits` asks for 16 or 24 whatever the samples are. Sound above full scale is refused, or with
+    `out_of_range` `"warn"` cut off there and with `"normalize"` multiplied by the reciprocal of its peak. A name that
+    ends in `.wav` is taken only for sound FLAC cannot hold, such as more than 8 channels; without `bits` it holds
+    decimals as they are, above full scale too.
 
     The file says in its tags which senselab wrote it (`software`) and the identity of the sound (`comment`).
 
     Raises:
         FileExistsError: `path` is there already and `replace` is False.
         FileNotFoundError: the folder of `path` is not there.
+        IsADirectoryError: `path` is a folder, which `replace` does not replace.
         TypeError: `audio` is not sound.
-        ValueError: the format cannot hold the sound, or it is above full scale under `"raise"`.
+        ValueError: the name or the format cannot hold the sound, or it is above full scale under `"raise"`.
         StaleSource: the file the sound is read from has changed.
     """
     sound = sound_of(audio)
     if not Path(path).parent.is_dir():
         raise FileNotFoundError(f"there is no folder {str(Path(path).parent)!r} to write {Path(path).name!r} in")
-    return written(sound, prepared(sound, path, out_of_range=out_of_range, replace=replace))
+    return written(sound, prepared(sound, path, out_of_range=out_of_range, replace=replace, bits=bits))

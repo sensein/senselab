@@ -1,12 +1,16 @@
 """`write_audios`: the sounds a run gave, written to a folder."""
 
 import logging
-from collections.abc import Iterator, Sequence
+import unicodedata
+from collections import Counter
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path, PurePosixPath
+from typing import Any
 
+from senselab_core.kernel.dataset import Record
 from senselab_core.kernel.signals import Audio
-from senselab_core.runtime.execution.results import Output, ResultSet
-from senselab_core.runtime.pcm import OutOfRange
+from senselab_core.runtime.execution.results import Group, Output, ResultSet
+from senselab_core.runtime.pcm import Bits, OutOfRange
 from senselab_core.runtime.sound_files import (
     AudioWriteReport,
     Writing,
@@ -19,6 +23,11 @@ from senselab_core.runtime.sound_files import (
 
 logger = logging.getLogger("senselab")
 
+Of = Record | Group | None
+"""What gave a value; None for one made once for the run."""
+Sound = tuple[str, str, object]
+"""A sound: its output, its file name without suffix, and its value."""
+
 
 def _sounds(value: object, name: str) -> Iterator[tuple[str, object]]:
     """Yield each sound of `value`, itself one or a list of them, with its file name; its place in a list ends it."""
@@ -29,30 +38,22 @@ def _sounds(value: object, name: str) -> Iterator[tuple[str, object]]:
         yield name, value
 
 
-def _given(results: ResultSet, outputs: Sequence[str] | None) -> tuple[list[tuple[str, str, object]], int]:
-    """Return each sound of `outputs`, or of all, as (output, file name, value), and how many records gave none.
-
-    A group counts as a record. Records are counted when others gave sound, and groups when others of their key did.
-    """
-    scopes = [
-        [(f"{record.id}_", given) for record, given in results],
-        *([(f"{group.value}_", given) for group, given in held] for held in results.groups.values()),
-        *([("", given)] for given in results.shared.values()),
-    ]
-    found, without = [], 0
-    for scope in scopes:
-        gave = [
+def _given(results: ResultSet, outputs: Sequence[str] | None) -> Iterator[tuple[Of, list[Sound] | None]]:
+    """Yield the sounds of `outputs`, or of all, of each record, each group and the run; None for one that failed."""
+    for of, given in results.unkept():
+        if not isinstance(given, Output):
+            yield of, None
+            continue
+        start = "" if of is None else f"{of.id if isinstance(of, Record) else of.value}_"
+        yield (
+            of,
             [
                 (output, name, sound)
-                for output, value in (given.outputs.items() if isinstance(given, Output) else ())
+                for output, value in given.outputs.items()
                 if outputs is None or output in outputs
                 for name, sound in _sounds(value, f"{start}{output}")
-            ]
-            for start, given in scope
-        ]
-        without += gave.count([]) if any(gave) else 0
-        found += [one for sounds in gave for one in sounds]
-    return found, without
+            ],
+        )
 
 
 def _path(folder: Path, name: str, sound: Audio, *, wav_if_needed: bool) -> Path:
@@ -68,6 +69,54 @@ def _path(folder: Path, name: str, sound: Audio, *, wav_if_needed: bool) -> Path
     return folder.joinpath(*parts[:-1], f"{parts[-1]}{'.wav' if wav else '.flac'}")
 
 
+def _require_apart(paths: Sequence[Path]) -> None:
+    """Refuse two of `paths` that are one on a disk that ignores case or Unicode forms, or one inside the other."""
+    taken: set[str] = set()
+    for path in paths:
+        if (key := _key(path)) in taken:
+            raise ValueError(f"two sounds would be written to {str(path)!r}; write them with `write_audio`")
+        taken.add(key)
+    for path in paths:
+        if inside := next((p for p in path.parents if _key(p) in taken), None):
+            raise ValueError(f"{str(inside)!r} would be a file and a folder; write these sounds with `write_audio`")
+
+
+def _key(path: Path) -> str:
+    return unicodedata.normalize("NFC", str(path)).casefold()
+
+
+def _checked(
+    results: ResultSet, outputs: Sequence[str] | None, folder: Path, how: Mapping[str, Any], *, wav_if_needed: bool
+) -> list[Writing]:
+    """Return how each sound is to be written, `how` as `prepared` takes it, after every check of `write_audios`."""
+    writings: list[Writing] = []
+    gave: set[str] = set()
+    with_sound: set[str] = set()
+    failed, silent = 0, Counter[str]()
+    for of, found in _given(results, outputs):
+        kind = of.key if isinstance(of, Group) else "" if of is None else "record"
+        if found is None:
+            failed += 1
+        elif not found:
+            silent[kind] += of is not None
+        for output, name, value in found or ():
+            gave.add(output)
+            with_sound.add(kind)
+            sound = sound_of(value)
+            path = _path(folder, name, sound, wav_if_needed=wav_if_needed)
+            writings.append(prepared(sound, path, **how))
+    if lacking := [o for o in outputs or () if o not in gave]:
+        raise ValueError(f"the run gave no sound as {lacking}; it gave some as {sorted(gave)}")
+    if not gave:
+        raise ValueError("the run gave no sound: see results.failures")
+    _require_apart([w.path for w in writings])
+    if without := failed + sum(silent[kind] for kind in with_sound):
+        logger.warning(
+            "%d records or groups gave no sound and have no file: see results.failures and results.left_out", without
+        )
+    return writings
+
+
 def write_audios(  # noqa: PLR0913 - what to write, then how
     results: ResultSet,
     folder: str | Path,
@@ -76,6 +125,7 @@ def write_audios(  # noqa: PLR0913 - what to write, then how
     out_of_range: OutOfRange = "raise",
     replace: bool = False,
     wav_if_needed: bool = False,
+    bits: Bits | None = None,
 ) -> list[AudioWriteReport]:
     """Write the sounds of a run to `folder`, a file each as `write_audio` writes it, and return their reports.
 
@@ -83,31 +133,19 @@ def write_audios(  # noqa: PLR0913 - what to write, then how
     the group's value for an output of a group and by the output alone for one made once for the run; `_<place>`
     follows for each sound of a list. A record's id that is a path, as `Dataset.files` gives, keeps its folders. All
     sounds are checked first: when one is refused, nothing is written. With `wav_if_needed`, a sound FLAC cannot hold
-    is written as WAV, not refused. A record that failed has no file, and a warning counts those.
+    is written as WAV, not refused. `bits` is as `write_audio` takes it. A record that failed has no file, and a warning
+    counts those. The sounds are read one at a time and not kept.
 
     Raises:
         FileExistsError: a file is there already and `replace` is False.
         ValueError: there is no such sound, two would have one name, or `write_audio` refuses one.
+        OSError: as `write_audio`.
     """
-    found, without = _given(results, outputs)
-    gave = {output for output, _, _ in found}
-    if lacking := [o for o in outputs or () if o not in gave]:
-        raise ValueError(f"the run gave no sound as {lacking}; it gave some as {sorted(gave)}")
-    if not found:
-        raise ValueError("the run gave no sound: see results.failures")
-    writings: dict[str, Writing] = {}
-    for _, name, value in found:
-        sound = sound_of(value)
-        path = _path(Path(folder), name, sound, wav_if_needed=wav_if_needed)
-        if (key := str(path).casefold()) in writings:
-            raise ValueError(f"two sounds would be written to {str(path)!r}; write them with `write_audio`")
-        writings[key] = prepared(sound, path, out_of_range=out_of_range, replace=replace)
-    if without:
-        logger.warning(
-            "%d records or groups gave no sound and have no file: see results.failures and results.left_out", without
-        )
-    reports = []
-    for (_, _, value), writing in zip(found, writings.values(), strict=True):
+    how = {"out_of_range": out_of_range, "replace": replace, "bits": bits}
+    writings = _checked(results, outputs, Path(folder), how, wav_if_needed=wav_if_needed)
+    reports: list[AudioWriteReport] = []
+    values = (value for _, found in _given(results, outputs) for _, _, value in found or ())
+    for value, writing in zip(values, writings, strict=True):
         writing.path.parent.mkdir(parents=True, exist_ok=True)
         reports.append(written(sound_of(value), writing))
     return reports

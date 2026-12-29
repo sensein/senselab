@@ -85,8 +85,8 @@ that failed has no row, and a warning counts those. A recording without speech h
 
 `sl.write_audios(results, "cleaned")` writes the sounds a run gave to a folder, one FLAC file each, such as
 `cleaned/visit1.wav_audio.flac` for the output `audio` of the record `visit1.wav`. `sl.write_audio` writes one sound, of
-a single call or of a run. Samples of a 16-bit file read back equal; others are rounded to 24 bits, and the report says
-by how much they moved. Sound above full scale is refused unless you pass `out_of_range="normalize"` or `"warn"`.
+a single call or of a run. Samples of a 16-bit file read back equal; others are rounded to 24 bits, or to 16 with
+`bits=16`, and the report says by how much they moved. Sound above full scale is refused unless you pass `out_of_range="normalize"` or `"warn"`.
 
 `results.outputs("turns")` gives the whole output of each record by its id, held as JSON, unlike a single call's, which
 are objects ([#791](https://github.com/sensein/senselab/issues/791)). A record

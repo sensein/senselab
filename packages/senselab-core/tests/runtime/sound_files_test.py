@@ -2,7 +2,7 @@
 
 import io
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy
 import pytest
@@ -11,7 +11,7 @@ from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import wire_form
 from senselab_core.runtime import pcm, sound_files
 from senselab_core.runtime.audio_io import READER, open_audio
-from senselab_core.runtime.sound_files import AudioWriteReport, write_audio
+from senselab_core.runtime.sound_files import AudioWriteReport, prepared, write_audio
 
 STEP_24 = 2.0**-23
 pytestmark = pytest.mark.logic
@@ -156,6 +156,60 @@ def test_a_file_that_is_there_is_kept_unless_asked(tmp_path: Path) -> None:
     assert soundfile.info(path).frames == 20  # noqa: PLR2004
     with pytest.raises(FileNotFoundError, match="no folder"):
         write_audio(_whole(10), tmp_path / "none" / "a.flac")
+
+
+def test_a_folder_is_never_replaced(tmp_path: Path) -> None:
+    """A folder with the name of the file, or a file where its folder should be, stops the write; both are kept."""
+    (tmp_path / "a.flac").mkdir()
+    (tmp_path / "a.flac" / "kept").write_text("x")
+    for replace in (True, False):
+        with pytest.raises(IsADirectoryError, match="is a folder"):
+            write_audio(_whole(10), tmp_path / "a.flac", replace=replace)
+    assert (tmp_path / "a.flac" / "kept").read_text() == "x"
+
+
+@pytest.mark.parametrize("name", ["é" * 100, "a\\b", "a\nb"])
+def test_a_name_that_cannot_be_written_is_refused_before_the_sound_is_read(tmp_path: Path, name: str) -> None:
+    """The check knows the name of the temporary file too, which is longer than the file's own."""
+    with pytest.raises(ValueError, match="path component|longer than|not a name"):
+        prepared(_whole(10), tmp_path / f"{name}.flac", out_of_range="raise", replace=False)
+
+
+@pytest.mark.parametrize("bits", [16, 24])
+def test_a_bit_depth_is_taken_when_asked(tmp_path: Path, bits: Literal[16, 24]) -> None:
+    """Decimals are rounded to the bits asked for and the report says by how much; 16-bit numbers fit both exactly."""
+    report = write_audio(_noise(3_000), tmp_path / "a.flac", bits=bits)
+    moved = float(numpy.abs(_read(tmp_path / "a.flac").astype(float) - _noise(3_000).read().astype(float)).max())
+    assert report.subtype == f"PCM_{bits}" and 0 < report.moved == moved <= 2.0**-bits
+    whole = write_audio(_whole(100), tmp_path / "w.flac", bits=bits)
+    assert (whole.subtype, whole.moved) == (f"PCM_{bits}", 0.0)
+    loud = _noise(100, channels=9, scale=1.0)
+    with pytest.raises(ValueError, match="above full scale"):
+        write_audio(loud, tmp_path / "b.wav", bits=bits)
+    assert write_audio(loud, tmp_path / "b.wav", bits=bits, out_of_range="normalize").subtype == f"PCM_{bits}"
+
+
+def test_a_choice_that_is_none_is_refused(tmp_path: Path) -> None:
+    """For WAV of decimals too, where no range has to be kept."""
+    loud = _noise(100, channels=9, scale=1.0)
+    with pytest.raises(ValueError, match="out_of_range is one of"):
+        write_audio(loud, tmp_path / "a.wav", out_of_range="clip")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="bits is 16, 24 or None"):
+        write_audio(loud, tmp_path / "a.wav", bits=32)  # type: ignore[arg-type]
+
+
+def test_sound_just_above_full_scale_shows_that_it_is(tmp_path: Path) -> None:
+    """The peak in the message is not rounded to 1."""
+    just = numpy.nextafter(numpy.float32(1), numpy.float32(2))
+    with pytest.raises(ValueError, match=r"peak 1\.0000001"):
+        write_audio(Audio.from_array(numpy.array([just]), 16_000.0), tmp_path / "a.flac")
+
+
+def test_a_rate_no_file_can_state_is_refused(tmp_path: Path) -> None:
+    """The highest rate a file is written with is that of a 32-bit number with a sign."""
+    for name in ("a.flac", "a.wav"):
+        with pytest.raises(ValueError, match="no sound file states a rate of"):
+            write_audio(_noise(10, rate=3e9), tmp_path / name)
 
 
 def test_the_file_names_its_sound_and_senselab(tmp_path: Path) -> None:

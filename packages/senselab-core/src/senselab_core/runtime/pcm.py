@@ -12,7 +12,9 @@ logger = logging.getLogger("senselab")
 
 OutOfRange = Literal["raise", "warn", "normalize"]
 """What to do with sound above full scale: refuse it, cut the samples off with a warning, or scale all of it down."""
-SHORT, LONG = 16, 24
+Bits = Literal[16, 24]
+SHORT: Final = 16
+LONG: Final = 24
 """The two bit depths: `SHORT` for samples that are 16-bit numbers already, `LONG` for every other."""
 BLOCK: Final = 2**16  # invariant: frames handled at a time, so what a pass holds does not grow with the sound
 
@@ -22,7 +24,7 @@ class Measured(NamedTuple):
 
     peak: float
     out_of_range_fraction: float
-    bits: int
+    bits: Bits
 
 
 def blocks(samples: numpy.ndarray) -> Iterator[numpy.ndarray]:
@@ -45,19 +47,24 @@ def measure(samples: numpy.ndarray) -> Measured:
     return Measured(peak, outside / samples.size if samples.size else 0.0, SHORT if short else LONG)
 
 
+def require_policy(out_of_range: OutOfRange) -> None:
+    """Raise ValueError unless `out_of_range` is one of `OutOfRange`."""
+    if out_of_range not in get_args(OutOfRange):
+        raise ValueError(f"out_of_range is one of {get_args(OutOfRange)}, got {out_of_range!r}")
+
+
 def fitted_gain(measured: Measured, out_of_range: OutOfRange, what: str) -> float:
     """Return the factor that `what`, a sound of `measured`, is to be multiplied by; 1 but for `"normalize"`.
 
     Raises:
         ValueError: `out_of_range` is no policy, or it is `"raise"` and the sound is above full scale.
     """
-    if out_of_range not in get_args(OutOfRange):
-        raise ValueError(f"out_of_range is one of {get_args(OutOfRange)}, got {out_of_range!r}")
+    require_policy(out_of_range)
     if measured.peak <= 1.0:
         return 1.0
     said = (
         f"{100 * measured.out_of_range_fraction:.4g}% of the samples of {what} are above full scale "
-        f"(peak {measured.peak:.6g}), which whole numbers cannot hold"
+        f"(peak {numpy.float32(measured.peak)!s}), which whole numbers cannot hold"
     )
     if out_of_range == "raise":
         raise ValueError(
@@ -68,7 +75,7 @@ def fitted_gain(measured: Measured, out_of_range: OutOfRange, what: str) -> floa
         logger.warning("%s; they are cut off", said)
         return 1.0
     gain = 1.0 / measured.peak
-    logger.warning("%s; the sound is multiplied by %.6g", said, gain)
+    logger.warning("%s; the sound is multiplied by %.9g", said, gain)
     return gain
 
 
