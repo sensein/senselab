@@ -215,7 +215,7 @@
         "senselab.words": "592dc6863201028a194230427942edee2666991d8316c743dcd3b37024bf8423",
         "senselab/audio/data/speech_to_text.yaml": "a7135c1d29e58890d08b7601151977356dc820335680c286701145f149024cf2",
         "senselab/audio/data/turn_taking.yaml": "f83117534f7c7cdfff7603659eef7b8d4845397168dfeb046c6df43cab8a16fc",
-        "senselab/data/catalogue.yaml": "716f63c02589c7a1611a06a835dd5a3826975bc6914d72b230f7f25ea82adcd4",
+        "senselab/data/catalogue.yaml": "abb7b076f16d99129b30af403450d7d1626ce5061698d62da7dc25b17bb743fd",
         "senselab/data/device_memory/describe_scene_transformers.yaml": "c1adeb1753e82faae4fe71d9b4da5c4bf5226342f710dd8a6d696c23fff1ae2e",
         "senselab/data/device_memory/describe_scene_transformers_not_deterministic.yaml": "c420b1dd91f632616707131eeeb3108fe7de48e6d156b5eb2e1625a0f4de5bdf",
         "senselab/data/device_memory/facial_affect_pyfeat.yaml": "450ef45e8a0d19ad4b2354b91de0b28c894665cef62aafe56ea094e697153b93",
