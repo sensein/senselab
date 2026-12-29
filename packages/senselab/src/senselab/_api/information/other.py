@@ -4,6 +4,8 @@ from senselab._api.information.types import CODE_EXAMPLES, About, Output, Pipeli
 
 _METRIC_ONLY = "The only backend: the standard computation, no model."
 _NS = "`start_ns`/`end_ns`, integer nanoseconds"
+_FACES_IN = "The video that shows the faces."
+_TILES_IN = "Where to look and when: the output of `video.tiles`, or any spans of the video to look at the whole frame."
 _AGREEMENT_COLUMNS = {"numpy-asr-agreement": "senselab.metrics.tasks._agreement:MEASURES"}
 _FRAMES = "senselab.video.tasks.frame_metrics.pyav"
 
@@ -106,6 +108,9 @@ _REDUCE = (
 ABOUT: dict[str, About] = {
     "text.pii_spans": About(
         questions=("private-information",),
+        inputs={
+            "text": "The text to search, such as the text of a transcript.",
+        },
         outputs={
             "spans": Output(
                 measures="The stretches of a text that identify a person (names, places, dates, contact details, ID "
@@ -127,6 +132,9 @@ ABOUT: dict[str, About] = {
     ),
     "labels.membership": About(
         questions=("emotion-and-affect", "recording-quality"),
+        inputs={
+            "scores": "One row per window and one score column per label, as `audio.classify` gives them.",
+        },
         outputs={
             "labels": Output(
                 measures="The top labels of each window, from a classifier's scores.",
@@ -141,6 +149,9 @@ ABOUT: dict[str, About] = {
     ),
     "labels.check_rules": About(
         questions=("recording-quality",),
+        inputs={
+            "measures": "The measurements to judge, one set per entry of `names`, in that order.",
+        },
         outputs={
             "answer": Output(
                 measures="True when any rule fires, False when none does.",
@@ -176,6 +187,10 @@ ABOUT: dict[str, About] = {
     ),
     "metrics.wer": About(
         questions=("evaluating-models", "what-was-said"),
+        inputs={
+            "reference": "The transcript taken as true.",
+            "hypothesis": "The transcript to score.",
+        },
         outputs=_metric(
             "Word error rate: substituted, deleted and inserted words over the reference's words.",
             "A fraction; 0 is perfect, and it can exceed 1.",
@@ -189,6 +204,10 @@ ABOUT: dict[str, About] = {
     ),
     "metrics.expected_words": About(
         questions=("what-was-said", "evaluating-models"),
+        inputs={
+            "said": "The transcript of what was said.",
+            "expected": "The text that should have been said, such as a reading passage.",
+        },
         outputs={
             "words": Output(
                 measures="What was said of each expected word (`status`): it was said `as_expected`, `replaced` by "
@@ -238,6 +257,11 @@ ABOUT: dict[str, About] = {
     ),
     "metrics.asr_agreement": About(
         questions=("what-was-said", "evaluating-models"),
+        inputs={
+            "primary": "The transcript whose words are counted.",
+            "secondary": "The transcript of another recognizer of the same recording.",
+            "spans": "The spans to measure one by one, such as speaker turns; read only when `resolution` is `spans`.",
+        },
         outputs={
             "recording": _agreed("over the whole recording", "One row per recording."),
             "by_span": _agreed("over the words of each span you give, such as a speaker turn", "One row per span."),
@@ -255,6 +279,10 @@ ABOUT: dict[str, About] = {
     ),
     "metrics.der": About(
         questions=("evaluating-models", "who-is-speaking-and-when"),
+        inputs={
+            "reference": "The speaker turns taken as true, labeled by speaker.",
+            "hypothesis": "The speaker turns to score, on the same clock. Its speaker names may differ.",
+        },
         outputs=_metric(
             "Diarization error rate: missed speech, false alarm and speaker confusion over the "
             "reference's speech time.",
@@ -266,6 +294,9 @@ ABOUT: dict[str, About] = {
     ),
     "metrics.eer": About(
         questions=("evaluating-models", "who-is-speaking-and-when"),
+        inputs={
+            "trials": "Pairs of embeddings, each marked as the same speaker or not.",
+        },
         outputs=_metric(
             "Equal error rate of same-speaker and different-speaker trials scored by cosine.",
             "A fraction; 0 is perfect.",
@@ -276,6 +307,10 @@ ABOUT: dict[str, About] = {
     ),
     "metrics.span_f1": About(
         questions=("evaluating-models", "private-information"),
+        inputs={
+            "reference": "The labeled text spans taken as true.",
+            "hypothesis": "The labeled text spans to score, of the same text.",
+        },
         outputs=_metric("Exact-match F1 of found text spans against reference spans.", "A fraction; 1 is perfect."),
         use="Checking identifier detection against a hand-marked sample.",
         limits=("Only exact matches count; a span off by one character is a miss.",),
@@ -283,6 +318,10 @@ ABOUT: dict[str, About] = {
     ),
     "metrics.interval_detection": About(
         questions=("evaluating-models",),
+        inputs={
+            "reference": "The labeled intervals taken as true.",
+            "hypothesis": "The labeled intervals to score.",
+        },
         outputs=_metric(
             "Detection of intervals against reference intervals by temporal overlap.",
             "A fraction (precision, recall, F1 or average precision).",
@@ -293,6 +332,10 @@ ABOUT: dict[str, About] = {
     ),
     "metrics.event_detection": About(
         questions=("evaluating-models", "events-in-video"),
+        inputs={
+            "reference": "The labeled events taken as true.",
+            "hypothesis": "The labeled events to score.",
+        },
         outputs=_metric(
             "Detection of point events against reference events within a time tolerance.",
             "A fraction (precision, recall or F1).",
@@ -303,6 +346,10 @@ ABOUT: dict[str, About] = {
     ),
     "metrics.resample_error": About(
         questions=("evaluating-models",),
+        inputs={
+            "reference": "The series taken as exact.",
+            "hypothesis": "The resampled series to score.",
+        },
         outputs=_metric("Relative RMS error of a resampled series against its reference.", "A fraction."),
         use="Checking a resampling chain.",
         limits=("Both series must have the same rate and length.",),
@@ -310,6 +357,9 @@ ABOUT: dict[str, About] = {
     ),
     "multimodal.demux": About(
         questions=("events-in-video",),
+        inputs={
+            "video": "The video whose sound to take.",
+        },
         outputs={
             "audio": Output(
                 measures="The soundtrack of a video.",
@@ -330,6 +380,9 @@ ABOUT: dict[str, About] = {
     ),
     "video.standardize": About(
         questions=("events-in-video",),
+        inputs={
+            "video": "The video to encode again.",
+        },
         outputs={
             "video": Output(
                 measures="A copy of the video in one standard format (H.264 and AAC in MP4) that every tool can seek "
@@ -347,6 +400,11 @@ ABOUT: dict[str, About] = {
     ),
     "video.localize_events": About(
         questions=("events-in-video",),
+        inputs={
+            "video": "The clip to search: a video, or a part of one, short enough for the model.",
+            "audio": "The sound of the whole video, from `multimodal.demux`, made one channel at the model's rate. "
+            "An `Absent` one sends the video alone. `glimmer` does not use it.",
+        },
         outputs={
             "segments": Output(
                 measures=f"{_STATUS}the events of a label set you give that a video-language model finds in a "
@@ -363,6 +421,9 @@ ABOUT: dict[str, About] = {
         },
         use="Trying a video-language model on a label set written for the study, checked against human annotation.",
         limits=(
+            "The default model is hardly better than a guess made without looking, such as one every four seconds. "
+            "Its share of starts found, less chance, was 6 points above the better of two such guesses in the 54 "
+            "landscape clips (95 % interval -4 to 17), and 10 points above it in all 70 videos (0.3 to 19).",
             "The answers come from a language model: they are not validated measurements, and can miss or invent "
             "events; check them against human annotation before use.",
             _GLIMMER,
@@ -373,9 +434,6 @@ ABOUT: dict[str, About] = {
             _missed(starts="49", chance="23 to 24", made_up="24 of 98", first="27", later="22"),
             "In 14 public upright clips, 24 of 42 starts were within a second (10 to 12 by chance) and no answer was "
             "made up. In made-up upright clips most times were wrong by more than a second at every size measured.",
-            "The default model is hardly better than a guess made without looking, such as one every four seconds. "
-            "Its share of starts found, less chance, was 6 points above the better of two such guesses in the 54 "
-            "landscape clips (95 % interval -4 to 17), and 10 points above it in all 70 videos (0.3 to 19).",
             _REDUCE,
             _DRIFT,
             _GLIMMER_COST,
@@ -395,6 +453,9 @@ ABOUT: dict[str, About] = {
     ),
     "text.classify": About(
         questions=("emotion-and-affect",),
+        inputs={
+            "text": "The text to score, such as an utterance.",
+        },
         outputs={
             "scores": Output(
                 measures="A probability for each of the model's labels (sentiment or emotion) over the text, summing "
@@ -421,6 +482,9 @@ ABOUT: dict[str, About] = {
     ),
     "text.valence": About(
         questions=("emotion-and-affect",),
+        inputs={
+            "scores": "Spans of a text with a score per label, positive and negative among them.",
+        },
         outputs={
             "valence": Output(
                 measures="The positive score less the negative score of each scored span of a text.",
@@ -437,6 +501,9 @@ ABOUT: dict[str, About] = {
     ),
     "video.sample_frames": About(
         questions=("events-in-video", "preparing-recordings"),
+        inputs={
+            "video": "The video to take still frames from.",
+        },
         outputs={
             "frames": Output(
                 measures="The still frames chosen: one at each scene cut and one per interval between them, with the "
@@ -456,6 +523,9 @@ ABOUT: dict[str, About] = {
     ),
     "video.frame_metrics": About(
         questions=("recording-quality", "events-in-video"),
+        inputs={
+            "video": "The video to measure.",
+        },
         outputs={
             "measures": Output(
                 measures="Light, contrast, sharpness, color, dark area and letterbox or pillarbox bars of each frame.",
@@ -480,6 +550,9 @@ ABOUT: dict[str, About] = {
     ),
     "video.describe_scene": About(
         questions=("events-in-video", "recording-quality"),
+        inputs={
+            "video": "A clip of the recorded call, usually of one frame: its first frame is described.",
+        },
         outputs={
             "scene": Output(
                 measures="The visible environment of one frame of a recorded call: number of tiles, cameras on and "
@@ -516,6 +589,9 @@ ABOUT: dict[str, About] = {
     ),
     "video.embeddings": About(
         questions=("events-in-video",),
+        inputs={
+            "video": "The clip to embed, a video or a part of one: `frames_per_clip` frames, or one more, at `fps`.",
+        },
         outputs={
             "embedding": Output(
                 measures="A vector that places one video clip in the model's space: clips with similar content and "
@@ -534,6 +610,9 @@ ABOUT: dict[str, About] = {
     ),
     "video.tiles": About(
         questions=("preparing-recordings", "events-in-video"),
+        inputs={
+            "video": "The recording of a video call in gallery view.",
+        },
         outputs={
             "tiles": Output(
                 measures="Where each participant's tile is in a recorded video call, where its name label is, and "
@@ -563,6 +642,10 @@ ABOUT: dict[str, About] = {
     ),
     "video.face_boxes": About(
         questions=("events-in-video",),
+        inputs={
+            "video": _FACES_IN,
+            "tiles": _TILES_IN,
+        },
         outputs={
             "faces": Output(
                 measures="Each face found in each tile: its box, the detector's score, and the places of the eyes, the "
@@ -592,6 +675,10 @@ ABOUT: dict[str, About] = {
     ),
     "video.face_landmarks": About(
         questions=("emotion-and-affect", "events-in-video"),
+        inputs={
+            "video": _FACES_IN,
+            "tiles": _TILES_IN,
+        },
         outputs={
             "faces": Output(
                 measures="Head pose and position, iris offset, mouth opening, movement and 52 expression scores of "
@@ -627,6 +714,9 @@ ABOUT: dict[str, About] = {
     ),
     "video.gaze": About(
         questions=("events-in-video",),
+        inputs={
+            "faces": "The faces of `video.face_landmarks`, with head pose and iris offset.",
+        },
         outputs={
             "gaze": Output(
                 measures="An estimate of where each face looks, from its head pose and iris offset, and a score of "
@@ -656,6 +746,11 @@ ABOUT: dict[str, About] = {
     ),
     "video.track": About(
         questions=("events-in-video",),
+        inputs={
+            "boxes": "The boxes to follow, from any tool that finds faces, people, or objects: a row for each box in "
+            "each frame, labeled by its tile, with columns for its `x`, `y`, `width`, and `height`, such as `faces` of "
+            "`video.face_boxes`.",
+        },
         outputs={
             "boxes": Output(
                 measures="The rows given, with the number of each box's track in the column `track`.",
@@ -695,6 +790,10 @@ ABOUT: dict[str, About] = {
     ),
     "video.face_embeddings": About(
         questions=("events-in-video",),
+        inputs={
+            "video": _FACES_IN,
+            "tiles": _TILES_IN,
+        },
         outputs={
             "faces": Output(
                 measures="Each face found in each tile: its box, the detector's score, and the places of the eyes, the "
@@ -750,6 +849,10 @@ ABOUT: dict[str, About] = {
     ),
     "video.facial_affect": About(
         questions=("emotion-and-affect",),
+        inputs={
+            "video": _FACES_IN,
+            "tiles": _TILES_IN,
+        },
         outputs={
             "affect": Output(
                 measures="Seven emotions, valence, arousal, 20 facial action units, head pose and gaze of each "

@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy
 import soundfile
 from senselab.signal.tasks.resample import resample_array
-from senselab_core.testing.contracts import AUDIO_RATE
+from senselab_core.testing.wire_inputs import AUDIO_RATE
 
 SPEECH = next(p for p in Path(__file__).resolve().parents if (p / "tutorial_audio_files").is_dir()) / (
     "tutorial_audio_files/sample_speech.wav"

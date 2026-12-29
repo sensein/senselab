@@ -126,7 +126,7 @@ def test_every_setting_of_a_source_names_something() -> None:
 
 
 def test_a_model_without_a_stated_license_is_left_out_with_whatever_it_feeds() -> None:
-    """The others run, also those for research alone; a task that needs values fitted to a dataset has none here."""
+    """The others run, also those for research alone; a task the settings name is not tried."""
     out = {t: why for t in TOOLS if (why := tools.left_out(ROOT, t))}
     assert {t.model for t in out if t.model} == LICENSED
     assert {t.task for t in out if t.model is None} == {"audio.turn_taking_events", "signal.detect_peaks"}

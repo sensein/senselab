@@ -116,9 +116,9 @@ class HardwareClass(Frozen):
             if not report.memory_bytes:
                 raise ValueError("the host reports no memory for an mps grant")
             return cls(device="mps", name=report.chip, memory_mib=report.memory_bytes // MIB, cpus=cpus)
-        if report.cpu_model is None:
+        if report.cpu.model is None:
             raise ValueError("the host reports no CPU model")
-        return cls(device="cpu", name=report.cpu_model, cpus=cpus)
+        return cls(device="cpu", name=report.cpu.model, cpus=cpus)
 
     @model_validator(mode="after")
     def _check_device(self) -> Self:

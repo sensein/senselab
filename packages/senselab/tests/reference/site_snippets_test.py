@@ -48,9 +48,10 @@ from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.results import Group, NotRun, Output, ResultSet
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
 from senselab_core.runtime.planner import Plan
-from senselab_core.testing.contracts import WIRE_INPUTS, _on_clock, contract_items
+from senselab_core.testing.contracts import _on_clock, contract_items
 from senselab_core.testing.synth_video import write_avi
 from senselab_core.testing.values import samples_of
+from senselab_core.testing.wire_inputs import WIRE_INPUTS
 
 import senselab
 
