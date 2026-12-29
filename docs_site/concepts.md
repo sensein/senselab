@@ -42,7 +42,8 @@ shows where each job would run on this machine, and `plan.run()` starts it. `sl.
 and waits in one call, and returns a `ResultSet` with one row per record.
 
 A `ResultSet` reads each output from the store when you ask for it. It keeps the last one and up to 64 MB of earlier
-ones, so a loop over long recordings does not fill the memory. To hold an output longer, keep it in a variable.
+ones, so a loop over long recordings does not fill the memory. What was let go is
+read again, so the store must still be there. To hold an output longer, keep it in a variable.
 
 A run keeps its state in `2x/runs/<plan hash>/` under the [cache root](install.html#what-else-is-installed-and-when),
 and its results in the result store beside it. If it stops, for example

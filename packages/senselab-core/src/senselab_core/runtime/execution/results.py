@@ -7,6 +7,8 @@
 import functools
 import logging
 import sys
+import threading
+import weakref
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -187,9 +189,9 @@ class ResultSet:
 
     An entry may be given as a callable, which is called when it is asked for. A `Run`'s results read each record's
     outputs from the result store that way, and keep the ones read last, up to 64 MB of them and at least one: a loop
-    over long recordings holds one at a time, and a value that was let go is read again when it is asked for. `shared`
-    holds the graph outputs of nodes that run once for every record (a gather and what follows it); `groups` holds, per
-    grouping key, the graph outputs of its nodes and each group's `(Group, what it gave)` in key value order.
+    over long recordings holds one at a time. A value that was let go is read again, so the store must still be there.
+    `shared` holds the graph outputs of nodes that run once for every record (a gather and what follows it); `groups`
+    holds, per grouping key, the graph outputs of its nodes and each group's `(Group, what it gave)` in key value order.
     `once_failed` holds each job run once that failed, with its fault. `run` is the `Run` they belong to, if any.
     """
 
@@ -219,6 +221,8 @@ class ResultSet:
         self.run = run
         self._kept: dict[Callable[[], Given], tuple[Given, int]] = {}
         self._kept_bytes = 0
+        self._alive: weakref.WeakValueDictionary[Callable[[], Given], Given] = weakref.WeakValueDictionary()
+        self._lock = threading.Lock()
         self._traced = traced
         self._unread = unread
 
@@ -231,16 +235,21 @@ class ResultSet:
         return f"<results of {', '.join([size, *said])}>"
 
     def _read(self, held: "Given | Callable[[], Given]") -> Given:
-        """Return what `held` is or gives, called again if what it gave was let go to stay within `KEPT_BYTES`."""
+        """Return what `held` is or gives, called again if what it gave was let go and nothing else holds it."""
         if not callable(held):
             return held
-        if held not in self._kept:
+        with self._lock:
+            if (known := self._alive.get(held)) is not None:
+                return known
             while self._kept_bytes > KEPT_BYTES:
                 self._kept_bytes -= self._kept.pop(next(iter(self._kept)))[1]
-            given = held()
-            size = _size(given.outputs) if isinstance(given, Output) else 0
-            self._kept[held], self._kept_bytes = (given, size), self._kept_bytes + size
-        return self._kept[held][0]
+        given = held()
+        size = _size(given.outputs) if isinstance(given, Output) else 0
+        with self._lock:
+            given = self._alive.setdefault(held, given)
+            if held not in self._kept:
+                self._kept[held], self._kept_bytes = (given, size), self._kept_bytes + size
+        return given
 
     def _given(self, index: int) -> Item:
         record, held = self._entries[index]

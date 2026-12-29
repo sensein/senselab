@@ -1,13 +1,17 @@
 """What the results of a run keep of the values read from its store: small ones, and the last one of any size."""
 
+import functools
+import threading
 import weakref
 from collections.abc import Callable, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 import numpy
 import pytest
 import soundfile
+from senselab_core.kernel.dataset import Record
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import wire_form
 from senselab_core.runtime.execution.executor import EntryAddress
@@ -87,3 +91,35 @@ def test_what_is_kept_has_a_limit_for_all_values_together(run: Run) -> None:
     for _record, _given in results:
         del _given
     assert alive() == 3  # noqa: PLR2004 - two within the limit, and the last
+
+
+def _large() -> Output:
+    return Output({"v": numpy.zeros(KEPT_BYTES + 1, dtype=numpy.uint8)})
+
+
+def test_two_threads_that_read_one_value_count_it_once() -> None:
+    """Both are inside the read at the same time; later loops hold one value and end."""
+    both, reads = threading.Barrier(2, timeout=60), []
+
+    def read() -> Output:
+        reads.append(1)
+        if len(reads) <= 2:  # noqa: PLR2004 - the two threads' reads
+            both.wait()
+        return _large()
+
+    results = ResultSet([(Record(id="a"), read), (Record(id="b"), _large)])
+    with ThreadPoolExecutor(2) as pool:
+        first, second = pool.map(lambda _: results[0][1], range(2))
+    one_value = first is second
+    del first, second
+    for _ in range(2):
+        assert [record.id for record, _given in results] == ["a", "b"]
+    assert one_value
+
+
+def test_a_value_that_is_still_held_elsewhere_is_given_again() -> None:
+    """It is the same object after it was let go here, so an item equals itself and is in memory once."""
+    results = ResultSet([(Record(id=n), functools.partial(_large)) for n in "ab"])
+    item = results[0]
+    assert isinstance(results[1][1], Output)
+    assert results[0][1] is item[1] and results[0] == item
