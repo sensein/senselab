@@ -62,15 +62,18 @@ def settings(config: LoadedProfile | None) -> dict[str, Any]:
     return {**packaged_settings(), **found}
 
 
-def _model(model: str | None, key: str) -> tuple[str | None, str]:
-    """Return the pinned reference of `model` and its catalogue id; with none, None and the ASR default's id."""
+def _model(model: str | None, key: str, pipeline: str = NAME) -> tuple[str | None, str]:
+    """Return the pinned reference of `model` and its catalogue id; with none, None and the ASR default's id.
+
+    An error names the setting `key` of `pipeline`.
+    """
     if model is None:
         return None, CATALOGUE.default("audio.speech_to_text").id
     model_id = model.split("@", 1)[0]
     try:
         entry = CATALOGUE.entry(model_id)
     except UnknownModel as err:
-        raise PipelineError(f"pipelines.{NAME}.{key}: {err}") from err
+        raise PipelineError(f"pipelines.{pipeline}.{key}: {err}") from err
     return (model if "@" in model else f"{model_id}@{entry.revision}"), model_id
 
 

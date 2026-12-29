@@ -55,9 +55,13 @@ class StepValueError(ValueError):
     """Python that needs a value which a pipeline has only when it runs."""
 
 
+class StepPropertyError(StepValueError, AttributeError):
+    """A property of a value which a pipeline has only when it runs."""
+
+
 def _refused(self: "Unknown", *_: object) -> NoReturn:
     raise StepValueError(
-        f"{self} has no value while a pipeline is written; "
+        f"{self!r} has no value while a pipeline is written; "
         "use route(...) to choose on it, or each(...) to run a tool on each item of it"
     )
 
@@ -67,9 +71,36 @@ class Unknown:
 
     __hash__ = object.__hash__
 
+    def __getattr__(self, name: str) -> Any:  # noqa: ANN401 - it never returns
+        """Refuse a property of the value."""
+        if name.startswith("_"):
+            raise AttributeError(name)
+        raise StepPropertyError(
+            f"{self!r}: its {name!r} is not known while a pipeline is written; "
+            f"give the value to a tool that reads it, or make {name!r} a setting of the pipeline"
+        )
+
 
 for _name in (
-    *("bool", "len", "iter", "contains", "getitem", "eq", "ne", "lt", "le", "gt", "ge", "int", "float", "neg", "abs"),
+    *(
+        "bool",
+        "str",
+        "format",
+        "len",
+        "iter",
+        "contains",
+        "getitem",
+        "eq",
+        "ne",
+        "lt",
+        "le",
+        "gt",
+        "ge",
+        "int",
+        "float",
+        "neg",
+        "abs",
+    ),
     *(f"{side}{op}" for op in ("add", "sub", "mul", "truediv", "floordiv", "mod", "pow", "and", "or") for side in "_r"),
 ):
     setattr(Unknown, f"__{_name.removeprefix('_')}__", _refused)
@@ -97,28 +128,32 @@ class Marked(Unknown):
 
     def __repr__(self) -> str:
         """Return the mark and what it is on."""
-        return f"{self.how} of {self.value}"
+        return f"{self.how} of {self.value!r}"
 
 
 def each(values: object) -> Any:  # noqa: ANN401 - `Marked`, given in place of an input's type
-    """Run the tool or the pipeline that is given this once for each item of the list `values`."""
+    """DRAFT: run the tool or the pipeline that is given this once for each item of the list `values`."""
     return Marked(values, "each")
 
 
 def gather(values: object, *, by: str | None = None) -> Any:  # noqa: ANN401 - `Marked`, as `each`
-    """Read as one list what a step gave for each item (`each`) of a recording.
+    """DRAFT: read as one list what a step gave for each item (`each`) of a recording.
 
     With `by`, such as `by="participant"`, read as one list what it gave for all recordings of the same participant.
     """
     return Marked(values, "gather", by)
 
 
-class Outputs:
+class Outputs(Unknown):
     """The outputs of a step or of a pipeline while a pipeline is written: `out.<name>` can be given to a tool."""
 
     def __init__(self, name: str, values: Mapping[str, Any]) -> None:
         """Hold the value of each output of `name`."""
         self._name, self._values = name, dict(values)
+
+    def __repr__(self) -> str:
+        """Return the name and its outputs."""
+        return f"all that {self._name} gave ({', '.join(f'.{output}' for output in self._values)})"
 
     def __getattr__(self, output: str) -> Any:  # noqa: ANN401 - a `StepValue`
         """Return output `output`."""

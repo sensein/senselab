@@ -299,7 +299,7 @@ class _Reading:
         source = self._source(value.lazy).source
         if split(source)[0] not in self.build.steps:
             raise PipelineError(
-                f"{self.pipeline.name}: output {name!r} is {value}, and a pipeline can only give what a step gave: "
+                f"{self.pipeline.name}: output {name!r} is {value!r}, and a pipeline can only give what a step gave: "
                 "give it to a step, and return what that gives"
             )
         if self.build.splits[value.lazy._node.name] is not None:

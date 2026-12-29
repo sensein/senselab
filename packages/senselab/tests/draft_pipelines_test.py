@@ -36,7 +36,7 @@ def test_a_name_that_only_one_model_heard_is_masked(tmp_path: Path) -> None:
         assert isinstance(given, Intervals)
         assert [t / 1e9 for t in given.start_ns] == pytest.approx([start for start, _ in expected])
         assert [t / 1e9 for t in given.end_ns] == pytest.approx([end for _, end in expected])
-    alone = both(tmp_path / "r" / "a.wav", recognizers=tuple(HEARD)[:1])
+    alone = both(tmp_path / "r" / "a.wav", recognizers=next(iter(HEARD)))
     assert len(alone.masked.start_ns) == 1
 
 
@@ -53,6 +53,12 @@ def test_settings_reach_the_pipelines_inside(tmp_path: Path) -> None:
         "masked": "speech_pii__redact",
         "voice": "voice_activity__spans",
     }
+
+
+def test_an_unknown_recognizer_is_named_with_its_own_pipeline() -> None:
+    """The error says which pipeline has the setting."""
+    with pytest.raises(ApiError, match=r"pipelines\.draft\.mask_all\.recognizers: "):
+        mask_all.set(pad_s=PAD_S, fill="silence", recognizers="nobody/model").write()
 
 
 def test_a_setting_without_a_default_must_be_given(tmp_path: Path) -> None:

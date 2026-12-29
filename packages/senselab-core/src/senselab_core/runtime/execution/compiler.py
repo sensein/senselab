@@ -772,6 +772,7 @@ class _Level:
         own = next((port_input(f.port) for f in fed if f.edge.kind == "map" and f.source != INPUT), None)
         if own is not None:
             return own
-        source = next(f.source for f in fed if self.axes.get(f.source) == self.axes[node] and f.edge.kind == "plain")
+        whole = (f.source for f in fed if f.edge.kind in ("plain", "collect"))
+        source = next(s for s in whole if self.axes.get(s) == self.axes[node])
         held = self._combined_over(source, self._feeds(source))
         return held if "." in held else f"{node_name(source)}.{held}"

@@ -311,6 +311,18 @@ def test_gather_of_a_second_step_per_element_is_per_record(tmp_path: Path) -> No
 
 
 @pytest.mark.contract
+def test_gather_of_a_step_per_element_that_reads_a_list(tmp_path: Path) -> None:
+    """A step that collects an element node into a list is gathered per record, over lists of unequal lengths."""
+    collected = [*HEARD, ("hear.value", "join.values", "collect"), ("title.value", "listed.label", "plain")]
+    outcome, values = _run(*_plan([*collected, ("join.value", "listed.values", "gather")]), tmp_path)
+    join, titles = values["join"], values["title"]
+    assert outcome.done
+    assert values["listed"] == {
+        (r,): f"{titles[(r,)]}:{'+'.join(join[e] for e in ITEMS if e[0] == r)}" for r in range(len(ROWS))
+    }
+
+
+@pytest.mark.contract
 def test_gather_of_an_element_split_that_reads_an_element_node(tmp_path: Path) -> None:
     """An element split fed by a step over the same items is gathered per record, an empty record's too."""
     outcome, values = _run(

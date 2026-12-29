@@ -17,6 +17,7 @@ from senselab_core.runtime.execution.pipelines.values import (
     Outputs,
     PortParser,
     StepValue,
+    Unknown,
     port_name,
     port_type,
 )
@@ -66,7 +67,9 @@ class Source(NamedTuple):
 class Build:
     """The pipeline being written: what its pydra workflow does not hold of its steps, routes and plain values.
 
-    `sources` and `splits` are by pydra node: what it stands for, and the field of the `each` whose items it runs for.
+    `sources`, `splits` and `lists` are by pydra node: what it stands for, the field of the `each` whose items it runs
+    for, and the node and field of that list. `beside` are the nodes after a gather read beside another step, and
+    `joined` those after a route or a join, which pydra does not pair with every other (`_check_joins`).
     """
 
     prefix: str = ""
@@ -77,6 +80,9 @@ class Build:
     constants: dict[str, Constant] = field(default_factory=dict)
     sources: dict[str, Source] = field(default_factory=dict)
     splits: dict[str, str | None] = field(default_factory=dict)
+    lists: dict[str, tuple[str, str]] = field(default_factory=dict)
+    beside: set[str] = field(default_factory=set)
+    joined: set[str] = field(default_factory=set)
 
     def named(self, name: str) -> str:
         """Return `name` where the pipeline is being written, numbered when it is taken."""
@@ -94,7 +100,7 @@ class Build:
         """
         source = self.sources.get(value.lazy._node.name) if isinstance(value, StepValue) else None
         if source is None or source.node not in self.steps:
-            said = value if isinstance(value, StepValue | Marked) else f"a plain {type(value).__name__}"
+            said = repr(value) if isinstance(value, Unknown) else f"a plain {type(value).__name__}"
             raise PipelineError(f"{use} takes what a step gave, not {said}")
         return typing.cast(StepValue, value).lazy, self.steps[source.node]
 
@@ -127,13 +133,17 @@ def _items(build: Build, value: object) -> Any:  # noqa: ANN401 - a pydra lazy v
     """Return the lazy list whose items `each` of `value` runs a step for."""
     if isinstance(value, StepValue) and value.lazy._node.name == RECORDS:
         raise PipelineError(
-            f"each(...) of {value} is not run yet: only a list that a step gave is; "
+            f"each(...) of {value!r} is not run yet: only a list that a step gave is; "
             "give the list whole to a tool, or make each item a recording of its own"
         )
     lazy, _ = build.step(value, "each(...)")
+    if build.splits[lazy._node.name] is not None:
+        raise PipelineError(
+            f"each(...) of {value!r}, a list for each item of another, is not run yet; gather what the first items give"
+        )
     kind = item_type(lazy)
     if typing.get_origin(kind) is not list:
-        raise PipelineError(f"each(...) takes a list, and {value} is a {port_name(kind)}")
+        raise PipelineError(f"each(...) takes a list, and {value!r} is a {port_name(kind)}")
     listed = getattr(lazy._node.lzout, f"{ELEMENTS}{nodes.output_port(lazy._field)}")
     listed._type = lazy._type
     return listed
@@ -146,7 +156,7 @@ def _gathered(build: Build, value: object, key: str | None) -> Any:  # noqa: ANN
     path, split = build.sources[own].node, build.splits[own]
     if split is None and key is None:
         raise PipelineError(
-            f"gather(...) joins what a step gave for each item, and {value} is one value of a recording; "
+            f"gather(...) joins what a step gave for each item, and {value!r} is one value of a recording; "
             'to join recordings, name the entity they share: gather(..., by="participant")'
         )
     name = f"{GATHERED}{path}" if key is None else f"{GROUPED}{key}{HOISTED}{path}"
@@ -156,6 +166,8 @@ def _gathered(build: Build, value: object, key: str | None) -> Any:  # noqa: ANN
         grouped = {} if key is None else {"by": {row: [0]}}
         workflow.add(step.make().combine([*fields, *grouped.get("by", ())], **grouped), name=name)
         build.sources[name] = Source(path, "plain" if split is None else "gather")
+        if own in build.lists:
+            build.lists[name] = build.lists[own]
     copy = workflow[name]
     return _typed(getattr(copy.lzout, lazy._field), copy.state, item_type(lazy))
 
@@ -198,7 +210,7 @@ def _check_routed(build: Build, value: object) -> None:
         )
     for member in listed:
         if (source := build.sources.get(member.lazy._node.name)) is not None and source.port is not None:
-            raise PipelineError(f"{member}: a route's output in a list is not run yet; list what a step makes of it")
+            raise PipelineError(f"{member!r}: a route's output in a list is not run yet; list what a step makes of it")
 
 
 def _wired(build: Build, spec: TaskSpec, path: str, inputs: Mapping[str, object]) -> _Wiring:
@@ -229,6 +241,33 @@ def _wired(build: Build, spec: TaskSpec, path: str, inputs: Mapping[str, object]
         else:
             build.constants[f"{path.replace(PATH_SEPARATOR, INSIDE)}{INSIDE}{port}"] = Constant(path, port, value)
     return found
+
+
+def _check_joins(build: Build, spec: TaskSpec, own: str, wiring: _Wiring) -> None:
+    """Refuse a step whose upstream nodes pydra pairs only once it runs, and note what step `own` comes after.
+
+    Raises:
+        PipelineError: it reads items of two lists, or a list, items or a gather beside a step after a join.
+    """
+    upstream = _split_nodes(wiring.read())
+    own_list = next(((v._node.name, v._field) for v in wiring.items.values()), None)
+    held = [build.lists[n] for n in upstream if n in build.lists and build.splits.get(n) is not None]
+    if own_list is not None and any(other != own_list for other in held):
+        raise PipelineError(f"{spec.name} reads the items of two lists, which is not run yet; make one list of them")
+    listed = any(isinstance(v, list) for v in wiring.values.values()) and len(upstream) > 1
+    gathered = [n for n in upstream if len(upstream) > 1 and n != RECORDS and build.sources[n].kind == "gather"]
+    after = build.joined.intersection(upstream)
+    if after and (listed or own_list is not None or any(build.lists[n][0] in build.joined for n in gathered)):
+        raise PipelineError(
+            f"{spec.name} reads what {sorted(build.sources[n].node for n in after)} gave in a list, or beside each(...)"
+            " or gather(...), and that comes after a route, a list, or a gather; this is not run yet"
+        )
+    if own_list is not None or held:
+        build.lists[own] = own_list or held[0]
+    if gathered or build.beside.intersection(upstream):
+        build.beside.add(own)
+    if after or listed or (len(upstream) > 1 and build.beside.intersection(upstream)):
+        build.joined.add(own)
 
 
 def _maker(build: Build, spec: TaskSpec, wiring: _Wiring) -> Callable[[], Any]:
@@ -310,7 +349,9 @@ def add(tool: Composable, inputs: Mapping[str, object], name: str | None = None)
         raise PipelineError(f"{spec.name} takes inputs {sorted(spec.inputs)}, got {sorted(inputs)}", (), wrong)
     path = build.named(name or spec.name.rsplit(".", 1)[-1])
     wiring = _wired(build, spec, path, inputs)
-    make, own, workflow = _maker(build, spec, wiring), node_name(path), Workflow.under_construction()
+    own, workflow = node_name(path), Workflow.under_construction()
+    _check_joins(build, spec, own, wiring)
+    make = _maker(build, spec, wiring)
     workflow.add(make(), name=own, **build.gate)
     build.steps[path], build.sources[own] = Step(tool, wiring.over, make), Source(path)
     item = next((f"{own}.{f}" for f in wiring.items), None)
@@ -325,7 +366,7 @@ def route(
     otherwise: Callable[..., Any] | None = None,
     **inputs: object,
 ) -> Outputs:
-    """Run `then` on `inputs` where the output `gate` of a step is true, else `otherwise`; return what ran gave.
+    """DRAFT: run `then` on `inputs` where the output `gate` of a step is true, else `otherwise`; return what ran gave.
 
     `then` and `otherwise` are tools, pipelines, or functions that return `{name: output}`, with the same output
     names. With no `otherwise`, the outputs are absent where `gate` is false. Where `gate` is absent, they are too.
@@ -336,7 +377,7 @@ def route(
     build = writing("route(...)")
     lazy, _ = build.step(gate, "route(...)")
     if item_type(lazy) is not bool:
-        raise PipelineError(f"route(...) is decided by a bool, and {gate} is a {port_name(item_type(lazy))}")
+        raise PipelineError(f"route(...) is decided by a bool, and {gate!r} is a {port_name(item_type(lazy))}")
     if build.gate:
         raise PipelineError("a route inside a route is not run yet; give each its own step after the other")
     path, outer = build.named("route"), build.prefix
@@ -380,4 +421,5 @@ def _merged(build: Build, path: str, port: str, gate: Any, cases: list[Any]) -> 
     task = select(len(cases))(**slots)
     out = workflow.add(task.split(names) if len(names) > 1 else task, name=name).out
     build.sources[name], build.splits[name] = Source(path, "plain", port), build.split_of(split)
+    build.joined.add(name)
     return StepValue(_typed(out, workflow[name].state, item_type(cases[0])), f"{path}.{port}")
