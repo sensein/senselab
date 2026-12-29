@@ -346,6 +346,10 @@ the true value on made-up data with two labels, for the metric with the most mis
 
 {_few_of_a_label()}
 
+Even with {settings.min_label_groups} or more people of each label, a 95 % interval can miss the true value in about 9 %
+of cases rather than 5 %. That was so for the AUROC of a classifier with a true AUROC of 0.97. Balanced accuracy and
+PR-AUC came next, with about 7 %.
+
 To get an interval with fewer people, such as 25 of a label, give
 `intervals=sl.evaluation.Resampling(min_label_groups=25)` and report the error of the table with it. That the minimum of
 {settings.min_groups} people in all is enough was measured for error rates, and more than two labels were not measured.
