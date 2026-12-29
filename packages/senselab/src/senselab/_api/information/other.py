@@ -903,7 +903,12 @@ ABOUT: dict[str, About] = {
 PIPELINES: dict[str, PipelineAbout] = {
     "speech_pii": PipelineAbout(
         questions=("private-information", "what-was-said"),
-        need="Share video or audio recordings of speech with the identifying words removed.",
+        need="Share video or audio recordings of speech with the words that identify a person removed. **It does not "
+        "remove every name.** The identifier, Gemma 4 31B (`google/gemma-4-31B-it-qat-w4a16-ct`) with its packaged "
+        "instruction, is asked for what the HIPAA Safe Harbor rule lists: names of people, places smaller than a "
+        "state, dates, ages over 89, contact details, ID numbers, employers, schools, and institutions, rare "
+        "conditions, and other things that single a person out. Countries, states, other companies, and characters of "
+        "fiction are left in on purpose. It can also miss a person.",
         outputs={
             "audio": Output(
                 measures="The soundtrack with identifying words masked.",
@@ -957,10 +962,14 @@ PIPELINES: dict[str, PipelineAbout] = {
             "68 of them (0.8 %) wholly: the aligner put 27 at another place in the segment, 7 were spoken outside it, "
             "and for 34 the same word was said by someone at the masked place, so the count may be wrong for them.",
             "A name that the identifier does not mark is not masked. In those meetings, each recorded in two ways, "
-            "people in the room were named 24 times: 22 were silent and 2 audible in part. Of 14 mentions of others, "
-            "places, and companies (such as Garfield and Australia) 13 stayed audible, as they were not marked. A "
-            "name written wrongly can still be marked, such as `Fransana` for Francina. A person should listen to the "
-            "result before it is shared.",
+            "people in the room were named 24 times: 22 were silent and 2 audible in part. Left in on purpose, and "
+            "audible: countries 4 of 4, a company 2 of 2, and characters such as Garfield 7 of 8. No person outside "
+            "the room was named, so how often such a name is missed was not measured. A name written wrongly can "
+            "still be marked, such as `Fransana` for Francina. A person should listen to the result before it is "
+            "shared.",
+            "No setting of the pipeline marks more kinds: `family` only names a speech task whose own words are left "
+            "in. To mark all places and companies, call `text.pii_spans` with a `profile` of your own on the "
+            "`transcript`, and `audio.redact` with its spans. That was not measured.",
             "[A run config](#settings) changes the mask: `expand_to_neighbors: False` masks a word "
             "only at its own times, widened by `pad_s`, which left 10 % of the masked words in those meetings audible "
             "in part. `pad_s`, `fill` (`silence` or `bleep`, with `bleep_hz`) and `align_model` are set there too. "

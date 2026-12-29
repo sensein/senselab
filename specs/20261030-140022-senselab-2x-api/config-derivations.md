@@ -1885,9 +1885,10 @@ so neither is a default. Of the 68, 27 were put by the aligner at another place 
 spoken outside the segment, and 34 have the same word of the reference at the masked place, so the pairing may be wrong.
 
 Names, with the default identifier: words of the reference that name a person, a place, or a company, listed before the
-results were seen. All mentions of people in the room, 24, were silenced, 2 of them in part, before and after #1182; of 14
-others (Garfield, T-Rex, Australia, America, Telewest) 12 stayed audible before and 13 after, as the identifier did not mark
-them. The transcript has 18 of the 38 as the reference spells them. The other 20 are written otherwise or missing; most of
+results were seen. All mentions of people in the room, 24, were silenced, 2 of them in part, before and after #1182. None of
+the other 14 is a person: countries (Australia, America) 4, a company (Telewest) 2, and characters (Garfield, a T-Rex) 8. The
+instruction leaves these kinds out, and 13 stayed audible, 12 before. So no name of a person was missed, and none of a person
+outside the room was there to be missed. The transcript has 18 of the 38 as the reference spells them. The other 20 are written otherwise or missing; most of
 those in the room were silenced all the same, as the other spelling was marked or a name beside them was.
 Silent in all: 1,185 s of 6,788 before, 153 s after.
 
