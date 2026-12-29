@@ -12,15 +12,17 @@ from senselab.video.params import LandmarksParams
     version="2",
     kind="transform",
     constraints=(InputsAgree(ports=("video", "tiles"), property="clock_id"),),
+    input_forms={"tiles": "senselab.video.tasks.forms:timed"},
 )
 class FaceLandmarks:
     """Measure the face in each tile of a video: head pose, eyes, mouth and expression, frame by frame.
 
     `tiles` says where to look and when: the output of `video.tiles`, or any `Intervals` on the video's clock, a row
-    without a box being the whole frame. `faces` has a row per tile and analyzed frame, labeled by the tile, from the
-    frame's time to the next one's. A tile with no face measured is a row with `face_present` 0 and its measures missing
-    (NaN); a frame that was not analyzed has no row. The frames looked at are the first at or after each instant of the
-    rate `fps`, 8 frames a second when none is given, or every frame of a slower video.
+    without columns being the whole frame. Rows with columns, but not `x`, `y`, `width` and `height`, are refused.
+    `faces` has a row per tile and analyzed frame, labeled by the tile, from the frame's time to the next one's. A tile
+    with no face measured is a row with `face_present` 0 and its measures missing (NaN); a frame that was not analyzed
+    has no row. The frames looked at are the first at or after each instant of the rate `fps`, 8 frames a second when
+    none is given, or every frame of a slower video.
 
     `face` says which face is measured. By default it is the one the model follows (`tracked`), smoothed over time: it
     stays on the face it found first while that one is seen, even beside a larger one, and then takes another without a
@@ -40,10 +42,10 @@ class FaceLandmarks:
     (the tile's mean change in brightness since its frame before, 0 to 1; missing where it has none before), the head's
     `head_pitch` (up), `head_yaw` (to the person's right) and `head_roll` (to their right) in degrees and position
     `head_x` (to the image's right), `head_y` (up), `head_z` (negative in front) in cm from the camera, the face's box
-    in pixels of the video, as the boxes in `tiles`, the iris offset in eye widths (`eye_horizontal` to the image's
-    right, `eye_vertical` down), `mouth_aspect` (opening over width), and the model's 52 blendshapes, 0 to 1, by their
-    own names. The rank is not a person: two people who change size change rank. With `all`, rows of a tile overlap in
-    time, one for each face measured.
+    in pixels of the video at the size of its first frame, as the boxes in `tiles`, the iris offset in eye widths
+    (`eye_horizontal` to the image's right, `eye_vertical` down), `mouth_aspect` (opening over width), and the model's
+    52 blendshapes, 0 to 1, by their own names. The rank is not a person: two people who change size change rank. With
+    `all`, rows of a tile overlap in time, one for each face measured.
 
     A rotation that the file states, as many phone videos do, is applied: frames are upright, and the boxes in `tiles`
     are read in its pixels. A file that states a mirroring, an angle that is no multiple of 90 degrees or a rotation

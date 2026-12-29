@@ -9,6 +9,7 @@ import faces_per_frame_fixture
 import numpy
 import pytest
 from senselab._api.call import ApiError
+from senselab._api.information.types import CODE_EXAMPLES
 from senselab._api.packaged import CATALOGUE
 from senselab.multimodal.frames import StubFrames
 from senselab.video.tasks.face_embeddings import sface as worker
@@ -422,6 +423,46 @@ def test_the_task_states_the_packaged_settings_it_names() -> None:
     said = " ".join(str(FaceEmbeddings.__doc__).split())
     assert f"{SETTINGS['max_fps']:g} frames a second when none is given" in said
     assert all(f"`{name}` ({SETTINGS[name]})" in said for name in ("tile_width", "close_height"))
+
+
+@logic
+def test_the_example_leaves_out_the_faces_that_the_edge_of_their_tile_cuts() -> None:
+    """A call of two tiles, the second at the right and lower edge: faces at three edges, and one inside each."""
+    code = CODE_EXAMPLES[TASK]
+    lines = code[code.index("measure = {") : code.index("# A low score")]
+    tiles = {"T0": (0, 0, 640, 360), "T1": (640, 360, 640, 360)}
+    placed = [
+        ("T0", 100, 100),
+        ("T0", 540, 100),
+        ("T0", 100, 260),
+        ("T1", 640, 500),
+        ("T1", 700, 360),
+        ("T1", 800, 500),
+    ]
+    values = numpy.zeros((len(placed), len(NAMES)))
+    values[:, [NAMES.index(f"face_{name}") for name in BOX]] = [(x, y, 100, 100) for _, x, y in placed]
+    values[:, NAMES.index("face_height_read")] = 100
+    held: dict[str, Any] = {
+        "numpy": numpy,
+        "faces": _rows([tile for tile, *_ in placed], NAMES, values),
+        "tiles": _rows(list(tiles), BOX, list(tiles.values())),
+    }
+    exec(lines, held)  # noqa: S102 - the example's own lines
+    assert held["kept"].tolist() == [0, 5]
+
+
+def _rows(labels: list[str], names: Sequence[str], values: Any) -> Intervals:  # noqa: ANN401 - rows of numbers
+    count = len(labels)
+    return Intervals(
+        start_ns=[0] * count,
+        end_ns=[STEP] * count,
+        label=labels,
+        clock_id="sample",
+        time_step_ns=1,
+        value_names=tuple(names),
+        value_units=("px",) * len(names),
+        values=values,
+    )
 
 
 @pytest.mark.contract

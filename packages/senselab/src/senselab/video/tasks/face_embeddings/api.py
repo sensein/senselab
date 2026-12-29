@@ -12,6 +12,7 @@ from senselab.video.params import FaceEmbeddingsParams
     version="2",
     kind="transform",
     constraints=(InputsAgree(ports=("video", "tiles"), property="clock_id"),),
+    input_forms={"tiles": "senselab.video.tasks.forms:timed"},
     same_rows=("faces", "embeddings"),
 )
 class FaceEmbeddings:
@@ -23,21 +24,22 @@ class FaceEmbeddings:
     `embeddings` as you treat the video, not as anonymous numbers. This task compares and names nobody.
 
     `tiles` says where to look and when: the output of `video.tiles`, or any `Intervals` on the video's clock, a row
-    without a box being the whole frame. `faces` has a row per face, tile and analyzed frame, labeled by the tile, from
-    the frame's time to the next one's, and `embeddings` has the same rows in the same order. The frames looked at are
-    the first at or after each instant of the rate `fps`, 2 frames a second when none is given, or every frame of a
-    slower video. A tile in which no face is found is one row with `face_present` 0, its measures missing (NaN), and no
-    embedding, for the cause `no-face`. A face so small that its points lie within one pixel has its row but no
-    embedding (`too-small`), and so has one for which the model gives no usable numbers (`invalid-vector`).
+    without columns being the whole frame. Rows with columns, but not `x`, `y`, `width` and `height`, are refused.
+    `faces` has a row per face, tile and analyzed frame, labeled by the tile, from the frame's time to the next one's,
+    and `embeddings` has the same rows in the same order. The frames looked at are the first at or after each instant of
+    the rate `fps`, 2 frames a second when none is given, or every frame of a slower video. A tile in which no face is
+    found is one row with `face_present` 0, its measures missing (NaN), and no embedding, for the cause `no-face`. A
+    face so small that its points lie within one pixel has its row but no embedding (`too-small`), and so has one for
+    which the model gives no usable numbers (`invalid-vector`).
 
     The columns are `face_present`; `n_faces`, the number of faces found in the tile; `face`, the rank of this one by
     the area of its box, 0 the largest; `face_score`, the detector's score; the face's box, and the points of its
     `right_eye`, `left_eye`, `nose`, `mouth_right` and `mouth_left`, right and left being the person's, in pixels of the
-    video, as the boxes in `tiles`; and `face_height_read`, the height of the face in the picture it was found in, in
-    pixels of that picture: the tile as it is read, or for a close face a smaller copy. A box within about 1 % of the
-    tile's edge may be that of a face the edge cuts, or of a whole one that touches it. The rank is not a person: two
-    people who change size change rank. `video.facial_affect` and `video.face_landmarks` rank by the longer side, so
-    their largest face can be another one.
+    video at the size of its first frame, as the boxes in `tiles`; and `face_height_read`, the height of the face in the
+    picture it was found in, in pixels of that picture: the tile as it is read, or for a close face a smaller copy. A
+    box within about 1 % of the tile's edge may be that of a face the edge cuts, or of a whole one that touches it. The
+    rank is not a person: two people who change size change rank. `video.facial_affect` and `video.face_landmarks` rank
+    by the longer side, so their largest face can be another one.
 
     There is no smallest size and no largest turn of the head: every face found is embedded, and its row says how large
     it was and where. Vectors of small, cut, turned or blurred faces are less like others of the same person, and can
