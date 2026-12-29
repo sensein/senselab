@@ -86,6 +86,8 @@ class Estimate:
 class ScoreRow:
     """How one tool did.
 
+    The numerators and denominators are the sums behind `shared` and `own`; None for a metric with no such parts.
+
     `own` is over all the recordings this tool scored: compare it only between tools that scored the same ones, for a
     tool that fails on the hard recordings looks better by it. `shared` is over the recordings every tool scored,
     leaving out a tool that scored none; one tool that fails often leaves few. To compare two tools, read their row in
@@ -103,6 +105,10 @@ class ScoreRow:
     not_run: int
     missing: int
     unscored: int
+    shared_numerator: float | None = None
+    shared_denominator: float | None = None
+    own_numerator: float | None = None
+    own_denominator: float | None = None
 
 
 @dataclass(frozen=True)
@@ -257,16 +263,19 @@ def _scores_text(result: Comparison) -> str:
     """Return the scores; when the tools scored different recordings, over those all scored and over each tool's own."""
     rows = result.scores
     shown = [c for c in OUTCOMES if c == "scored" or any(getattr(r, c) for r in rows)]
+    total = len({i.item for i in result.items})
+    short = any(r.own.items < total for r in rows)
     shares = any(r.own.largest_share is not None for r in rows)
     shared, same = max(r.shared.items for r in rows), _same_recordings(rows)
     both = not same and shared > 0
     titles = ["value"] if same else [*([f"on the {shared} all scored"] if both else []), "on its own"]
     header = [name for title in titles for name in (title, "interval", *(["largest group"] if shares else []))]
     table = text_table(
-        ["tool", *header, *(c.replace("_", " ") for c in shown)],
+        ["tool", *header, *(["left out"] if short else []), *(c.replace("_", " ") for c in shown)],
         (
             [r.tool]
             + [cell for e in ([r.shared, r.own] if both else [r.own]) for cell in _estimate_cells(e, shares=shares)]
+            + ([str(total - r.own.items)] if short else [])
             + [str(getattr(r, c)) for c in shown]
             for r in rows
         ),
@@ -362,3 +371,41 @@ def _problems(result: Comparison) -> list[str]:
         for (tool, outcome, kind), n in alike.items()
     ]
     return [*refused, *faults, *(["the message of each error is in the table `items`"] if faults else [])]
+
+
+@dataclass(frozen=True)
+class Comparisons:
+    """The same outputs compared by several metrics.
+
+    Attributes:
+        by_metric: The comparison of each metric, under the name it was given.
+        notes: What to know before reading them together.
+    """
+
+    by_metric: Mapping[str, Comparison]
+    notes: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the comparisons as plain JSON values."""
+        return {"by_metric": {name: c.to_dict() for name, c in self.by_metric.items()}, "notes": list(self.notes)}
+
+    def to_frame(self, name: str) -> Any:  # noqa: ANN401 - a pandas data frame
+        """Return the table `name` of every metric as one data frame, whose first column, `metric`, names it.
+
+        Raises:
+            ValueError: `name` is none of `TABLES`.
+            MissingExtra: pandas is not installed.
+        """
+        tables = {
+            table: (
+                ["metric", *_columns(row)],
+                ({"metric": metric} | _flat(r) for metric, c in self.by_metric.items() for r in getattr(c, table)),
+            )
+            for table, row in TABLES.items()
+        }
+        return data_frame(name, tables)
+
+    def __str__(self) -> str:
+        """Return each metric's comparison under its name, then the notes."""
+        parts = [f"== {name} ==\n{comparison}" for name, comparison in self.by_metric.items()]
+        return "\n\n".join([*parts, bullets("Notes on several metrics", self.notes)])
