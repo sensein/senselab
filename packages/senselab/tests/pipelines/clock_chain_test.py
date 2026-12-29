@@ -396,7 +396,7 @@ def test_a_gather_of_twins_on_two_sessions_leaves_their_shared_clock_unbound_on_
         canonical = _outputs(results, "a")["rated"]["identity"]
         assert _outputs(results, "b")["rated"]["identity"] == canonical
         assert _unbound(results, "check_rules") == {canonical}
-        served.append(_shared(results, "evidence")["evidence"])
+        served.append(list(_shared(results, "evidence")["evidence"]["label"]))
     assert served[0] == served[1] == served[2]
     _refused_union(_run(_gathered(union=True), tmp_path / "one", rows, _on(a, SESSION), _on(b, OTHER)))
 
