@@ -18,7 +18,6 @@ from senselab.audio.tasks.speech_to_text.token_confidence import (
     drop_encoder_attentions,
     loses_the_end,
     merge_confidence_blocks,
-    word_confidences,
 )
 from senselab.audio.tasks.speech_to_text.whisper_frontend import MIN_INPUT_NS, cut_off_message
 from senselab_core.kernel.declare import REGISTRY
@@ -218,22 +217,36 @@ def test_negative_and_inverted_timestamps_are_clamped() -> None:
 
 
 @pytest.mark.logic
-def test_word_confidence_is_joint_token_probability_when_words_align() -> None:
-    """Tokens group into words by leading space; a count that differs from the pipeline's gives no confidence."""
-    pieces = {1: " he", 2: "llo", 3: " there", 4: ".", 9: "<|0.00|>"}
-    block: dict[str, Any] = {
-        "tokens": [9, 1, 2, 3, 4],
-        "token_logprob": [-1.0, -0.5, -0.5, -2.0, 0.0],
-        "avg_logprob": -0.75,
-    }
-    got = word_confidences(block["tokens"], block["token_logprob"], pieces.__getitem__)
-    assert got == pytest.approx([numpy.exp(-1.0), numpy.exp(-2.0)])
-    t = hf.transcript(PIPE_OUT, "word", CLOCK, 10**9, block, pieces.__getitem__, None, time_step_ns=WHISPER_FRAME_NS)
-    assert [w.confidence for w in t.segments[0].children] == pytest.approx(got)
+@pytest.mark.parametrize(
+    ("pieces", "words", "each"),
+    [
+        (["", " he", "llo", " there", ".", ""], ["hello", "there."], [(1, 2), (3, 4)]),
+        (["<|0.00|>", " cross", "-", "talk", ",", " no"], ["cross", "-talk,", "no"], [(1,), (2, 3, 4), (5,)]),
+        ([" caf", b"\xc3", b"\xa9", " no"], ["café", "no"], [(0, 1, 2), (3,)]),
+        ([" a", " b", " c"], ["a", "b"], None),
+        ([" a", " x"], ["a", "b"], None),
+    ],
+    ids=["a-time-is-no-word", "a-hyphen", "a-letter-in-two-tokens", "more-tokens-than-words", "another-text"],
+)
+def test_a_word_has_the_joint_probability_of_the_tokens_that_spell_it(
+    pieces: list[str | bytes], words: list[str], each: list[tuple[int, ...]] | None
+) -> None:
+    """A token that decodes to no text, such as a time, is of no word; tokens of another text give no confidence."""
+    raw = [p if isinstance(p, bytes) else p.encode() for p in pieces]
+    logprobs = [-0.1 * (n + 1) for n in range(len(pieces))]
+    out = {"text": " ".join(words), "chunks": [{"text": f" {w}", "timestamp": (n, n + 1)} for n, w in enumerate(words)]}
+    t = hf.transcript(
+        out,
+        "word",
+        CLOCK,
+        10**10,
+        {"tokens": list(range(len(pieces))), "token_logprob": logprobs, "avg_logprob": -0.75},
+        lambda ids: b"".join(raw[k] for k in ids).decode(errors="replace"),
+        time_step_ns=WHISPER_FRAME_NS,
+    )
+    want = [None] * len(words) if each is None else [numpy.exp(sum(logprobs[k] for k in at)) for at in each]
+    assert [w.confidence for w in t.segments[0].children] == (want if each is None else pytest.approx(want))
     assert t.segments[0].confidence == pytest.approx(numpy.exp(-0.75))
-    short = {**block, "tokens": [1, 2], "token_logprob": [-0.5, -0.5]}
-    t = hf.transcript(PIPE_OUT, "word", CLOCK, 10**9, short, pieces.__getitem__, None, time_step_ns=WHISPER_FRAME_NS)
-    assert [w.confidence for w in t.segments[0].children] == [None, None]
 
 
 @pytest.mark.logic

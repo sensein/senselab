@@ -37,7 +37,7 @@ from senselab.audio.tasks.speech_to_text.token_confidence import (
     drop_encoder_attentions,
     merge_confidence_blocks,
     special_token_ids,
-    word_confidences,
+    spelled_confidences,
 )
 from senselab.audio.tasks.speech_to_text.whisper_frontend import (
     CHUNK_LENGTH_S,
@@ -267,7 +267,7 @@ def _transcribe(
         [None] * len(prepared) if given else _detected(state.pipe, windows, counts, tuning.min_language_probability)
     )
     tokenizer = getattr(state.pipe, "tokenizer", None)
-    decode = None if tokenizer is None else (lambda token: str(tokenizer.decode([token])))
+    decode = None if tokenizer is None else (lambda tokens: str(tokenizer.decode(list(tokens))))
     results: list[dict[str, Any]] = []
     ends = list(itertools.accumulate(counts))
     for i, (p, found) in enumerate(zip(prepared, detected, strict=True)):
@@ -392,7 +392,7 @@ def transcript(  # noqa: PLR0913 - the pipeline output, its level, the audio's c
     clock_id: str,
     duration_ns: int,
     block: dict[str, Any] | None = None,
-    decode: Callable[[int], str] | None = None,
+    decode: Callable[[Sequence[int]], str] | None = None,
     special_token_ids: set[int] | None = None,
     *,
     time_step_ns: int,
@@ -404,7 +404,7 @@ def transcript(  # noqa: PLR0913 - the pipeline output, its level, the audio's c
     shorter than the pipeline timed it; a chunk with no duration spans the gap between its neighbours), `none` one
     untimed segment; an empty text gives no segment. Spans are in integer ns on `clock_id`. A segment alone in the
     transcript carries `exp(avg_logprob)` as its confidence; each word carries its tokens' joint probability when
-    the captured tokens divide into exactly the pipeline's words, and none otherwise.
+    the captured tokens spell the pipeline's words, and none otherwise.
     """
     extent = Span(start_ns=0, end_ns=duration_ns, clock_id=clock_id)
     over = functools.partial(Transcript, extent=extent, time_step_ns=time_step_ns, language=language)
@@ -428,7 +428,7 @@ def transcript(  # noqa: PLR0913 - the pipeline output, its level, the audio's c
             TranscriptNode(text=t, span=sp, confidence=mean if len(texts) == 1 else None) for t, sp in zip(texts, spans)
         )
         return over(segments=segments)
-    scores = _word_scores(block, decode, special_token_ids, len(timed))
+    scores = _word_scores(block, decode, special_token_ids, [t for t, _ in timed])
     words = tuple(TranscriptNode(text=t, span=s, confidence=c) for (t, s), c in zip(timed, scores))
     return over(segments=(TranscriptNode(text=text, span=extent, confidence=mean, children=words),))
 
@@ -472,11 +472,10 @@ def _segment_spans(stamps: Sequence[Sequence[float | None]], clock_id: str, dura
 
 def _word_scores(
     block: dict[str, Any] | None,
-    decode: Callable[[int], str] | None,
+    decode: Callable[[Sequence[int]], str] | None,
     special_token_ids: set[int] | None,
-    count: int,
+    words: Sequence[str],
 ) -> list[float | None]:
     if block is None or decode is None or not block.get("tokens"):
-        return [None] * count
-    scores = word_confidences(block["tokens"], block["token_logprob"], decode, special_token_ids)
-    return list(scores) if len(scores) == count else [None] * count
+        return [None] * len(words)
+    return spelled_confidences(words, block["tokens"], block["token_logprob"], decode, special_token_ids)

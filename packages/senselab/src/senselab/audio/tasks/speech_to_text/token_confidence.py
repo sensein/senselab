@@ -146,6 +146,50 @@ def word_confidences(
     return [min(1.0, math.exp(total)) for total in sums]
 
 
+def spelled_confidences(
+    words: Sequence[str],
+    tokens: Sequence[int],
+    token_logprob: Sequence[float],
+    decode: Callable[[Sequence[int]], str],
+    special_token_ids: Optional[set[int]] = None,
+) -> list[Optional[float]]:
+    """Return the joint probability of the tokens that spell each of `words`; None for each when they spell others.
+
+    Spaces are not compared. Control tokens, `special_token_ids`, and tokens without text belong to no word. A letter
+    that takes several tokens is one with all of them, and a token across two words counts for both.
+
+    Args:
+        words: The words of one transcript, in order.
+        tokens: Its scored token ids, in order.
+        token_logprob: The log-probability of each of `tokens`.
+        decode: The text of token ids; a letter that is not complete is U+FFFD.
+        special_token_ids: Ids that belong to no word.
+    """
+    parts: list[tuple[str, float]] = []
+    held: list[int] = []
+    total = 0.0
+    for token, logprob in zip(tokens, token_logprob, strict=True):
+        if token in (special_token_ids or ()) or _CONTROL_TOKEN.fullmatch(decode([token]).strip()):
+            continue
+        held.append(token)
+        total += logprob
+        text = decode(held)
+        if "\N{REPLACEMENT CHARACTER}" in text:
+            continue
+        if letters := "".join(text.split()):
+            parts.append((letters, total))
+        held, total = [], 0.0
+    spelled = ["".join(word.split()) for word in words]
+    if "".join(text for text, _ in parts) != "".join(spelled):
+        return [None] * len(words)
+    owner = [k for k, (text, _) in enumerate(parts) for _ in text]
+    ends = list(itertools.accumulate(map(len, spelled)))
+    return [
+        min(1.0, math.exp(sum(parts[k][1] for k in sorted(set(owner[end - len(word) : end])))))
+        for word, end in zip(spelled, ends, strict=True)
+    ]
+
+
 def token_confidence_from_logits(
     *,
     logits: Sequence[torch.Tensor],
