@@ -52,7 +52,8 @@ class CrisperWhisperParams(BackendParams):
         description=(
             "Whether text the model writes many times on end is cut to one copy: 8 copies of one or two tokens, 4 of "
             "three, 3 of four or five. What follows it in the window of 30 s is then written anew. False keeps every "
-            "repeat, those a speaker said and those the model made up. The run counts the copies removed, and where."
+            "repeat, those a speaker said and those the model made up. The model can then write a short syllable on "
+            "and on until `max_new_tokens`, and the recording fails. The run counts the copies removed, and where."
         ),
     )
     decode_again: bool = Field(

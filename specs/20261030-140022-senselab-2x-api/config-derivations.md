@@ -4468,6 +4468,11 @@ itself, and keeps the hook until its library no longer does or asks for the cros
 - The time of a change by CrisperWhisper is its window of 30 s. That of Qwen, which has no windows, is from the end of the word before
   to the start of the word after, as the aligner placed them; all the audio when no times were asked for.
 - No unit of a count is a word: a token can be a part of one.
+- Measured on one recorded voice, a piece of it said on end, with the packaged models. CrisperWhisper, a syllable of 0.3 s and
+  a pause, 6, 12, and 30 times: by default 165 to 229 copies removed and a text of 3 to 13 syllables; without the cut
+  it writes the syllable until 256 tokens in all three, so the copies removed were the model's own. Twelve times inside a
+  sentence: about 12 syllables with the cut, and 19 without. Qwen, 0.9 s said 30 times: 2 copies with the cut, and 23 without;
+  0.3 s and a pause was not cut at 6 or 12 times, and reached 512 tokens at 30.
 - Whisper's guard against words in silence is not here: the decoding of `transformers` changes with #1182.
 
 `loses_the_end`, `crisperwhisper._cut_off` (#918): a transcript that lost text at `max_new_tokens` is a content fault, unless the

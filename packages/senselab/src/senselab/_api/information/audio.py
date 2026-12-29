@@ -44,7 +44,8 @@ ABOUT: dict[str, About] = {
         limits=(
             "`crisperwhisper` and `qwen-asr` can shorten real repeats, as in stuttering and syllable tasks: what they "
             "write many times on end is cut to one copy. The backend param `cut_repeats=False` turns it off, and "
-            "keeps what the model made up too. `crisperwhisper` also decodes slow speech a second time, unless "
+            "keeps what the model made up too: `crisperwhisper` can then write one syllable on and on until its limit "
+            "of tokens, and the recording fails. `crisperwhisper` also decodes slow speech a second time, unless "
             "`decode_again=False`. The run counts the repeats removed and the windows decoded again, and says where. "
             "A model can also leave out repeats by itself, which nothing counts.",
             "Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and `signal.resample`.",
