@@ -7,6 +7,8 @@ Regenerate with `uv run python scripts/generate_task_api.py`.
 
 import senselab._api.declarations
 import senselab.signal.tasks.resample
+import senselab.signal.tasks.pad
+import senselab.signal.tasks.concatenate
 import senselab.signal.tasks.channels
 import senselab.signal.tasks.mask_by_label
 import senselab.signal.tasks.filter
@@ -256,6 +258,11 @@ class audio:
             - Disordered, child or very slow speech is transcribed less accurately.
             - Whisper models can produce fluent text during silence or noise; check transcripts of quiet
               stretches.
+            - `transformers` hears 30 seconds at once. It cuts a longer recording into pieces that do not
+              overlap, each at the quietest place of its last `cut_within_s` seconds (5 when not given).
+              Where nobody pauses in them, a word can be cut in two and heard wrongly. Each piece has one
+              language: where a recording changes from one language to another inside a piece, one of the
+              two can be missing.
             - With `transformers` and `crisperwhisper` a recording fails when 30 seconds of it need more
               text than the model may write (`max_new_tokens`), as the rest would be missing. It happens in
               languages with many tokens a word, such as Hindi and Telugu, and when the model repeats a
@@ -4612,6 +4619,227 @@ class signal:
         return _signal_Resample(
             model,
             target_rate=target_rate,
+            backend_params=backend_params,
+        )(series)
+
+    class Pad(ConfiguredTask):
+        """A regularly sampled series with zeros added at one end to last `length_s`, and an `Intervals` of the
+        zeros.
+
+        The configured, immutable task signal.pad v1 (transform): series -> padded, added.
+        `help(senselab.signal.pad)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.pad"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            length_s: float,
+            side: Literal["right", "left"] = "right",
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "length_s": length_s,
+                    "side": side,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            length_s: float = UNSET,
+            side: Literal["right", "left"] = UNSET,
+        ) -> "signal.Pad":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "length_s": length_s,
+                    "side": side,
+                },
+            )
+
+        def call(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                },
+            )
+
+        def __call__(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.pad")
+    def pad(
+        series: RegularSeries | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        length_s: float,
+        side: Literal["right", "left"] = "right",
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """A regularly sampled series with zeros added at one end to last `length_s`, and an `Intervals` of the
+        zeros.
+
+        Limits:
+            - Added zeros are silence that was not recorded: leave out `added` when measuring levels or
+              pauses.
+            - With `side="left"` the recording starts later in the result, where `added` ends.
+            - A longer recording is not cut; use `signal.crop`.
+
+        Args:
+            series: The sound or other evenly sampled series to make longer.
+
+        Outputs:
+            padded: The series with zeros added at one end, so that it lasts `length_s`.
+            added: The stretch of added zeros, on the timeline of `padded`; empty when nothing was added.
+
+        `senselab.describe("signal.pad")` has every setting, with its default and range.
+
+        Run `signal.Pad` on the inputs: exactly `signal.Pad(model, **params)(...)`.
+        """
+        return _signal_Pad(
+            model,
+            length_s=length_s,
+            side=side,
+            backend_params=backend_params,
+        )(series)
+
+    class Concatenate(ConfiguredTask):
+        """Regularly sampled series joined in time in the order of the list, and an `Intervals` of where each
+        one is.
+
+        The configured, immutable task signal.concatenate v1 (transform): series -> joined, extents.
+        `help(senselab.signal.concatenate)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.concatenate"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {},
+                backend_params,
+            )
+
+        def with_params(
+            self,
+        ) -> "signal.Concatenate":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {},
+            )
+
+        def call(
+            self,
+            series: object,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                },
+            )
+
+        def __call__(
+            self,
+            series: object,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.concatenate")
+    def concatenate(
+        series: object,
+        *,
+        model: ModelRef | str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Regularly sampled series joined in time in the order of the list, and an `Intervals` of where each
+        one is.
+
+        Limits:
+            - Time that passed between two recordings is not kept: the next one starts right after the last
+              sample.
+            - All inputs have one sampling rate and the same channels; use `signal.resample` or
+              `signal.channels` first.
+            - Sound can jump where two recordings meet, which can be heard as a click.
+
+        Args:
+            series: The sounds or other evenly sampled series to join, in the order they follow one another.
+
+        Outputs:
+            joined: The series one after another, on a new timeline from zero.
+            extents: Where each input is in `joined`, one interval for each in the order given, labeled with
+                its position from 0. In a pipeline over the records of each person (`over="person"`), the
+                inputs are in the order of the record ids sorted as text, not in that of the dataset:
+                `take1`, `take10`, `take2`. Name them `take01`, `take02`, `take10` to have them in the order
+                of the takes. For each `group, _` of `results.groups["person"]`, `group.records[position]`
+                is the record at a position of that person's list.
+
+        `senselab.describe("signal.concatenate")` has every setting, with its default and range.
+
+        Run `signal.Concatenate` on the inputs: exactly `signal.Concatenate(model, **params)(...)`.
+        """
+        return _signal_Concatenate(
+            model,
             backend_params=backend_params,
         )(series)
 
@@ -10022,7 +10250,7 @@ class video:
         """Give each box a number, the same for the boxes of one person as long as that is clear, by their
         places alone.
 
-        The configured, immutable task video.track v3 (transform): boxes -> boxes, tracks.
+        The configured, immutable task video.track v4 (transform): boxes -> boxes, tracks.
         `help(senselab.video.track)` says what it takes and gives and where it fails.
         """
 
@@ -10122,14 +10350,26 @@ class video:
         Limits:
             - A person normally has several tracks: one ends when the person is not found for `lost_s`, and
               when two people could be exchanged. Join them by other means, such as `video.face_embeddings`.
-            - A track can still go over to someone else, and nothing says so. In 100 made clips of a room,
-              at 12 boxes a second, that was 61 times in 49,091 boxes, and people got 1,895 new tracks. With
-              `margin=0`, which always takes the best match, it was 91 and 1,560. Real videos were not tried
-              yet.
+            - `margin` trades swaps against breaks. A lower value gives longer tracks, and in a crowd more
+              of them go over to someone else, which nothing shows. A higher one ends more tracks where
+              people come close.
+            - Children and adults who play, 95,747 labeled heads, about 10 a second: a track went over to
+              someone else 0 times and people got 45 new tracks with a `margin` of 0.5, 0 and 35 with 0.1
+              and with 0, and 1 and 70 with SORT, a known tracker.
+            - Pedestrians, 23,653 boxes of a detector, counted the same way: 225 and 1,797 with 0.5, 323 and
+              927 with 0.1, 354 and 867 with 0, 463 and 618 with SORT. Dancers who overlap, 112,654 labeled
+              bodies: 64 and 14,178, 223 and 2,330, 376 and 1,705, and 706 and 496. SORT left 1 to 4 % of
+              the boxes without a track.
+            - It is made for a few people, as in videos of a home, a playroom, or a talk. In crowds SORT did
+              better.
+            - 0.1 was chosen on the videos above. On 98 others with many people (PersonPath22, 292,588
+              boxes, 5 frames a second), read once after, a track went over 4,395 times and people got
+              16,307 new tracks; with 0.5 it was 1,720 and 41,900, and with SORT, which left 6 % of the
+              boxes without a track, 3,525 and 7,492.
             - A camera that turns fast ends many tracks. With a turn of 40 degrees a second, in 40 made
-              clips of people in a row, at 10 boxes a second, people got 5,766 new tracks in 19,280 boxes,
-              and a track went over to someone else 94 times. At 6 boxes a second and 60 degrees it was 418
-              times in 11,057 boxes; a separate check on its own clips of a fast turn counted 657 in 10,507.
+              clips of people in a row, at 10 boxes a second, people got 5,729 new tracks in 19,280 boxes,
+              and a track went over to someone else 93 times. At 6 boxes a second and 60 degrees it was 431
+              times in 11,057 boxes.
             - When the camera turns fast while people enter or leave, or with one or two people in view,
               tracks go over to someone else often, and the boxes do not show it. Look at the video before
               you use a track there.
@@ -10138,7 +10378,8 @@ class video:
               result's record say how many tiles had fewer than 6 boxes a second.
             - A cut, or another camera in the same tile, is not noticed, and can join two people in one
               track.
-            - Where the finder gives two boxes for one face, the track ends each time.
+            - Where the finder gives two boxes for one face, the track goes on with the better one, or ends
+              where they fit about alike.
             - Many people in one tile take long: an hour at 10 frames a second about 20 seconds with 5
               people, and about 20 minutes with 30.
 
@@ -10419,8 +10660,8 @@ class video:
               `mediapipe` found 36 %, `yunet` 63 % at 0.6 and 52 % at 0.8.
             - For small, distant, or turned-away faces take YuNet: give its line of the table of models as
               `model=`. In 25 videos of dancers, whose faces are small and often turned away, `mediapipe`
-              gave the least usable tracks in `video.track`: 9,039 new tracks in 40,488 boxes, where `yunet`
-              gave 3,978 in 50,127 at 0.8, and 8,486 in 91,633 at 0.6.
+              gave the least usable tracks in `video.track`: 8,471 new tracks in 40,488 boxes, where `yunet`
+              gave 3,874 in 50,127 at 0.8, and 8,059 in 91,633 at 0.6.
             - A low `score_threshold` keeps more true faces and more wrong boxes. `signal.select_rows` drops
               rows by `face_score` later; a face that was not found cannot be brought back.
             - In both backends two boxes that share more than 0.3 of the area they cover together
@@ -10631,6 +10872,7 @@ _signal_Activity = signal.Activity
 _signal_BackgroundLevel = signal.BackgroundLevel
 _signal_Changes = signal.Changes
 _signal_Channels = signal.Channels
+_signal_Concatenate = signal.Concatenate
 _signal_Crop = signal.Crop
 _signal_DetectPeaks = signal.DetectPeaks
 _signal_Envelope = signal.Envelope
@@ -10639,6 +10881,7 @@ _signal_GroupEmbeddings = signal.GroupEmbeddings
 _signal_Impute = signal.Impute
 _signal_MaskByLabel = signal.MaskByLabel
 _signal_MergeWindows = signal.MergeWindows
+_signal_Pad = signal.Pad
 _signal_Place = signal.Place
 _signal_Qc = signal.Qc
 _signal_Regularize = signal.Regularize

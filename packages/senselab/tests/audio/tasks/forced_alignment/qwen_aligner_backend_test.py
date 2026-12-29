@@ -231,7 +231,9 @@ def test_the_model_loads_from_the_local_snapshot_of_its_commit_in_float32(
         def align(self, audio: Any, text: str, language: str) -> list[Any]:  # noqa: ANN401 - the library's signature
             calls.append(("align", audio[1], text, language))
             times = self.aligner_processor.fix_timestamp(numpy.array(given))
-            pairs = zip(text.split(), times[::2], times[1::2], strict=True)
+            words = [w for w in text.split() if any(c.isalnum() for c in w)]
+            assert len(times) == 2 * max(1, len(words))
+            pairs = zip(words, times[::2], times[1::2], strict=False)
             return [[types.SimpleNamespace(text=w, start_time=a / 1000, end_time=b / 1000) for w, a, b in pairs]]
 
     def snapshot_download(repo: str, *, revision: str) -> str:
@@ -255,6 +257,7 @@ def test_the_model_loads_from_the_local_snapshot_of_its_commit_in_float32(
     [result] = qa.handle(state, [fx.item("a", fx.tone(), fx.segment("x"))], {**fx.PARAMS, "language": "de"})
     assert calls[-1] == ("align", 16000, "x", "German")
     assert result["outputs"]["transcript"]["segments"][0]["children"][0]["text"] == "x"
+    assert state.model.align(numpy.zeros(16000, numpy.float32), ".", "German") == []
     given[:] = [40.0, 80.0, 80.0, 80.0, 80.0, 160.0, 120.0, 240.0, 200.0, 280.0]
     assert state.model.align(numpy.zeros(16000, numpy.float32), "a b c d e", "English") == [
         ("a", 0.04, 0.08, True),

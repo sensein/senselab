@@ -111,10 +111,13 @@ class Library:
     def align(self, samples: numpy.ndarray, text: str, language: str) -> list[tuple[str, float, float, bool]]:
         """Return `(word, start_s, end_s, own)` of the words the aligner places of `text` in `samples`.
 
-        `own` is False where the library changed a time of the word, so that no time is before the one before it.
+        `own` is False where the library changed a time of the word, so that no time is before the one before it. A
+        text without a letter or digit has no word, though the library gives it two times.
         """
         self._own = []
         [result] = self.aligner.align((samples, EXPECTED_RATE), text, language)
+        if not len(result):
+            return []
         return [
             (i.text, float(i.start_time), float(i.end_time), start and end)
             for i, start, end in zip(result, self._own[::2], self._own[1::2], strict=True)
