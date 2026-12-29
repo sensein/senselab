@@ -1,5 +1,7 @@
 """Times of segments that cannot be right, found without a reference."""
 
+import tracemalloc
+
 import numpy
 import pytest
 from senselab.audio.tasks.segment_times import Doubts, doubts
@@ -49,10 +51,10 @@ def test_a_segment_too_short_for_its_text_is_crowded() -> None:
 
 
 @pytest.mark.logic
-def test_a_segment_that_starts_before_the_last_one_is_unordered() -> None:
-    """The times of a transcript go forward; a segment without a time is passed over."""
+def test_both_segments_of_a_pair_out_of_order_are_doubted() -> None:
+    """Either can be the wrong one; a segment without a time is passed over."""
     found = doubts(_transcript((WORDS, 10, 13), (WORDS, None, None), (WORDS, 5, 8)), _sound((5, 13)), RATE)
-    assert found.unordered == (2,)
+    assert found.unordered == (0, 2)
 
 
 @pytest.mark.logic
@@ -64,6 +66,19 @@ def test_speech_outside_every_segment_is_unheard() -> None:
     assert (
         doubts(_transcript((WORDS, 10, 13), (WORDS, 16, 19), (WORDS, 40, 43)), numpy.stack([sound] * 2), RATE) == found
     )
+
+
+@pytest.mark.logic
+def test_finding_doubts_holds_no_second_copy_of_the_sound() -> None:
+    """The sound of an hour is hundreds of megabytes; what is held beside it is a small part of it."""
+    sound = numpy.tile(_sound((0, 60)).astype(numpy.float32), (2, 20))
+    transcript = _transcript((WORDS, 0, 60))
+    doubts(transcript, sound, RATE)
+    tracemalloc.start()
+    doubts(transcript, sound, RATE)
+    _, most = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    assert most < sound.nbytes / 4
 
 
 @pytest.mark.logic

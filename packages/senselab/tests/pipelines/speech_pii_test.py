@@ -45,6 +45,7 @@ from silent_run_fixture import silent_recording
 from silent_video_fixture import demuxed_silent, reached
 
 import senselab as sl
+from senselab import doubtful
 
 GIVEN = {"pad_s": 0.0, "expand_to_neighbors": False}
 GPU_HOST = HardwareInfo(
@@ -726,7 +727,12 @@ def test_speech_whose_times_cannot_be_right_is_masked_whole_and_warned_of(
     with silent_recording(built, ("audio", "masked"), tmp_path, canned_late_fixture.__name__, _canned()) as (made, _):
         results = sl.run(made, records)
     [said] = [r.getMessage() for r in caplog.records if "cannot be right" in r.getMessage()]
-    assert "at 2 places" in said
+    assert "in 1 recording: a." in said and "doubtful_times(results)" in said
+    assert "mask_doubtful_times" not in said
+    crowded, unheard = doubtful.doubtful_times(results)
+    assert (crowded.record, crowded.kind, unheard.kind) == ("a", "crowded_segments", "speech_outside_segments")
+    assert crowded.step == unheard.step == "speech_pii/asr" and unheard.start_ns == 0
+    assert unheard.end_ns == crowded.start_ns and crowded.end_ns > crowded.start_ns
     masked = from_wire_form(cast(dict[str, Any], results.outputs("masked")["a"]))
     assert isinstance(masked, Intervals)
     assert masked.start_ns[0] == 0 and "UNRECOGNIZED_SPEECH" in str(masked.label[0])
@@ -741,7 +747,18 @@ def test_speech_whose_times_cannot_be_right_is_masked_whole_and_warned_of(
     doubtful_times.warn_of_call("audio.align", cast(Any, called))
     assert not caplog.records
     doubtful_times.warn_of_call("audio.speech_to_text", cast(Any, called))
-    assert [r.getMessage() for r in caplog.records] == [said]
+    [alone] = [r.getMessage() for r in caplog.records]
+    assert "in this recording" in alone and "set `mask_doubtful_times` of audio.redact" in alone
+    where = doubtful.doubtful_times(cast(Any, called))
+    assert [(d.record, d.kind, d.start_ns) for d in where] == [(None, d.kind, d.start_ns) for d in (crowded, unheard)]
+
+
+@pytest.mark.logic
+def test_the_recordings_with_doubtful_times_are_named_the_first_few_and_how_many_more() -> None:
+    """A record with two places is named once."""
+    found = [doubtful.DoubtfulTime("asr", f"r{n // 2}", "crowded_segments", 0, 1) for n in range(14)]
+    assert doubtful_times.recordings(found) == "7 recordings: r0, r1, r2, r3, r4, and 2 more"
+    assert doubtful_times.recordings(found[:4]) == "2 recordings: r0, r1"
 
 
 @pytest.mark.logic

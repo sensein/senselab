@@ -25,7 +25,8 @@ UNHEARD = "speech_outside_segments"
 class Doubts:
     """The indices of the `crowded` and the `unordered` segments, and the `unheard` spans in ns.
 
-    A crowded segment is too short for its text. An unordered one starts before the segment before it. An unheard span
+    A crowded segment is too short for its text. Of two neighbors of which the second starts first, both are unordered,
+    as either can have the wrong time. An unheard span
     is outside every segment and as loud as speech.
     """
 
@@ -43,8 +44,10 @@ def doubts(transcript: Transcript, samples: numpy.ndarray, rate: float) -> Doubt
     crowded = tuple(
         k for k, w, letters in timed if letters * NS_PER_S > TIMES["most_letters_per_s"] * (w.end_ns - w.start_ns)
     )
-    unordered = tuple(k for (_, before, _), (k, w, _) in pairwise(timed) if w.start_ns < before.start_ns)
-    return Doubts(crowded, unordered, _unheard([(w.start_ns, w.end_ns) for _, w, _ in timed], samples, rate))
+    unordered = {k for (i, w, _), (j, after, _) in pairwise(timed) if after.start_ns < w.start_ns for k in (i, j)}
+    return Doubts(
+        crowded, tuple(sorted(unordered)), _unheard([(w.start_ns, w.end_ns) for _, w, _ in timed], samples, rate)
+    )
 
 
 def doubt_notes(backend: str, transcript: Transcript, samples: numpy.ndarray, rate: float) -> list[dict[str, Any]]:
@@ -65,8 +68,9 @@ def _unheard(spans: list[tuple[int, int]], samples: numpy.ndarray, rate: float) 
         return ()
     size = max(1, round(TIMES["frame_s"] * rate))
     channels = numpy.atleast_2d(samples)
-    frames = channels[:, : channels.shape[1] // size * size].reshape(len(channels), -1, size)
-    energy = numpy.square(frames, dtype=numpy.float64).mean(axis=(0, 2))
+    whole = channels.shape[1] // size * size
+    framed = (channel[:whole].reshape(-1, size) for channel in channels)
+    energy = sum(numpy.einsum("ij,ij->i", x, x, dtype=numpy.float64) for x in framed) / (len(channels) * size)
     step = size * NS_PER_S / rate
     inside = numpy.zeros(energy.size, bool)
     for start, end in spans:
