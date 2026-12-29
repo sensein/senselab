@@ -98,7 +98,7 @@ class SampleFramesParams(TaskParams):
     )
 
 
-@task(name="video.sample_frames", version="1", kind="transform", data_sources=(SETTINGS_SOURCE,))
+@task(name="video.sample_frames", version="2", kind="transform", data_sources=(SETTINGS_SOURCE,))
 class SampleFrames:
     """Choose still frames of a video by content: one at each scene cut, and one per interval between them.
 
@@ -110,6 +110,10 @@ class SampleFrames:
     `histogram_distance` is the distance to the frame compared before it: half the L1 distance between the two
     frames' per-channel color histograms, averaged over channels, from 0 to 1; missing for a frame that was not
     compared. A cut inside a cross-fade gives one frame, since cuts are `min_scene_gap_s` from the frame kept before.
+
+    The result's record, under `senselab:validation`, says how much time was covered (`covered_ns`), and how many
+    instants of the interval have no frame of their own (`held_frames`), one that may be too late (`late_frames`) or
+    one after a frame that reads just too early (`passed_over`), and where.
 
     A rotation that the file states, as many phone videos do, is applied: frames are upright. A file that states a
     mirroring, an angle that is no multiple of 90 degrees or a rotation that changes is refused.

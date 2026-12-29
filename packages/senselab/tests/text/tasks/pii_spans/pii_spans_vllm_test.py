@@ -38,7 +38,7 @@ from senselab_core.runtime.vllm_server import AttestationMismatch, VllmServer, c
 from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.gpus import IDLE_GPU, hide_host_gpus
 from senselab_core.testing.processes import group_gone
-from senselab_core.testing.workers import RealWorkers
+from senselab_core.testing.workers import RealWorkers, on_devices
 from senselab_worker.faults import ContentFault, FaultClass, InfrastructureFault
 from senselab_worker.precision import PrecisionMismatch
 
@@ -136,9 +136,9 @@ def served(fake_env: EnvHandle) -> Iterator[Registry]:
     registry = Registry()
     spec = REGISTRY.spec("text.pii_spans")
     registry.add_task(spec)
-    on_cpu = {"devices": ("cpu",), "precision": {"cpu": CONFIG.settings["dtype"]}}
+    precision = {"cpu": CONFIG.settings["dtype"]}
     for backend in REGISTRY.backends("text.pii_spans"):
-        registry.add_backend(backend.model_copy(update=on_cpu) if backend.name == "vllm" else backend)
+        registry.add_backend(on_devices(backend, ("cpu",), precision=precision) if backend.name == "vllm" else backend)
     opened = [fake_env]
     previous = use_packaged(
         Packaged(

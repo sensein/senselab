@@ -11,11 +11,13 @@ import numpy
 from senselab_worker.fake import injected
 
 from senselab.item_faults import init_model, per_item
+from senselab.multimodal.frame_notes import noted
 from senselab.multimodal.frames import PyAvFrames, StubFrames
 from senselab.video.tasks.face_embeddings.sface import COLUMNS, Detector, StubModel, Yunet, find, rows_of
 from senselab.video.tile_frames import Rows, Sample, Sampling, each
 
 WORKER_MODULE = "senselab.video.tasks.face_boxes.yunet"
+BACKEND = "yunet"
 MODEL_ID = "opencv/face_detection_yunet"
 _INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 
@@ -46,6 +48,8 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     settings = params["backend_params"]["settings"]
     sampling = Sampling(params["fps"], settings["max_fps"], settings["tile_width"])
 
+    notes: dict[str, dict[str, Any]] = {}
+
     def measure(item: dict[str, Any]) -> dict[str, Any]:
         video, rows = item["inputs"]["video"], Rows()
 
@@ -53,6 +57,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
             rows.add(*rows_of(find(state.detector, pixels, settings), pixels.shape, sample.region))
 
         found = each(state.frames, video, item["inputs"]["tiles"], sampling, visit)
+        notes[item["id"]] = found.note(BACKEND)
         return {"faces": found.wire(COLUMNS, rows, video["anchor"]["clock_id"])}
 
-    return per_item(items, injected(params), measure, ("faces",))
+    return noted(items, per_item(items, injected(params), measure, ("faces",)), notes)

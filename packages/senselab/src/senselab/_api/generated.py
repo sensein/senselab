@@ -267,6 +267,10 @@ class audio:
               sentences joined to 1 to 2 minutes it was left open in 1 of 104 and never wrong. Disordered
               speech and children who are native speakers of English were not tried, so give `language` when
               you know it.
+            - On cuda, `transformers`, `qwen-asr` and `canary-qwen` may not be reproducible: another run may
+              answer the same input differently, which was not measured.
+            - On mps, `crisperwhisper` may not be reproducible: another run may answer the same input
+              differently, which was not measured.
 
         Args:
             audio: The speech to transcribe, one channel.
@@ -1529,6 +1533,18 @@ class audio:
         Limits:
             - Jitter, shimmer and HNR assume a sustained, periodic voice; in connected speech, and in rough
               or breathy disordered voice, they are less reliable and should be read with the recording.
+            - Praat leaves the most irregular periods out of jitter and shimmer, so a very rough voice can
+              get a lower value than a less rough one. `jitter_periods_left_out` and
+              `shimmer_periods_left_out` are the shares that `local_jitter` and `local_shimmer` leave out of
+              the pairs of neighboring periods (a pause counts as one long period). The measures over
+              several periods, such as `ppq5_jitter`, leave out more.
+            - `time_without_periods` is the share of the recording where Praat found no periods: voiceless
+              sounds, pauses, and breaks of the voice alike. Read it with the shares above, which can fall
+              in the roughest voice as fewer periods are found.
+            - HNR leaves out the frames that are quiet beside the loudest part of the recording, and more of
+              them when the voice is breathy, which makes the HNR look better. `hnr_frames_left_out` is
+              their share.
+            - `opensmile` leaves out frames by rules of its own and does not say how many.
             - Measure on the raw recording, not on enhanced audio, and at a consistent microphone distance.
             - `praat` takes mono 16 kHz audio and `opensmile` mono audio; convert other recordings first
               with `signal.channels` and `signal.resample`.
@@ -3965,6 +3981,8 @@ class multimodal:
 
         Limits:
             - A video with no audio stream gives an `Absent` audio, marked with its cause.
+            - Of several sound tracks the first that can be decoded is taken, unless `stream` names one. The
+              lineage of the result says which it was.
             - Of a clip only its own part of the sound is held in memory. PCM, FLAC and ALAC in MP4, MOV and
               M4A are read from there, and PCM in AVI. AAC, Opus, MP3 and other sound, and all sound in MKV,
               WebM and other files, is decoded from the start of the file, so a clip late in a long file
@@ -6545,6 +6563,8 @@ class signal:
 
         Limits:
             - It reports where and how much; deciding what to exclude is yours.
+            - `snr_db` takes the quietest tenth of the frames as noise, so it reads too low for speech
+              without pauses. It ignores silent frames; `snr_frames_left_out` is their share.
 
         Args:
             series: The sound or other evenly sampled series to check.
@@ -6555,8 +6575,8 @@ class signal:
             flatline: Runs of one repeated non-zero value.
             discontinuities: Sudden steps between two samples.
             measures: Per window, the measures named in `measures`: by default the shares of samples out of
-                range and at the range limit; on request the signal-to-noise ratio, mains hum level and
-                clipped share.
+                range and at the range limit; on request the signal-to-noise ratio, the share of frames it
+                ignores, mains hum level and clipped share.
 
         `senselab.describe("signal.qc")` has every setting, with its default and range.
 
@@ -7677,6 +7697,8 @@ class text:
             - The rules, word lists and sentence-final marks are for English. A transcript that names no
               language is read as English, which the run says; `rules` refuses one in another language, and
               `vllm` until `lexicon` gives its lists.
+            - On cuda, `vllm` may not be reproducible: another run may answer the same input differently,
+              which was not measured.
 
         Args:
             transcript: The transcript with one segment per turn, as `text.turns` gives it.
@@ -8344,7 +8366,7 @@ class video:
     class Embeddings(ConfiguredTask):
         """Embed one clip of a video in the space of the model that produced it.
 
-        The configured, immutable task video.embeddings v1 (transform): video -> embedding.
+        The configured, immutable task video.embeddings v2 (transform): video -> embedding.
         `help(senselab.video.embeddings)` says what it takes and gives and where it fails.
         """
 
@@ -8443,6 +8465,8 @@ class video:
         Limits:
             - Each clip must be the model's length; window and crop a longer video first.
             - A clip with too few frames, as a gap in its frame times leaves, is absent.
+            - An `fps` above the video's own rate takes every frame, so 64 frames cover more time than asked
+              for: the result's record has the time (`covered_ns`, under `senselab:validation`).
             - Whether a vector can identify a person in the clip is not known: treat it as if it can.
 
         Args:
@@ -8619,8 +8643,7 @@ class video:
             - Do not use the `glimmer` backend for event counts or times without checking them. It was
               tested on those 24 videos only (17 to 29 seconds, one label each, some of them from the train
               split), not on long recordings, clinic or lab video, or `points`.
-            - Each clip must fit the model; a long video is windowed and cropped first (the
-              `localize_events` pipeline does this).
+            - Each clip must fit the model; the `localize_events` pipeline cuts a long video to fit.
             - Needs a GPU served by vLLM.
             - With the default model, in 54 public landscape clips at 640x360, 49 of 140 starts were within
               a second (23 to 24 by chance), 54 events had no answer, and 24 of 98 answers were made up:
@@ -8639,18 +8662,19 @@ class video:
               too early, by a few seconds; the packaged rate and window length were not measured for this.
             - The `glimmer` backend hears no sound and is slow. In `sweep_events` it is asked about one
               window at a time: 49 GPU seconds for a window of 14 seconds, about 3.5 GPU minutes for a
-              minute of video, and up to two minutes to start. The default backend takes 6 GPU seconds for a
-              minute of video.
+              minute of video (default backend: 6 seconds), and up to two minutes to start.
             - The same video can give clearly different events with another `seed`: only 12 of the 24 videos
               got the same answers in all four runs. 26 of the 59 starts were found in every run, 18 in some
-              and 15 in none, and 9 of the 25 places where an event was made up came back in every run. So a
-              second run finds a few more events, but an event that both runs give can still be made up.
+              and 15 in none, and 9 of the 25 places where an event was made up came back in every run. A
+              second run finds a few more, and what both give can still be made up.
             - The `glimmer` backend needs a GPU with about 79 GB of memory, such as an H100, and an NVIDIA
               driver for CUDA 13 (580 or later; tested with 620 only). A smaller GPU is refused. It uses a
               development build of vLLM; if its environment can no longer be built, see
               [#995](https://github.com/sensein/senselab/issues/995).
             - Muse Glimmer comes with a use policy besides its license: read the model's entry in the
               catalogue first.
+            - On cuda, `vllm` and `glimmer` may not be reproducible: another run may answer the same input
+              differently, which was not measured.
 
         Args:
             video: The clip to search: a video, or a part of one, short enough for the model.
@@ -8686,7 +8710,7 @@ class video:
     class SampleFrames(ConfiguredTask):
         """Choose still frames of a video by content: one at each scene cut, and one per interval between them.
 
-        The configured, immutable task video.sample_frames v1 (transform): video -> frames.
+        The configured, immutable task video.sample_frames v2 (transform): video -> frames.
         `help(senselab.video.sample_frames)` says what it takes and gives and where it fails.
         """
 
@@ -8797,6 +8821,8 @@ class video:
               not been checked on recorded calls.
             - Cuts are found at the rate frames are compared (`analysis_fps`), and a cross-fade gives one
               frame.
+            - An interval in a gap of the frame times has no frame; the result's record says where
+              (`held_frames`, under `senselab:validation`).
 
         Args:
             video: The video to take still frames from.
@@ -8823,7 +8849,7 @@ class video:
     class FrameMetrics(ConfiguredTask):
         """Measure the light, sharpness, color and dark area of frames of a video; no model.
 
-        The configured, immutable task video.frame_metrics v1 (transform): video -> measures, tiles.
+        The configured, immutable task video.frame_metrics v2 (transform): video -> measures, tiles.
         `help(senselab.video.frame_metrics)` says what it takes and gives and where it fails.
         """
 
@@ -8931,6 +8957,10 @@ class video:
 
         Limits:
             - `laplacian_variance` (sharpness) compares only between frames measured at one size.
+            - A gap in the frame times has no row of its own: the row before it lasts until the next frame,
+              so a row much longer than the others is a gap. With `fps` the result's record also says where
+              (`held_frames`, under `senselab:validation`); without it `held_frames` is 0. `covered_ns`
+              there runs from the first frame to the end of the last, gaps included.
             - The dark-area, bar and camera-off thresholds come from senselab 1.x and are not fitted.
             - Tiles are not detected: without boxes you give, `tiles` is absent.
 
@@ -9072,11 +9102,16 @@ class video:
             - The values are a language model's judgment and carry no confidence; check them against your
               own coding.
             - Only the first frame of the clip given is described.
-            - One frame gets one reply in every run only from `transformers` on an NVIDIA GPU, on one kind
-              of card; its backend param `deterministic: false` gives that up for speed and memory. `vllm`,
-              Apple silicon and a CPU promise no repeatable answer.
+            - From `transformers` on an NVIDIA GPU, a frame gets the same reply in every run, on one kind of
+              card; its backend param `deterministic: false` gives that up for speed and memory.
             - A frame with no valid reply is absent in every output, never filled in.
             - The remark may describe a person; `notes=False` leaves it out.
+            - On cuda, `transformers` with `deterministic=False` is not reproducible: 10 of 16 frames,
+              chosen as hard to decide, did not get one reply in four runs.
+            - On mps, `transformers` may not be reproducible: another run may answer the same input
+              differently, which was not measured.
+            - On cuda, `vllm` may not be reproducible: another run may answer the same input differently,
+              which was not measured.
 
         Args:
             video: A clip of the recorded call, usually of one frame: its first frame is described.
@@ -9213,7 +9248,7 @@ class video:
     class FaceLandmarks(ConfiguredTask):
         """Measure each face in each tile of a video: head pose, eyes, mouth and expression, frame by frame.
 
-        The configured, immutable task video.face_landmarks v3 (transform): video, tiles -> faces.
+        The configured, immutable task video.face_landmarks v4 (transform): video, tiles -> faces.
         `help(senselab.video.face_landmarks)` says what it takes and gives and where it fails.
         """
 
@@ -9642,7 +9677,7 @@ class video:
         """Find the faces in each tile of a video, frame by frame, and give for each a vector made to tell
         people apart.
 
-        The configured, immutable task video.face_embeddings v3 (transform): video, tiles -> faces, embeddings.
+        The configured, immutable task video.face_embeddings v4 (transform): video, tiles -> faces, embeddings.
         `help(senselab.video.face_embeddings)` says what it takes and gives and where it fails.
         """
 
@@ -9792,7 +9827,7 @@ class video:
         """Find every face in each tile of a video, frame by frame: how many there are, where, and the
         detector's score.
 
-        The configured, immutable task video.face_boxes v1 (transform): video, tiles -> faces.
+        The configured, immutable task video.face_boxes v2 (transform): video, tiles -> faces.
         `help(senselab.video.face_boxes)` says what it takes and gives and where it fails.
         """
 
@@ -9921,7 +9956,7 @@ class video:
     class FacialAffect(ConfiguredTask):
         """Score the expression of each face in each tile of a video: emotions, valence, arousal, action units.
 
-        The configured, immutable task video.facial_affect v3 (transform): video, tiles -> affect.
+        The configured, immutable task video.facial_affect v4 (transform): video, tiles -> affect.
         `help(senselab.video.facial_affect)` says what it takes and gives and where it fails.
         """
 

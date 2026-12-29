@@ -323,7 +323,7 @@ operator log. The context fingerprint is `context@5`; stored contexts are `execu
 
 `CallIdentity` has `companion_models`: by role, the `ModelIdentity` of each model that the backend loads by itself for the
 call's params (`BackendSpec.companions_for`). It is left out of the digest when it is empty, so the key of a backend without
-companions is what it was. Stored contexts are `execution-context@4.3`, whose `companions`, `accepted_licenses` (#758), and `cpu` (#1111), not fingerprinted either, are None in an older record; the
+companions is what it was. Stored contexts are `execution-context@4.4`, whose `companions`, `accepted_licenses` (#758), `cpu` (#1111), and `reproducibility` (#871), not fingerprinted either, are None in an older record; the
 context fingerprint does not hold them.
 
 ## Amendment 2026-11-11: the equivalence table is a group's file (Phase 3 Task 24-6)

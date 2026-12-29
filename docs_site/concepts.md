@@ -53,6 +53,11 @@ and its results in the result store beside it. If it stops, for example
 when a job fails or the machine restarts, `sl.resume(plan_hash)` continues it: finished jobs are read from the
 store and only the rest run.
 
+`results.lineage(output, record)` says what one result was made from, back to the files. It reads the provenance of that
+record's own steps, so it is as fast in a large run: about 0.1 s in a run of 10,000 recordings. For a result made from
+all recordings it reads all of them, about 20 s for 1,000. `senselab status <plan hash> --check-provenance` checks the
+whole run, about 7 minutes for 10,000 recordings with two steps each. (Measured on one laptop.)
+
 Another process can resume a run only if its inputs can be read again. Files can. A value held in memory, such as an
 earlier run's output, cannot, so give it as JSON: `json_form(value)`, from `senselab_core.kernel.wire`, writes a value or
 a run's output so that it reads back as the same value and finds the same stored results. Each array is written with

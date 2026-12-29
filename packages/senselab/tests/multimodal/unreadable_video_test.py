@@ -79,7 +79,7 @@ def test_the_audio_of_a_file_that_is_no_video_is_absent(tmp_path: Path, monkeypa
 def _opening(monkeypatch: pytest.MonkeyPatch, open_: Callable[[BinaryIO], Any]) -> None:
     """Make `av.open` be `open_`."""
     error = types.SimpleNamespace(FFmpegError=fake_av.Error, InvalidDataError=fake_av.InvalidDataError)
-    monkeypatch.setitem(sys.modules, "av", types.SimpleNamespace(open=open_, error=error))
+    monkeypatch.setitem(sys.modules, "av", types.SimpleNamespace(open=open_, error=error, __version__="0.0"))
 
 
 UNDECODED = {"codec": None}

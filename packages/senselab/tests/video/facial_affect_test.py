@@ -215,7 +215,7 @@ def test_a_frame_has_a_row_for_each_face_of_each_tile() -> None:
     item = _item("a", [(t, (0, 3 * STEP), (0, 0, 8, 16)) for t in ("T0", "T1")])
     [result] = _run([item], _Model(pairs=[2, 3, 4]), batch=4)
     out = _affect(result)
-    assert "notes" not in result and out.values is not None
+    assert result["notes"][0]["counts"]["covered_ns"] == 3 * STEP and out.values is not None
     assert out.label.tolist() == ["T0", "T1", "T0", "T0", "T1", "T1", "T0", "T0", "T1"]
     assert (out.start_ns // STEP).tolist() == [0, 0, 1, 1, 1, 1, 2, 2, 2]
     assert out.values[:, NAMES.index("n_faces")].tolist() == [1, 1, 2, 2, 2, 2, 2, 2, 1]

@@ -59,14 +59,14 @@ _GLIMMER_UNTESTED = (
 )
 _GLIMMER_COST = (
     "The `glimmer` backend hears no sound and is slow. In `sweep_events` it is asked about one window at a time: 49 "
-    "GPU seconds for a window of 14 seconds, about 3.5 GPU minutes for a minute of video, and up to two minutes to "
-    "start. The default backend takes 6 GPU seconds for a minute of video."
+    "GPU seconds for a window of 14 seconds, about 3.5 GPU minutes for a minute of video (default backend: 6 "
+    "seconds), and up to two minutes to start."
 )
 _GLIMMER_RUNS = (
     "The same video can give clearly different events with another `seed`: only 12 of the 24 videos got the same "
     "answers in all four runs. 26 of the 59 starts were found in every run, 18 in some and 15 in none, and 9 of the 25 "
-    "places where an event was made up came back in every run. So a second run finds a few more events, but an event "
-    "that both runs give can still be made up."
+    "places where an event was made up came back in every run. A second run finds a few more, and what both give can "
+    "still be made up."
 )
 _GLIMMER_NEEDS = (
     "The `glimmer` backend needs a GPU with about 79 GB of memory, such as an H100, and an NVIDIA driver for CUDA 13 "
@@ -386,6 +386,8 @@ ABOUT: dict[str, About] = {
         use="Analyzing the speech in video recordings with the audio tasks.",
         limits=(
             "A video with no audio stream gives an `Absent` audio, marked with its cause.",
+            "Of several sound tracks the first that can be decoded is taken, unless `stream` names one. The lineage of "
+            "the result says which it was.",
             "Of a clip only its own part of the sound is held in memory. PCM, FLAC and ALAC in MP4, MOV and M4A "
             "are read from there, and PCM in AVI. AAC, Opus, MP3 and other sound, and all sound in MKV, WebM and "
             "other files, is decoded from the start of the file, so a clip late in a long file costs the decoding up "
@@ -444,8 +446,7 @@ ABOUT: dict[str, About] = {
             "events; check them against human annotation before use.",
             _GLIMMER,
             _GLIMMER_UNTESTED,
-            "Each clip must fit the model; a long video is windowed and cropped first (the `localize_events` "
-            "pipeline does this).",
+            "Each clip must fit the model; the `localize_events` pipeline cuts a long video to fit.",
             "Needs a GPU served by vLLM.",
             _missed(starts="49", chance="23 to 24", made_up="24 of 98", first="27", later="22"),
             "In 14 public upright clips, 24 of 42 starts were within a second (10 to 12 by chance) and no answer was "
@@ -537,6 +538,8 @@ ABOUT: dict[str, About] = {
             "The default settings come from senselab 1.x and are not fitted; the scene-cut threshold has not been "
             "checked on recorded calls.",
             "Cuts are found at the rate frames are compared (`analysis_fps`), and a cross-fade gives one frame.",
+            "An interval in a gap of the frame times has no frame; the result's record says where (`held_frames`, "
+            "under `senselab:validation`).",
         ),
         backends={"pyav": "The only backend: PyAV, in its own environment."},
     ),
@@ -562,6 +565,10 @@ ABOUT: dict[str, About] = {
         use="Screening video recordings for dark, blurred or camera-off stretches.",
         limits=(
             "`laplacian_variance` (sharpness) compares only between frames measured at one size.",
+            "A gap in the frame times has no row of its own: the row before it lasts until the next frame, so a "
+            "row much longer than the others is a gap. With `fps` the result's record also says where "
+            "(`held_frames`, under `senselab:validation`); without it `held_frames` is 0. `covered_ns` there runs"
+            " from the first frame to the end of the last, gaps included.",
             "The dark-area, bar and camera-off thresholds come from senselab 1.x and are not fitted.",
             "Tiles are not detected: without boxes you give, `tiles` is absent.",
         ),
@@ -595,9 +602,8 @@ ABOUT: dict[str, About] = {
         limits=(
             "The values are a language model's judgment and carry no confidence; check them against your own coding.",
             "Only the first frame of the clip given is described.",
-            "One frame gets one reply in every run only from `transformers` on an NVIDIA GPU, on one kind of card; its "
-            "backend param `deterministic: false` gives that up for speed and memory. `vllm`, Apple silicon and a CPU "
-            "promise no repeatable answer.",
+            "From `transformers` on an NVIDIA GPU, a frame gets the same reply in every run, on one kind of card; its "
+            "backend param `deterministic: false` gives that up for speed and memory.",
             "A frame with no valid reply is absent in every output, never filled in.",
             "The remark may describe a person; `notes=False` leaves it out.",
         ),
@@ -623,6 +629,8 @@ ABOUT: dict[str, About] = {
         limits=(
             "Each clip must be the model's length; window and crop a longer video first.",
             "A clip with too few frames, as a gap in its frame times leaves, is absent.",
+            "An `fps` above the video's own rate takes every frame, so 64 frames cover more time than asked for: the "
+            "result's record has the time (`covered_ns`, under `senselab:validation`).",
             "Whether a vector can identify a person in the clip is not known: treat it as if it can.",
         ),
         backends={"transformers": "Meta's V-JEPA 2 video encoders; a GPU is recommended."},
