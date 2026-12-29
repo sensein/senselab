@@ -1,3 +1,4 @@
-# Provisional, to be replaced by the measured figure.
+# The most device memory Clairic held on an H100, in bytes (60363 MiB used of 81559 MiB); a card with less is
+# refused at placement.
 format: device-memory@1.0
-device_memory_bytes: 72000000000
+device_memory_bytes: 63295193088

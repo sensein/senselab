@@ -1847,13 +1847,13 @@ The device memory the server holds, in bytes, taken from the 1.x runs of the sam
 
 ### device_memory_bytes
 
-Provisional until measured on an H100.
+60363 MiB, 63295193088 bytes: the card's used memory at its peak while the `clairic` backend served `text.pii_spans` on an H100 of 81559 MiB (ORCD job 35074840; the worker's request peaks were 61.0 GB for a text of about 2400 tokens and 60.0 GB for one sentence). A card with less is refused at placement.
 
 ## packages/senselab/src/senselab/data/device_memory/pii_spans_clairic_flash.yaml
 
 ### device_memory_bytes
 
-Provisional until measured on an H100.
+23131 MiB, 24254611456 bytes: the card's used memory at its peak while the `clairic-flash` backend served `text.pii_spans` on an H100 of 81559 MiB (ORCD job 35074840; the worker's request peaks were 23.0 GB for a text of about 2400 tokens and 22.2 GB for one sentence). A card with less is refused at placement.
 
 ## packages/senselab/src/senselab/data/device_memory/describe_scene_transformers.yaml
 

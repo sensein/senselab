@@ -113,7 +113,8 @@ ABOUT: dict[str, About] = {
             "A language model finds most but not all identifiers; review before releasing data.",
             "The packaged guidance is written for English and for the speech tasks it names.",
             "Needs a GPU with about 43 GB (vLLM) or 77 GB (transformers) of memory.",
-            "The clairic backends need an H100 or H200, and `nvcc` of a CUDA 13 toolkit named by `CUDA_HOME`.",
+            "The clairic backends need about 63 GB (`clairic`) or 24 GB (`clairic-flash`) of GPU memory, and `nvcc` "
+            "of a CUDA 13 toolkit named by `CUDA_HOME`; they were run on an H100.",
         ),
         backends={
             "vllm": "Gemma 4 31B served by vLLM, the faster choice when the GPU has room.",
