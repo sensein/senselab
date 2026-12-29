@@ -4518,7 +4518,7 @@ their texts, but it joins them wrongly (#1182), so the backend cuts it into piec
 are of like length, so that no piece is too short to hold a sentence.
 
 Measured with `openai/whisper-large-v3-turbo` on three AMI meetings (ES2004a, IS1009a, and TS3003a; each with the table
-microphone and with the mean of the headsets; 6 recordings, 2.0 h) against the word times of the corpus, which do not come from
+microphone and with the mean of the headsets; 6 recordings, 1.9 h) against the word times of the corpus, which do not come from
 Whisper (jobs 35100365 and 35135560). `outside`: the share of matched words more than 1, 3, and 10 s outside their segment,
 the mean of the recordings.
 
