@@ -750,29 +750,57 @@ ABOUT: dict[str, About] = {
         },
         outputs={
             "faces": Output(
-                measures="Each face found in each tile: its box, the detector's score, and the places of the eyes, the "
-                "nose and the corners of the mouth, with the number of faces found (`n_faces`).",
+                measures="Each face found in each tile: its box, the detector's score, and the places of the eyes and "
+                "the nose, with the number of faces found (`n_faces`). `yunet` also gives the corners of the mouth, "
+                "`mediapipe` its middle and the ears.",
                 units=f"{_NS} on the video's clock; boxes and points in pixels of the upright frame; scores without a "
                 "unit; `face_height_read` in pixels of the picture the face was found in.",
                 resolution="One row per face, tile and analyzed frame: 2 frames a second unless you set `fps`, or "
                 "every frame of a slower video. A tile without a face is one row.",
-                columns={"yunet": "senselab.video.tasks.face_embeddings.sface:COLUMNS"},
+                columns={
+                    "yunet": "senselab.video.tasks.face_embeddings.sface:COLUMNS",
+                    "mediapipe": "senselab.video.tasks.face_boxes.mediapipe:COLUMNS",
+                },
             )
         },
         use="Counting the faces in view over time, and saying where they are. It does not say who they are or what "
         "they show.",
         limits=(
             "`n_faces` is the number of faces the detector found: people who turn away or stand far off are not in it. "
-            "Of one portrait, faces were found from 30 pixels high in a picture 960 wide, from 22 in an upright one, "
-            "none at 10 or 20.",
-            _FACES_TOGETHER,
+            "Of one portrait, `yunet` found faces from 30 pixels high in a picture 960 wide, from 22 in an upright "
+            "one, none at 10 or 20.",
+            "Found in 4,469 labeled pictures of Open Images V7 (4,812 faces, 1,347 of them of children), by the height "
+            "of the face in pixels, below 32, to 64, to 128, to 256, and above: `mediapipe` 6, 48, 76, 84, and 81 %, "
+            "with 447 boxes where no face is labeled; `yunet` at its `score_threshold` of 0.6 51, 76, 86, 88, and "
+            "90 %, with 1,072; `yunet` at 0.8 29, 65, 77, 82, and 85 %, with 352. Some of these boxes are faces that "
+            "nobody labeled. Children's faces were found as often as adults'. Of faces cut by the border of the "
+            "picture, from 64 pixels high, `mediapipe` found 36 %, `yunet` 63 % at 0.6 and 52 % at 0.8.",
+            "For small, distant, or turned-away faces take YuNet: give its line of the table of models as `model=`. "
+            "In 25 videos of dancers, whose faces are small and often turned away, `mediapipe` gave the least usable "
+            "tracks in `video.track`: 9,039 new tracks in 40,488 boxes, where `yunet` gave 3,978 in 50,127 at 0.8, "
+            "and 8,486 in 91,633 at 0.6.",
+            "A low `score_threshold` keeps more true faces and more wrong boxes. `signal.select_rows` drops rows by "
+            "`face_score` later; a face that was not found cannot be brought back.",
+            "In both backends two boxes that share more than 0.3 of the area they cover together (`face_overlap`) are"
+            " taken for one face, and in `mediapipe` a box of which more than 0.6 lies in another (`face_share`) too:"
+            " a face in front of a much larger one can be left out. `n_faces` does not say so. With `yunet`, a face "
+            "close to the camera, higher than 480 pixels, can also hide one in front of it: a row whose "
+            "`face_height_read` is well above 480 is worth a look.",
             "A face on a poster, a screen or a photograph in the room is a face, and a box need not be a face: look at "
             "`face_score`.",
             "Nothing says who a face is, and the order of the rows says nothing about it.",
             _CAMERAS,
-            "The model's card points to training data with non-commercial terms, so it is refused until you allow it.",
+            "`yunet` is refused until you allow it. Its file has the MIT license, but it was trained on WIDER FACE, "
+            "pictures with non-commercial terms. `mediapipe` has the Apache 2.0 license, was trained on pictures "
+            "whose people agreed, and runs without a permission.",
         ),
-        backends={"yunet": "The only backend: OpenCV's YuNet, on the CPU, as in `video.face_embeddings`."},
+        backends={
+            "mediapipe": "The default: MediaPipe's full-range face detector, on the CPU, in the tile whole and in 2 x"
+            " 2 overlapping parts (`parts`). It is made for faces within about 5 meters, asks for no permission, and "
+            "does not run on Linux on ARM.",
+            "yunet": "OpenCV's YuNet, on the CPU, as in `video.face_embeddings`. It finds more small and distant "
+            "faces, and more of those cut by the border, and asks for your permission.",
+        },
         example=CODE_EXAMPLES["video.face_boxes"],
     ),
     "video.face_landmarks": About(
