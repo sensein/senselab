@@ -1924,6 +1924,9 @@ So 60 % of the unwritten words stay audible, and the result is not free of names
 the time of a written word, 1,036 of them overlapped. The diarizer found 244 s of the 502 s in which people spoke at once, and
 78 % of the 314 s it gave were right; with all 502 s found, overlap alone would silence 46 %. The cost is about 15 % of the speech.
 
+The pipeline itself, run on four of the six (jobs 35180122, 35180128, and 35181425), silenced at least half of 757 of 1,872 unwritten
+words (40 %) with `both` and of 57 (3 %) with `none`, and 605 s and 147 s of 4,689 s; its `unwritten` rows gave the numbers above.
+
 With `none` no diarizer runs, and `unwritten` is absent (`not-requested`): an empty list would say that no such speech was found.
 
 A mask narrower than the segment around a word with no time was measured too: from the n-th word with a time before it to the
