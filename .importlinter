@@ -160,7 +160,6 @@ allow_indirect_imports = True
 ignore_imports =
     senselab_worker.codec -> senselab_worker._raw_digest
     senselab_worker.hashing -> senselab_worker._raw_digest
-    senselab_core.runtime.store -> senselab_worker._raw_digest
 
 [importlinter:contract:one-yaml-loader]
 name = only senselab_core.runtime.config imports yaml

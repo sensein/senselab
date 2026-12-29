@@ -11,7 +11,7 @@ from typing import BinaryIO
 
 import numpy
 
-from senselab_worker.canonical import canonical_npy_bytes, jcs_dumps
+from senselab_worker.canonical import Convert, canonical_npy_blocks, jcs_dumps
 
 __all__ = [
     "BLOB_TAGS",
@@ -131,8 +131,10 @@ def file_digest(tag: str, source: str | os.PathLike[str] | BinaryIO) -> str:
     return digest.hexdigest()
 
 
-def npy_digest(tag: str, array: numpy.ndarray) -> str:
+def npy_digest(tag: str, array: numpy.ndarray, convert: Convert | None = None) -> str:
     """Return the lowercase sha256 hex of `canonical_npy_bytes(array)`; the tag is checked and not hashed.
+
+    With `convert`, it is that of the array `convert` makes of `array`, a block at a time (`canonical_npy_blocks`).
 
     Raises:
         ValueError: if `tag` is not in `NPY_TAGS`, or the array has no canonical form.
@@ -144,4 +146,7 @@ def npy_digest(tag: str, array: numpy.ndarray) -> str:
         raise ValueError(f"unregistered npy tag {tag!r}; registered: {sorted(NPY_TAGS)}")
     if not isinstance(array, numpy.ndarray):
         raise TypeError(f"npy_digest takes a numpy array, not {type(array).__name__}")
-    return hashlib.sha256(canonical_npy_bytes(array)).hexdigest()
+    digest = hashlib.sha256()
+    for piece in canonical_npy_blocks(array, convert):
+        digest.update(piece)
+    return digest.hexdigest()
