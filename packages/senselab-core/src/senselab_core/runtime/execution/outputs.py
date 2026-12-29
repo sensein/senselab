@@ -135,8 +135,10 @@ def job_clocks(spec: TaskSpec, inputs: Mapping[str, Sequence[InputClocks]]) -> J
         strict = strict.joined(group)
         live = {group.live_clock(n) for _, names, _, _ in members for n in names}
         if len(live) > 1:
+            ports = " and ".join(repr(p) for p in dict.fromkeys(c.ports))
             raise InconsistentInputs(
-                f"inputs {c.ports[0]!r} and {c.ports[1]!r} of {spec.name!r} are on different clocks: {sorted(live)}"
+                f"input {ports} of {spec.name!r}: the values are on different clocks, {sorted(live)}; `signal.place` "
+                "moves the times found in clips to the recording they were cut from"
             )
         if not members:
             continue
