@@ -497,6 +497,15 @@ def test_a_list_of_embeddings_has_that_of_the_recording_and_that_of_clean() -> N
     assert script._without(made, GIVEN) == {"b": "audio.embeddings"}
 
 
+def test_a_tool_that_takes_a_list_of_texts_is_given_each_text_as_a_list_of_one() -> None:
+    """It is tried on the texts, as a tool that takes one text is."""
+    decide = next(t for t in TOOLS if t.task == "text.decide")
+    assert tools.kind_of(ROOT, decide) == "text"
+    [record] = from_records([{"id": "a", "inputs": {tools.RECORDING: "Yes."}}]).records()
+    bound = script._bound(record, tools.sources(ROOT, decide), tools.types_of(decide), {})
+    assert [text.content for text in bound.inputs["texts"].value] == ["Yes."]
+
+
 def test_a_check_the_machine_disturbed_leaves_no_record(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

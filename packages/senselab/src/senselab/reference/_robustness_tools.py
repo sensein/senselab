@@ -175,7 +175,7 @@ def kind_of(root: Path, tool: ToolId) -> Kind:
     read = [(tool, sources(root, tool))]
     read += [(maker(root, name), producer_sources(root, name)) for name in needed(root, tool)]
     types = {types_of(t)[port] for t, held in read for port, source in held.items() if source == RECORDING}
-    return "video" if "Video" in types else "text" if "Text" in types else "audio"
+    return "video" if "Video" in types else "text" if types & {"Text", "list[Text]"} else "audio"
 
 
 def recordings_for(root: Path, tool: ToolId) -> dict[str, dict[str, Any]]:
