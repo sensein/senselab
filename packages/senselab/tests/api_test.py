@@ -63,8 +63,9 @@ from senselab_core.runtime.licenses import backend_license, packaged_lock_record
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.vllm_server import AttestationMismatch, VllmStartError
 from senselab_core.runtime.worker_client import ProtocolMismatch, WorkerOOMKilled, WorkerTimeout
-from senselab_core.testing.contracts import WIRE_INPUTS, probe_params
+from senselab_core.testing.contracts import probe_params
 from senselab_core.testing.interpreter import source_tree_python
+from senselab_core.testing.wire_inputs import WIRE_INPUTS
 from senselab_core.testing.workers import mit_lock_records
 
 import senselab

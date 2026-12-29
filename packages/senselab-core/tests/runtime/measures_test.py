@@ -8,7 +8,15 @@ import pytest
 from senselab_core.kernel.identity import Attestation, CallIdentity, ModelIdentity
 from senselab_core.runtime.calibration import Estimate, HardwareClass, HardwareGrant, Observation
 from senselab_core.runtime.fake_backend import FAKE
-from senselab_core.runtime.hardware import GpuInfo, HardwareInfo, _cpu_model, probe_hardware, process_cpus
+from senselab_core.runtime.hardware import (
+    CpuInfo,
+    GpuInfo,
+    HardwareInfo,
+    _probe_cpu,
+    cpu_record,
+    probe_hardware,
+    process_cpus,
+)
 from senselab_core.runtime.keys import Placement
 from senselab_core.runtime.launch import launch
 from senselab_core.runtime.measures import MeasureSource, MeasureUnit
@@ -131,7 +139,7 @@ def _host(**update: object) -> HardwareInfo:
         ),
         "apple_silicon": False,
         "platform": "linux-x86_64",
-        "cpu_model": "AMD EPYC 9654",
+        "cpu": CpuInfo(model="AMD EPYC 9654"),
     }
     return HardwareInfo(**{**fields, **update})  # type: ignore[arg-type]
 
@@ -228,7 +236,7 @@ def test_mps_and_cpu_classes_are_normalised() -> None:
     [
         (HardwareGrant(device="cuda", gpu=1), {}),
         (HardwareGrant(device="mps"), {}),
-        (HardwareGrant(device="cpu"), {"cpu_model": None}),
+        (HardwareGrant(device="cpu"), {"cpu": CpuInfo()}),
     ],
 )
 def test_a_grant_the_report_cannot_satisfy_is_refused(grant: HardwareGrant, host: dict[str, object]) -> None:
@@ -299,8 +307,8 @@ def test_the_cpu_model_is_read_from_the_host_command_never_the_architecture(
     system: str, output: str, expected: str | None
 ) -> None:
     """A host that does not name its CPU gets None, not `aarch64` or `i386`, so classes never merge by architecture."""
-    assert _cpu_model(lambda command: output, system, lambda: "") == expected
-    assert _cpu_model(_fail, system, lambda: "") is None
+    assert _probe_cpu(lambda command: output, system, lambda: "").model == expected
+    assert _probe_cpu(_fail, system, lambda: "").model is None
 
 
 CPUINFO = "processor\t: 0\nmodel name\t: Intel(R) Xeon(R) Gold 6248\n"
@@ -310,7 +318,7 @@ LSCPU_DE = "Architektur: x86_64\nModellname: AMD EPYC 9654\n"
 @pytest.mark.logic
 def test_cpuinfo_names_the_cpu_when_lscpu_is_absent() -> None:
     """A slim image without `lscpu` still forms a cpu class from `/proc/cpuinfo`."""
-    assert _cpu_model(_fail, "Linux", lambda: CPUINFO) == "Intel(R) Xeon(R) Gold 6248"
+    assert _probe_cpu(_fail, "Linux", lambda: CPUINFO).model == "Intel(R) Xeon(R) Gold 6248"
 
 
 @pytest.mark.logic
@@ -322,22 +330,72 @@ def test_lscpu_runs_in_the_c_locale_and_a_translated_answer_names_nothing() -> N
         asked.append(command)
         return LSCPU_DE
 
-    assert _cpu_model(run, "Linux", lambda: "") is None
+    assert _probe_cpu(run, "Linux", lambda: "").model is None
     assert asked == [["env", "LC_ALL=C", "lscpu"]]
 
 
 @pytest.mark.logic
 def test_neither_source_names_the_cpu() -> None:
     """With no cpuinfo model and no lscpu, the model is None, never the architecture."""
-    assert _cpu_model(_fail, "Linux", lambda: "processor\t: 0\n") is None
+    assert _probe_cpu(_fail, "Linux", lambda: "processor\t: 0\n").model is None
 
 
 @pytest.mark.logic
 def test_probe_hardware_records_the_cpu_model() -> None:
-    """The probe's `cpu_model` comes from the injected sources (a Darwin host takes the sysctl answer)."""
+    """The probe's CPU model comes from the injected sources (a Darwin host takes the sysctl answer)."""
     info = probe_hardware(run=_fail, cpuinfo=lambda: CPUINFO)
     expected = None if platform.system() == "Darwin" else "Intel(R) Xeon(R) Gold 6248"
-    assert info.cpu_model == expected
+    assert info.cpu.model == expected
+
+
+XEON = "vendor_id\t: GenuineIntel\nserial\t: 0123\nmodel name\t: Intel(R) Xeon(R)   Gold 6248\n"
+GRAVITON = "CPU implementer\t: 0x41\nCPU part\t: 0xd0c\nSerial\t: 0123\n"
+LSCPU_GRAVITON = "Vendor ID: ARM\nModel name: Neoverse-N1\n"
+LSCPU_VIRTUAL = "Vendor ID: ARM\nModel name: -\n"
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("system", "cpuinfo", "answers", "vendor", "model"),
+    [
+        ("Linux", XEON, {}, "GenuineIntel", "Intel(R) Xeon(R) Gold 6248"),
+        ("Linux", "vendor_id: AuthenticAMD\nmodel name: AMD EPYC 9654\n", {}, "AuthenticAMD", "AMD EPYC 9654"),
+        ("Linux", GRAVITON, {"lscpu": LSCPU_GRAVITON}, "ARM", "Neoverse-N1"),
+        ("Linux", GRAVITON, {"lscpu": LSCPU_VIRTUAL}, "ARM", "part 0xd0c"),
+        ("Linux", GRAVITON, {}, "0x41", "part 0xd0c"),
+        ("Linux", "", {}, "unknown", "unknown"),
+        ("Darwin", "", {"machdep.cpu.brand_string": "Apple M2 Max\n"}, "Apple", "Apple M2 Max"),
+        (
+            "Darwin",
+            "",
+            {"machdep.cpu.brand_string": "Intel(R) Core(TM) i7\n", "machdep.cpu.vendor": "GenuineIntel\n"},
+            "GenuineIntel",
+            "Intel(R) Core(TM) i7",
+        ),
+        ("Darwin", "", {}, "unknown", "unknown"),
+    ],
+)
+def test_the_record_of_a_processor_has_its_vendor_and_model_or_says_unknown(
+    system: str, cpuinfo: str, answers: dict[str, str], vendor: str, model: str
+) -> None:
+    """On Intel, AMD, ARM, and Apple; what a host does not tell is `unknown`, and nothing else of it is recorded."""
+
+    def run(command: list[str]) -> str:
+        if command[-1] not in answers:
+            raise FileNotFoundError(command[0])
+        return answers[command[-1]]
+
+    assert cpu_record(_probe_cpu(run, system, lambda: cpuinfo)) == {"vendor": vendor, "model": model}
+
+
+@pytest.mark.logic
+def test_a_processor_named_by_cpuinfo_starts_no_program() -> None:
+    """`lscpu` is asked only where `/proc/cpuinfo` names no model."""
+
+    def run(command: list[str]) -> str:
+        raise AssertionError(command)
+
+    assert _probe_cpu(run, "Linux", lambda: XEON).model
 
 
 ATTESTATION = Attestation(

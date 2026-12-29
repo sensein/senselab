@@ -3,12 +3,13 @@
 import hashlib
 import io
 import json
+import tracemalloc
 from pathlib import Path
 
 import numpy
 import pytest
 from senselab_worker import _raw_digest
-from senselab_worker.canonical import canonical_npy_bytes, jcs_dumps
+from senselab_worker.canonical import BLOCK, canonical_npy_bytes, jcs_dumps, npy_bytes
 from senselab_worker.digest import FILE_TAGS, IDENTITY_TAGS, NPY_TAGS, file_digest, identity_digest, npy_digest
 
 
@@ -36,6 +37,47 @@ def test_an_npy_digest_is_the_sha256_of_the_canonical_npy(tag: str) -> None:
     expected = hashlib.sha256(canonical_npy_bytes(a)).hexdigest()
     assert npy_digest(tag, a) == expected
     assert npy_digest(tag, numpy.asfortranarray(a.astype(">f4"))) == expected
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("dtype", ["f2", "f4", "f8", "i2", "i8", "u1", "?"])
+@pytest.mark.parametrize("channels", [1, 2, 3])
+@pytest.mark.parametrize("frames", [0, 1, BLOCK - 1, BLOCK, BLOCK + 1, 2 * BLOCK + 7])
+def test_an_array_of_any_length_has_the_digest_of_its_npy(dtype: str, channels: int, frames: int) -> None:
+    """The array is hashed a block at a time; every layout has the digest of the file written at once."""
+    a = numpy.random.default_rng(frames).integers(0, 2 if dtype == "?" else 100, (channels, frames)).astype(dtype)
+    plain = a.copy()
+    if a.dtype.kind == "f" and frames:
+        a[:, 0], a[:, -1] = -0.0, -numpy.float64(numpy.nan)
+        plain[:, 0], plain[:, -1] = 0.0, numpy.nan
+    expected = hashlib.sha256(npy_bytes(plain)).hexdigest()
+    swapped = a.astype(a.dtype.newbyteorder(">"))
+    for held in (a, numpy.asfortranarray(a), swapped, numpy.stack([a, a], axis=-1)[..., 0]):
+        assert npy_digest("npy@1", held) == expected
+
+
+@pytest.mark.logic
+def test_an_array_converted_by_blocks_has_the_digest_of_the_whole_converted() -> None:
+    """`convert` may give another dtype; the header names it."""
+    a = numpy.linspace(-1, 1, 2 * (BLOCK + 3), dtype=numpy.float32).reshape(2, -1)
+
+    def tenths(x: numpy.ndarray) -> numpy.ndarray:
+        return numpy.asarray(numpy.rint(x * 10).astype(numpy.int64))
+
+    assert npy_digest("npy@1", a, tenths) == npy_digest("npy@1", tenths(a))
+
+
+@pytest.mark.logic
+def test_what_an_npy_digest_holds_at_once_does_not_grow_with_the_array() -> None:
+    """The most memory held at a time is that of a few blocks, whatever the length."""
+    a = numpy.full((2, 32 * BLOCK), 0.25, dtype=numpy.float32)
+    tracemalloc.start()
+    try:
+        npy_digest("npy@1", a)
+        _, held = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert held < 4 * BLOCK * a.itemsize < a.nbytes
 
 
 @pytest.mark.logic

@@ -42,7 +42,7 @@ from senselab_core.runtime.execution.job import Job
 from senselab_core.runtime.execution.plan_reads import plan_decoder, unit_of_node
 from senselab_core.runtime.execution.plan_walk import store_counts
 from senselab_core.runtime.execution.run import InputChanged, results_root, start
-from senselab_core.runtime.hardware import HardwareInfo
+from senselab_core.runtime.hardware import CpuInfo, HardwareInfo
 from senselab_core.runtime.keys import Placement, call_identity_of
 from senselab_core.runtime.licenses import license_record
 from senselab_core.runtime.measures import MeasureSource, MeasureUnit, Provenance
@@ -103,7 +103,12 @@ for _task in (ALONE_TEXT, ALONE_AUDIO):
 SERVED = _backend(SCORE, "served", Env.server("s"), ServerConfig(settings={}))
 CATALOGUE = Catalogue.load("format: catalogue@2.0\nentries: []\n")
 HOST = HardwareInfo(
-    cpu_count=4, memory_bytes=2**33, gpus=(), apple_silicon=False, platform="linux-x86_64", cpu_model="Test CPU"
+    cpu_count=4,
+    memory_bytes=2**33,
+    gpus=(),
+    apple_silicon=False,
+    platform="linux-x86_64",
+    cpu=CpuInfo(model="Test CPU"),
 )
 SEEN = HardwareClass(device="cpu", name="Test CPU", cpus=4)
 OTHER = HardwareClass(device="cpu", name="Another CPU", cpus=4)
@@ -324,7 +329,7 @@ def test_every_unresolved_reason_is_true_of_its_state(tmp_path: Path) -> None:
     assert reason() == "hardware not yet seen on this host: no worker of class 'cpu' reported it"
     _seen(profile, OTHER)
     assert reason().startswith("hardware not yet seen on this host")
-    assert reason(hardware=replace(HOST, cpu_model=None)).startswith("this host reports no hardware class for 'cpu'")
+    assert reason(hardware=replace(HOST, cpu=CpuInfo())).startswith("this host reports no hardware class for 'cpu'")
     _seen(profile, SEEN)
     assert isinstance(_resolve(profile, placed), MeasureUnit)
     use_packaged(_use(_unbuilt))
