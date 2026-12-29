@@ -37,6 +37,23 @@ with sl.use(execution=execution):
     spans = sl.text.pii_spans("Call Jordan at 617-555-0142.").outputs["spans"]
 ```
 
+## Default models
+
+A default model is chosen because most people can use it, not for best performance. Most people can use a model when its
+terms are clear and allow general use, it needs no sign-up, and it runs on an ordinary computer. Some defaults are
+exceptions today, and the page of the tool says so.
+
+To choose another model:
+
+- **What it finds**: the [comparisons](comparisons.html) have tools side by side on the same public data. For your own
+  recordings, use [`senselab.evaluation.compare`](api/senselab/reference/evaluation.html).
+- **Its terms**: the [model reference](senselab/reference/models.html#default-models) lists each default with its reason,
+  each model with its license, and what is [refused until you accept the terms](#licenses).
+- **What it runs on**: the tool's page has the devices and the GPU memory, and [Runs on](runs_on.html) the recordings it
+  was tried on.
+
+Then pass it as `model=`. `sl.describe(task)["default_model_why"]` says why a tool has the default it has.
+
 ## Runs
 
 `sl.plan(task, dataset)` turns a task or a pipeline and a dataset into a **plan**: every job, with its model commit

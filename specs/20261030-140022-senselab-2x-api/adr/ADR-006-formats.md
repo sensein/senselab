@@ -1027,3 +1027,13 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
   and a record with one of two inputs is refused at planning.
 - The sound of a file with a sound suffix is taken also where the file has a picture: the user asked for it, and
   `other-kind` would leave it out without stopping the run.
+
+## Amendment 2026-12-29: why a model is the default (#1284)
+
+- `catalogue@2.7` adds an entry's `why_default`: for each task of `default_for` a sentence, `why`, and optionally
+  `more_accurate`, a model that was measured to do better, with its numbers and their source. A contract test of the
+  packaged catalogue fails for a default without one; a catalogue of a user may leave it out.
+- What the records already say is not written there: the sign-up, the terms, and the devices are read from the license
+  record and the backend when the text is made, so that they cannot differ.
+- The reasons are in no key and no plan hash. The catalogue is a source file of `audio.classify`, so its recorded digest
+  moves.

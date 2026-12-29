@@ -23,6 +23,7 @@ from senselab_core.runtime.call import RunConfig, env_license, input_binding, in
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry, UnknownModel
 
 from senselab._api.call import ApiError, callable_names, task_spec
+from senselab._api.default_models import default_model
 from senselab._api.facade import use
 
 if TYPE_CHECKING:
@@ -294,8 +295,8 @@ def describe(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | No
     when no records are packaged; `companions` the models it loads that a call does not name, each with its license),
     the sorted `stacks` and `devices` they cover, `callable`, the generated `{class, function}` names, `models` (as
     `models(name)` gives them, licenses included) and `constraints` (the relations between inputs or between params that
-    a call must satisfy, as data) and `default_model`, the catalogue default as `id@revision` (None for a task with
-    none). `catalogue` is the packaged one when None.
+    a call must satisfy, as data), `default_model`, the catalogue default as `id@revision` (None for a task with
+    none), and `default_model_why`, why it is the default and which model was measured to be more accurate. `catalogue` is the packaged one when None.
 
     The function and the class run the task on the inputs, given as positional data in the form each port's
     description states (an object, a file path or the text itself; a port that is not a kernel type takes a JSON
@@ -355,6 +356,7 @@ def describe(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | No
         "devices": sorted({d for b in backends for d in b.devices}),
         "models": model_list,
         "default_model": default,
+        "default_model_why": None if (chosen := default_model(name, backends, found)) is None else chosen.text,
     }
 
 

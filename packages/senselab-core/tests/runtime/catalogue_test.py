@@ -108,6 +108,19 @@ def test_catalogue_refuses_ref_revision(revision: str) -> None:
 
 
 @pytest.mark.logic
+def test_why_a_model_is_the_default_is_said_for_a_task_it_is_the_default_of() -> None:
+    """A reason for another task is refused, and so is one in a format that has no reasons."""
+    why = "why_default: {t: {why: It is the only one., more_accurate: {model: a/b, measured: '9 against 8', source: 'https://x'}}}"
+    text = _text(_entry("org/a", extra=f"default_for: [t]\n  {why}")).replace("@2.0", "@2.7")
+    said = Catalogue.load(text).default("t").why_default["t"]
+    assert said.why == "It is the only one." and said.more_accurate is not None and said.more_accurate.model == "a/b"
+    with pytest.raises(ValidationError, match="not the default for"):
+        Catalogue.load(text.replace("default_for: [t]", "default_for: []"))
+    with pytest.raises(ValidationError, match="catalogue@2.7"):
+        Catalogue.load(text.replace("@2.7", "@2.6"))
+
+
+@pytest.mark.logic
 def test_catalogue_lookup_defaults_and_sources(tmp_path: Path) -> None:
     """`entry`, `default` and `sources` over a toy catalogue read from text and from a path."""
     text = _text(
