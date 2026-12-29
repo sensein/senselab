@@ -646,23 +646,27 @@ class _Scored:
         return [(s, self.truth == at) for s, at in zip(scores, labels, strict=True) if 0 < self.prevalence[at] < 1]
 
     def own(self) -> dict[str, numpy.ndarray]:
-        """Return each group's own value for each metric that has one: how much of its rows is right.
+        """Return what each group adds to each metric, `(groups, labels)`: how wrong its rows of each label are.
 
-        For the label metrics that is the share of rows predicted right; for the ranking metrics the mean share of the
-        other label's rows that its rows are ranked on the right side of.
+        For the label metrics that is the share of them not predicted right; for the ranking metrics the mean share of
+        the other labels' rows that they are ranked on the wrong side of. It is 0 for a label the group has no row of.
         """
         found: dict[str, numpy.ndarray] = {}
         if self.predicted is not None:
-            right = self._by_group(self.predicted == self.truth)
-            found = dict.fromkeys(_label_metrics(self.matrix, self.prevalence, self.positive), right)
+            wrong = self._by_group(self.predicted != self.truth)
+            found = dict.fromkeys(_label_metrics(self.matrix, self.prevalence, self.positive), wrong)
         ranked = self._ranked()
         if ranked:
-            placed = self._by_group(numpy.mean([placements(score, side) for score, side in ranked], axis=0))
+            placed = self._by_group(1 - numpy.mean([placements(score, side) for score, side in ranked], axis=0))
             found |= {"auroc": placed, "pr_auc": placed}
         return found
 
     def _by_group(self, values: numpy.ndarray) -> numpy.ndarray:
-        return numpy.bincount(self.group, weights=values) / numpy.bincount(self.group)
+        """Return the mean of `values` over each group's rows of each label, 0 without one."""
+        labels = len(self.vocabulary)
+        at, cells = self.group * labels + self.truth, self.groups * labels
+        sums, rows = numpy.bincount(at, weights=values, minlength=cells), numpy.bincount(at, minlength=cells)
+        return (sums / numpy.maximum(rows, 1)).reshape(self.groups, labels)
 
     def drawn(self, times: numpy.ndarray) -> dict[str, numpy.ndarray]:
         """Return each metric when each group is there as often as a row of `times`, `(draws, groups)`, says.

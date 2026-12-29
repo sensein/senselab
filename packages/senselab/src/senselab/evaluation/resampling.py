@@ -54,14 +54,22 @@ class Interval:
 def differing(values: numpy.ndarray) -> int:
     """Return how many groups have another value than the most common one, given each group's own value or NaN.
 
-    Values no further apart than `same_value`, or that part of the largest one, are one value.
+    A group's value can be several numbers, a row of `values`. Values no further apart than `same_value`, or that part
+    of the largest one, are one value.
     """
-    held = numpy.sort(values[~numpy.isnan(values)])
+    several = values.reshape(len(values), -1)
+    held = several[~numpy.isnan(several).any(axis=1)]
     if not held.size:
         return 0
     apart = DEFAULTS["same_value"] * max(1.0, float(numpy.abs(held).max()))
-    alike = numpy.searchsorted(held, held + apart, side="right") - numpy.arange(held.size)
-    return int(held.size - alike.max())
+    kinds = numpy.zeros(len(held), dtype=numpy.int64)
+    for column in held.T:
+        order = numpy.argsort(column, kind="stable")
+        steps = numpy.concatenate([[0], numpy.cumsum(numpy.diff(column[order]) > apart)])
+        place = numpy.empty(len(held), dtype=numpy.int64)
+        place[order] = steps
+        kinds = numpy.unique(numpy.stack([kinds, place]), axis=1, return_inverse=True)[1].reshape(-1)
+    return int(len(held) - numpy.bincount(kinds).max())
 
 
 def group_draws(groups: int, settings: Resampling, cells: int = DEFAULTS["block_cells"]) -> Iterator[numpy.ndarray]:

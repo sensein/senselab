@@ -8,9 +8,10 @@
 - **A label that is not drawn.** A draw that lacks one of the labels has no value. Its mean over labels would be one of
   other labels: with a third label in 1 of 100 people the interval of the balanced accuracy then held the true value 60 %
   of the time. #645 leaves out only draws with one label, which is the same for two labels. More than `max_undefined` of such draws: no interval.
-- **Too few who differ.** `min_differing` needs a value for each group. For the metrics of labels it is the share of the
-  group's rows predicted right. For AUROC and PR-AUC it is the mean, over its rows, of the share of the other label's rows
-  that a row is ranked on the right side of, whose mean is the AUROC. A perfect ranking so has no interval, instead of one
+- **Too few who differ.** `min_differing` needs a value for each group. For the metrics of labels it is the share of its
+  rows of each label that is predicted wrong. For AUROC and PR-AUC it is the mean, over its rows of each label, of the
+  share of the other labels' rows that a row is ranked on the wrong side of. For a difference the first classifier's
+  numbers less the second's are compared, so opposite errors on two labels of one person do not cancel. A perfect ranking so has no interval, instead of one
   of width 0.
 - **The p-value.** Two-sided, `min(1, 2 (1 + k) / (1 + n))`, with `n` the draws with a value and `k` the smaller count of
   those at or below 0 and those at or above 0. #645 has `2 k / n`, which is 0 when no draw crosses 0; the two differ by at

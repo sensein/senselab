@@ -160,6 +160,16 @@ def test_a_classifier_against_itself_has_no_difference() -> None:
         assert (row.value, row.low, row.high, row.p_value) == (0, 0, 0, 1)
 
 
+def test_opposite_errors_within_a_person_count_as_a_difference() -> None:
+    """One is wrong on a person's first row and the other on the second: equal shares, and yet the person differs."""
+    y = numpy.tile([0, 1, 1], 40)
+    one, two = y.copy(), y.copy()
+    one[::6], two[1::6] = 1, 0
+    first, second = (_table(y, p, group=numpy.arange(120) // 3) for p in (one, two))
+    row = compare_classifiers(first, second, "unseen_group", intervals=Resampling(min_groups=2)).metrics
+    assert row["balanced_accuracy"].reason is None and row["balanced_accuracy"].p_value is not None
+
+
 def test_too_few_groups_have_no_interval_and_no_p_value() -> None:
     """The default asks for 60 groups; the reason has the count, and a perfect ranking has no interval either."""
     y, s, g = _cohort()
