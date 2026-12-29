@@ -82,7 +82,8 @@ class Track:
 
     `boxes` are the rows of any tool that finds faces, people, or objects: a row per box and frame, labeled by its tile,
     with the four columns of its box. The output `boxes` has the same rows in the same order with one column more,
-    `track`: whole numbers from 1 on, no two tiles having one in common. A row without a box, or with a score under
+    `track`: whole numbers from 1 on, no two tiles having one in common. They start again in each recording, so track 1
+    of one is nobody of another. A row without a box, or with a score under
     `min_score`, has none (NaN). Embeddings paired with the rows still match them. Nothing is picked, joined, or left
     out: `signal.select_rows` with `column="track"` keeps the rows of one person.
 

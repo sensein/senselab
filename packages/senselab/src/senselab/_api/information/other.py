@@ -660,7 +660,8 @@ ABOUT: dict[str, About] = {
             "boxes": Output(
                 measures="The rows given, with the number of each box's track in the column `track`.",
                 units=f"{_NS} on the video's clock; `track` without a unit; the other columns as they were given.",
-                resolution="The rows given, in their order. A row without a box has no track (NaN).",
+                resolution="The rows given, in their order. A row without a box has no track (NaN). The numbers start "
+                "again in each recording.",
             ),
             "tracks": Output(
                 measures="Each track: the number of its boxes, the longest time without one, and whether it ended "
