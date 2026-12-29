@@ -958,3 +958,16 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
   moved. The stored entry holds it under `rounding`; a reuse of the entry repeats it, and a lineage shows it.
 - The tag is in the content identity of a sound, so `senselab-identity@9` → `@10`: the cache starts a new result
   store, and a store the user named before is refused.
+
+## Amendment 2026-12-29: the samples of a stored sound are a FLAC file (#1108)
+
+- In a store entry, the `data` array of an `Audio` is `flac-samples@1.0`:
+  `{format, flac, exponent, frames}`. `flac` is `bytes`, a whole FLAC file of 24-bit numbers `n`, and a sample is
+  `n * 2^(exponent - 23)`. The rate and the channels are beside it in the same group. The length is stated too, so a
+  reader of a part needs no new form.
+- pydra writes `bytes` as a checked member of the entry, `<sha256>.bin`. A file set was the plan before. It would need
+  a file that outlives the call, and a second copy of it, and pydra hashes a file set whole before it is read as well.
+- The output identity and all content identities are taken of the samples, before they become FLAC, because the bytes of
+  a FLAC file depend on its library. `audio@5.0` keeps its layout everywhere but in an entry.
+- An entry with an array is read as before. Sound FLAC cannot hold stays an array: more than 8 channels, a rate that is
+  no whole number, or one no file can state.

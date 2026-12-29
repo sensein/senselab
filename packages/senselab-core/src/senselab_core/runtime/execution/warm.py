@@ -37,7 +37,7 @@ from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import backend_label
 from senselab_core.kernel.media import clip_span
 from senselab_core.kernel.refused import Refused
-from senselab_core.runtime import blobs, clips, locks
+from senselab_core.runtime import blobs, clips, flac_entries, locks
 from senselab_core.runtime.call import host_hardware, packaged
 from senselab_core.runtime.catalogue import backend_params_digest
 from senselab_core.runtime.execution.absence import classes_in
@@ -293,6 +293,7 @@ def _settled(
         read, outputs, roundings = as_stored(job.call.task, wired, sources)
         identities = result_identities(job.call.task, outputs, policy)
         outputs = blobs.as_entry(store, outputs)
+        held = flac_entries.as_entry(outputs)
     except (OutputTypeMismatch, ContentFault) as exc:
         return _failed(ItemFailed(FaultRecord.from_exception(exc)))
     lists = {p for p, v in read.items() if isinstance(v, list) and p in identities.elements}
@@ -326,10 +327,10 @@ def _settled(
         roundings=[r.model_dump(mode="json") for r in roundings],
         cut=cut_files_of(job),
         blobs=blobs.listed(outputs),
-        formats=wire_formats_in(outputs),
+        formats=wire_formats_in(held),
         outside=CarriedJob(None, carry).outside,
     )
-    outputs_of = NodeOutputs.of(job.call.task).of_call(outputs, identities)
+    outputs_of = NodeOutputs.of(job.call.task).of_call(held, identities)
     return outputs_of[0] if len(outputs_of) == 1 else outputs_of
 
 

@@ -341,7 +341,7 @@ stored output is recomputed; a hand-built value states the resolution its times 
 rounded from seconds), and a timed transcript gains a step as it gained an extent.
 
 `audio@3` is retired likewise (#1108): a stored sound of `audio@5` is rounded to 24 bits below its peak. A stored output
-is recomputed.
+is recomputed. In an entry its samples are `flac-samples@1.0`, a FLAC file; an entry with an array is still read.
 
 - `pii-review-vllm` lock (1.x `redaction_review_vllm`): not ported; superseded by `Env.server("vllm-server")` (Task 17b).
 
