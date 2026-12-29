@@ -25,8 +25,9 @@ _ENGLISH_NORMALIZER = (
 _WRITTEN_TOGETHER = (
     "Words written together count as correct, as in `metrics.wer`: `a white paper` read as `a whitepaper` has no "
     "error. `jiwer`, which senselab 1.x used, counts two there: its word and match error rates are 0.67 and its word "
-    "information lost is 0.83. Without such words the results are the same."
+    "information lost is 0.83. Without such words, and with spaces alone between words, the results are the same."
 )
+_NO_REFERENCE = "A reference without words is refused, whatever the hypothesis; `jiwer` gives 0 or 1 there."
 _NO_SPACES = "In a language written without spaces a whole segment is one word: use `metrics.cer` there."
 _NOT_POOLED = (
     "Over several recordings, `senselab.evaluation` gives the mean of their values, each weighted by its number of "
@@ -215,6 +216,7 @@ ABOUT: dict[str, About] = {
         use="Checking a speech recognition model on a hand-transcribed sample of your recordings.",
         limits=(
             _ENGLISH_NORMALIZER,
+            _NO_REFERENCE,
             _NO_SPACES,
         ),
         backends={"numpy-wer": _METRIC_ONLY},
@@ -229,6 +231,7 @@ ABOUT: dict[str, About] = {
         use="Checking a speech recognition model on a hand-transcribed sample of your recordings.",
         limits=(
             _ENGLISH_NORMALIZER,
+            _NO_REFERENCE,
             _WRITTEN_TOGETHER,
             _NO_SPACES,
             "Several alignments can have the same number of errors and another match error rate. The one counted is "
@@ -246,6 +249,7 @@ ABOUT: dict[str, About] = {
         use="Checking a speech recognition model on a hand-transcribed sample of your recordings.",
         limits=(
             _ENGLISH_NORMALIZER,
+            _NO_REFERENCE,
             _WRITTEN_TOGETHER,
             _NO_SPACES,
             _NOT_POOLED,
@@ -263,6 +267,7 @@ ABOUT: dict[str, About] = {
         use="Checking a speech recognition model on a hand-transcribed sample of your recordings.",
         limits=(
             _ENGLISH_NORMALIZER,
+            _NO_REFERENCE,
             _WRITTEN_TOGETHER,
             _NO_SPACES,
             _NOT_POOLED,
@@ -279,6 +284,7 @@ ABOUT: dict[str, About] = {
         use="Checking a speech recognition model on a hand-transcribed sample of your recordings.",
         limits=(
             _ENGLISH_NORMALIZER,
+            _NO_REFERENCE,
             "The space between two words is a character. Segments are joined by a space, so in a language written "
             "without spaces a text cut into other segments counts as errors: give `count_spaces=False` there.",
             "A run of spaces counts as one. `jiwer` counts each.",

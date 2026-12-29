@@ -2947,6 +2947,7 @@ class metrics:
             - The default normalizer is English: a reference in another language is refused, and one that
               names no language is read as English, which the run says. Use `normalise="none"` for other
               languages.
+            - A reference without words is refused, whatever the hypothesis; `jiwer` gives 0 or 1 there.
             - In a language written without spaces a whole segment is one word: use `metrics.cer` there.
 
         Args:
@@ -3059,10 +3060,11 @@ class metrics:
             - The default normalizer is English: a reference in another language is refused, and one that
               names no language is read as English, which the run says. Use `normalise="none"` for other
               languages.
+            - A reference without words is refused, whatever the hypothesis; `jiwer` gives 0 or 1 there.
             - Words written together count as correct, as in `metrics.wer`: `a white paper` read as `a
               whitepaper` has no error. `jiwer`, which senselab 1.x used, counts two there: its word and
-              match error rates are 0.67 and its word information lost is 0.83. Without such words the
-              results are the same.
+              match error rates are 0.67 and its word information lost is 0.83. Without such words, and with
+              spaces alone between words, the results are the same.
             - In a language written without spaces a whole segment is one word: use `metrics.cer` there.
             - Several alignments can have the same number of errors and another match error rate. The one
               counted is that of `jiwer`.
@@ -3178,10 +3180,11 @@ class metrics:
             - The default normalizer is English: a reference in another language is refused, and one that
               names no language is read as English, which the run says. Use `normalise="none"` for other
               languages.
+            - A reference without words is refused, whatever the hypothesis; `jiwer` gives 0 or 1 there.
             - Words written together count as correct, as in `metrics.wer`: `a white paper` read as `a
               whitepaper` has no error. `jiwer`, which senselab 1.x used, counts two there: its word and
-              match error rates are 0.67 and its word information lost is 0.83. Without such words the
-              results are the same.
+              match error rates are 0.67 and its word information lost is 0.83. Without such words, and with
+              spaces alone between words, the results are the same.
             - In a language written without spaces a whole segment is one word: use `metrics.cer` there.
             - Over several recordings, `senselab.evaluation` gives the mean of their values, each weighted
               by its number of reference words. `jiwer` counts the words of all recordings first, and gives
@@ -3297,10 +3300,11 @@ class metrics:
             - The default normalizer is English: a reference in another language is refused, and one that
               names no language is read as English, which the run says. Use `normalise="none"` for other
               languages.
+            - A reference without words is refused, whatever the hypothesis; `jiwer` gives 0 or 1 there.
             - Words written together count as correct, as in `metrics.wer`: `a white paper` read as `a
               whitepaper` has no error. `jiwer`, which senselab 1.x used, counts two there: its word and
-              match error rates are 0.67 and its word information lost is 0.83. Without such words the
-              results are the same.
+              match error rates are 0.67 and its word information lost is 0.83. Without such words, and with
+              spaces alone between words, the results are the same.
             - In a language written without spaces a whole segment is one word: use `metrics.cer` there.
             - Over several recordings, `senselab.evaluation` gives the mean of their values, each weighted
               by its number of reference words. `jiwer` counts the words of all recordings first, and gives
@@ -3422,6 +3426,7 @@ class metrics:
             - The default normalizer is English: a reference in another language is refused, and one that
               names no language is read as English, which the run says. Use `normalise="none"` for other
               languages.
+            - A reference without words is refused, whatever the hypothesis; `jiwer` gives 0 or 1 there.
             - The space between two words is a character. Segments are joined by a space, so in a language
               written without spaces a text cut into other segments counts as errors: give
               `count_spaces=False` there.
