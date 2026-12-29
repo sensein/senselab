@@ -3,7 +3,7 @@
 #### Known Limits
 
 - `video.localize_events` and the `localize_events` pipeline (2.x) are experimental, not for event times. With the default model, in 54 public landscape clips with 140 events, 54 events had no answer. The task put 49 starts (35 %) within a second and 24 of its 98 answers were made up; the pipeline, which joins answers up to 1 s apart, 43 starts (31 %) and 7 of 66 ([#883](https://github.com/sensein/senselab/issues/883))
-- The `speech_pii` pipeline (2.x) does not remove every name. It leaves in countries, states, and companies that are nobody's employer on purpose, and can miss a person. In three public meetings all 24 mentions of people in the room were silenced, 2 of them in part; nobody outside the room was named, so that was not measured. Listen to a result before it is shared ([#1182](https://github.com/sensein/senselab/issues/1182))
+- The `speech_pii` pipeline (2.x) does not remove every name. A word that the recognizer does not write is not searched and stays audible: in three public meetings of four people that was 21 % of the words spoken. The identifier can miss a person, leaves countries and states in on purpose, and is not asked for companies that are nobody's employer. Of 12 mentions of people in the room, each recorded in two ways, all were silenced, 2 of them in one recording only in part; nobody outside the room was named, so that was not measured. Listen to a result before it is shared ([#1182](https://github.com/sensein/senselab/issues/1182))
 - `signal.group_embeddings` (2.x) has no recommended `band` for any model, and was tested on made-up vectors only: nothing was measured on real voices or faces ([#972](https://github.com/sensein/senselab/pull/972))
 
 #### 🚀 Enhancement

@@ -932,11 +932,13 @@ PIPELINES: dict[str, PipelineAbout] = {
     "speech_pii": PipelineAbout(
         questions=("private-information", "what-was-said"),
         need="Share video or audio recordings of speech with the words that identify a person removed. **It does not "
-        "remove every name.** The identifier, Gemma 4 31B (`google/gemma-4-31B-it-qat-w4a16-ct`) with its packaged "
-        "instruction, is asked for what the HIPAA Safe Harbor rule lists: names of people, places smaller than a "
-        "state, dates, ages over 89, contact details, ID numbers, employers, schools, and institutions, rare "
-        "conditions, and other things that single a person out. Countries, states, other companies, and characters of "
-        "fiction are left in on purpose. It can also miss a person.",
+        "remove every name.** A word that the recognizer does not write is not searched, and stays audible: in three "
+        "meetings of four people that was 21 % of the words spoken. The identifier, Gemma 4 31B "
+        "(`google/gemma-4-31B-it-qat-w4a16-ct`) with its packaged instruction, is asked for what the HIPAA Safe Harbor "
+        "rule lists: names of people, places smaller than a state, dates, ages over 89, contact details, ID numbers, "
+        "employers, schools, and institutions, rare conditions, and other things that single a person out. It can miss "
+        "a person. Countries and states are left in on purpose; other companies and characters of fiction are not "
+        "asked for.",
         outputs={
             "audio": Output(
                 measures="The soundtrack with identifying words masked.",
@@ -985,16 +987,20 @@ PIPELINES: dict[str, PipelineAbout] = {
             "some of them no names, 55 of the 83 for one segment of 57 s.",
             "Some of a masked word can stay audible. In those meetings 2.4 % of the masked words did so in part, and "
             "0.7 % were wholly outside the mask; with segments of 30 s 3.8 and 1.5 %. Of 9,467 words of read English "
-            "none did. These numbers are for right transcripts with right segments. With the default recognizer's own "
-            "transcripts of three whole meetings, 117 of 8,880 words (1.3 %) would stay audible at least in part, and "
-            "68 of them (0.8 %) wholly: the aligner put 27 at another place in the segment, 7 were spoken outside it, "
-            "and for 34 the same word was said by someone at the masked place, so the count may be wrong for them.",
-            "A name that the identifier does not mark is not masked. In those meetings, each recorded in two ways, "
-            "people in the room were named 24 times: 22 were silent and 2 audible in part. Left in on purpose, and "
-            "audible: countries 4 of 4, a company 2 of 2, and characters such as Garfield 7 of 8. No person outside "
-            "the room was named, so how often such a name is missed was not measured. A name written wrongly can "
-            "still be marked, such as `Fransana` for Francina. A person should listen to the result before it is "
-            "shared.",
+            "none did. These numbers are for right transcripts with right segments.",
+            "A word that the recognizer does not write is not masked. In three whole meetings, each recorded in two "
+            "ways, 14,236 words were spoken. For 2,959 (21 %) the default recognizer wrote nothing: 1,512 of them were "
+            "spoken while someone else spoke, and 1,022 were neither that nor a sound such as `mm` or `yeah`. For 865 "
+            "(6 %) it wrote another word, which can still be marked, such as `Fransana` for Francina.",
+            "Of the 8,880 words of those meetings that were compared, all of them written as they were said, 117 "
+            "(1.3 %) would stay audible at least in part if they were masked, and 68 (0.8 %) wholly: the aligner put "
+            "27 at another place in the segment, 7 were spoken outside it, and for 34 the same word was said by "
+            "someone at the masked place, so the count may be wrong for them.",
+            "In those meetings people in the room were named 12 times. In both recordings of each, 10 were silent, and "
+            "2 were audible in part in one of the two. Two countries and a company were named once each and stayed "
+            "audible, as did characters (Garfield three times, a T-Rex once) in 7 of their 8 places. No person "
+            "outside the room was named, so how often such a name is missed was not measured. A person should listen "
+            "to the result before it is shared.",
             "No setting of the pipeline marks more kinds: `family` only names a speech task whose own words are left "
             "in. To mark all places and companies, call `text.pii_spans` with a `profile` of your own on the "
             "`transcript`, and `audio.redact` with its spans. That was not measured.",

@@ -1884,12 +1884,26 @@ The first row is low only because its masks are that long. A wider search and th
 so neither is a default. Of the 68, 27 were put by the aligner at another place in their segment (median 0.6 s away), 7 were
 spoken outside the segment, and 34 have the same word of the reference at the masked place, so the pairing may be wrong.
 
+That table holds only words written as they were said, in runs of four or more. All words spoken, by the alignment with the
+least word error (job 35152431):
+
+| | words | share |
+|---|---|---|
+| spoken | 14,236 | |
+| written as said | 10,412 | 73.1 % |
+| another word written | 865 | 6.1 % |
+| **nothing written, so never masked** | 2,959 | 20.8 % |
+| of these, spoken while someone else spoke | 1,512 | 10.6 % |
+| of these, neither that nor a sound such as `mm`, `yeah`, `okay` | 1,022 | 7.2 % |
+
 Names, with the default identifier: words of the reference that name a person, a place, or a company, listed before the
-results were seen. All mentions of people in the room, 24, were silenced, 2 of them in part, before and after #1182. None of
-the other 14 is a person: countries (Australia, America) 4, a company (Telewest) 2, and characters (Garfield, a T-Rex) 8. The
-instruction leaves these kinds out, and 13 stayed audible, 12 before. So no name of a person was missed, and none of a person
-outside the room was there to be missed. The transcript has 18 of the 38 as the reference spells them. The other 20 are written otherwise or missing; most of
-those in the room were silenced all the same, as the other spelling was marked or a name beside them was.
+results were seen: 19 mentions, each in two recordings. People in the room, 12 mentions: silent in both recordings for 10, and
+in part in one of the two for 2. None of the other 7 is a person: countries (Australia, America) 2, a company (Telewest) 1,
+and characters (Garfield, a T-Rex) 4. The instruction leaves countries out on purpose and does not ask for the others; they
+stayed audible in 13 of their 14 places, 12 before. So no name of a person was missed, and none of a person outside the room
+was there to be missed. The transcripts have 18 of the 38 places as the reference spells them. The other 20 are written
+otherwise or missing; most of those in the room were silenced all the same, as the other spelling was marked or a name beside
+them was.
 Silent in all: 1,185 s of 6,788 before, 153 s after.
 
 ### align_model
