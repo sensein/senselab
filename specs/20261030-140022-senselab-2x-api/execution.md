@@ -926,7 +926,7 @@ and `workflow.loop` (R11). What changed for senselab:
   - **A root the account cannot write** is read under @1, with no write. So is a root whose header rename is
     refused although `access()` reports it writable (a sticky-bit directory, NFS); that case is logged once.
   - **Any other identity name** is still refused.
-  - The default result store keeps its root, `<cache>/2x/results`.
+  - The default result store is `<cache>/2x/results-<n>` for `senselab-identity@<n>` (ADR-006, 2026-12-29).
 - **The store's job leases follow the profile** (closes the 300 s resume item of the S1b amendment). A session's
   `PortableStore` gets the `LeaseSettings` its pool gets (`locks.settings`: `stale_after_s`, `renew_fraction`,
   `attribute_delay_s`, and a timeout of the larger of `wait_s` and `stale_after_s + attribute_delay_s`). A holder

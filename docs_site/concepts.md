@@ -68,7 +68,8 @@ do not depend on the profile, so a plan has the same hash under both.
 `sl.resume`, `.map` and single calls, and a plan keeps the folder it was made with, also for `plan.run()` and
 `plan.explain()`. Without it, the same files are in the cache root, the results under
 `2x/results-<number>/`. A new version of senselab that identifies results in another way starts such a folder of its
-own, and says once which old one you can remove. A folder you chose is refused by it, and stays as it is.
+own, and says once which old one you can remove if no version uses it. A folder you chose is refused by it, and stays as
+it is.
 
 | In the chosen folder | What it holds of your data |
 |---|---|

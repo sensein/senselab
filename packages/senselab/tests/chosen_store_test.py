@@ -246,6 +246,12 @@ def test_a_store_given_as_a_relative_path_stays_the_same_folder(chosen: Path, mo
     assert _holding(chosen.parent) == {"chosen"}
 
 
+def _named_in(run: Run, store: Path) -> None:
+    """Name `store` in the manifest of `run`, as an attempt in it does."""
+    manifest = run.run_dir / MANIFEST_FILE
+    manifest.write_text(json.dumps({**json.loads(manifest.read_text("utf-8")), "store": str(store)}), "utf-8")
+
+
 def _of_another_senselab(store: Path, moved: Path) -> None:
     """Move `store` to `moved` and name another identity in its header, as another senselab wrote it."""
     store.rename(moved)
@@ -268,16 +274,49 @@ def test_results_of_another_senselab_in_the_cache_stop_nothing(
     old = chosen.parent / "cache" / other
     close_default_sessions()
     _of_another_senselab(results_root(), old)
-    manifest = before.run_dir / MANIFEST_FILE
-    manifest.write_text(json.dumps({**json.loads(manifest.read_text("utf-8")), "store": str(old)}), "utf-8")
+    _named_in(before, old)
     held = sorted(old.rglob("*"))
     caplog.set_level(logging.WARNING, "senselab")
+    with pytest.raises(StoreIdentityMismatch, match=r"sl\.resume.* if no version of senselab uses it"):
+        list(Run(before.run_dir).results())
 
     assert not sl.resume(planned.hash).failures
     assert not echo.map(_records()).failures
     [said] = [r.getMessage() for r in caplog.records if str(old) in r.getMessage()]
     assert "can be removed if none uses them" in said and str(results_root()) in said
     assert sorted(old.rglob("*")) == held and results_root().is_dir() and results_root() != old
+
+
+def test_a_run_whose_removed_folder_was_the_caches_resumes_in_ours(chosen: Path) -> None:
+    """The folder a line called removable is gone: a resume of its run writes to ours, and does not make it again."""
+    echo = _echo_namespace()["Echo"](salt="s")
+    planned = sl.plan(echo, _records())
+    before = planned.run()
+    assert before.wait(60).done
+    old = chosen.parent / "cache" / RESULTS_DIR
+    _named_in(before, old)
+
+    assert not sl.resume(planned.hash).failures
+    assert not old.exists() and Path(Run(before.run_dir).store().path) == results_root()
+
+
+@pytest.mark.parametrize("name", ["results-study", "results-8-pilot", "results8", "my-results-8"])
+def test_a_folder_the_user_chose_beside_ours_keeps_its_runs(
+    chosen: Path, caplog: pytest.LogCaptureFixture, name: str
+) -> None:
+    """No line calls it removable, and its runs go on in it, by `resume` and by `senselab run`."""
+    mine = (chosen.parent / "cache" / RESULTS_DIR).with_name(name)
+    with sl.use(store=mine):
+        planned = sl.plan(_echo_namespace()["Echo"](salt="s"), _records())
+    before = planned.run()
+    assert before.wait(60).done
+    caplog.set_level(logging.WARNING, "senselab")
+
+    assert Path(cli.run_plan(before.run_dir, ExecutionProfile.load()).store or "") == mine
+    assert results_root() != mine and not [r for r in caplog.records if str(mine) in r.getMessage()]
+    with sl.use(store=mine):
+        assert not sl.resume(planned.hash).failures
+    assert Path(Run(before.run_dir).store().path) == mine and not results_root().exists()
 
 
 def test_a_chosen_store_of_another_senselab_is_refused(chosen: Path) -> None:

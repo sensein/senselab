@@ -17,6 +17,7 @@ import functools
 import json
 import logging
 import os
+import re
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -679,9 +680,16 @@ def results_root(named: object = None) -> Path:
     return root
 
 
+def _of_other_identity(path: Path, root: Path) -> bool:
+    """Return whether `path` is named as the cache's result store of another identity than the one at `root`."""
+    named = re.fullmatch(rf"{Path(RESULTS_DIR).name}(-[0-9]+)?", path.name)
+    return named is not None and path.parent == root.parent and path != root
+
+
 def _other_roots(root: Path) -> tuple[Path, ...]:
     """Return the cache's result stores of other identities than the one at `root`."""
-    return tuple(sorted(p for p in root.parent.glob(f"{Path(RESULTS_DIR).name}*") if p != root))
+    beside = root.parent.glob(f"{Path(RESULTS_DIR).name}*")
+    return tuple(sorted(p for p in beside if _of_other_identity(p, root)))
 
 
 @functools.cache
@@ -695,9 +703,9 @@ def _warn_other_results(root: Path, others: tuple[Path, ...]) -> None:
 
 
 def next_store(run: Run) -> Path:
-    """Return the store for a new attempt of `run`: the one it names, or the cache's for one of `_other_roots`."""
+    """Return the store for a new attempt of `run`: the one it names, or the cache's in place of another identity's."""
     named, root = run.manifest().get("store"), results_root()
-    return Path(named) if isinstance(named, str) and Path(named) not in _other_roots(root) else root
+    return Path(named) if isinstance(named, str) and not _of_other_identity(Path(named), root) else root
 
 
 Resolved = tuple[int, str, Any, Any, Any]
