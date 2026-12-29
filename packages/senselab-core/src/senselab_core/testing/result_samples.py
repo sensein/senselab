@@ -9,6 +9,7 @@ from senselab_core.kernel.embedding_groups import EmbeddingGroups, GroupPair
 from senselab_core.kernel.results import EmbeddingRows, Intervals, LayerEmbeddings, RecognizerAgreement
 from senselab_core.kernel.time import Span
 from senselab_core.kernel.word_agreement import WordAgreement
+from senselab_core.kernel.word_comparison import WordComparison
 
 Register = Callable[..., None]
 
@@ -21,6 +22,7 @@ def register_result_samples(register: Register) -> None:
     _register_rows(register)
     _register_layers(register)
     _register_word_agreement(register)
+    _register_word_comparison(register)
     _register_agreement(register)
     _register_groups(register)
 
@@ -70,6 +72,30 @@ def _register_layers(register: Register) -> None:
             {"layers": (3, 3)},
             {"end_ns": starts - 1},
             {"time_step_ns": 0},
+        ],
+    )
+
+
+def _register_word_comparison(register: Register) -> None:
+    spans = [Span(start_ns=start, end_ns=start + 10, clock_id="c") for start in (0, 10, 20)]
+
+    def sample(second: str) -> WordComparison:
+        return WordComparison(
+            status=("as_expected", "replaced", "left_out", "added"),
+            expected=("cat", "dog", "sat", None),
+            said=("cat", second, None, "again"),
+            span=(spans[0], spans[1], None, spans[2]),
+        )
+
+    register(
+        WordComparison,
+        lambda: [sample("duck"), sample("fox")],
+        invalid_updates=[
+            {"status": ("as_expected",) * 4},
+            {"expected": (None, "dog", "sat", None)},
+            {"said": ("cat", "duck", None)},
+            {"span": (spans[0], spans[1], Span(start_ns=0, end_ns=1, clock_id="c"), spans[2])},
+            {"span": (spans[0], Span(start_ns=0, end_ns=1, clock_id="d"), None, spans[2])},
         ],
     )
 

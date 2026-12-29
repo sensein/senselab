@@ -230,3 +230,14 @@ types:
       span*.end_ns: {close: time_ns}
       span*.clock_id: exact
       span*: optional
+  word-comparison@1:
+    holds: status*
+    fields:
+      format: exact
+      status*: exact
+      expected*: exact
+      said*: exact
+      span*.start_ns: {close: time_ns}
+      span*.end_ns: {close: time_ns}
+      span*.clock_id: exact
+      span*: optional
