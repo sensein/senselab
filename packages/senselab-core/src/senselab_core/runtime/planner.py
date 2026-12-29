@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from senselab_core.kernel import plan as kernel_plan
 from senselab_core.kernel._base import thawed
 from senselab_core.kernel.absent import UNFITTED, Absent
+from senselab_core.kernel.built import BuiltWith
 from senselab_core.kernel.dataset import CONTAINER_SOUND, DATA_LOSS, Dataset, IgnoredReason, InputManifest
 from senselab_core.kernel.dataset_profile import FITTED_SLICE, DatasetProfile
 from senselab_core.kernel.declare import Registry, TaskSpec, list_item
@@ -381,7 +382,7 @@ def one_node_graph(call: TaskCall, registry: Registry, *, every_port: bool = Fal
         model=call.model,
     )
     outputs = {port: f"{CALL_NODE}.{port}" for port in spec.outputs}
-    return Graph(inputs=inputs, nodes=(node,), edges=edges, outputs=outputs)
+    return Graph(inputs=inputs, nodes=(node,), edges=edges, outputs=outputs, built=BuiltWith(name=spec.name))
 
 
 def _completed(graph: Graph, registry: Registry) -> Graph:

@@ -8,6 +8,7 @@ import pytest
 from long_enough_fixture import LongEnough
 from pipeline_fixture import ended, keys, recording, stand_in
 from senselab._api.call import ApiError
+from senselab.evaluation import check_robustness
 from senselab.pipelines.draft.voice_activity import voice_activity
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset_profile import DatasetProfile
@@ -559,6 +560,17 @@ def test_a_run_config_with_other_settings_is_refused_however_a_pipeline_is_run(t
             ):
                 with pytest.raises((PipelineError, ApiError), match="named was built with other settings"):
                     run(target)
+
+
+def test_a_tool_runs_beside_the_settings_of_a_pipeline(tmp_path: Path) -> None:
+    """A tool is no pipeline: `.map`, a run, a call, and an evaluation of it take a run config with any settings."""
+    audio, tool = recording(tmp_path / "a.wav"), sl.audio.Diarize()
+    data = sl.Dataset.from_mapping({"a": {"audio": audio}})
+    with sl.use(config=_with_config("speech_pii", pad_s=1.0)):
+        assert not tool.map(data).failures and not sl.run(tool, data).failures
+        assert tool(audio).turns
+        checked = check_robustness({"diarize": tool}, data)
+    assert {row.status for row in checked.items if row.recording == "a"} == {"ran"}
 
 
 def test_a_setting_that_no_run_config_can_hold_is_refused_only_beside_one(tmp_path: Path) -> None:
