@@ -67,9 +67,10 @@ def test_what_a_source_may_name() -> None:
 def test_no_worker_names_the_weights_it_loads() -> None:
     """A worker is given each model by its init, so what it loads is what its backend declares.
 
-    It may hold the sha256 of a file of its call's model, which the catalogue holds too.
+    It may hold the sha256 of a file of its call's model, and the commits whose code was read, to refuse another; the
+    catalogue holds them too.
     """
-    files = {digest for entry in CATALOGUE.entries for digest in entry.files.values()}
+    files = {held for entry in CATALOGUE.entries for held in (*entry.files.values(), entry.revision)}
     sources = _sources()
     assert {"senselab.audio.tasks.voice_features.praat", "senselab.item_faults"} <= set(sources)
     named = {module: named_models(path.read_text("utf-8")) - files for module, path in sources.items()}

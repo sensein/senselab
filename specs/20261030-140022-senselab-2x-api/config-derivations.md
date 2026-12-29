@@ -1914,13 +1914,13 @@ The device memory the server holds, in bytes, taken from the 1.x runs of the sam
 
 ### device_memory_bytes
 
-Provisional: the figure of `pii_spans_clairic.yaml`, a model of the same base and size. To be replaced by a measurement.
+59127 MiB, 61999153152 bytes: the card's used memory at its peak while the `clef` backend served `text.decide` on an H100 of 81559 MiB (ORCD job 35140251; the worker's request peak was 58.2 GB for an input of 15572 tokens, near the default limit of 16384). A card with less is refused at placement. A raised `max_input_tokens` needs more.
 
 ## packages/senselab/src/senselab/data/device_memory/decide_clef_flash.yaml
 
 ### device_memory_bytes
 
-Provisional: the figure of `pii_spans_clairic_flash.yaml`, a model of the same base and size. To be replaced by a measurement.
+22361 MiB, 23447207936 bytes: the card's used memory at its peak while the `clef-flash` backend served `text.decide` on an H100 of 81559 MiB (ORCD job 35140251; the worker's request peak was 21.3 GB for an input of 15572 tokens, near the default limit of 16384). A card with less is refused at placement. A raised `max_input_tokens` needs more.
 
 ## packages/senselab/src/senselab/data/device_memory/describe_scene_transformers.yaml
 

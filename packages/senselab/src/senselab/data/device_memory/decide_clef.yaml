@@ -1,3 +1,4 @@
-# The device memory Clef needs, in bytes; a card with less is refused at placement.
+# The most device memory Clef held on an H100, in bytes (59127 MiB used of 81559 MiB); a card with less is
+# refused at placement.
 format: device-memory@1.0
-device_memory_bytes: 63295193088
+device_memory_bytes: 61999153152

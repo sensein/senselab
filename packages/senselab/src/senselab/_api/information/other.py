@@ -508,7 +508,12 @@ ABOUT: dict[str, About] = {
             "An input over 16,384 tokens, texts and questions together, is refused and never cut. To take more, give "
             '`backend_params={"clef": {"max_input_tokens": 32768}}` (`"clef-flash"` for the other); how well a longer '
             "text is answered is not known.",
-            "The model cards state no languages, so none is refused; only English was tried.",
+            "The wording of a question matters. Asked whether a text holds a name, address, or phone number, both "
+            "models said yes to a text where each was replaced by a placeholder such as `[NAME]`. Told that "
+            "placeholders do not count, they said no, but also when the name was left in beside the other "
+            "placeholders. This was one short text: do not take a low probability as a sign that nothing personal is "
+            "left.",
+            "The model cards state no languages, so none is refused. Only English and one Spanish text were tried.",
             "Text that holds instructions to the model can change its answers. A text with one of the model's control "
             "tokens, such as `<|im_end|>`, is refused.",
         ),
