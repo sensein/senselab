@@ -37,12 +37,6 @@ from senselab_core.vendor.pydra.compose import python, workflow
 from senselab_core.vendor.pydra.engine.workflow import Workflow
 
 
-class FunctionBuiltWith(BuiltWith):
-    """What a function was built from; `inside` are the pipelines it calls, whose steps are among its own."""
-
-    inside: tuple[BuiltWith, ...] = ()
-
-
 class Written(NamedTuple):
     """A pipeline as it is planned: its graph, and the plain values given to its steps, by graph input."""
 
@@ -139,11 +133,11 @@ class Pipeline:
             raise PipelineError(f"{self.name} has no setting {unknown[0]!r}; it has {self.setting_names}")
         return replace(self, settings={**self.settings, **settings})
 
-    def built(self, inside: Iterable[BuiltWith] = ()) -> FunctionBuiltWith:
+    def built(self, inside: Iterable[BuiltWith] = ()) -> BuiltWith:
         """Return the pipeline's name, settings, and defaults, with those of the pipelines `inside` it."""
         held = inspect.signature(self.function).parameters
         defaults = {n: held[n].default for n in self.setting_names if held[n].default is not held[n].empty}
-        return FunctionBuiltWith(name=self.name, settings=dict(self.params), defaults=defaults, inside=tuple(inside))
+        return BuiltWith(name=self.name, settings=dict(self.params), defaults=defaults, inside=tuple(inside))
 
     def add_to(self, build: Build, inputs: Mapping[str, object]) -> Outputs:
         """Add the steps of this pipeline on `inputs` to the one being written, under its name; return its outputs."""
@@ -256,7 +250,7 @@ class _Reading:
     outputs: Mapping[str, StepValue]
 
     @functools.cached_property
-    def built(self) -> FunctionBuiltWith:
+    def built(self) -> BuiltWith:
         """What the pipeline was built with, which its graph and those of its routes' cases carry."""
         return self.pipeline.built(self.build.inside)
 

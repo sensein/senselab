@@ -21,7 +21,7 @@ from senselab_core.runtime.datasets import from_frame, from_hf, from_mapping, fr
 from senselab_core.runtime.downloads import Fetched, uses_of
 from senselab_core.runtime.downloads import fetch as fetch_uses
 from senselab_core.runtime.execution.events import CHOSEN_STORE
-from senselab_core.runtime.execution.pipelines import BUILD, FunctionBuiltWith, pipeline_result
+from senselab_core.runtime.execution.pipelines import BUILD, pipeline_result
 from senselab_core.runtime.execution.results import ResultSet
 from senselab_core.runtime.execution.run import Run, bind_sources, start
 from senselab_core.runtime.explain import MISSING
@@ -119,8 +119,7 @@ def _check_built(target: Graph | TaskCall | ConfiguredTask | Pipeline, config: R
             f"the run config has settings of the pipelines {sorted(sections)}, and a graph that was read from a file "
             "or copied does not say what it was built with: give the pipeline itself"
         )
-    built = [g.built for g in graphs if g.built is not None]
-    built += [inner for b in built if isinstance(b, FunctionBuiltWith) for inner in b.inside]
+    built = [b for g in graphs if g.built is not None for b in (g.built, *g.built.inside)]
     for name, section in sections.items():
         if not isinstance(section, Mapping):
             raise PipelineError(f"{PIPELINES}.{name} of the run config is a mapping, not {type(section).__name__}")
