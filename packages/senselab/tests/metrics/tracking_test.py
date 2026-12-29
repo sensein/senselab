@@ -63,6 +63,7 @@ def parts(reference: Intervals, hypothesis: Intervals, measure: str, **params: A
     return metric.numerator, metric.denominator
 
 
+PARAMS = tracking.TrackingParams(measure="swaps")
 TWO = [(k, x, who) for k in range(4) for x, who in ((0.0, 1.0), (100.0, 2.0))]
 """Two people in four frames, who stay where they are."""
 
@@ -206,3 +207,17 @@ def test_swaps_and_breaks_do_not_depend_on_the_order_of_the_boxes(given_tracks: 
 def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case
     """The task and its backend satisfy the generated contract."""
     case()
+
+
+@pytest.mark.logic
+def test_a_number_twice_in_one_frame_is_refused() -> None:
+    """One person or track cannot be in two places; strangers who share a number are to be ignored."""
+    ours, theirs = people(*TWO), tracks(*TWO)
+    with pytest.raises(ContentFault, match=r"person 0 .*0\.04 s.*ignore"):
+        tracking.counts(
+            {"reference": people((0, 0.0, 1.0), (1, 0.0, 0.0), (1, 100.0, 0.0)), "hypothesis": theirs}, PARAMS
+        )
+    with pytest.raises(ContentFault, match=r"track 7 .*0\.12 s"):
+        tracking.counts({"reference": ours, "hypothesis": tracks((3, 0.0, 7.0), (3, 100.0, 7.0))}, PARAMS)
+    strangers = people((0, 0.0, 1.0), (0, 100.0, 0.0), (0, 200.0, 0.0), ignore=[0.0, 1.0, 1.0])
+    assert parts(strangers, tracks((0, 0.0, 7.0)), "swaps") == (0, 1)

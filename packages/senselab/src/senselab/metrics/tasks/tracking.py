@@ -9,6 +9,7 @@ from pydantic import Field
 from senselab_core.kernel.declare import TaskParams, backend, task
 from senselab_core.kernel.results import Intervals, Metric
 from senselab_worker.faults import ContentFault
+from senselab_worker.units import NS_PER_S
 
 from senselab.metrics.tasks import _worker
 from senselab.metrics.tasks._boxes import (
@@ -154,11 +155,25 @@ def swaps_and_breaks(pairs: list[tuple[int, int]]) -> tuple[int, int]:
     return swaps, breaks
 
 
-def _numbers(labels: numpy.ndarray, numbers: numpy.ndarray, use: numpy.ndarray) -> numpy.ndarray:
-    """Return a number for each row of `use` that is the same where the tile and the number are, else -1."""
-    _, tile = numpy.unique(labels, return_inverse=True)
+def _numbers(rows: Intervals, numbers: numpy.ndarray, use: numpy.ndarray, name: str) -> numpy.ndarray:
+    """Return a number for each row of `use` that is the same where the tile and the number are, else -1.
+
+    Raises:
+        ContentFault: two of these rows of one frame have the same number.
+    """
+    _, tile = numpy.unique(rows.label, return_inverse=True)
     of = numpy.full(len(numbers), -1)
     _, of[use] = numpy.unique(numpy.column_stack([tile[use], numbers[use]]), axis=0, return_inverse=True)
+    _, first, times = numpy.unique(
+        numpy.column_stack([rows.start_ns[use], of[use]]), axis=0, return_index=True, return_counts=True
+    )
+    if (times > 1).any():
+        row = numpy.flatnonzero(use)[first[times > 1][0]]
+        raise ContentFault(
+            f"{name} {numbers[row]:g} is on more than one box in the frame at {rows.start_ns[row] / NS_PER_S:g} s of "
+            f"{str(rows.label[row])!r}, but nobody is in two places: give each its own number"
+            + (f", and mark strangers without one with a value above 0 in {IGNORE!r}" if name == PERSON else "")
+        )
     return of
 
 
@@ -179,7 +194,7 @@ def counts(inputs: Mapping[str, Any], params: TrackingParams) -> Counts:
     """Return what is right, exchanged, broken, and without a track in one recording.
 
     Raises:
-        ContentFault: no frame is labeled, or a labeled box has no person.
+        ContentFault: no frame is labeled, a labeled box has no person, or a person or track is twice in one frame.
         UnsupportedInput: the two sides cannot be compared, or have no person or no track.
     """
     from scipy.optimize import linear_sum_assignment  # noqa: PLC0415 - loads slowly
@@ -192,7 +207,7 @@ def counts(inputs: Mapping[str, Any], params: TrackingParams) -> Counts:
     real, given = ours.held & ~ignore, theirs.held & ~numpy.isnan(tracks)
     if numpy.isnan(people[real]).any():
         raise ContentFault(f"a labeled box has no value in {PERSON!r}, which says whose it is")
-    whose, which = _numbers(ours.rows.label, people, real), _numbers(theirs.rows.label, tracks, given)
+    whose, which = _numbers(ours.rows, people, real, PERSON), _numbers(theirs.rows, tracks, given, TRACK)
     both = frames(ours.rows, theirs.rows, params.tolerance_s)
     least = least_overlap(params.min_overlap)
     pairs: list[tuple[int, int]] = []
