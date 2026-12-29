@@ -2,19 +2,24 @@
 
 import copy
 import gc
+import os
+import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
+import canned_cut_off_fixture
 import numpy
 import pytest
 import soundfile
 from senselab_core.kernel.content import input_identity
+from senselab_core.kernel.results import Transcript
 from senselab_core.runtime.call import Result
 from senselab_core.runtime.execution.ancestry import NOT_KNOWN, EntryNode, Lineage, SourceNode
 from senselab_core.runtime.execution.handed_on import HANDED
 from senselab_core.runtime.execution.portable import EXTERNAL_ATTRIBUTE
 from senselab_core.runtime.execution.provenance_check import check_provenance
+from stubbed_fixture import stubbed
 
 import senselab as sl
 
@@ -46,6 +51,14 @@ def _tasks(made: Result) -> list[str]:
 
 def _entries(lineage: Lineage) -> list[EntryNode]:
     return [n for n in lineage.nodes if isinstance(n, EntryNode)]
+
+
+def _read(made: Result) -> dict[str, str | None]:
+    """Return, by input port, the task whose result the call read, or what it says of a source."""
+    top, *_ = nodes = made.lineage().nodes
+    assert isinstance(top, EntryNode)
+    found = {e.port: nodes[e.node] for e in top.inputs}
+    return {p: n.call.task if isinstance(n, EntryNode) else getattr(n, "name", None) for p, n in found.items()}
 
 
 def _sources(lineage: Lineage) -> list[str | None]:
@@ -99,6 +112,51 @@ def test_a_value_changed_in_place_is_not_known(sound: Path) -> None:
     value, other = _slower(sound).outputs["series"], _filtered(sound).outputs["filtered"]
     vars(value).update(vars(other))
     assert _tasks(_filtered(value)) == ["signal.filter"]
+
+
+def _transcribed(given: object) -> Result:
+    made: Result = sl.audio.speech_to_text(given, language="en")
+    return made
+
+
+def _scored(said: object) -> Result:
+    made: Result = sl.metrics.wer(said, said)
+    return made
+
+
+@pytest.fixture
+def recognizer(sound: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """The stub of a recognizer in place of the default model's backend."""
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(p for p in sys.path if p))
+    with stubbed({("audio.speech_to_text", "transformers"): canned_cut_off_fixture.__name__}, tmp_path, monkeypatch):
+        yield sound
+
+
+@pytest.mark.parametrize("before", [_slower, _filtered])
+def test_times_made_from_processed_sound_name_their_source(sound: Path, before: Callable[[Any], Result]) -> None:
+    """Spans of a resampled or filtered sound are stored on another clock than they are given out on."""
+    series = next(iter(before(sound).outputs.values()))
+    spans = sl.signal.windows(series, length_s=0.02).outputs["windows"]
+    made = sl.signal.mask_by_label(series, spans)
+    assert _read(made)["spans"] == "signal.windows" and _sources(made.lineage()) == [NOT_KNOWN]
+    assert made.entry == sl.signal.mask_by_label(copy.deepcopy(series), copy.deepcopy(spans)).entry
+    moved = spans.start_ns.copy()
+    moved[0] += 1
+    vars(spans)["start_ns"] = moved
+    changed = sl.signal.mask_by_label(series, spans)
+    assert _read(changed) == {**_read(made), "spans": NOT_KNOWN}
+
+
+def test_a_transcript_of_processed_sound_names_its_source(recognizer: Path) -> None:
+    """Its times are in the segments, each on the clock; one moved in place is no longer what was given out."""
+    said = _transcribed(_filtered(recognizer).outputs["filtered"]).outputs["transcript"]
+    assert isinstance(said, Transcript)
+    assert _read(_scored(said)) == dict.fromkeys(("reference", "hypothesis"), "audio.speech_to_text")
+    segment = said.segments[0]
+    assert segment.span is not None
+    span = segment.span.model_copy(update={"end_ns": segment.span.end_ns - 1})
+    vars(said)["segments"] = (segment.model_copy(update={"span": span}), *said.segments[1:])
+    assert _read(_scored(said)) == dict.fromkeys(("reference", "hypothesis"), NOT_KNOWN)
 
 
 def test_equal_values_of_two_results_each_name_their_own(sound: Path) -> None:

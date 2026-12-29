@@ -1,5 +1,6 @@
 """One task call, run as a one-node plan on a warm pool: `call`."""
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +14,7 @@ from senselab_core.runtime.execution.lineage import read_records
 from senselab_core.runtime.execution.outputs import InputClocks, job_clocks, served
 from senselab_core.runtime.execution.results import NotRun, Output
 from senselab_core.runtime.execution.run import start
-from senselab_core.runtime.execution.stored_inputs import StoredInputs, reading_stored
+from senselab_core.runtime.execution.stored_inputs import StoredInputs
 from senselab_core.runtime.planner import plan
 from senselab_core.runtime.profiles import ExecutionProfile
 
@@ -47,10 +48,10 @@ def call(
 
     Each input is bound once (`bind_input`) and its constraints checked. `session` is a `PoolSession` its caller owns,
     whose workers and models stay resident; with none, the process's default session (`default_session`), so one call
-    after another loads its model once. An input that an earlier call gave is read from the store, and the result's
-    lineage goes on behind it (`handed_on.came_from`). `store`, with no session, is the root of the result store, which
-    holds the run directory too, by default the cache's. The result's outputs are decoded and served on the inputs'
-    clocks.
+    after another loads its model once. An input that an earlier call gave is recorded as read from its stored result,
+    and the lineage goes on behind it (`handed_on.came_from`). `store`, with no session, is the root of the result
+    store, which holds the run directory too, by default the cache's. The result's outputs are decoded and served on
+    the inputs' clocks.
 
     Raises:
         UnknownTask, InconsistentInputs: the task is not declared; the inputs contradict a constraint it declares.
@@ -87,9 +88,8 @@ def call(
         for port, value in task.inputs.items()
         if (known := came_from(value, bound[port][0], spec.inputs[port], stored, policy)) is not None
     }
-    placed = reading_stored(placed, {port: read for port, (read, _) in earlier.items()})
-    held: dict[str, object] = {bound[port][0]: read for port, (read, _) in earlier.items()}
-    held |= dict(given for port, given in bound.items() if port not in earlier)
+    placed = replace(placed, origins={port: ref for port, (ref, _) in earlier.items()})
+    held = dict(bound.values())
     run = start(placed, session, values=held)
     run.wait()
     [(_, gave)] = list(run.results())

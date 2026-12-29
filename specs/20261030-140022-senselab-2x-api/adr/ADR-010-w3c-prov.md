@@ -419,12 +419,14 @@ Adds no rule. It records what the Phase 3 head holds, so the amendments above ca
 - `runtime/execution/handed_on.py` holds, for each output a direct call gave that still lives, where it is stored and what
   that call read. The next call finds it by the object itself (its `id` and a weak reference), not by an equal digest: two
   results can hold equal values, and a search would name either of them.
-- Before it is used, the entry is opened in the store of the new call, its lineage digest is compared, and the identity of
-  the value as it is now is compared with the recorded one. Where one differs the source is "not known". So is a copy, a
-  part, a list, a value of a type that cannot be referred to weakly, such as text, a stored absence, an object that two
-  results gave, and every value after a restart until a call gives it again, from the store or not.
-- The call then reads the input as a stored one (`STORED`), so its activity names the entry. The plan is made before that
-  from the value itself, so keys do not change.
+- Before it is used, the entry is opened in the store of the new call and its lineage digest is compared. The value is
+  compared with what the entry gives on the clocks it was given out on, exactly; of a sound the recorded identity of the
+  samples is compared. Where one differs the source is "not known". So is a copy, a part, a list, a value of a type that
+  cannot be referred to weakly, such as text, a stored absence, an object that two results gave, and every value after a
+  restart until a call gives it again, from the store or not.
+- The job uses the value as it is and is recorded as reading the stored output (`Plan.origins`, `Job.origins`), so its
+  key, its clocks, and its result are those of an equal value of no known source. Reading the stored output in its place
+  would change the key: it names its clock by the recording's content, and the value names it as the run did.
 - `Result.given` is a `GivenToCall`: what the call read and, by port, the call before it. A lineage follows these and not
   what the entry records, because an entry served from the store may have been made from another source of equal content.
-- pydra may carry provenance beside inputs later (#1119); this module and `reading_stored` are then what goes.
+- pydra may carry provenance beside inputs later (#1119); this module and `origins` are then what goes.

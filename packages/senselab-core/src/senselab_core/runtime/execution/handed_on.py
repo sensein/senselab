@@ -5,13 +5,14 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from senselab_core.kernel.absent import Absent
+from senselab_core.kernel.content import input_identity
 from senselab_core.kernel.dataset import StoredInput
 from senselab_core.kernel.identity import IdentityPolicy, InputIdentity
 from senselab_core.kernel.time import ClockFrame
 from senselab_core.runtime.call import InputMismatch, InputUnreadable
 from senselab_core.runtime.execution.ancestry import GivenToCall
-from senselab_core.runtime.execution.executor import Stored
-from senselab_core.runtime.execution.stored_inputs import StoredInputs, StoredRead, stored_read
+from senselab_core.runtime.execution.executor import Stored, UpstreamRef
+from senselab_core.runtime.execution.stored_inputs import StoredInputs, stored_read
 from senselab_core.runtime.keys import graph_input_identity
 
 
@@ -70,19 +71,25 @@ def _remember(value: object, handed: Handed) -> None:
 
 def came_from(
     value: object, identity: InputIdentity, port_type: str, stored: StoredInputs, policy: IdentityPolicy
-) -> tuple[StoredRead, GivenToCall] | None:
+) -> tuple[UpstreamRef, GivenToCall] | None:
     """Return the stored output `value` is, bound as `identity`, and what the call that gave it read.
 
-    None when it is not known: the object was given out by no call or by two, it no longer holds what its entry
-    records under `policy`, or `stored` has not that entry or cannot give it to a `port_type`.
+    None when it is not known: the object was given out by no call or by two; it is no longer what its entry gives on
+    the clocks it was given out on, where of a sound the samples are compared, under `policy`; or `stored` has not that
+    entry or cannot give it to a `port_type`.
     """
     ref, handed = HANDED.get(id(value), (None, None))
     if ref is None or ref() is not value or handed is None or isinstance(value, Absent):
         return None
     try:
-        read = stored_read(stored.open(handed.where, port_type).source)
+        opened = stored.open(handed.where, port_type)
     except (InputUnreadable, InputMismatch):
         return None
+    read = stored_read(opened.source)
     if read is None or read.ref.lineage != handed.lineage:
         return None
-    return (read, handed.step) if read.key == graph_input_identity(identity, value, policy) else None
+    if opened.identity is None:
+        same = identity == input_identity(opened.value)
+    else:
+        same = graph_input_identity(identity, value, policy) == read.key
+    return (read.ref, handed.step) if same else None

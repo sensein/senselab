@@ -1,7 +1,6 @@
 """A record input that is an output of a stored result: opened at planning, then read from the store by the worker."""
 
 from collections.abc import Mapping
-from dataclasses import replace
 from functools import cached_property
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -222,13 +221,6 @@ def reread(placed: Plan, store: Path | None, policy: IdentityPolicy) -> dict[str
 
     rows: Any = placed.sources.get("rows", ())
     return {**placed.sources, "rows": [{port: under(source) for port, source in row.items()} for row in rows]}
-
-
-def reading_stored(placed: Plan, reads: Mapping[str, StoredRead]) -> Plan:
-    """Return the plan of one call with each input port of `reads` read from the store, and its key as it was."""
-    [row] = placed.sources["rows"]
-    named = {port: {STORED: read.model_dump(mode="json")} for port, read in reads.items()}
-    return replace(placed, sources={**placed.sources, "rows": [{**row, **named}]})
 
 
 def stored_read(source: object) -> StoredRead | None:
