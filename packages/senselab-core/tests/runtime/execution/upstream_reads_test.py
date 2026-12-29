@@ -10,7 +10,7 @@ import pkgutil
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 import senselab_core.runtime
@@ -345,10 +345,40 @@ def _named(node: Any) -> set[str]:  # noqa: ANN401 - a pydra node
 
 def _of_records(node: Any) -> bool:  # noqa: ANN401 - a pydra node
     """Whether `node` is split over the records, and no node before it is split over items or gathered."""
-    states = [node.state]
-    for state in states:
-        states += [before for before, _ in state.other_states.values()]
-    return all(s.splitter_rpn == [f"{RECORDS}.{RECORD_FIELD}"] and not s.combiner for s in states)
+    states = {node.name: node.state}
+    left = [node.state]
+    for state in left:
+        left += [before for name, (before, _) in state.other_states.items() if name not in states]
+        states |= {name: before for name, (before, _) in state.other_states.items()}
+    return all(s.splitter_rpn == [f"{RECORDS}.{RECORD_FIELD}"] and not s.combiner for s in states.values())
+
+
+@pytest.mark.logic
+def test_each_node_before_a_step_is_looked_at_once() -> None:
+    """A chain of diamonds, in which two nodes read each join, takes one look at each node, not one for each path."""
+    looked: list[str] = []
+
+    class Held:
+        """The part of a pydra state that `paired` reads; it notes each look."""
+
+        combiner: list[str] = []
+
+        def __init__(self, name: str, *before: "Held") -> None:
+            self.name = name
+            self.other_states: dict[str, tuple[Held, None]] = {b.name: (b, None) for b in before}
+
+        @property
+        def splitter_rpn(self) -> list[str]:
+            looked.append(self.name)
+            return [f"{RECORDS}.{RECORD_FIELD}"]
+
+    join, made = Held("j"), 1
+    for k in range(12):
+        sides = [Held(f"{side}{k}", join) for side in "ab"]
+        join, made = Held(f"j{k}", *sides), made + 3
+    split = SimpleNamespace(split=lambda named: named)
+    assert compiler.paired(split, cast("Any", {"a": Held("a", join), "b": Held("b", join)})) == "_a"
+    assert sorted(looked) == sorted(set(looked)) and len(looked) == made + 2
 
 
 @pytest.mark.logic
