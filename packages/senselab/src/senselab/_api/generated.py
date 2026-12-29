@@ -4427,7 +4427,6 @@ class signal:
                 },
             )
 
-        @with_example("signal.above_background")
         def __call__(
             self,
             series: RegularSeries | str | PathLike[str],
@@ -4456,7 +4455,7 @@ class signal:
             return self._map(dataset, bind)
 
     @staticmethod
-    @with_example("signal.above_background")
+    @checked("signal.above_background")
     def above_background(
         series: RegularSeries | str | PathLike[str],
         within: Intervals | str | PathLike[str],
@@ -7113,7 +7112,7 @@ class video:
         )(video)
 
     class FaceLandmarks(ConfiguredTask):
-        """The configured, immutable task video.face_landmarks v1 (transform): video, tiles -> faces."""
+        """The configured, immutable task video.face_landmarks v2 (transform): video, tiles -> faces."""
 
         name = "video.face_landmarks"
 
@@ -7324,7 +7323,7 @@ class video:
         )(faces)
 
     class FaceEmbeddings(ConfiguredTask):
-        """The configured, immutable task video.face_embeddings v1 (transform): video, tiles -> faces, embeddings."""
+        """The configured, immutable task video.face_embeddings v2 (transform): video, tiles -> faces, embeddings."""
 
         name = "video.face_embeddings"
 
@@ -7423,7 +7422,7 @@ class video:
         )(video, tiles)
 
     class FacialAffect(ConfiguredTask):
-        """The configured, immutable task video.facial_affect v1 (transform): video, tiles -> affect."""
+        """The configured, immutable task video.facial_affect v2 (transform): video, tiles -> affect."""
 
         name = "video.facial_affect"
 

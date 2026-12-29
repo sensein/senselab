@@ -29,6 +29,8 @@ class Sample(NamedTuple):
     """The frame's position among those the rate takes, with or without a tile on screen."""
     last: bool
     """Whether the tile is not seen in this box again."""
+    region: Box
+    """The part of the frame it shows, in the video's pixels: its box, or the whole frame."""
 
 
 class Sampling(NamedTuple):
@@ -138,7 +140,7 @@ def each(
             pixels, start, end = rgb(fitted(frame, size), long_side), int(times[at]), int(ends[at])
             for place in shown[at]:
                 gone = seen_last[place.tile, place.box] == at
-                sample = Sample(place, start, min(end, place.end_ns), at, gone)
+                sample = Sample(place, start, min(end, place.end_ns), at, gone, place.box or (0, 0, *size))
                 found.add(sample)
                 visit(sample, crop(pixels, place, scale))
         return index < last

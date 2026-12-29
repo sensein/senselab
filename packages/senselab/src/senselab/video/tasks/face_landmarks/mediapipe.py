@@ -24,6 +24,7 @@ from senselab.item_faults import init_model, per_item
 from senselab.multimodal.frames import PyAvFrames, StubFrames
 from senselab.video.faces import TRACKED, by_size, several
 from senselab.video.tile_frames import Rows, Sample, Sampling, each
+from senselab.video.tile_rows import Box, in_video
 
 WORKER_MODULE = "senselab.video.tasks.face_landmarks.mediapipe"
 RELEASE = "0.10.33"
@@ -51,7 +52,7 @@ BLENDSHAPES = (
 MEASURES = {
     **dict.fromkeys(("head_pitch", "head_yaw", "head_roll"), "deg"),
     **dict.fromkeys(("head_x", "head_y", "head_z"), "cm"),
-    **dict.fromkeys(("face_x", "face_y", "face_width", "face_height"), "1"),
+    **dict.fromkeys(("face_x", "face_y", "face_width", "face_height"), "px"),
     **dict.fromkeys(("eye_horizontal", "eye_vertical", "mouth_aspect"), "1"),
     **dict.fromkeys(BLENDSHAPES, "1"),
 }
@@ -125,8 +126,8 @@ def thinned(pixels: numpy.ndarray, width: int) -> numpy.ndarray:
     return pixels[::stride, ::stride].mean(axis=2) / numpy.iinfo(pixels.dtype).max
 
 
-def rows_of(faces: Sequence[Face], counted: int, motion: float, face: str, size: tuple[int, int]) -> list[list[float]]:
-    """Return the rows of `COLUMNS` of a tile of `size` (width, height) with `faces` measured and `counted` found.
+def rows_of(faces: Sequence[Face], counted: int, motion: float, face: str, region: Box) -> list[list[float]]:
+    """Return the rows of `COLUMNS` of a tile, `region` in the video, with `faces` measured and `counted` found.
 
     With `face` `TRACKED` the row is the first face's, without a rank. Else it is `LARGEST` or `ALL`, as `by_size`.
     With no face measured, the one row has the counts and the motion alone.
@@ -138,21 +139,21 @@ def rows_of(faces: Sequence[Face], counted: int, motion: float, face: str, size:
     if not faces:
         return [[0.0, n_faces, numpy.nan, motion] + [numpy.nan] * len(MEASURES)]
     if face == TRACKED:
-        return [[1.0, n_faces, numpy.nan, motion, *_measures(faces[0], size)]]
-    measured = [_measures(f, size) for f in faces]
+        return [[1.0, n_faces, numpy.nan, motion, *_measures(faces[0], region)]]
+    measured = [_measures(f, region) for f in faces]
     width, height = (list(MEASURES).index(n) for n in ("face_width", "face_height"))
-    order = by_size([(m[width] * size[0], m[height] * size[1]) for m in measured], face)
+    order = by_size([(m[width], m[height]) for m in measured], face)
     return [[1.0, n_faces, float(rank), motion, *measured[i]] for rank, i in enumerate(order)]
 
 
-def _measures(face: Face, size: tuple[int, int]) -> list[float]:
+def _measures(face: Face, region: Box) -> list[float]:
     points, pose, scores = face
     if points.shape != (MESH, 3) or set(scores) != set(BLENDSHAPES):
         raise ValueError(f"the model gave a mesh of {points.shape} and the blendshapes {sorted(scores)}")
     angles, place = (numpy.full(3, numpy.nan),) * 2 if pose is None else (head_angles(pose), pose[:3, 3])
-    corner = points[:, :2].min(axis=0)
-    box = [*corner, *(points[:, :2].max(axis=0) - corner)]
-    pixels = points[:, :2] * size
+    pixels = in_video(points[:, :2], (1, 1), region)
+    corner = pixels.min(axis=0)
+    box = [*corner, *(pixels.max(axis=0) - corner)]
     row = [*angles, *place, *box, *eye_offset(pixels), mouth_aspect(pixels), *(scores[n] for n in BLENDSHAPES)]
     return [float(v) for v in row]
 
@@ -333,8 +334,7 @@ class _Tracks:
             self._last_ms = max(round(1000 * sample.start_ns / NS_PER_S), self._last_ms + 1)
         faces = self._held[key].detect(pixels, self._last_ms)
         counted = self._held[key].count(pixels)
-        size = (pixels.shape[1], pixels.shape[0])
-        self.rows.add(*rows_of(faces, counted, self._motion(key, sample.at, pixels), self._face, size))
+        self.rows.add(*rows_of(faces, counted, self._motion(key, sample.at, pixels), self._face, sample.region))
         if sample.last:
             self._held.pop(key).close()
             del self._before[key]

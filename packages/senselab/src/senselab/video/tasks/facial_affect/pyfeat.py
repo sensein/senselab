@@ -19,6 +19,7 @@ from senselab.multimodal.frames import PyAvFrames, StubFrames
 from senselab.stand_ins import stand_in
 from senselab.video.faces import LARGEST, by_size, several
 from senselab.video.tile_frames import Rows, Sample, Sampling, each
+from senselab.video.tile_rows import Box, in_video, lengths_in_video
 
 WORKER_MODULE = "senselab.video.tasks.facial_affect.pyfeat"
 BACKEND = "pyfeat"
@@ -42,9 +43,8 @@ _ANGLES = {
 DETECTED = ("FaceScore", *_BOX, *_ANGLES, *EMOTIONS, "valence", "arousal", *ACTION_UNITS)
 """The columns read from py-feat's table of faces: the box in pixels, the angles in radians."""
 COLUMNS = {
-    **dict.fromkeys(
-        ("face_present", "n_faces", "face", "face_score", "face_x", "face_y", "face_width", "face_height"), "1"
-    ),
+    **dict.fromkeys(("face_present", "n_faces", "face", "face_score"), "1"),
+    **dict.fromkeys(("face_x", "face_y", "face_width", "face_height"), "px"),
     **dict.fromkeys(_ANGLES.values(), "deg"),
     **dict.fromkeys((*(e.lower() for e in EMOTIONS), "valence", "arousal", *ACTION_UNITS), "1"),
 }
@@ -74,8 +74,8 @@ def batch_of(shape: Sequence[int], settings: Mapping[str, Any]) -> int:
     return max(1, min(int(settings["batch_size"]), int(settings["batch_pixels"]) // (shape[0] * shape[1])))
 
 
-def rows_of(found: numpy.ndarray, shape: tuple[int, ...], face: str) -> list[list[float]]:
-    """Return the rows of `COLUMNS` of a crop of `shape` (height, width) in which `found` are the faces.
+def rows_of(found: numpy.ndarray, shape: tuple[int, ...], region: Box, face: str) -> list[list[float]]:
+    """Return the rows of `COLUMNS` of a crop of `shape` (height, width), `region` in the video, with faces `found`.
 
     `found` has a row of `DETECTED` per face, one of no box when there is none. `face` is `LARGEST` or `ALL`, as
     `by_size`; with no face the one row has no measures.
@@ -85,7 +85,9 @@ def rows_of(found: numpy.ndarray, shape: tuple[int, ...], face: str) -> list[lis
     if not len(faces):
         return [[0.0, 0.0] + [numpy.nan] * (len(COLUMNS) - 2)]
     taken = faces[by_size(faces[:, box[2:]], face)].astype(numpy.float64)
-    taken[:, box] /= [shape[1], shape[0]] * 2
+    size = (shape[1], shape[0])
+    taken[:, box[:2]] = in_video(taken[:, box[:2]], size, region)
+    taken[:, box[2:]] = lengths_in_video(taken[:, box[2:]], size, region)
     angles = [DETECTED.index(n) for n in _ANGLES]
     taken[:, angles] = numpy.degrees(taken[:, angles])
     return [[1.0, float(len(faces)), float(rank), *row] for rank, row in enumerate(taken.tolist())]
@@ -193,13 +195,13 @@ class _Batches:
 
     def __init__(self, model: Any, settings: Mapping[str, Any], face: str) -> None:  # noqa: ANN401 - as `State.model`
         self._model, self._settings, self._face = model, settings, face
-        self._held: dict[tuple[int, ...], list[tuple[int, numpy.ndarray]]] = {}
+        self._held: dict[tuple[int, ...], list[tuple[int, Box, numpy.ndarray]]] = {}
         self.rows = Rows()
 
-    def visit(self, _: Sample, pixels: numpy.ndarray) -> None:
+    def visit(self, sample: Sample, pixels: numpy.ndarray) -> None:
         """Hold one crop; detect the ones held when those of a size are a batch, or when they have many sizes."""
         group = self._held.setdefault(pixels.shape, [])
-        group.append((self.held(), pixels))
+        group.append((self.held(), sample.region, pixels))
         if len(group) == batch_of(pixels.shape, self._settings) or len(self._held) > self._settings["batch_size"]:
             self.flush()
 
@@ -211,10 +213,9 @@ class _Batches:
         """Detect the crops held, if any, and add their rows in the order the crops came."""
         found: dict[int, list[list[float]]] = {}
         for shape, group in self._held.items():
-            for (position, _), faces in zip(
-                group, self._model.detect([c for _, c in group], self._settings), strict=True
-            ):
-                found[position] = rows_of(faces, shape, self._face)
+            faces = self._model.detect([crop for *_, crop in group], self._settings)
+            for (position, region, _), each_crop in zip(group, faces, strict=True):
+                found[position] = rows_of(each_crop, shape, region, self._face)
         for position in sorted(found):
             self.rows.add(*found[position])
         self._held = {}
