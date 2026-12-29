@@ -148,6 +148,6 @@ def test_the_pinned_model_answers_a_plain_question(backend: str, real_worker: Re
     items = [{"id": str(i), "inputs": {"texts": [text]}} for i, text in enumerate(texts)]
     params = {"questions": [OUTAGE], "names": None, "backend_params": {"max_input_tokens": 16384}}
     short, long = client.run(items, params)
-    answers = from_wire_form(short["outputs"]["answers"])
-    assert isinstance(answers, OptionProbabilities) and answers.option == ("true",)
+    held = from_wire_form(short["outputs"]["probabilities"])
+    assert isinstance(held, OptionProbabilities) and held.option == ("true", "false")
     assert "over the limit of 16384" in str(long["error"])
