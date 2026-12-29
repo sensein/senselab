@@ -47,6 +47,9 @@ import senselab.metrics.tasks.eer
 import senselab.metrics.tasks.span_f1
 import senselab.metrics.tasks.interval_detection
 import senselab.metrics.tasks.event_detection
+import senselab.metrics.tasks.box_detection
+import senselab.metrics.tasks.pose_similarity
+import senselab.metrics.tasks.tracking
 import senselab.metrics.tasks.resample_error
 import senselab.metrics.tasks.asr_agreement
 import senselab.metrics.tasks.expected_words
@@ -95,6 +98,7 @@ import senselab.video.tasks.face_landmarks.api
 import senselab.video.tasks.face_landmarks.mediapipe_backend
 import senselab.video.tasks.gaze
 import senselab.video.tasks.track
+import senselab.video.tasks.match_boxes
 import senselab.video.tasks.face_embeddings.api
 import senselab.video.tasks.face_embeddings.sface_backend
 import senselab.video.tasks.face_boxes.api
@@ -4058,6 +4062,549 @@ class metrics:
             measure=measure,
             tolerance_frames=tolerance_frames,
             label=label,
+            backend_params=backend_params,
+        )(reference, hypothesis)
+
+    class BoxDetection(ConfiguredTask):
+        """Score the boxes of a tool, such as faces or people, against labeled ones, frame by frame.
+
+        The configured, immutable task metrics.box_detection v1 (transform): reference, hypothesis -> metric.
+        `help(senselab.metrics.box_detection)` says what it takes and gives and where it fails.
+        """
+
+        name = "metrics.box_detection"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            measure: Literal["recall", "precision", "f1", "false_per_frame", "frames"],
+            reference_box: str | None = None,
+            hypothesis_box: str | None = None,
+            overlap: Literal["union", "smaller"] = "union",
+            min_overlap: float | None = None,
+            min_score: float | None = None,
+            only: str | None = None,
+            min_height: float | None = None,
+            max_height: float | None = None,
+            tolerance_s: float | None = None,
+            skipped: Literal["left_out", "missed"] = "left_out",
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "measure": measure,
+                    "reference_box": reference_box,
+                    "hypothesis_box": hypothesis_box,
+                    "overlap": overlap,
+                    "min_overlap": min_overlap,
+                    "min_score": min_score,
+                    "only": only,
+                    "min_height": min_height,
+                    "max_height": max_height,
+                    "tolerance_s": tolerance_s,
+                    "skipped": skipped,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            measure: Literal["recall", "precision", "f1", "false_per_frame", "frames"] = UNSET,
+            reference_box: str | None = UNSET,
+            hypothesis_box: str | None = UNSET,
+            overlap: Literal["union", "smaller"] = UNSET,
+            min_overlap: float | None = UNSET,
+            min_score: float | None = UNSET,
+            only: str | None = UNSET,
+            min_height: float | None = UNSET,
+            max_height: float | None = UNSET,
+            tolerance_s: float | None = UNSET,
+            skipped: Literal["left_out", "missed"] = UNSET,
+        ) -> "metrics.BoxDetection":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "measure": measure,
+                    "reference_box": reference_box,
+                    "hypothesis_box": hypothesis_box,
+                    "overlap": overlap,
+                    "min_overlap": min_overlap,
+                    "min_score": min_score,
+                    "only": only,
+                    "min_height": min_height,
+                    "max_height": max_height,
+                    "tolerance_s": tolerance_s,
+                    "skipped": skipped,
+                },
+            )
+
+        def call(
+            self,
+            reference: Intervals | str | PathLike[str],
+            hypothesis: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def __call__(
+            self,
+            reference: Intervals | str | PathLike[str],
+            hypothesis: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("metrics.box_detection")
+    def box_detection(
+        reference: Intervals | str | PathLike[str],
+        hypothesis: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        measure: Literal["recall", "precision", "f1", "false_per_frame", "frames"],
+        reference_box: str | None = None,
+        hypothesis_box: str | None = None,
+        overlap: Literal["union", "smaller"] = "union",
+        min_overlap: float | None = None,
+        min_score: float | None = None,
+        only: str | None = None,
+        min_height: float | None = None,
+        max_height: float | None = None,
+        tolerance_s: float | None = None,
+        skipped: Literal["left_out", "missed"] = "left_out",
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Score the boxes of a tool, such as faces or people, against labeled ones, frame by frame.
+
+        Limits:
+            - Results depend on the overlap; report it. Tools box more or less of a head than labels do, and
+              one whose boxes are only wider counts as missing the face: compare them with
+              `overlap="smaller"` too.
+            - A frame in which a tool has no row counts as not looked at, not as missed, unless you set
+              `skipped="missed"`. Tools look at some frames only: at `fps=8`, a video of 29.97 frames a
+              second gives about a quarter of the frames labeled every half second. Label frames that the
+              tools look at, such as those at the times of their rows. A comparison prints how many each
+              tool looked at, for which it scores each recording a second time.
+            - `false_per_frame` counts each tile of a picture as a frame.
+            - A box on somebody the labels leave out is false. Mark such places with `ignore`.
+            - The result's record, under `senselab:validation`, counts: `labeled_frames`, frames with a
+              label; `labeled_frames_not_looked_at`, labeled frames that the tool did not look at;
+              `frames_without_a_label`, frames of the tool that have no label, which are not scored;
+              `boxes_in_them`, labeled boxes in the frames that the tool did not look at; `boxes_ignored`,
+              boxes of the tool that count neither as right nor as false.
+
+        Args:
+            reference: The labeled boxes, a row for each box and labeled frame, with the tile as its label.
+                A frame without anybody is a row with a missing (NaN) box.
+            hypothesis: The boxes to score, such as the faces of `video.face_boxes`.
+
+        Outputs:
+            metric: The boxes found, missed, and given falsely in the labeled frames, at one overlap.
+
+        `senselab.describe("metrics.box_detection")` has every setting, with its default and range.
+
+        Run `metrics.BoxDetection` on the inputs: exactly `metrics.BoxDetection(model, **params)(...)`.
+        """
+        return _metrics_BoxDetection(
+            model,
+            measure=measure,
+            reference_box=reference_box,
+            hypothesis_box=hypothesis_box,
+            overlap=overlap,
+            min_overlap=min_overlap,
+            min_score=min_score,
+            only=only,
+            min_height=min_height,
+            max_height=max_height,
+            tolerance_s=tolerance_s,
+            skipped=skipped,
+            backend_params=backend_params,
+        )(reference, hypothesis)
+
+    class PoseSimilarity(ConfiguredTask):
+        """Score the body points of a tool against labeled ones, person by person, by COCO's object keypoint
+        similarity.
+
+        The configured, immutable task metrics.pose_similarity v1 (transform): reference, hypothesis -> metric.
+        `help(senselab.metrics.pose_similarity)` says what it takes and gives and where it fails.
+        """
+
+        name = "metrics.pose_similarity"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            measure: Literal["oks", "recall", "without_pose", "frames"],
+            spread: dict[str, float] | None = None,
+            min_oks: float | None = None,
+            min_oks_to_match: float | None = None,
+            box_share: float | None = None,
+            reference_box: str | None = None,
+            only: str | None = None,
+            tolerance_s: float | None = None,
+            skipped: Literal["left_out", "missed"] = "left_out",
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "measure": measure,
+                    "spread": spread,
+                    "min_oks": min_oks,
+                    "min_oks_to_match": min_oks_to_match,
+                    "box_share": box_share,
+                    "reference_box": reference_box,
+                    "only": only,
+                    "tolerance_s": tolerance_s,
+                    "skipped": skipped,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            measure: Literal["oks", "recall", "without_pose", "frames"] = UNSET,
+            spread: dict[str, float] | None = UNSET,
+            min_oks: float | None = UNSET,
+            min_oks_to_match: float | None = UNSET,
+            box_share: float | None = UNSET,
+            reference_box: str | None = UNSET,
+            only: str | None = UNSET,
+            tolerance_s: float | None = UNSET,
+            skipped: Literal["left_out", "missed"] = UNSET,
+        ) -> "metrics.PoseSimilarity":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "measure": measure,
+                    "spread": spread,
+                    "min_oks": min_oks,
+                    "min_oks_to_match": min_oks_to_match,
+                    "box_share": box_share,
+                    "reference_box": reference_box,
+                    "only": only,
+                    "tolerance_s": tolerance_s,
+                    "skipped": skipped,
+                },
+            )
+
+        def call(
+            self,
+            reference: Intervals | str | PathLike[str],
+            hypothesis: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def __call__(
+            self,
+            reference: Intervals | str | PathLike[str],
+            hypothesis: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("metrics.pose_similarity")
+    def pose_similarity(
+        reference: Intervals | str | PathLike[str],
+        hypothesis: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        measure: Literal["oks", "recall", "without_pose", "frames"],
+        spread: dict[str, float] | None = None,
+        min_oks: float | None = None,
+        min_oks_to_match: float | None = None,
+        box_share: float | None = None,
+        reference_box: str | None = None,
+        only: str | None = None,
+        tolerance_s: float | None = None,
+        skipped: Literal["left_out", "missed"] = "left_out",
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Score the body points of a tool against labeled ones, person by person, by COCO's object keypoint
+        similarity.
+
+        Limits:
+            - Read `oks` beside `without_pose`: a person without a pose counts as 0 in the first, so a tool
+              that leaves out the hard people and one that gets them wrong can have the same `oks`.
+            - A pose alike by less than 0.1 is taken as somebody else's (`min_oks_to_match`). On photographs
+              that left out 1 to 2 of 100 right poses of four tools, and 11 and 22 of the two weakest, whose
+              bad ones count as none. Of 100 people without a pose, 10 to 19 still got one of somebody
+              beside them.
+            - Poses too many cost nothing here, so a tool that guesses many places can score high. Count the
+              poses that nobody labeled beside this score.
+            - A labeled point that a tool never gives counts as 0 for everybody. A comparison names such
+              points. To compare the others alone, name them in `spread`.
+            - COCO's constants were measured on its own pictures. How well they fit small children is not
+              known.
+            - Only people in labeled frames that the tool looked at count, unless you set
+              `skipped="missed"`. Label frames that the tools look at. A comparison prints how many each
+              looked at, for which it scores each recording a second time.
+            - With `box_share` the area is a guess, and the result is not comparable with one from an
+              outline.
+            - The result's record, under `senselab:validation`, counts: `labeled_frames`, frames with a
+              label; `labeled_frames_not_looked_at`, labeled frames that the tool did not look at;
+              `frames_without_a_label`, frames of the tool that have no label, which are not scored;
+              `people_in_them`, people to be scored in the frames that the tool did not look at;
+              `people_without_a_labeled_point`, labeled rows with an area and no point, which are not
+              scored; `people_with_absent_nose`, people labeled with `nose`, which the tool lacks;
+              `people_with_absent_left_eye`, people labeled with `left_eye`, which the tool lacks;
+              `people_with_absent_right_eye`, people labeled with `right_eye`, which the tool lacks;
+              `people_with_absent_left_ear`, people labeled with `left_ear`, which the tool lacks;
+              `people_with_absent_right_ear`, people labeled with `right_ear`, which the tool lacks;
+              `people_with_absent_left_shoulder`, people labeled with `left_shoulder`, which the tool lacks;
+              `people_with_absent_right_shoulder`, people labeled with `right_shoulder`, which the tool
+              lacks; `people_with_absent_left_elbow`, people labeled with `left_elbow`, which the tool
+              lacks; `people_with_absent_right_elbow`, people labeled with `right_elbow`, which the tool
+              lacks; `people_with_absent_left_wrist`, people labeled with `left_wrist`, which the tool
+              lacks; `people_with_absent_right_wrist`, people labeled with `right_wrist`, which the tool
+              lacks; `people_with_absent_left_hip`, people labeled with `left_hip`, which the tool lacks;
+              `people_with_absent_right_hip`, people labeled with `right_hip`, which the tool lacks;
+              `people_with_absent_left_knee`, people labeled with `left_knee`, which the tool lacks;
+              `people_with_absent_right_knee`, people labeled with `right_knee`, which the tool lacks;
+              `people_with_absent_left_ankle`, people labeled with `left_ankle`, which the tool lacks;
+              `people_with_absent_right_ankle`, people labeled with `right_ankle`, which the tool lacks.
+
+        Args:
+            reference: The labeled points, a row for each person and labeled frame, with the tile as its
+                label, and the person's area. A frame without anybody is a row with missing (NaN) values.
+            hypothesis: The points to score, in columns of the same names.
+
+        Outputs:
+            metric: How alike the poses are to the labeled ones, or the share of people without one.
+
+        `senselab.describe("metrics.pose_similarity")` has every setting, with its default and range.
+
+        Run `metrics.PoseSimilarity` on the inputs: exactly `metrics.PoseSimilarity(model, **params)(...)`.
+        """
+        return _metrics_PoseSimilarity(
+            model,
+            measure=measure,
+            spread=spread,
+            min_oks=min_oks,
+            min_oks_to_match=min_oks_to_match,
+            box_share=box_share,
+            reference_box=reference_box,
+            only=only,
+            tolerance_s=tolerance_s,
+            skipped=skipped,
+            backend_params=backend_params,
+        )(reference, hypothesis)
+
+    class Tracking(ConfiguredTask):
+        """Score the tracks of a tool against labeled people: whether each keeps to one person, and a person to
+        one track.
+
+        The configured, immutable task metrics.tracking v1 (transform): reference, hypothesis -> metric.
+        `help(senselab.metrics.tracking)` says what it takes and gives and where it fails.
+        """
+
+        name = "metrics.tracking"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            measure: Literal["idf1", "swaps", "breaks", "without_track", "frames"],
+            reference_box: str | None = None,
+            hypothesis_box: str | None = None,
+            overlap: Literal["union", "smaller"] = "union",
+            min_overlap: float | None = None,
+            tolerance_s: float | None = None,
+            skipped: Literal["left_out", "missed"] = "left_out",
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "measure": measure,
+                    "reference_box": reference_box,
+                    "hypothesis_box": hypothesis_box,
+                    "overlap": overlap,
+                    "min_overlap": min_overlap,
+                    "tolerance_s": tolerance_s,
+                    "skipped": skipped,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            measure: Literal["idf1", "swaps", "breaks", "without_track", "frames"] = UNSET,
+            reference_box: str | None = UNSET,
+            hypothesis_box: str | None = UNSET,
+            overlap: Literal["union", "smaller"] = UNSET,
+            min_overlap: float | None = UNSET,
+            tolerance_s: float | None = UNSET,
+            skipped: Literal["left_out", "missed"] = UNSET,
+        ) -> "metrics.Tracking":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "measure": measure,
+                    "reference_box": reference_box,
+                    "hypothesis_box": hypothesis_box,
+                    "overlap": overlap,
+                    "min_overlap": min_overlap,
+                    "tolerance_s": tolerance_s,
+                    "skipped": skipped,
+                },
+            )
+
+        def call(
+            self,
+            reference: Intervals | str | PathLike[str],
+            hypothesis: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def __call__(
+            self,
+            reference: Intervals | str | PathLike[str],
+            hypothesis: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("metrics.tracking")
+    def tracking(
+        reference: Intervals | str | PathLike[str],
+        hypothesis: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        measure: Literal["idf1", "swaps", "breaks", "without_track", "frames"],
+        reference_box: str | None = None,
+        hypothesis_box: str | None = None,
+        overlap: Literal["union", "smaller"] = "union",
+        min_overlap: float | None = None,
+        tolerance_s: float | None = None,
+        skipped: Literal["left_out", "missed"] = "left_out",
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Score the tracks of a tool against labeled people: whether each keeps to one person, and a person to
+        one track.
+
+        Limits:
+            - A swap mixes the data of two people, and a break only splits that of one. `idf1` does not say
+              which of the two went wrong: read `swaps` and `breaks` beside it.
+            - A break is counted once for each new track. Somebody who goes back and forth between two
+              tracks shows only in `idf1`.
+            - Boxes that the finder missed count as boxes without a track, and lower `idf1`. To compare
+              trackers alone, give all of them the same boxes.
+            - The fewer frames a second, the harder it is to follow somebody: compare trackers at one rate.
+            - Only labeled frames that the tracker looked at count, unless you set `skipped="missed"`. Label
+              frames that the trackers look at. A comparison prints how many each looked at, for which it
+              scores each recording a second time.
+            - The result's record, under `senselab:validation`, counts: `labeled_frames`, frames with a
+              label; `labeled_frames_not_looked_at`, labeled frames that the tool did not look at;
+              `frames_without_a_label`, frames of the tool that have no label, which are not scored;
+              `boxes_in_them`, labeled boxes in the frames that the tool did not look at; `boxes_ignored`,
+              boxes of the tool that count neither as right nor as false.
+
+        Args:
+            reference: The labeled boxes, with the number of each one's person in the column `person`.
+            hypothesis: The boxes with their tracks, such as `boxes` of `video.track`.
+
+        Outputs:
+            metric: How well each track keeps to one person, and each person to one track.
+
+        `senselab.describe("metrics.tracking")` has every setting, with its default and range.
+
+        Run `metrics.Tracking` on the inputs: exactly `metrics.Tracking(model, **params)(...)`.
+        """
+        return _metrics_Tracking(
+            model,
+            measure=measure,
+            reference_box=reference_box,
+            hypothesis_box=hypothesis_box,
+            overlap=overlap,
+            min_overlap=min_overlap,
+            tolerance_s=tolerance_s,
+            skipped=skipped,
             backend_params=backend_params,
         )(reference, hypothesis)
 
@@ -10721,6 +11268,166 @@ class video:
             backend_params=backend_params,
         )(boxes)
 
+    class MatchBoxes(ConfiguredTask):
+        """Give each row of measures the track of the box it belongs to, by their places at the same time.
+
+        The configured, immutable task video.match_boxes v1 (transform): rows, boxes -> rows.
+        `help(senselab.video.match_boxes)` says what it takes and gives and where it fails.
+        """
+
+        name = "video.match_boxes"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            rows_box: str | None = None,
+            boxes_box: str | None = None,
+            overlap: Literal["union", "smaller"] = "union",
+            tolerance_s: float | None = None,
+            min_overlap: float | None = None,
+            margin: float | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "rows_box": rows_box,
+                    "boxes_box": boxes_box,
+                    "overlap": overlap,
+                    "tolerance_s": tolerance_s,
+                    "min_overlap": min_overlap,
+                    "margin": margin,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            rows_box: str | None = UNSET,
+            boxes_box: str | None = UNSET,
+            overlap: Literal["union", "smaller"] = UNSET,
+            tolerance_s: float | None = UNSET,
+            min_overlap: float | None = UNSET,
+            margin: float | None = UNSET,
+        ) -> "video.MatchBoxes":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "rows_box": rows_box,
+                    "boxes_box": boxes_box,
+                    "overlap": overlap,
+                    "tolerance_s": tolerance_s,
+                    "min_overlap": min_overlap,
+                    "margin": margin,
+                },
+            )
+
+        def call(
+            self,
+            rows: Intervals | str | PathLike[str],
+            boxes: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "rows": rows,
+                    "boxes": boxes,
+                },
+            )
+
+        def __call__(
+            self,
+            rows: Intervals | str | PathLike[str],
+            boxes: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "rows": rows,
+                    "boxes": boxes,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("video.match_boxes")
+    def match_boxes(
+        rows: Intervals | str | PathLike[str],
+        boxes: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        rows_box: str | None = None,
+        boxes_box: str | None = None,
+        overlap: Literal["union", "smaller"] = "union",
+        tolerance_s: float | None = None,
+        min_overlap: float | None = None,
+        margin: float | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Give each row of measures the track of the box it belongs to, by their places at the same time.
+
+        Limits:
+            - Only places are compared. A face on the wrong track stays there: check the tracks first, and
+              read the limits of `video.track`.
+            - Two people whose boxes overlap, such as a child on a lap, are often both left without a track,
+              so follow faces where you can. On made clips of moving people, at 10 frames a second, 99 of
+              100 faces or more got their person's track, but of whole bodies 87 of 100 in a room and 67 in
+              a crowd.
+            - If the person's own box was missed, the row can take a neighbor's track: up to 1 of 1,000 such
+              faces and 19 of 1,000 such bodies did on those clips. Recorded video was not tried.
+            - To find faces in boxes of whole bodies, set `overlap="smaller"`: the default finds nothing
+              there. Do not set it for two boxes of faces, where a small face can get the track of a larger
+              one around it.
+            - Read both at 10 frames a second or more. A row takes the track of the nearest frame, up to 0.1
+              s away, and in that time somebody who moves can be where another person was.
+            - The result's record counts the rows without a track, by reason. Look at it: a measure of a
+              person is over the rows that have the track alone.
+            - The result's record, under `senselab:validation`, counts: `rows_without_a_frame_near`, rows
+              without a track, since `boxes` has no frame near enough in time; `rows_that_fit_no_box`, rows
+              without a track, since they overlap no box enough; `rows_that_fit_two_alike`, rows without a
+              track, since they fit two boxes alike; `rows_of_a_box_without_a_track`, rows without a track,
+              since their box has none.
+
+        Args:
+            rows: The measures, a row for each face or person in a frame, with its box, such as `gaze` of
+                `video.gaze` or `affect` of `video.facial_affect`.
+            boxes: The followed boxes, `boxes` of `video.track`, of the same video and the same tiles.
+
+        Outputs:
+            rows: The rows given, with the track of the box that each belongs to (`track`), how much the two
+                boxes overlap (`track_overlap`), and how much the next best ones do (`track_next_overlap`).
+
+        `senselab.describe("video.match_boxes")` has every setting, with its default and range.
+
+        Run `video.MatchBoxes` on the inputs: exactly `video.MatchBoxes(model, **params)(...)`.
+        """
+        return _video_MatchBoxes(
+            model,
+            rows_box=rows_box,
+            boxes_box=boxes_box,
+            overlap=overlap,
+            tolerance_s=tolerance_s,
+            min_overlap=min_overlap,
+            margin=margin,
+            backend_params=backend_params,
+        )(rows, boxes)
+
     class FaceEmbeddings(ConfiguredTask):
         """Find the faces in each tile of a video, frame by frame, and give for each a vector made to tell
         people apart.
@@ -11184,6 +11891,7 @@ _labels_FloorTransfers = labels.FloorTransfers
 _labels_Membership = labels.Membership
 _labels_Overlaps = labels.Overlaps
 _metrics_AsrAgreement = metrics.AsrAgreement
+_metrics_BoxDetection = metrics.BoxDetection
 _metrics_Cer = metrics.Cer
 _metrics_Der = metrics.Der
 _metrics_Eer = metrics.Eer
@@ -11191,8 +11899,10 @@ _metrics_EventDetection = metrics.EventDetection
 _metrics_ExpectedWords = metrics.ExpectedWords
 _metrics_IntervalDetection = metrics.IntervalDetection
 _metrics_Mer = metrics.Mer
+_metrics_PoseSimilarity = metrics.PoseSimilarity
 _metrics_ResampleError = metrics.ResampleError
 _metrics_SpanF1 = metrics.SpanF1
+_metrics_Tracking = metrics.Tracking
 _metrics_Wer = metrics.Wer
 _metrics_Wil = metrics.Wil
 _metrics_Wip = metrics.Wip
@@ -11243,6 +11953,7 @@ _video_FacialAffect = video.FacialAffect
 _video_FrameMetrics = video.FrameMetrics
 _video_Gaze = video.Gaze
 _video_LocalizeEvents = video.LocalizeEvents
+_video_MatchBoxes = video.MatchBoxes
 _video_SampleFrames = video.SampleFrames
 _video_Standardize = video.Standardize
 _video_Tiles = video.Tiles
