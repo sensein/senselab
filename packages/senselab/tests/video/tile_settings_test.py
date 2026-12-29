@@ -5,30 +5,26 @@ from typing import Any
 import pytest
 import senselab.video.tasks.body_pose.mediapipe_backend
 import senselab.video.tasks.body_pose.rtmw_backend
+import senselab.video.tasks.face_boxes.mediapipe_backend
 import senselab.video.tasks.face_boxes.yunet_backend
 import senselab.video.tasks.face_embeddings.sface_backend
 import senselab.video.tasks.face_landmarks.mediapipe_backend
 import senselab.video.tasks.facial_affect.pyfeat_backend
 import senselab.video.tasks.tiles.opencv_backend  # noqa: F401 - these declare the backends
-from senselab_core.kernel.declare import REGISTRY
+from senselab_core.kernel.declare import REGISTRY, BackendSpec
 
 
 @pytest.mark.logic
 @pytest.mark.parametrize(
-    ("task", "name"),
+    "backend",
     [
-        ("video.tiles", "opencv"),
-        ("video.body_pose", "mediapipe"),
-        ("video.body_pose", "rtmw"),
-        ("video.face_landmarks", "mediapipe"),
-        ("video.facial_affect", "pyfeat"),
-        ("video.face_boxes", "yunet"),
-        ("video.face_embeddings", "sface"),
+        pytest.param(b, id=f"{b.task}/{b.name}")
+        for task in ("tiles", "body_pose", "face_landmarks", "facial_affect", "face_boxes", "face_embeddings")
+        for b in REGISTRY.backends(f"video.{task}")
     ],
 )
-def test_each_setting_says_what_it_does_and_what_it_is_unless_given(task: str, name: str) -> None:
+def test_each_setting_says_what_it_does_and_what_it_is_unless_given(backend: BackendSpec) -> None:
     """The schema of a backend's params has both for every member, those of a nested group too."""
-    [backend] = [held for held in REGISTRY.backends(task) if held.name == name]
     schema = backend.params.model_json_schema()
     packaged = backend.params().model_dump(mode="json")["settings"]
 

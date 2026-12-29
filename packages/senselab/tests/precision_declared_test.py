@@ -49,6 +49,7 @@ DECLARED = {
     "video.facial_affect/pyfeat": CONV,
     "video.body_pose/mediapipe": {"cpu": FULL},
     "video.body_pose/rtmw": {"cpu": FULL},
+    "video.face_boxes/mediapipe": {"cpu": FULL},
     "video.face_boxes/yunet": {"cpu": FULL},
     "video.face_landmarks/mediapipe": {"cpu": FULL},
     "video.face_embeddings/sface": {"cpu": FULL},

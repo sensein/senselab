@@ -141,6 +141,7 @@ def test_only_the_backends_that_honour_a_span_declare_that_they_read_clips() -> 
     import senselab.video.tasks.body_pose.mediapipe_backend  # noqa: F401, PLC0415 - as above
     import senselab.video.tasks.body_pose.rtmw_backend  # noqa: F401, PLC0415 - as above
     import senselab.video.tasks.embeddings.transformers_backend  # noqa: F401, PLC0415 - as above
+    import senselab.video.tasks.face_boxes.mediapipe_backend  # noqa: F401, PLC0415 - as above
     import senselab.video.tasks.face_boxes.yunet_backend  # noqa: F401, PLC0415 - as above
     import senselab.video.tasks.face_embeddings.sface_backend  # noqa: F401, PLC0415 - as above
     import senselab.video.tasks.face_landmarks.mediapipe_backend  # noqa: F401, PLC0415 - as above
@@ -160,6 +161,7 @@ def test_only_the_backends_that_honour_a_span_declare_that_they_read_clips() -> 
         ("video.localize_events", "glimmer"),
         ("video.body_pose", "mediapipe"),
         ("video.body_pose", "rtmw"),
+        ("video.face_boxes", "mediapipe"),
         ("video.face_boxes", "yunet"),
         ("video.face_embeddings", "sface"),
         ("video.face_landmarks", "mediapipe"),
