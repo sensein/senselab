@@ -615,7 +615,7 @@ class _Level:
         """Return the root node holding a hoisted or branch node at `path`, the path's prefix and its leaves."""
         outer = path.split(PATH_SEPARATOR, 1)[0]
         held = next(n for n in self.graph.nodes if n.id == outer)
-        for segment, graph in nested(held):
+        for segment, graph in () if isinstance(held, Leaf) else nested(held):
             prefix = f"{outer}{PATH_SEPARATOR}{segment}"
             if path.startswith(prefix):
                 return outer, prefix, leaf_graph(graph)
