@@ -82,8 +82,8 @@ class Tracking:
     In each frame each labeled box gets one box with a track at most, at `min_overlap` or more, so that they overlap
     the most in all. From these pairs, in the order of time: a swap is a track on another person than the last it was
     on. A break is a person on another track than their last, which was on nobody before. Two people who exchange their
-    tracks are two swaps and no break. The switches of MOTChallenge count both, and a return to an earlier track, and
-    keep a pair of the frame before where both still overlap enough.
+    tracks are two swaps and no break. The switches of MOTChallenge are neither: they count each time a person's
+    track is another than their last, new or not, and leave out a track that goes over to somebody who had none.
 
     `idf1` is that of MOTChallenge: each person has one track at most over the whole recording, so that the most boxes
     are right, which are those that overlap by `min_overlap` or more. It is twice those over the labeled boxes and the
