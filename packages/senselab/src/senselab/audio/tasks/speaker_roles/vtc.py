@@ -112,7 +112,7 @@ class Network:
         import torch  # noqa: PLC0415 - loads when the network is built
         from transformers import HubertConfig, HubertModel  # noqa: PLC0415 - as above
 
-        encoder: Any = HubertModel(HubertConfig(apply_spec_augment=False))
+        encoder: Any = HubertModel(HubertConfig(mask_time_prob=0.0))
         encoder.load_state_dict(encoder_weights(held))
         check_module(encoder, dtype, MODEL_ID)
         self.model = encoder.to(device).eval()

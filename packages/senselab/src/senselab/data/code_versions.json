@@ -44,7 +44,7 @@
         "senselab.audio.tasks.speaker_roles.backends": "5cb1f0b14600aeb52af6cca3017670d278430c7850fef25da750643da84f4ce2",
         "senselab.audio.tasks.speaker_roles.settings": "8806bb8491f837fe542e37c2bfa64e6e8b9fa1e0f2a347d7e685e5d9957e7df2",
         "senselab.audio.tasks.speaker_roles.spans": "5f465c909972e4bfd32efb8f79468b06419f2f0740cff7908bd6b7e66c18756a",
-        "senselab.audio.tasks.speaker_roles.vtc": "4549bd51dca60a895397f1b841930b8571b50fe87e3a292dcf717e8063fc9fed",
+        "senselab.audio.tasks.speaker_roles.vtc": "98991c30998096285190a849ac8745c33a1fdd307f8a9502a6415fbdcc60eb51",
         "senselab.audio.tasks.speaker_roles.whisper_child_adult": "6f88edcf4a9a3ad33c12b6f672006ef55c9a5eed9df9676abe342007eede08b0",
         "senselab.audio.tasks.speaker_roles.windows": "9378c3459d895f9de0db72f37ce3cae38bc848632d9ef5cb29e80f5031d68ceb",
         "senselab.audio.tasks.speaker_similarity.similarity": "372d66933eea768e37bd1283cb586d597c594fee0ad170fed3aaf5e2ec95e0e6",

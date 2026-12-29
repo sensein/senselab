@@ -180,6 +180,43 @@ def test_vtc_weights_get_the_names_transformers_has() -> None:
     }
 
 
+def _vtc_checkpoint() -> dict[str, Any]:
+    """Return weights of zeros under every name of VTC-2's checkpoint, in its shapes."""
+    encoder, deep = "model.encoder.encoder.", "model.encoder.encoder.transformer."
+    shapes: dict[str, tuple[int, ...]] = {
+        f"model.encoder.feature_extractor.conv_layers.{k}.conv.weight": (512, 512 if k else 1, width)
+        for k, width in enumerate((10, 3, 3, 3, 3, 2, 2))
+    }
+    shapes |= {f"model.encoder.feature_extractor.conv_layers.0.layer_norm.{n}": (512,) for n in ("weight", "bias")}
+    shapes |= {f"{encoder}feature_projection.layer_norm.{n}": (512,) for n in ("weight", "bias")}
+    shapes |= {
+        f"{encoder}feature_projection.projection.weight": (768, 512),
+        f"{encoder}feature_projection.projection.bias": (768,),
+        f"{deep}pos_conv_embed.conv.bias": (768,),
+        f"{deep}pos_conv_embed.conv.parametrizations.weight.original0": (1, 1, 128),
+        f"{deep}pos_conv_embed.conv.parametrizations.weight.original1": (768, 48, 128),
+    }
+    square = {f"attention.{n}_proj": (768, 768) for n in "kvq"} | {"attention.out_proj": (768, 768)}
+    wide = {"feed_forward.intermediate_dense": (3072, 768), "feed_forward.output_dense": (768, 3072)}
+    norms = {"layer_norm": (768,), "final_layer_norm": (768,)}
+    for name, shape in (square | wide | norms).items():
+        shapes |= {f"{deep}layers.{k}.{name}.weight": shape for k in range(12)}
+        shapes |= {f"{deep}layers.{k}.{name}.bias": shape[:1] for k in range(12)}
+    shapes |= {f"{deep}layer_norm.{n}": (768,) for n in ("weight", "bias")}
+    for label in vtc.LABELS:
+        shapes |= {f"{vtc.HEAD}{label}.weight": (1, 768), f"{vtc.HEAD}{label}.bias": (1,)}
+    torch = pytest.importorskip("torch")
+    return {name: torch.zeros(shape) for name, shape in shapes.items()}
+
+
+@pytest.mark.env
+def test_vtc_builds_from_every_name_of_its_checkpoint() -> None:
+    """Each weight has its place and none is missing; the scores of a window are HuBERT's 499 frames of it."""
+    network = vtc.Network(_vtc_checkpoint(), "cpu", "float32")
+    scores = network.scores(numpy.zeros((1, windows.WINDOW_SAMPLES), dtype=numpy.float32))
+    assert scores.shape == (1, windows.WINDOW_FRAMES - 1, len(vtc.LABELS))
+
+
 @pytest.mark.logic
 @WORKERS
 def test_the_stub_gives_spans_and_roles_within_the_audio(worker: Any) -> None:  # noqa: ANN401
