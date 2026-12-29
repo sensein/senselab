@@ -6,9 +6,10 @@ from typing import Any
 import numpy
 import pytest
 from senselab_core.kernel.declare import Env
-from senselab_core.runtime.envs import Uv, ensure_env
+from senselab_core.runtime.envs import ensure_env
 from senselab_core.runtime.execution.providers import open_worker
 from senselab_core.runtime.profiles import Envs, ExecutionProfile
+from senselab_core.runtime.uv import Uv
 from senselab_worker import fake
 
 pytestmark = [pytest.mark.env, pytest.mark.model, pytest.mark.network]
