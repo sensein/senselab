@@ -187,13 +187,17 @@ class ToolFacts(Frozen):
 
 
 class DataFacts(Frozen):
-    """A set of recordings: one of `benchmarks/manifests`, or its name, version, link and license by hand."""
+    """A set of recordings: one of `benchmarks/manifests`, or its name, version, link and license by hand.
+
+    `terms` says what the license does not, such as that it is of the labels alone.
+    """
 
     manifest: Public | None = None
     name: Public | None = None
     version: Public | None = None
     link: Link | None = None
     license: License | None = None
+    terms: Public | None = None
     part: Public | None = None
     people: Public | None = None
     language: Public = UNKNOWN
@@ -357,7 +361,9 @@ def table_of(compared: Mapping[str, Any], data: str) -> Table:
     parts = (
         {"own": ""} if alike else {"shared": ", on the recordings that every tool scored", "own": ", on all it scored"}
     )
-    metric = compared["metric"].partition("@")[0]
+    name, _, version = compared["metric"].partition("@")
+    params = [f"{key}={json.dumps(value)}" for key, value in compared["metric_params"].items()]
+    metric = ", ".join([name, *([f"version {version}"] if version else []), *params])
 
     def scores(row: Mapping[str, Any]) -> Scores:
         items = [i for i in compared["items"] if i["tool"] == row["tool"]]
@@ -498,7 +504,7 @@ def _data(root: Path, record: Record, facts: Facts) -> tuple[list[str], list[tup
             (
                 f"[{_named(data, root)}]({link})",
                 str(version),
-                str(license_).removeprefix("LicenseRef-"),
+                "; ".join([str(license_).removeprefix("LicenseRef-"), *([data.terms] if data.terms else [])]),
                 f"{held.recordings:,}",
                 f"{held.people:,}" if held.people is not None else data.people or UNKNOWN,
                 data.language,

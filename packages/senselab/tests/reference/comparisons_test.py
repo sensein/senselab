@@ -222,6 +222,23 @@ def test_a_comparison_is_saved_without_its_recordings_and_people(tmp_path: Path)
     assert (dict(broke.ended), dict(broke.faults)) == ({"scored": 2, "failed": 1}, {"RuntimeError": 1})
 
 
+def test_two_metrics_of_one_name_look_different() -> None:
+    """The column has the version of the metric, and its params."""
+    given = [{**_compared(), "metric": "metrics.wer@3", "metric_params": {"normalise": how}} for how in ("none", "en")]
+    names = [records.table_of(one, "librispeech").measures[0].name for one in given]
+    assert [name.partition(", on the")[0] for name in names] == [
+        'metrics.wer, version 3, normalise="none"',
+        'metrics.wer, version 3, normalise="en"',
+    ]
+
+
+def test_the_terms_of_data_stand_beside_its_license(tmp_path: Path) -> None:
+    """As of a set whose labels alone have the license."""
+    data = {**NO_LICENSE, "license": "CC-BY-4.0", "terms": "the videos for research only"}
+    text = records.comparisons(_checkout(tmp_path, facts=_facts(data={"librispeech": data})))
+    assert "| CC-BY-4.0; the videos for research only |" in text
+
+
 def test_the_script_saves_nothing_over_data_without_a_public_license(tmp_path: Path) -> None:
     """The record that was there stays as it was."""
     facts = _facts(data={"librispeech": {**NO_LICENSE, "license": "LicenseRef-none-stated"}})

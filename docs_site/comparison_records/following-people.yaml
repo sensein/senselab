@@ -19,6 +19,7 @@ data:
     version: a0ba42ac690c
     link: https://huggingface.co/datasets/noahcao/dancetrack
     license: CC-BY-4.0
+    terms: this license is of the labels, and the authors give the dataset for non-commercial research only
     part: validation videos, 10 frames a second
     language: no sound used
     conditions: groups who dance, look alike, and overlap; labeled bodies
@@ -58,8 +59,11 @@ tools:
     note: starts a track at the first box it can, waits 1 s for a person, all else by default
     outside: {version: trackers 2.7.1, link: https://pypi.org/project/trackers/2.7.1/, license: Apache-2.0, weights: none}
 limits:
+- The margin of 0.1 was chosen on ChildPlay Gaze, DanceTrack, and MOT17, so only PersonPath22 is new to it.
+- MOT17, with the boxes of a detector, and a margin of 0 were also tried, and are not in the tables.
 - The boxes are the labels of people. A detector misses some and adds others.
 - The settings of the known trackers were not tuned to these videos.
 - People are counted in each video, so somebody in two videos counts twice.
 - Trackers that also see the pictures are not here, nor are cameras that turn fast.
 again: benchmarks/compare_trackers_recorded.py
+discussion: https://github.com/sensein/senselab/discussions/1252
