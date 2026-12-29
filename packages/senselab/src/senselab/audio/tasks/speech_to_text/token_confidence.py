@@ -265,7 +265,7 @@ def capture_token_confidence(
 
     def _record(args: tuple[Any, ...], kwargs: dict[str, Any], result: Any) -> None:  # noqa: ANN401 - a ModelOutput
         captured.cut_off.extend(_cut_off(result, config))
-        blocks = _harvest(result, _score)
+        blocks = _harvest(result, _score, special_token_ids)
         captured.missed += not blocks
         captured.extend(blocks)
 
@@ -325,21 +325,42 @@ def generate_with_logits(
                 del model.generate
 
 
-def _harvest(result: Any, score: Callable[[Any, Any], list[dict[str, Any]]]) -> list[dict[str, Any]]:  # noqa: ANN401
-    """Return the blocks of a generate output: its own, or one per batch item merged over that item's windows."""
+def _harvest(
+    result: Any,  # noqa: ANN401 - a ModelOutput
+    score: Callable[[Any, Any], list[dict[str, Any]]],
+    special_token_ids: Optional[set[int]],
+) -> list[dict[str, Any]]:
+    """Return the blocks of a generate output: its own, or one per batch item merged over that item's decodes."""
     step_logits, sequences = _get(result, "logits"), _get(result, "sequences")
     if step_logits is not None and sequences is not None:
         return score(step_logits, sequences)
     merged: list[dict[str, Any]] = []
     for item in _get(result, "segments") or []:
-        blocks: list[dict[str, Any]] = []
-        for window in item or []:
-            inner = window.get("result") if isinstance(window, dict) else None
+        decodes: dict[int, list[dict[str, Any]]] = {}
+        for segment in item or []:
+            inner = segment.get("result") if isinstance(segment, dict) else None
             if inner is not None and _get(inner, "logits") is not None and _get(inner, "sequences") is not None:
-                blocks.extend(score(_get(inner, "logits"), _get(inner, "sequences")))
-        if blocks:
-            merged.append(merge_confidence_blocks(blocks))
+                decodes.setdefault(id(inner), []).append(segment)
+        if decodes:
+            merged.append(merge_confidence_blocks([_used(of, score, special_token_ids) for of in decodes.values()]))
     return merged
+
+
+def _used(
+    segments: Sequence[dict[str, Any]],
+    score: Callable[[Any, Any], list[dict[str, Any]]],
+    special_token_ids: Optional[set[int]],
+) -> dict[str, Any]:
+    """Return the block of the tokens that `segments`, cut from one Whisper decode, hold; the decode is scored once.
+
+    Tokens after its last segment are left out: Whisper decodes them again.
+    """
+    inner = segments[0]["result"]
+    [block] = score(_get(inner, "logits"), _get(inner, "sequences"))
+    tokens, logprobs = block["tokens"] or [], block["token_logprob"] or []
+    prompt = int(_get(inner, "sequences").shape[-1]) - len(tokens)
+    kept = [k for s in segments for k in range(s["idxs"][0] - prompt, s["idxs"][1] - prompt)]
+    return logprob_block([tokens[k] for k in kept], [logprobs[k] for k in kept], special_token_ids)
 
 
 def _cut_off(result: Any, config: Any) -> list[bool]:  # noqa: ANN401 - a ModelOutput and a GenerationConfig

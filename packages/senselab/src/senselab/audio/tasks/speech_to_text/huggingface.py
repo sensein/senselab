@@ -75,7 +75,7 @@ class TransformersParams(BackendParams):
 @backend(
     task="audio.speech_to_text",
     name="transformers",
-    version="11",
+    version="12",
     audio_channels=1,
     audio_rate=MODEL_RATE,
     stack="transformers",

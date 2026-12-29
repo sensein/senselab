@@ -398,6 +398,37 @@ def test_the_pinned_whisper_says_which_row_lost_its_end(
     assert said <= set((out["sequences"] if isinstance(out, dict) else out).flatten().tolist())
 
 
+@pytest.mark.env
+@pytest.mark.parametrize(
+    ("decodes", "kept"),
+    [
+        ([[[FIRST, 1, FIRST + 3, FIRST + 3, 2, FIRST + 5, END]]], [FIRST, 1, FIRST + 3, FIRST + 3, 2, FIRST + 5]),
+        (
+            [[[FIRST, 1, FIRST + 3, FIRST + 3, 2, 3, 4]], [[FIRST, 2, 3, FIRST + 5, END]]],
+            [FIRST, 1, FIRST + 3, FIRST + 3, FIRST, 2, 3, FIRST + 5],
+        ),
+    ],
+    ids=["two-segments-of-one-decode", "the-rest-is-decoded-again"],
+)
+def test_a_token_is_scored_once_however_many_segments_its_decode_has(
+    decodes: list[list[list[int]]], kept: list[int]
+) -> None:
+    """The pinned Whisper gives each segment the whole decode; the block has the tokens of the segments, each once."""
+    model, script = _scripted(decodes)
+    transformers, torch = importlib.import_module("transformers"), importlib.import_module("torch")
+    with torch.no_grad(), capture_token_confidence(SimpleNamespace(model=model), special_token_ids={END}) as blocks:
+        model.generate(
+            torch.randn(1, 80, 16),
+            max_new_tokens=7,
+            return_timestamps=True,
+            return_segments=True,
+            logits_processor=transformers.LogitsProcessorList([script]),
+        )
+    [block] = blocks
+    assert [t for t in block["tokens"] if t != END] == kept
+    assert len(block["token_logprob"]) == len(block["tokens"])
+
+
 @pytest.mark.logic
 def test_a_transcript_that_lost_its_end_is_a_content_fault_and_the_others_are_kept() -> None:
     """The fault names the limit and the parameter that raises it, for the one item of the batch it is about."""
