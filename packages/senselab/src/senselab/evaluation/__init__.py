@@ -12,6 +12,7 @@ from senselab.evaluation.classification import (
 )
 from senselab.evaluation.comparison import ONE_RECORDING_EACH, CompareSettings, compare
 from senselab.evaluation.conditions import Condition, PictureRecipe, SoundRecipe, conditions
+from senselab.evaluation.delong import DeLong, DeLongSettings, delong
 from senselab.evaluation.detection import (
     DetectionReport,
     DetectionScore,
@@ -19,6 +20,7 @@ from senselab.evaluation.detection import (
     PresenceScore,
     detection_report,
 )
+from senselab.evaluation.holm import HolmAdjustment, holm
 from senselab.evaluation.resampling import Resampling
 from senselab.evaluation.results import Comparison
 from senselab.evaluation.robustness import CheckSettings, RobustnessCheck, check_robustness
@@ -35,10 +37,13 @@ __all__ = [
     "CompareSettings",
     "Comparison",
     "Condition",
+    "DeLong",
+    "DeLongSettings",
     "DetectionReport",
     "DetectionScore",
     "DetectionSettings",
     "Difference",
+    "HolmAdjustment",
     "LabelScore",
     "KnownPerson",
     "PictureRecipe",
@@ -58,5 +63,7 @@ __all__ = [
     "compare",
     "compare_classifiers",
     "conditions",
+    "delong",
     "detection_report",
+    "holm",
 ]
