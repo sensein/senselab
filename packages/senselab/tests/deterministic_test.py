@@ -132,6 +132,8 @@ def test_every_backend_with_a_model_on_a_gpu_is_listed_with_what_it_declares_of_
         "audio.turn_taking/maai": STEADY,
         "text.classify/transformers": STEADY,
         "text.dialogue_acts/vllm": {"cuda": MAY},
+        "text.pii_spans/clairic": {"cuda": MAY},
+        "text.pii_spans/clairic-flash": {"cuda": MAY},
         "text.pii_spans/transformers": STEADY,
         "text.pii_spans/vllm": STEADY,
         "video.describe_scene/transformers": {

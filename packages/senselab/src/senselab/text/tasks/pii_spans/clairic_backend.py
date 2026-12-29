@@ -6,6 +6,7 @@ from importlib import resources
 
 from pydantic import Field
 from senselab_core.kernel.declare import BackendParams
+from senselab_core.kernel.variations import Variation
 from senselab_core.runtime.config import load_yaml
 
 from senselab.device_memory import stated_bytes
@@ -53,6 +54,7 @@ def _clairic(name: str, model: str, memory_bytes: int) -> Callable[[type], type]
         memory_bytes=memory_bytes,
         data_sources=(MEMORY_FILE, FLASH_MEMORY_FILE, SETTINGS_FILE),
         params=ClairicParams,
+        varies=(Variation(on="cuda"),),
     )
 
 

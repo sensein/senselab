@@ -7430,6 +7430,8 @@ class text:
               `backend_params={"clairic": {"max_items": 100}}` (`"clairic-flash"` for the other). Every
               query holds the whole text, so time and memory grow with its length and with `max_items`; long
               texts are not measured.
+            - On cuda, `clairic` and `clairic-flash` may not be reproducible: another run may answer the
+              same input differently, which was not measured.
 
         Args:
             text: The text to search, such as the text of a transcript.

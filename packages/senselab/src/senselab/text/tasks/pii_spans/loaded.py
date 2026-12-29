@@ -4,6 +4,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from senselab_core.kernel.declare import BackendParams, Env, backend
+from senselab_core.kernel.variations import Variation
 
 _HERE = Path(__file__).parent
 
@@ -18,6 +19,7 @@ def loaded_backend(  # noqa: PLR0913 - what differs between the backends that lo
     memory_bytes: int,
     data_sources: tuple[str, ...],
     params: type[BackendParams] = BackendParams,
+    varies: tuple[Variation, ...] = (),
 ) -> Callable[[type], type]:
     """Return the decorator that declares a backend of `text.pii_spans` that loads `model` in its worker.
 
@@ -44,4 +46,5 @@ def loaded_backend(  # noqa: PLR0913 - what differs between the backends that lo
         batch_invariant=True,
         device_memory_bytes=memory_bytes,
         data_sources=data_sources,
+        varies=varies,
     )
