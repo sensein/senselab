@@ -363,7 +363,7 @@ def _default_model(task: str, catalogue: Catalogue) -> str | None:
         entry = catalogue.default(task)
     except UnknownModel:
         return None
-    return f"{entry.id}@{entry.revision}"
+    return str(entry.ref)
 
 
 def validate(

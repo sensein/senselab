@@ -2578,6 +2578,40 @@ OKS is COCO's likeness of a pose to the labels, 0 to 1. "Another's" is the share
 another labeled person's. "Overlap" is people whose box shares over a fifth with another's; "low" is boxes under 100
 pixels high.
 
+### movenet
+
+The default since 2026-12-29, by the owner's decision: of the models whose terms senselab does not refuse it was the
+closest to the labels on every set, and the fastest. Google's model card states no terms for the pictures from YouTube
+that it was trained on; the owner accepted that. HRNet and ViTPose came closer, but their weights, or those they were
+trained from, state no terms or non-commercial ones.
+
+| `box_scale` | OKS | Another's | Low | Overlap | Overlap, another's |
+| --- | --- | --- | --- | --- | --- |
+| 1.0 | 0.689 | 4.4 % | 0.584 | 0.569 | 14.7 % |
+| 1.1 | 0.689 | 5.3 % | 0.599 | 0.563 | 16.0 % |
+| 1.25 | 0.677 | 6.6 % | 0.604 | 0.534 | 20.1 % |
+| 1.4 | 0.661 | 8.5 % | 0.598 | 0.498 | 25.2 % |
+| 1.5 | 0.647 | 9.2 % | 0.590 | 0.477 | 25.4 % |
+
+1.0: a wider part goes over to another person more often. On all 6,352 people it gave an OKS of 0.690, 4.6 % another's,
+and 0.567 where people overlap (16.6 % another's).
+
+The file is Google's own TFLite file of 16-bit weights (version 4), one file of the Kaggle model `google/movenet`,
+pinned by its sha256 and run by LiteRT, which the env has for `mediapipe`. Four files were scored on the 658 pictures of
+"turned pictures" with `box_scale` 1.0; OKS of the 500 upright people, turned by 0, 90, and 180 degrees:
+
+| File | 0 | 90 | 180 |
+| --- | --- | --- | --- |
+| Google's, 16-bit weights | 0.811 | 0.459 | 0.278 |
+| `Xenova/movenet-singlepose-thunder`, `onnx/model.onnx` | 0.810 | 0.457 | 0.279 |
+| Google's, 32-bit weights | 0.810 | 0.439 | 0.279 |
+| Google's, 8-bit weights | 0.799 | 0.441 | 0.269 |
+
+The ONNX copy is a conversion of version 4: it puts a point 0.014 % of the box from the 16-bit file in the middle case,
+and 1 in 100 more than 2.1 %. Google's 32-bit archive holds version 3 (`3.tflite`), another model: 1.3 % apart in the
+middle case and 1 in 100 more than 52 %. 90 % of the points over 10 % apart had a score under 0.3, and among points
+that both scored 0.5 or more 1 in 100 was more than 4.8 % apart.
+
 ### mediapipe
 
 The network alone runs, by LiteRT, without the `mediapipe` package: its Pose Landmarker always looks for the people
@@ -2617,6 +2651,9 @@ of MINI-RGBD, on their backs with the head up.
 
 | Backend | People | 0 | 90 | 180 | 270 |
 | --- | --- | --- | --- | --- | --- |
+| `movenet` | upright | 0.810 (0.790-0.828) | 0.457 (0.432-0.483) | 0.279 (0.256-0.302) | 0.453 (0.426-0.479) |
+| `movenet` | lying | 0.738 (0.700-0.773) | 0.512 (0.471-0.552) | 0.424 (0.385-0.464) | 0.561 (0.520-0.603) |
+| `movenet` | drawn infants | 0.942 (0.919-0.957) | 0.805 (0.759-0.845) | 0.588 (0.463-0.710) | 0.784 (0.697-0.857) |
 | `mediapipe` | upright | 0.704 (0.681-0.728) | 0.158 (0.146-0.171) | 0.114 (0.103-0.126) | 0.192 (0.175-0.207) |
 | `rtmw` | upright | 0.919 (0.909-0.928) | 0.899 (0.887-0.909) | 0.774 (0.752-0.795) | 0.900 (0.889-0.911) |
 | `mediapipe` | lying | 0.520 (0.479-0.562) | 0.338 (0.296-0.384) | 0.254 (0.224-0.289) | 0.450 (0.404-0.495) |
@@ -2624,7 +2661,7 @@ of MINI-RGBD, on their backs with the head up.
 | `mediapipe` | drawn infants | 0.936 (0.909-0.954) | 0.220 (0.184-0.256) | 0.112 (0.065-0.172) | 0.217 (0.190-0.246) |
 | `rtmw` | drawn infants | 0.963 (0.954-0.970) | 0.964 (0.955-0.970) | 0.962 (0.950-0.970) | 0.959 (0.946-0.969) |
 
-The median score of `mediapipe` on the upright people stayed at 0.96 or more; on the drawn infants it fell from 0.99 to
+That of `movenet` on the upright people fell from 0.53 to 0.26, 0.13, and 0.26. The median score of `mediapipe` on the upright people stayed at 0.96 or more; on the drawn infants it fell from 0.99 to
 0.16 to 0.50.
 
 ## packages/senselab/src/senselab/video/data/face_landmarks.yaml

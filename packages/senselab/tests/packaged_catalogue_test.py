@@ -32,7 +32,11 @@ FACE_MODELS = (
     "opencv/face_detection_yunet",
     "opencv/face_recognition_sface",
 )
-POSE_MODELS = ("litert-community/MediaPipe-PoseLandmarker-Heavy", "Tau-J/RTMPose")
+POSE_MODELS = (
+    "https://www.kaggle.com/api/v1/models/google/movenet/TfLite/singlepose-thunder-tflite-float16/1/download/4.tflite",
+    "litert-community/MediaPipe-PoseLandmarker-Heavy",
+    "Tau-J/RTMPose",
+)
 ENHANCE_MODEL = "speechbrain/sepformer-wham16k-enhancement"
 SCENE_QUALITY_MODEL = "pyannote/brouhaha"
 NEMO_MODELS = ("nvidia/diar_sortformer_4spk-v1", "nvidia/canary-qwen-2.5b")
@@ -129,6 +133,7 @@ def test_packaged_catalogue_loads() -> None:
         "pyannote",
         "speechbrain",
         "superb",
+        "www.kaggle.com",
     )
 
 

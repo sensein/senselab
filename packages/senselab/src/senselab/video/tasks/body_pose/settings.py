@@ -28,6 +28,12 @@ class RtmwSettings(DeclaredParams):
     )
 
 
+class MovenetSettings(RtmwSettings):
+    """What `movenet` looks at."""
+
+    model_config = ConfigDict(json_schema_extra=packaged_defaults(_FILE, "movenet"))
+
+
 class MediapipeSettings(RtmwSettings):
     """What `mediapipe` looks at, and how often."""
 
@@ -51,6 +57,12 @@ def _packaged(backend: str, model: type[_Settings]) -> _Settings:
 def packaged_mediapipe() -> MediapipeSettings:
     """Return the packaged settings of `mediapipe`."""
     return _packaged("mediapipe", MediapipeSettings)
+
+
+@cache
+def packaged_movenet() -> MovenetSettings:
+    """Return the packaged settings of `movenet`."""
+    return _packaged("movenet", MovenetSettings)
 
 
 @cache

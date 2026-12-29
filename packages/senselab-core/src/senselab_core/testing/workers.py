@@ -7,7 +7,7 @@ from typing import Any
 from senselab_worker.faults import FaultClass
 
 from senselab_core.kernel.declare import BackendSpec
-from senselab_core.kernel.identity import ModelRef, ResolvedModel
+from senselab_core.kernel.identity import ResolvedModel
 from senselab_core.kernel.license import License
 from senselab_core.runtime.call import packaged
 from senselab_core.runtime.execution.workers import Server, expected_of, server_worker, start_vllm, worker_init
@@ -100,13 +100,7 @@ class RealWorkers:
                 f"backend {name!r} of {task!r} does not declare model {model_id!r}; it declares {backend.models}"
             )
         entry = catalogue.entry(model_id) if model_id else runs
-        model = (
-            None
-            if entry is None
-            else ResolvedModel(
-                ref=ModelRef.parse(f"{entry.id}@{entry.revision}"), identity=entry.revision, license=entry.license
-            )
-        )
+        model = None if entry is None else ResolvedModel(ref=entry.ref, identity=entry.revision, license=entry.license)
         device = self.device_of(backend)
         init = worker_init(backend, model, device)
         env = packaged().open_env(backend, self.profile, device)

@@ -3,5 +3,7 @@ format: body-pose-settings@1.0
 mediapipe:
   box_scale: 1.25
   looks: 2
+movenet:
+  box_scale: 1.0
 rtmw:
   box_scale: 1.25

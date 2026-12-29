@@ -59,7 +59,7 @@ def start(backend: str, settings: dict[str, float], images: Path) -> None:
     module = importlib.import_module(f"senselab.video.tasks.body_pose.{backend}")
     names = module.POINTS
     whole = importlib.import_module("senselab.video.tasks.body_pose.rtmw").POINTS
-    model = {"source": "hf", "id": module.MODEL_ID, "identity": Held["commit"]}
+    model = {"source": "url" if "://" in module.MODEL_ID else "hf", "id": module.MODEL_ID, "identity": Held["commit"]}
     state = module.load({"model": model, "device": "cpu", "dtype": "float32"})
     first = 1 if "pose_score" in module.COLUMNS else 0
     Held.update(module=module, state=state, settings=settings, images=zipfile.ZipFile(images), first=first)
@@ -179,8 +179,10 @@ def distances(found: numpy.ndarray, person: dict[str, Any]) -> dict[str, tuple[n
 def main() -> None:
     """Run the comparison of one backend and print it."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("backend", choices=["mediapipe", "rtmw"])
-    parser.add_argument("--commit", required=True, help="the 40-hex commit of the backend's model")
+    parser.add_argument("backend", choices=["movenet", "mediapipe", "rtmw"])
+    parser.add_argument(
+        "--commit", required=True, help="the backend's model: its 40-hex commit, or the sha256 of a file at a URL"
+    )
     parser.add_argument("--images", type=Path, required=True)
     parser.add_argument("--labels", type=Path, required=True)
     parser.add_argument("--set", action="append", required=True, metavar="KEY=VALUE", help="a setting")
