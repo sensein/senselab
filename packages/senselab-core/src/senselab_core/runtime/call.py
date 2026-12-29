@@ -15,7 +15,7 @@ from dataclasses import dataclass, field, replace
 from importlib.metadata import entry_points
 from os import PathLike
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any, Literal, NamedTuple, get_type_hints
+from typing import TYPE_CHECKING, Annotated, Any, Literal, NamedTuple, cast, get_type_hints
 
 from pydantic import (
     AfterValidator,
@@ -216,25 +216,39 @@ class RunConfig:
 
 
 @dataclass(frozen=True)
-class Result:
-    """One call's result: its outputs and their identity, its entry, its context and placement.
+class Origin:
+    """Where an output of a call is from: the step that made it, and that step's entry, context and placement.
 
-    `reused` is the policy that admitted a stored result, or None when the call executed. `store` is the root of the
-    result store that holds it, `lineage_digest` its entry's lineage digest and `given` what the call read of the
-    values it was given. `language` is how the language of its item came about, None when the call named it or none
-    matters.
+    `step` is the step's name in a pipeline, and of a tool's own call the last part of the tool's name. `reused` is the
+    policy that admitted a stored result, or None when the step executed. `lineage_digest` is its entry's lineage
+    digest. `language` is how the language of its item came about, None when the call named it or none matters.
     """
 
-    outputs: dict[str, object]
+    step: str
     output_identity: OutputIdentity
     entry: EntryAddress
     context: ExecutionContext
     placement: Placement
     reused: ReusePolicy | None
-    store: Path = field(repr=False, compare=False)
     lineage_digest: str = field(repr=False, compare=False)
-    given: "tuple[ReadRecord, ...]" = field(repr=False, compare=False)
     language: "LanguageNote | None" = field(default=None, compare=False)
+
+
+@dataclass(frozen=True)
+class Result:
+    """What a call of a tool or a pipeline gave: its `outputs`, each with where it is from in `origins`.
+
+    `entry`, `context`, `placement`, and the others that an `Origin` has are those of the one step that gave the
+    outputs. When several steps did, reading them raises a `LookupError`, and `origins[<output>]` has them. An output
+    of a pipeline that is absent has no origin; `lineage` says what made it absent. `store` is the root of the result
+    store that holds the outputs, and `given` what the call read of the values it was given.
+    """
+
+    outputs: dict[str, object]
+    origins: dict[str, Origin]
+    store: Path = field(repr=False, compare=False)
+    given: "tuple[ReadRecord, ...]" = field(repr=False, compare=False)
+    _lineage: "Callable[[str], Lineage]" = field(repr=False, compare=False)
 
     def __getattr__(self, name: str) -> Any:  # noqa: ANN401 - an output has the type of its port
         """Return output `name` by its name, as `outputs[name]`; an unknown name raises `AttributeError`."""
@@ -243,35 +257,75 @@ class Result:
             return outputs[name]
         raise AttributeError(f"{type(self).__name__} has no output {name!r}; it has {sorted(outputs)}")
 
+    def _of_one_step(self, name: str) -> Any:  # noqa: ANN401 - the type of the field of `Origin`
+        found = {o.step: getattr(o, name) for o in self.origins.values()}
+        if len(found) == 1:
+            return next(iter(found.values()))
+        said = f"from the steps {sorted(found)}" if found else "all absent"
+        raise LookupError(f"the outputs are {said}; read origins[<output>].{name}")
+
+    @property
+    def output_identity(self) -> OutputIdentity:
+        """The identity of the outputs."""
+        return cast("OutputIdentity", self._of_one_step("output_identity"))
+
+    @property
+    def entry(self) -> EntryAddress:
+        """The entry of the store that holds the outputs."""
+        return cast("EntryAddress", self._of_one_step("entry"))
+
+    @property
+    def context(self) -> ExecutionContext:
+        """Where and with what the outputs were made."""
+        return cast("ExecutionContext", self._of_one_step("context"))
+
+    @property
+    def placement(self) -> Placement:
+        """The backend, the model, and the device that the call was given."""
+        return cast("Placement", self._of_one_step("placement"))
+
+    @property
+    def reused(self) -> ReusePolicy | None:
+        """The policy that admitted a stored result, or None when the call executed."""
+        return cast("ReusePolicy | None", self._of_one_step("reused"))
+
+    @property
+    def lineage_digest(self) -> str:
+        """The lineage digest of the entry."""
+        return cast("str", self._of_one_step("lineage_digest"))
+
+    @property
+    def language(self) -> "LanguageNote | None":
+        """How the language of the item came about, None when the call named it or none matters."""
+        return cast("LanguageNote | None", self._of_one_step("language"))
+
     @property
     def checksum(self) -> str:
         """The checksum of the job that made the result, which its entry is stored under."""
         return self.entry.checksum
 
-    def lineage(self) -> "Lineage":
-        """Return what made the result, back to its sources: each entry's call, context, times and run.
+    def lineage(self, output: str | None = None) -> "Lineage":
+        """Return what made `output`, back to its sources: each entry's call, context, times and run.
 
-        `print` it to read it. A value given to the call is a source. When the result was served from an earlier run
-        that made it from something else of equal content, that history is given beside the call's own values
-        (`EntryNode.first_inputs`). It is read from the recorded contexts of the store that holds the result, with no
-        output opened.
+        `print` it to read it. `output` can be left out when one step gave every output. A value given to the call is
+        a source. When the result was served from an earlier run that made it from something else of equal content,
+        that history is given beside the call's own values (`EntryNode.first_inputs`). It is read from the recorded
+        contexts of the store that holds the result, with no output opened.
 
         Raises:
-            FileNotFoundError: the store is gone.
+            LookupError: several steps gave the outputs and none is named, or none has the name.
+            FileNotFoundError: the store, or the run of a pipeline, is gone.
             OSError, ValueError, LookupError: an entry exists and its context cannot be read.
         """
-        from senselab_core.runtime.execution.ancestry import (  # noqa: PLC0415 - needs pydra
-            GivenToCall,
-            ancestry,
-        )
-        from senselab_core.runtime.execution.executor import Stored  # noqa: PLC0415 - as above
-        from senselab_core.runtime.execution.portable import (  # noqa: PLC0415 - as above
-            StoredContexts,
-            reading_store,
-        )
-
-        result = Stored(self.entry, self.output_identity, self.lineage_digest)
-        return ancestry(StoredContexts(reading_store(self.store)), result, GivenToCall(self.given))
+        names = sorted(self.outputs)
+        if output is None:
+            steps = {self.origins[n].step if n in self.origins else n for n in names}
+            if len(steps) > 1:
+                raise LookupError(f"name the output: lineage({names[0]!r}); there are {names}")
+            output = names[0]
+        if output not in self.outputs:
+            raise LookupError(f"there is no output {output!r}; there are {names}")
+        return self._lineage(output)
 
 
 EnvOpener = Callable[[BackendSpec, ExecutionProfile, str], EnvHandle]

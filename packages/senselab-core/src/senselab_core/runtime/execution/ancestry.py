@@ -218,6 +218,10 @@ class Step(Protocol):
         """Return each list of the job's group it read nothing of."""
 
 
+GIVEN_TO_CALL = "a value given to the call"
+"""The name of a source that a call was given."""
+
+
 @dataclass(frozen=True)
 class GivenToCall:
     """The job of a direct call: every input is a value given to the call. `given` is what it read of them."""
@@ -226,7 +230,7 @@ class GivenToCall:
 
     def reads(self) -> Sequence[Followed]:
         """Return each input, none of which a job of the call gave."""
-        return [(read, None, "a value given to the call") for read in self.given]
+        return [(read, None, GIVEN_TO_CALL) for read in self.given]
 
     def left_out(self) -> Sequence[LeftOut]:
         """Return nothing: a call has no group."""

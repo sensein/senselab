@@ -6,7 +6,8 @@ import re
 import typing
 from collections import defaultdict
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
+from types import SimpleNamespace
 from typing import Any, NamedTuple, Self
 
 from senselab_core.kernel.declare import PORT_NAME
@@ -24,12 +25,12 @@ from senselab_core.kernel.graph import (
     task_node,
 )
 from senselab_core.kernel.pipeline import CASE_THEN, Composable, PipelineError
+from senselab_core.runtime.call import Result
 from senselab_core.runtime.execution import nodes
 from senselab_core.runtime.execution.compiler import node_name
 from senselab_core.runtime.execution.executor import GraphScope
 from senselab_core.runtime.execution.nodes import ELEMENTS, GRAPH_INPUT, PORT_INPUT, RECORD_FIELD, RECORDS
 from senselab_core.runtime.execution.pipelines.build import BUILD, INSIDE, Build, item_type
-from senselab_core.runtime.execution.pipelines.result import PipelineResult
 from senselab_core.runtime.execution.pipelines.values import Outputs, StepValue, port_name, port_type
 from senselab_core.vendor.pydra.compose import python, workflow
 from senselab_core.vendor.pydra.engine.workflow import Workflow
@@ -42,7 +43,19 @@ class Written(NamedTuple):
     inputs: Mapping[str, object]
 
 
-@dataclass(frozen=True)
+RESERVED = frozenset(dir(Result)) | frozenset(f.name for f in fields(Result))
+"""The names an output cannot have, since a result has them itself."""
+
+
+class Settings(SimpleNamespace):
+    """The value of each setting of a pipeline, read by its name: `settings.model`, or all with `dict(settings)`."""
+
+    def __iter__(self) -> Iterator[tuple[str, Any]]:
+        """Yield each setting's name and value, as the params of a tool do."""
+        return iter(vars(self).items())
+
+
+@dataclass(frozen=True, repr=False)
 class Pipeline:
     """A function whose positional parameters are a pipeline's inputs and whose keyword-only ones are its settings.
 
@@ -64,6 +77,14 @@ class Pipeline:
             if p.kind is not p.KEYWORD_ONLY and p.default is not p.empty:
                 raise PipelineError(f"{self.name}: input {p.name!r} has a default; write settings after a `*`")
         self.inputs  # noqa: B018 - a wrong type is refused when the pipeline is defined
+        held = inspect.signature(self.function)
+        given = [p.replace(default=self.settings.get(p.name, p.default)) for p in held.parameters.values()]
+        named = {n: getattr(self.function, n) for n in ("__doc__", "__name__", "__qualname__", "__module__")}
+        self.__dict__.update(named, __signature__=held.replace(parameters=given))
+
+    def __repr__(self) -> str:
+        """Return the call of the pipeline, with the settings it has."""
+        return f"{self.name}{inspect.signature(self)}"
 
     @property
     def name(self) -> str:
@@ -87,15 +108,14 @@ class Pipeline:
 
     @property
     def setting_names(self) -> list[str]:
-        """The name of each setting; one that is not in `defaults` must be given."""
+        """The name of each setting; one that is not in `params` must be given."""
         return [p.name for p in inspect.signature(self.function).parameters.values() if p.kind is p.KEYWORD_ONLY]
 
     @property
-    def defaults(self) -> dict[str, Any]:
+    def params(self) -> Settings:
         """The value of each setting that has one: the one that was set, else the function's default."""
-        held = inspect.signature(self.function).parameters
-        given = {n: self.settings.get(n, held[n].default) for n in self.setting_names}
-        return {n: value for n, value in given.items() if value is not inspect.Parameter.empty}
+        held = inspect.signature(self).parameters
+        return Settings(**{n: held[n].default for n in self.setting_names if held[n].default is not held[n].empty})
 
     def with_params(self, **settings: Any) -> Self:  # noqa: ANN401
         """Return the same pipeline with other settings.
@@ -118,7 +138,7 @@ class Pipeline:
 
     def _written(self, inputs: Mapping[str, object]) -> dict[str, StepValue]:
         """Run the function on `inputs` and return the outputs it named."""
-        if missing := [name for name in self.setting_names if name not in self.defaults]:
+        if missing := [name for name in self.setting_names if name not in dict(self.params)]:
             raise PipelineError(f"{self.name}: give the settings {missing}; they have no default")
         given = self.function(**inputs, **self.settings)
         if not isinstance(given, dict) or not given:
@@ -129,7 +149,7 @@ class Pipeline:
         for name, value in given.items():
             if not isinstance(name, str) or not re.fullmatch(PORT_NAME, name) or name.startswith("_"):
                 raise PipelineError(f"{self.name}: an output cannot be named {name!r}; use letters and digits")
-            if name in PipelineResult.reserved():
+            if name in RESERVED:
                 raise PipelineError(f"{self.name}: a result already has {name!r}; name the output otherwise")
             if not isinstance(value, StepValue):
                 raise PipelineError(f"{self.name}: output {name!r} is not what a step gave, but {value!r}")

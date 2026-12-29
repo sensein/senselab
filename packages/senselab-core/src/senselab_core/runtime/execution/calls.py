@@ -1,14 +1,26 @@
 """One task call, run as a one-node plan on a warm pool: `call`."""
 
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from senselab_core.kernel.declare import TaskSpec
-from senselab_core.runtime.call import Result, RunConfig, TaskCall, bind_input, naming, packaged, refuse_absent
-from senselab_core.runtime.execution.executor import FaultRecord
+from senselab_core.runtime.call import (
+    Origin,
+    Result,
+    RunConfig,
+    TaskCall,
+    bind_input,
+    naming,
+    packaged,
+    refuse_absent,
+)
+from senselab_core.runtime.execution.ancestry import GivenToCall, Lineage, ancestry
+from senselab_core.runtime.execution.executor import FaultRecord, Stored
 from senselab_core.runtime.execution.fragments import check_version, fragment_jobs, node_fragment
-from senselab_core.runtime.execution.lineage import given_records
+from senselab_core.runtime.execution.lineage import ReadRecord, given_records
 from senselab_core.runtime.execution.outputs import InputClocks, job_clocks, served
+from senselab_core.runtime.execution.portable import StoredContexts, reading_store
 from senselab_core.runtime.execution.results import NotRun, Output
 from senselab_core.runtime.execution.run import start
 from senselab_core.runtime.planner import plan
@@ -22,6 +34,11 @@ class CallFailed(RuntimeError):
         """Hold the failure and name it in the message."""
         super().__init__(f"{failure.type} ({failure.fault}): {failure.message}")
         self.failure = failure
+
+
+def _lineage(store: Path, stored: Stored, given: tuple[ReadRecord, ...], output: str) -> Lineage:  # noqa: ARG001
+    """Return the lineage of `stored`, the one entry of a call that was `given` its inputs, whichever the output."""
+    return ancestry(StoredContexts(reading_store(store)), stored, GivenToCall(given))
 
 
 def _checked(task: TaskCall) -> TaskSpec:
@@ -93,16 +110,21 @@ def call(
         raise CallFailed(FaultRecord.gap_of("MissingOutput", f"the result of {task.task!r} is not in the store"))
     [event] = [e for e in run.events() if e.entry == entry and e.kind in ("finished", "cache_hit")][-1:]
     outputs = served(spec, found.outputs, event.port_frames, event.element_frames)
-    reused = run.reused(entry.checksum)
-    return Result(
-        outputs=outputs,
+    origin = Origin(
+        step=spec.name.rpartition(".")[2],
         output_identity=identity,
         entry=entry,
         context=found.context,
         placement=placement,
-        reused=reused,
-        store=Path(run.store().path),
+        reused=run.reused(entry.checksum),
         lineage_digest=found.lineage,
-        given=given_records(bound, run_config.identity_policy),
         language=event.language,
+    )
+    held_in, read = Path(run.store().path), given_records(bound, run_config.identity_policy)
+    return Result(
+        outputs=outputs,
+        origins=dict.fromkeys(outputs, origin),
+        store=held_in,
+        given=read,
+        _lineage=partial(_lineage, held_in, Stored(entry, identity, found.lineage), read),
     )
