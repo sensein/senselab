@@ -11,6 +11,7 @@ from senselab_worker.faults import ContentFault
 
 from senselab.metrics.tasks import _worker
 from senselab.metrics.tasks._boxes import (
+    BOX_COUNTS,
     HYPOTHESIS_BOX,
     IGNORE,
     MIN_OVERLAP,
@@ -94,6 +95,7 @@ class BoxDetectionParams(TaskParams):
         "reference": "senselab.video.tasks.forms:boxed",
         "hypothesis": "senselab.video.tasks.forms:boxed",
     },
+    other_counts=BOX_COUNTS,
     **TWO_SIDES,
 )
 class BoxDetection:

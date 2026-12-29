@@ -274,8 +274,8 @@ class audio:
             - With `transformers` and `crisperwhisper` a recording fails when 30 seconds of it need more
               text than the model may write (`max_new_tokens`), as the rest would be missing. It happens in
               languages with many tokens a word, such as Hindi and Telugu, and when the model repeats a
-              phrase. The backend param `accept_cut_off` returns the transcript as it is; the run says how
-              many windows were cut off, and where.
+              phrase. The backend param `accept_cut_off` returns the transcript as it is, and
+              `results.reply_notes` counts the windows that were cut off.
             - With no `language` the model detects it and the transcript holds it; `und` means it could not
               be told, or more than one was heard. Give `language` for recordings of a few words, for
               children and for disordered speech, and when a recording is cut into short pieces: one piece
@@ -290,6 +290,12 @@ class audio:
               answer the same input differently, which was not measured.
             - On mps, `crisperwhisper` may not be reproducible: another run may answer the same input
               differently, which was not measured.
+            - `results.reply_notes` counts what was left out of the model's replies, or changed in them:
+              `cut_off_windows`, windows whose text ended at `max_new_tokens`, so the rest is missing.
+            - The result's record, under `senselab:validation`, counts: `doubtful_times`, places where a
+              time cannot be right, of the three kinds that follow; `crowded_segments`, segments too short
+              for their text; `unordered_segments`, segments out of order with the one beside them;
+              `speech_outside_segments`, stretches of speech that are in no segment.
 
         Args:
             audio: The speech to transcribe, one channel.
@@ -442,6 +448,8 @@ class audio:
             - In very quiet recordings the word times of `mms` still depend a little on the level.
             - `pasketti-phonetic` returns the phones it hears, not the given text: a search for names does
               not find them there, so `speech_pii` refuses it.
+            - The result's record, under `senselab:validation`, counts: `changed_times`, words with a time
+              that is not the model's own.
 
         Args:
             audio: The recording in which the words are spoken, one channel.
@@ -687,6 +695,8 @@ class audio:
               it.
             - The default model's vectors are made to tell people apart, so they are identifying data.
               Whether another model's vectors identify a person is not known: treat them the same way.
+            - The result's record, under `senselab:validation`, counts: `shorter_than_training`, 1 for audio
+              shorter than the pieces the model was trained on.
 
         Args:
             audio: The speech to embed, one channel, best of one speaker.
@@ -4191,6 +4201,11 @@ class metrics:
               tool looked at, for which it scores each recording a second time.
             - `false_per_frame` counts each tile of a picture as a frame.
             - A box on somebody the labels leave out is false. Mark such places with `ignore`.
+            - The result's record, under `senselab:validation`, counts: `labeled_frames`, frames with a
+              label; `labeled_frames_not_looked_at`, labeled frames that the tool did not look at;
+              `frames_without_a_label`, frames of the tool that have no label, which are not scored;
+              `boxes_in_them`, labeled boxes in the frames that the tool did not look at; `boxes_ignored`,
+              boxes of the tool that count neither as right nor as false.
 
         Args:
             reference: The labeled boxes, a row for each box and labeled frame, with the tile as its label.
@@ -4369,6 +4384,29 @@ class metrics:
               looked at, for which it scores each recording a second time.
             - With `box_share` the area is a guess, and the result is not comparable with one from an
               outline.
+            - The result's record, under `senselab:validation`, counts: `labeled_frames`, frames with a
+              label; `labeled_frames_not_looked_at`, labeled frames that the tool did not look at;
+              `frames_without_a_label`, frames of the tool that have no label, which are not scored;
+              `people_in_them`, people to be scored in the frames that the tool did not look at;
+              `people_without_a_labeled_point`, labeled rows with an area and no point, which are not
+              scored; `people_with_absent_nose`, people labeled with `nose`, which the tool never gives;
+              `people_with_absent_left_eye`, people labeled with `left_eye`, which the tool never gives;
+              `people_with_absent_right_eye`, people labeled with `right_eye`, which the tool never gives;
+              `people_with_absent_left_ear`, people labeled with `left_ear`, which the tool never gives;
+              `people_with_absent_right_ear`, people labeled with `right_ear`, which the tool never gives;
+              `people_with_absent_left_shoulder`, people labeled with `left_shoulder`, which the tool never
+              gives; `people_with_absent_right_shoulder`, people labeled with `right_shoulder`, which the
+              tool never gives; `people_with_absent_left_elbow`, people labeled with `left_elbow`, which the
+              tool never gives; `people_with_absent_right_elbow`, people labeled with `right_elbow`, which
+              the tool never gives; `people_with_absent_left_wrist`, people labeled with `left_wrist`, which
+              the tool never gives; `people_with_absent_right_wrist`, people labeled with `right_wrist`,
+              which the tool never gives; `people_with_absent_left_hip`, people labeled with `left_hip`,
+              which the tool never gives; `people_with_absent_right_hip`, people labeled with `right_hip`,
+              which the tool never gives; `people_with_absent_left_knee`, people labeled with `left_knee`,
+              which the tool never gives; `people_with_absent_right_knee`, people labeled with `right_knee`,
+              which the tool never gives; `people_with_absent_left_ankle`, people labeled with `left_ankle`,
+              which the tool never gives; `people_with_absent_right_ankle`, people labeled with
+              `right_ankle`, which the tool never gives.
 
         Args:
             reference: The labeled points, a row for each person and labeled frame, with the tile as its
@@ -4528,6 +4566,11 @@ class metrics:
             - Only labeled frames that the tracker looked at count, unless you set `skipped="missed"`. Label
               frames that the trackers look at. A comparison prints how many each looked at, for which it
               scores each recording a second time.
+            - The result's record, under `senselab:validation`, counts: `labeled_frames`, frames with a
+              label; `labeled_frames_not_looked_at`, labeled frames that the tool did not look at;
+              `frames_without_a_label`, frames of the tool that have no label, which are not scored;
+              `boxes_in_them`, labeled boxes in the frames that the tool did not look at; `boxes_ignored`,
+              boxes of the tool that count neither as right nor as false.
 
         Args:
             reference: The labeled boxes, with the number of each one's person in the column `person`.
@@ -8948,6 +8991,9 @@ class text:
               `vllm` until `lexicon` gives its lists.
             - On cuda, `vllm` may not be reproducible: another run may answer the same input differently,
               which was not measured.
+            - `results.reply_notes` counts what was left out of the model's replies, or changed in them:
+              `invalid_replies`, replies that were not the answer asked for, whose utterances have no act;
+              `cut_off`, those of them that ended at the token limit.
 
         Args:
             transcript: The transcript with one segment per turn, as `text.turns` gives it.
@@ -9717,6 +9763,11 @@ class video:
             - An `fps` above the video's own rate takes every frame, so 64 frames cover more time than asked
               for: the result's record has the time (`covered_ns`, under `senselab:validation`).
             - Whether a vector can identify a person in the clip is not known: treat it as if it can.
+            - The result's record, under `senselab:validation`, counts: `held_frames`, instants of the rate
+              at which no new frame was there and the one before was still on screen; `late_frames`,
+              instants whose frame may be one too late, by the rounding of the frame times; `passed_over`,
+              instants that a frame is just too early for, so that the next one was taken; `covered_ns`,
+              nanoseconds that the frames read cover.
 
         Args:
             video: The clip to embed, a video or a part of one: `frames_per_clip` frames, or one more, at
@@ -9924,6 +9975,24 @@ class video:
               catalogue first.
             - On cuda, `vllm` and `glimmer` may not be reproducible: another run may answer the same input
               differently, which was not measured.
+            - `results.reply_notes` counts what was left out of the model's replies, or changed in them:
+              `unparsed`, replies that could not be read, so events may be missing; `salvaged`, replies cut
+              off in their list, of which the whole events were kept; `cut_off`, replies that did not end by
+              themselves, of which nothing was kept; `bad_item`, events without a usable time, or that are
+              no event; `bad_label`, events with a label that was not asked for; `bad_order`, events that
+              end before they start, or have no length; `outside`, events with a time outside the window,
+              for which `glimmer` leaves out the reply; `clamped`, events with a time outside the window
+              that was moved to its edge.
+            - The result's record, under `senselab:validation`, counts: `held_frames`, instants of the rate
+              at which no new frame was there and the one before was still on screen; `late_frames`,
+              instants whose frame may be one too late, by the rounding of the frame times; `passed_over`,
+              instants that a frame is just too early for, so that the next one was taken; `empty`, replies
+              that say there is no event; `folded`, labels that were matched after changes of case, spaces,
+              or hyphens; `refused`, windows the model refused as too long; `audio_filled_samples`, samples
+              of silence added to sound that ends before the clip; `audio_absent`, clips without sound;
+              `audio_unused`, clips whose sound was not given to the model; `first_frame_gap`, clips whose
+              first frame is after their start; `upscaled_frames`, frames that the model's processor
+              enlarges.
 
         Args:
             video: The clip to search: a video, or a part of one, short enough for the model.
@@ -10072,6 +10141,11 @@ class video:
               frame.
             - An interval in a gap of the frame times has no frame; the result's record says where
               (`held_frames`, under `senselab:validation`).
+            - The result's record, under `senselab:validation`, counts: `held_frames`, instants of the rate
+              at which no new frame was there and the one before was still on screen; `late_frames`,
+              instants whose frame may be one too late, by the rounding of the frame times; `passed_over`,
+              instants that a frame is just too early for, so that the next one was taken; `covered_ns`,
+              nanoseconds that the frames read cover.
 
         Args:
             video: The video to take still frames from.
@@ -10212,6 +10286,11 @@ class video:
               there runs from the first frame to the end of the last, gaps included.
             - The dark-area, bar and camera-off thresholds come from senselab 1.x and are not fitted.
             - Tiles are not detected: without boxes you give, `tiles` is absent.
+            - The result's record, under `senselab:validation`, counts: `held_frames`, instants of the rate
+              at which no new frame was there and the one before was still on screen; `late_frames`,
+              instants whose frame may be one too late, by the rounding of the frame times; `passed_over`,
+              instants that a frame is just too early for, so that the next one was taken; `covered_ns`,
+              nanoseconds that the frames read cover.
 
         Args:
             video: The video to measure.
@@ -10361,6 +10440,9 @@ class video:
               differently, which was not measured.
             - On cuda, `vllm` may not be reproducible: another run may answer the same input differently,
               which was not measured.
+            - `results.reply_notes` counts what was left out of the model's replies, or changed in them:
+              `invalid_replies`, replies that were no valid description; `repaired`, frames whose second
+              reply, a correction, was taken; `cut_off`, replies that ended at `max_new_tokens`.
 
         Args:
             video: A clip of the recorded call, usually of one frame: its first frame is described.
@@ -10606,6 +10688,12 @@ class video:
               middle of the picture: compare them within one tile, for a face that stays about where it is.
             - Tested on one photograph of one adult, not on children, dark scenes or side views.
             - No build for Linux on ARM or for Macs with an Intel processor.
+            - The result's record, under `senselab:validation`, counts: `held_frames`, instants of the rate
+              at which no new frame was there and the one before was still on screen; `late_frames`,
+              instants whose frame may be one too late, by the rounding of the frame times; `passed_over`,
+              instants that a frame is just too early for, so that the next one was taken; `covered_ns`,
+              nanoseconds that the frames read cover; `frames_over_num_faces`, frames in which a tile had
+              more faces than `num_faces`.
 
         Args:
             video: The video that shows the faces.
@@ -10751,6 +10839,8 @@ class video:
               values.
             - With a camera above the screen, looking at the screen reads as looking down; set
               `target_pitch_deg` for looks at the screen.
+            - The result's record, under `senselab:validation`, counts: `tiles_with_a_face`, tiles that had
+              a face: more than one is more than one camera.
 
         Args:
             faces: The faces of `video.face_landmarks`, with head pose and iris offset.
@@ -10911,6 +11001,8 @@ class video:
               where they fit about alike.
             - Many people in one tile take long: an hour at 10 frames a second about 20 seconds with 5
               people, and about 20 minutes with 30.
+            - The result's record, under `senselab:validation`, counts: `tiles_with_few_boxes_a_second`,
+              tiles with too few boxes a second to follow people well.
 
         Args:
             boxes: The boxes to follow, from any tool that finds faces, people, or objects: a row for each
@@ -11065,6 +11157,11 @@ class video:
               s away, and in that time somebody who moves can be where another person was.
             - The result's record counts the rows without a track, by reason. Look at it: a measure of a
               person is over the rows that have the track alone.
+            - The result's record, under `senselab:validation`, counts: `rows_without_a_frame_near`, rows
+              without a track, since `boxes` has no frame near enough in time; `rows_that_fit_no_box`, rows
+              without a track, since they overlap no box enough; `rows_that_fit_two_alike`, rows without a
+              track, since they fit two boxes alike; `rows_of_a_box_without_a_track`, rows without a track,
+              since their box has none.
 
         Args:
             rows: The measures, a row for each face or person in a frame, with its box, such as `gaze` of
@@ -11217,6 +11314,11 @@ class video:
             - The cards of both models point to training data with non-commercial terms, so both are refused
               until you allow them. The authors of SFace name CASIA-WebFace, VGGFace2 and MS1MV2, sets of
               photographs collected from the web; which of them trained this file is not stated.
+            - The result's record, under `senselab:validation`, counts: `held_frames`, instants of the rate
+              at which no new frame was there and the one before was still on screen; `late_frames`,
+              instants whose frame may be one too late, by the rounding of the frame times; `passed_over`,
+              instants that a frame is just too early for, so that the next one was taken; `covered_ns`,
+              nanoseconds that the frames read cover.
 
         Args:
             video: The video that shows the faces.
@@ -11363,6 +11465,11 @@ class video:
             - `yunet` is refused until you allow it. Its file has the MIT license, but it was trained on
               WIDER FACE, pictures with non-commercial terms. `mediapipe` has the Apache 2.0 license, was
               trained on pictures whose people agreed, and runs without a permission.
+            - The result's record, under `senselab:validation`, counts: `held_frames`, instants of the rate
+              at which no new frame was there and the one before was still on screen; `late_frames`,
+              instants whose frame may be one too late, by the rounding of the frame times; `passed_over`,
+              instants that a frame is just too early for, so that the next one was taken; `covered_ns`,
+              nanoseconds that the frames read cover.
 
         Args:
             video: The video that shows the faces.
@@ -11494,6 +11601,11 @@ class video:
             - The default model is licensed for noncommercial research only.
             - On another device an action unit can differ by a few hundredths in rare frames.
             - The license of the face detector, RetinaFace, is unclear. A plan lists it.
+            - The result's record, under `senselab:validation`, counts: `held_frames`, instants of the rate
+              at which no new frame was there and the one before was still on screen; `late_frames`,
+              instants whose frame may be one too late, by the rounding of the frame times; `passed_over`,
+              instants that a frame is just too early for, so that the next one was taken; `covered_ns`,
+              nanoseconds that the frames read cover.
 
         Args:
             video: The video that shows the faces.

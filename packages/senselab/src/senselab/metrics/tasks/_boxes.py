@@ -2,10 +2,11 @@
 
 from collections.abc import Callable, Mapping
 from importlib import resources
-from typing import Any, Literal, NamedTuple, Protocol, TypeVar
+from typing import Any, Final, Literal, NamedTuple, Protocol, TypeVar
 
 import numpy
 from pydantic import Field
+from senselab_core.kernel._base import FrozenMapping
 from senselab_core.kernel.declare import InputsAgree, TaskParams
 from senselab_core.kernel.results import Intervals, Metric
 from senselab_core.runtime.config import load_yaml
@@ -79,6 +80,22 @@ TWO_SIDES: dict[str, Any] = {
     "constraints": (InputsAgree(ports=("reference", "hypothesis"), property="clock_id"),),
 }
 """The declaration fields that the metrics of frames share."""
+FRAME_COUNTS: Final[Mapping[str, str]] = FrozenMapping(
+    {
+        "labeled_frames": "frames with a label",
+        "labeled_frames_not_looked_at": "labeled frames that the tool did not look at",
+        "frames_without_a_label": "frames of the tool that have no label, which are not scored",
+    }
+)
+"""What the counts of every metric of frames say, as a task's `other_counts` holds them."""
+BOX_COUNTS: Final[Mapping[str, str]] = FrozenMapping(
+    {
+        **FRAME_COUNTS,
+        "boxes_in_them": "labeled boxes in the frames that the tool did not look at",
+        "boxes_ignored": "boxes of the tool that count neither as right nor as false",
+    }
+)
+"""`FRAME_COUNTS`, and those of the metrics of boxes."""
 
 
 class Counted(Protocol):

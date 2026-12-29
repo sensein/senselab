@@ -13,6 +13,7 @@ from senselab_worker.units import NS_PER_S
 
 from senselab.metrics.tasks import _worker
 from senselab.metrics.tasks._boxes import (
+    BOX_COUNTS,
     HYPOTHESIS_BOX,
     IGNORE,
     MIN_OVERLAP,
@@ -69,6 +70,7 @@ class TrackingParams(TaskParams):
         "reference": "senselab.video.tasks.forms:numbered",
         "hypothesis": "senselab.video.tasks.forms:numbered",
     },
+    other_counts=BOX_COUNTS,
     **TWO_SIDES,
 )
 class Tracking:

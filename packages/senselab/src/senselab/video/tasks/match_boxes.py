@@ -87,6 +87,12 @@ class MatchBoxesParams(TaskParams):
     constraints=(InputsAgree(ports=("rows", "boxes"), property="clock_id"),),
     data_sources=(_SETTINGS_FILE,),
     input_forms={"rows": "senselab.video.tasks.forms:boxed", "boxes": "senselab.video.tasks.forms:numbered"},
+    other_counts={
+        NO_FRAME: "rows without a track, since `boxes` has no frame near enough in time",
+        NO_FIT: "rows without a track, since they overlap no box enough",
+        UNCLEAR: "rows without a track, since they fit two boxes alike",
+        NO_TRACK: "rows without a track, since their box has none",
+    },
 )
 class MatchBoxes:
     """Give each row of measures the track of the box it belongs to, by their places at the same time.
