@@ -105,7 +105,7 @@
         "senselab.signal.tasks.above_background": "0209525066013de45b7e88bc2c4040808e5047d6d85e076db00a571efe751587",
         "senselab.signal.tasks.activity": "2e81d7464cfbb7a5a55197956d6c3384af843bf2d22d765da7bc6912f0d10114",
         "senselab.signal.tasks.background_level": "d34bd16fffda82446ae62c917444bdfd89e24531d76be945f613df2c3f95335e",
-        "senselab.signal.tasks.changes": "35da6b1dc2c5ed69d5160f26a7c7d8b3a77e2da3d25bb15009b600bb3397c22b",
+        "senselab.signal.tasks.changes": "3ca2a54840635a287cb6c3609a475bf35910aa5563116c41a6b8888cfca97795",
         "senselab.signal.tasks.channels": "3600312b1e4ba92a8b1513db8be703bd9835f001c680422d9cd5e7e6e0f6930a",
         "senselab.signal.tasks.columns": "886b6e2286876248998f062c8f43bf1baddac5e7d4ddd4683565d3028b30ab90",
         "senselab.signal.tasks.crop": "0e603553bf3865353d004a1791e675f25fb1c81ae756fa08332cfde228d76270",
@@ -191,7 +191,7 @@
         "senselab.video.tasks.frame_metrics.api": "97db873013077657291b498ffc8e9976babbec2f6c579e9479eb97ea2acdfba0",
         "senselab.video.tasks.frame_metrics.pyav": "b152d33b2a08c9800f8289f04de965e93c8c9b9b918bf289fe360ca0ffe3ef0f",
         "senselab.video.tasks.frame_metrics.pyav_backend": "69055ebc6760e0635137b9c969c9126f5c19cfa0639ece73130327984160682c",
-        "senselab.video.tasks.gaze": "f5bd3f1fb486ed3d952872b85f84b5f9eae3f96079ebdd0e07581456e9a2dff6",
+        "senselab.video.tasks.gaze": "2e5f2ca6a43aa655116b34449354750821e6c5712e2e040596677a8cb1ce4ab2",
         "senselab.video.tasks.localize_events.api": "96eb5161aa38ade37920ad3c41ade2f735f5e413c00fe48bafced898faf2c49d",
         "senselab.video.tasks.localize_events.glimmer": "f5521474350ce8523a57f31e555ae9de72a02657c9bb851ff27bc1846f3acf4f",
         "senselab.video.tasks.localize_events.glimmer_backend": "04076fe80baed447e3eeed08b7e2bd0da671a612d6b0d972f134d204f1d19f96",
@@ -2160,7 +2160,7 @@
             ]
         },
         "signal.changes": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.signal.tasks.changes",
                 "senselab.signal.tasks.series",
@@ -2184,7 +2184,7 @@
             ]
         },
         "signal.changes/numpy": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.signal.tasks.changes",
                 "senselab.signal.tasks.series",
@@ -4130,7 +4130,7 @@
             ]
         },
         "video.gaze": {
-            "version": "2",
+            "version": "3",
             "sources": [
                 "senselab.signal.tasks.series",
                 "senselab.signal.tasks.windowing",
@@ -4152,11 +4152,12 @@
                 "senselab_worker.fake",
                 "senselab_worker.files",
                 "senselab_worker.hashing",
+                "senselab_worker.notes",
                 "senselab_worker.ownership"
             ]
         },
         "video.gaze/numpy": {
-            "version": "2",
+            "version": "3",
             "sources": [
                 "senselab.signal.tasks.series",
                 "senselab.signal.tasks.windowing",
@@ -4178,6 +4179,7 @@
                 "senselab_worker.fake",
                 "senselab_worker.files",
                 "senselab_worker.hashing",
+                "senselab_worker.notes",
                 "senselab_worker.ownership"
             ]
         },

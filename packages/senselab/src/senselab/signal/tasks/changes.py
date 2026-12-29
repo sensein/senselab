@@ -35,7 +35,7 @@ class ChangesParams(TaskParams):
         return value
 
 
-@task(name="signal.changes", version="1", kind="transform")
+@task(name="signal.changes", version="2", kind="transform")
 class Changes:
     """Find where a value column of intervals changes from one row to the next.
 
@@ -43,7 +43,8 @@ class Changes:
     the new one, labeled by the column, with the values `before` and `after`; rows are in time order, then in the
     order of the columns. Values are compared with exact `!=`, so any difference, floating-point jitter included, is a
     change. A missing reading (NaN) is no value: the reading before it is compared with the one after.
-    The rows of `measures` must be in order of their starts.
+    The rows of `measures` must be in order of their starts. Rows that start together and have different values, such as
+    those of several faces, or of the tiles of a video call, are refused: `signal.select_rows` keeps those of one.
     """
 
     inputs = {"measures": Intervals}
@@ -51,7 +52,7 @@ class Changes:
     Params = ChangesParams
 
 
-@series.host_backend("signal.changes", WORKER_MODULE, requirements=("numpy",))
+@series.host_backend("signal.changes", WORKER_MODULE, version="2", requirements=("numpy",))
 class Numpy:
     """The comparison in numpy."""
 
@@ -60,8 +61,8 @@ def changes(measures: Intervals, columns: Sequence[str] | None = None) -> Interv
     """Return the changes of `columns` of `measures`, every column when None.
 
     Raises:
-        ContentFault: if the intervals have no value columns, lack one of `columns`, are not in order, or the columns
-            are in different units.
+        ContentFault: if the intervals have no value columns, lack one of `columns`, are not in order, start together
+            with different values, or the columns are in different units.
     """
     if measures.values is None:
         raise ContentFault("the intervals have no value columns to compare")
@@ -80,6 +81,11 @@ def changes(measures: Intervals, columns: Sequence[str] | None = None) -> Interv
         values = measures.values[:, names.index(name)]
         [at] = numpy.nonzero(~numpy.isnan(values))
         kept, starts = values[at], measures.start_ns[at]
+        if ((numpy.diff(starts) == 0) & (numpy.diff(kept) != 0)).any():
+            raise ContentFault(
+                f"rows that start together have different values of {name!r}, so none is before the other: keep the "
+                "rows of one tile, face, or speaker with signal.select_rows"
+            )
         for i in (numpy.flatnonzero(kept[1:] != kept[:-1]) + 1).tolist():
             found.append((int(starts[i]), order, int(starts[i - 1]), float(kept[i - 1]), float(kept[i])))
     found.sort()
