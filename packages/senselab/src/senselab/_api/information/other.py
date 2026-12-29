@@ -25,13 +25,18 @@ _ENGLISH_NORMALIZER = (
 _WRITTEN_TOGETHER = (
     "Words written together count as correct, as in `metrics.wer`: `a white paper` read as `a whitepaper` has no "
     "error. `jiwer`, which senselab 1.x used, counts two there: its word and match error rates are 0.67 and its word "
-    "information lost is 0.83. Without such words, and with spaces alone between words, the results are the same."
+    'information lost is 0.83. With `normalise="none"`, without such words, and with spaces alone between words, the '
+    "results are the same."
 )
 _NO_REFERENCE = "A reference without words is refused, whatever the hypothesis; `jiwer` gives 0 or 1 there."
 _NO_SPACES = "In a language written without spaces a whole segment is one word: use `metrics.cer` there."
+_POOLED = (
+    "Over several recordings, `senselab.evaluation.compare` gives one rate in which the errors of all are counted "
+    "together, so a long recording weighs more than a short one."
+)
 _NOT_POOLED = (
-    "Over several recordings, `senselab.evaluation` gives the mean of their values, each weighted by its number of "
-    "reference words. `jiwer` counts the words of all recordings first, and gives another number for a list."
+    "Over several recordings, `senselab.evaluation.compare` gives the mean of their values, in which each recording "
+    "counts the same, however long it is. `jiwer` counts the words of all recordings first, and gives another number."
 )
 
 
@@ -218,6 +223,7 @@ ABOUT: dict[str, About] = {
             _ENGLISH_NORMALIZER,
             _NO_REFERENCE,
             _NO_SPACES,
+            _POOLED,
         ),
         backends={"numpy-wer": _METRIC_ONLY},
     ),
@@ -236,6 +242,7 @@ ABOUT: dict[str, About] = {
             _NO_SPACES,
             "Several alignments can have the same number of errors and another match error rate. The one counted is "
             "that of `jiwer`.",
+            _POOLED,
         ),
         backends={"numpy-mer": _METRIC_ONLY},
     ),
@@ -290,6 +297,7 @@ ABOUT: dict[str, About] = {
             "A run of spaces counts as one. `jiwer` counts each.",
             "Words written together are an error here, unlike in `metrics.wer`: `white paper` read as "
             "`whitepaper` is one error.",
+            _POOLED,
         ),
         backends={"numpy-cer": _METRIC_ONLY},
     ),

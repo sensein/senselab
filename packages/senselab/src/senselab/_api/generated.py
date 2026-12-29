@@ -2954,6 +2954,8 @@ class metrics:
               languages.
             - A reference without words is refused, whatever the hypothesis; `jiwer` gives 0 or 1 there.
             - In a language written without spaces a whole segment is one word: use `metrics.cer` there.
+            - Over several recordings, `senselab.evaluation.compare` gives one rate in which the errors of
+              all are counted together, so a long recording weighs more than a short one.
 
         Args:
             reference: The transcript taken as true.
@@ -3068,11 +3070,13 @@ class metrics:
             - A reference without words is refused, whatever the hypothesis; `jiwer` gives 0 or 1 there.
             - Words written together count as correct, as in `metrics.wer`: `a white paper` read as `a
               whitepaper` has no error. `jiwer`, which senselab 1.x used, counts two there: its word and
-              match error rates are 0.67 and its word information lost is 0.83. Without such words, and with
-              spaces alone between words, the results are the same.
+              match error rates are 0.67 and its word information lost is 0.83. With `normalise="none"`,
+              without such words, and with spaces alone between words, the results are the same.
             - In a language written without spaces a whole segment is one word: use `metrics.cer` there.
             - Several alignments can have the same number of errors and another match error rate. The one
               counted is that of `jiwer`.
+            - Over several recordings, `senselab.evaluation.compare` gives one rate in which the errors of
+              all are counted together, so a long recording weighs more than a short one.
 
         Args:
             reference: The transcript taken as true.
@@ -3188,12 +3192,12 @@ class metrics:
             - A reference without words is refused, whatever the hypothesis; `jiwer` gives 0 or 1 there.
             - Words written together count as correct, as in `metrics.wer`: `a white paper` read as `a
               whitepaper` has no error. `jiwer`, which senselab 1.x used, counts two there: its word and
-              match error rates are 0.67 and its word information lost is 0.83. Without such words, and with
-              spaces alone between words, the results are the same.
+              match error rates are 0.67 and its word information lost is 0.83. With `normalise="none"`,
+              without such words, and with spaces alone between words, the results are the same.
             - In a language written without spaces a whole segment is one word: use `metrics.cer` there.
-            - Over several recordings, `senselab.evaluation` gives the mean of their values, each weighted
-              by its number of reference words. `jiwer` counts the words of all recordings first, and gives
-              another number for a list.
+            - Over several recordings, `senselab.evaluation.compare` gives the mean of their values, in
+              which each recording counts the same, however long it is. `jiwer` counts the words of all
+              recordings first, and gives another number.
 
         Args:
             reference: The transcript taken as true.
@@ -3308,12 +3312,12 @@ class metrics:
             - A reference without words is refused, whatever the hypothesis; `jiwer` gives 0 or 1 there.
             - Words written together count as correct, as in `metrics.wer`: `a white paper` read as `a
               whitepaper` has no error. `jiwer`, which senselab 1.x used, counts two there: its word and
-              match error rates are 0.67 and its word information lost is 0.83. Without such words, and with
-              spaces alone between words, the results are the same.
+              match error rates are 0.67 and its word information lost is 0.83. With `normalise="none"`,
+              without such words, and with spaces alone between words, the results are the same.
             - In a language written without spaces a whole segment is one word: use `metrics.cer` there.
-            - Over several recordings, `senselab.evaluation` gives the mean of their values, each weighted
-              by its number of reference words. `jiwer` counts the words of all recordings first, and gives
-              another number for a list.
+            - Over several recordings, `senselab.evaluation.compare` gives the mean of their values, in
+              which each recording counts the same, however long it is. `jiwer` counts the words of all
+              recordings first, and gives another number.
 
         Args:
             reference: The transcript taken as true.
@@ -3438,6 +3442,8 @@ class metrics:
             - A run of spaces counts as one. `jiwer` counts each.
             - Words written together are an error here, unlike in `metrics.wer`: `white paper` read as
               `whitepaper` is one error.
+            - Over several recordings, `senselab.evaluation.compare` gives one rate in which the errors of
+              all are counted together, so a long recording weighs more than a short one.
 
         Args:
             reference: The transcript taken as true.
