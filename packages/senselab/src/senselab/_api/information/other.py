@@ -774,16 +774,17 @@ ABOUT: dict[str, About] = {
             "always takes the best match, it was 91 and 1,560. Real videos were not tried yet.",
             "A camera that turns fast ends many tracks. With a turn of 40 degrees a second, in 40 made clips of people "
             "in a row, at 10 boxes a second, people got 5,766 new tracks in 19,280 boxes, and a track went over to "
-            "someone else 94 times.",
+            "someone else 94 times. At 6 boxes a second and 60 degrees it was 418 times in 11,057 "
+            "boxes; a separate check on its own clips of a fast turn counted 657 in 10,507.",
             "When the camera turns fast while people enter or leave, or with one or two people in view, tracks go over "
             "to someone else often, and the boxes do not show it. Look at the video before you use a track there.",
-            "Many people in one tile take long: an hour at 10 frames a second about 20 seconds with 5 people, and "
-            "about 20 minutes with 30.",
             "Set the finder's `fps` to 10 or more: at its packaged 2 frames a second a track went over about four "
             "times as often as at 6, and half of the tracks were a single box. The log and the result's record say how "
             "many tiles had fewer than 6 boxes a second.",
             "A cut, or another camera in the same tile, is not noticed, and can join two people in one track.",
             "Where the finder gives two boxes for one face, the track ends each time.",
+            "Many people in one tile take long: an hour at 10 frames a second about 20 seconds with 5 people, and "
+            "about 20 minutes with 30.",
         ),
         backends={"numpy": "The only backend: the places of the boxes, no model."},
         example=CODE_EXAMPLES["video.track"],

@@ -2758,7 +2758,8 @@ turns, it turns one way along a long row, so that people leave and enter:
 | `margin` 0.5 | 0/24/0 | 0/723/0 | 12397/34077/0 |
 
 At 6 frames a second the swaps in `turning` are 0, 24, 83, 157, 251, and 418, against 0, 233, 1339, 1409, 1171, and 1085 where no
-turn is looked for. So a turn costs fewer swaps, and from 30 or 40 degrees on more breaks. Of the known ones none breaks a track in
+turn is looked for; at 60 degrees that is 418 in 11,057 boxes. A separate check on clips of its own counted 657 in 10,507 in a fast
+turn at 6. So a turn costs fewer swaps, and from 30 or 40 degrees on more breaks. Of the known ones none breaks a track in
 `seated` up to 4 degrees. At 40 degrees there no tracker is of use: each person stands where a neighbor was, and boxes alone do
 not show it ([#1206](https://github.com/sensein/senselab/issues/1206)).
 
