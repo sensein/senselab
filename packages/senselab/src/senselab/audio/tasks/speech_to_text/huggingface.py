@@ -10,7 +10,7 @@ import functools
 import hashlib
 import itertools
 import math
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -29,6 +29,7 @@ from senselab_worker.units import NS_PER_S
 from senselab._api.declarations import SpeechToTextParams
 from senselab.audio.tasks.item_audio import mono_item_samples
 from senselab.audio.tasks.speech_to_text.heard_language import Heard, Window, detections, heard, whisper_code
+from senselab.audio.tasks.speech_to_text.pieces import PIECES, PIECES_FILE, CutWithin, pieces
 from senselab.audio.tasks.speech_to_text.settings import SETTINGS, SETTINGS_FILE, AcceptCutOff, LanguageProbability
 from senselab.audio.tasks.speech_to_text.token_confidence import (
     Blocks,
@@ -61,17 +62,12 @@ class TransformersParams(BackendParams):
     """Backend params of `transformers`."""
 
     max_new_tokens: int = Field(
-        default=MOST_NEW_TOKENS, ge=1, le=MOST_NEW_TOKENS, description="The most tokens generated for a window."
+        default=MOST_NEW_TOKENS, ge=1, le=MOST_NEW_TOKENS, description="The most tokens generated for a piece."
     )
     accept_cut_off: AcceptCutOff = False
-    chunk_length_s: int = Field(
-        default=CHUNK_LENGTH_S,
-        ge=1,
-        le=CHUNK_LENGTH_S,
-        description="The length of a window in seconds. Whisper hears 30 s at once and would lose the rest.",
-    )
+    cut_within_s: CutWithin = PIECES["cut_within_s"]
     batch_size: int | None = Field(
-        default=None, ge=1, description="The windows run at once. None: as many as the request has recordings."
+        default=None, ge=1, description="The pieces run at once. None: as many as the request has recordings."
     )
     min_language_probability: LanguageProbability = SETTINGS["min_language_probability"]
 
@@ -79,7 +75,7 @@ class TransformersParams(BackendParams):
 @backend(
     task="audio.speech_to_text",
     name="transformers",
-    version="10",
+    version="11",
     audio_channels=1,
     audio_rate=MODEL_RATE,
     stack="transformers",
@@ -94,7 +90,7 @@ class TransformersParams(BackendParams):
     env=Env.host(),
     requirements=("transformers>=5.8", "torch>=2.4", "numpy"),
     params=TransformersParams,
-    data_sources=(SLICE_SOURCE, SETTINGS_FILE),
+    data_sources=(SLICE_SOURCE, SETTINGS_FILE, PIECES_FILE),
 )
 class Transformers:
     """The transformers ASR pipeline over the pinned catalogue model it is called with, one model per process."""
@@ -194,7 +190,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
 
     The transcript holds the language: the call's, or the one the model detects, which a note says too.
 
-    Items that pass the checks run in one pipeline call, of the placed batch or of `batch_size` windows when given.
+    Items that pass the checks run in one pipeline call, in batches of as many pieces as items, or of `batch_size`.
     One that lost text at `max_new_tokens` is a content fault, or with `accept_cut_off` a transcript and a note.
     If it raises a content or unclassified fault, each runs alone so a fault stays with its item; a resource-class
     fault propagates for the pool to split.
@@ -241,43 +237,50 @@ def _transcribe(
     if not prepared:
         return []
     kwargs: dict[str, Any] = {
-        "chunk_length_s": tuning.chunk_length_s,
         "batch_size": len(prepared) if tuning.batch_size is None else tuning.batch_size,
         "generate_kwargs": {"max_new_tokens": tuning.max_new_tokens, "num_beams": 1}
         | ({"language": whisper_code(task.language)} if task.language else {}),
     }
     if task.timestamps != "none":
         kwargs["return_timestamps"] = "word" if task.timestamps == "word" else True
-    inputs = [{"array": p.samples, "sampling_rate": state.sampling_rate} for p in prepared]
+    longest, within, quiet, step = (
+        round(s * state.sampling_rate)
+        for s in (CHUNK_LENGTH_S, tuning.cut_within_s, PIECES["quiet_s"], state.time_step_ns / NS_PER_S)
+    )
+    cut = [pieces(p.samples, longest, within, quiet, step) for p in prepared]
+    inputs = [
+        {"array": p.samples[a:b], "sampling_rate": state.sampling_rate}
+        for p, spans in zip(prepared, cut, strict=True)
+        for a, b in spans
+    ]
     special_ids = special_token_ids(state.pipe)
     with (
         _attention_without_cudnn(state.pipe),
         capture_token_confidence(state.pipe, special_token_ids=special_ids) as blocks,
-        _windows(state.pipe) as cut,
         detections(state.pipe.model) as windows,
     ):
         outputs = state.pipe(inputs, **kwargs)
     counts = [len(spans) for spans in cut]
-    lost = _cut_off(state, blocks, cut, len(prepared))
+    lost = _cut_off(state, blocks, cut)
     given = task.language
     detected = (
-        [None] * len(prepared)
-        if given
-        else _detected(state.pipe, windows, counts, len(prepared), tuning.min_language_probability)
+        [None] * len(prepared) if given else _detected(state.pipe, windows, counts, tuning.min_language_probability)
     )
     tokenizer = getattr(state.pipe, "tokenizer", None)
     decode = None if tokenizer is None else (lambda token: str(tokenizer.decode([token])))
     results: list[dict[str, Any]] = []
-    for i, (p, out, found) in enumerate(zip(prepared, outputs, detected, strict=True)):
+    ends = list(itertools.accumulate(counts))
+    for i, (p, found) in enumerate(zip(prepared, detected, strict=True)):
         if lost[i] and not tuning.accept_cut_off:
             results.append({"error": ContentFault(cut_off_message(tuning.max_new_tokens, MOST_NEW_TOKENS))})
             continue
+        own = slice(ends[i] - counts[i], ends[i])
         read = transcript(
-            out,
+            _joined(outputs[own], cut[i], state.sampling_rate),
             task.timestamps,
             p.clock_id,
             p.duration_ns,
-            _block(blocks, len(prepared), i),
+            _block(blocks, counts, own),
             decode,
             special_ids,
             time_step_ns=state.time_step_ns,
@@ -289,7 +292,21 @@ def _transcribe(
     return results
 
 
-def _attention_without_cudnn(pipe: Any) -> contextlib.AbstractContextManager[None]:  # noqa: ANN401 - as `_windows`
+def _joined(outputs: Sequence[Mapping[str, Any]], spans: Sequence[tuple[int, int]], rate: int) -> dict[str, Any]:
+    """Return the outputs of a recording's pieces as one, their times from its start and none past its piece's end."""
+    chunks: list[dict[str, Any]] = []
+    for output, (start, end) in zip(outputs, spans, strict=True):
+        for n, chunk in enumerate(output.get("chunks") or []):
+            a, b = chunk["timestamp"]
+            stamp = (
+                None if a is None and n else min(end, start + (a or 0) * rate) / rate,
+                None if b is None and end == spans[-1][1] else min(end, end if b is None else start + b * rate) / rate,
+            )
+            chunks.append({"text": chunk["text"], "timestamp": stamp})
+    return {"text": "".join(str(o.get("text", "")) for o in outputs), "chunks": chunks}
+
+
+def _attention_without_cudnn(pipe: Any) -> contextlib.AbstractContextManager[None]:  # noqa: ANN401 - as above
     """Keep a `pipe` on a GPU from cuDNN's attention, which compiles anew for every length a decode reaches."""
     if getattr(getattr(pipe, "device", None), "type", None) != "cuda":
         return contextlib.nullcontext()
@@ -300,74 +317,44 @@ def _attention_without_cudnn(pipe: Any) -> contextlib.AbstractContextManager[Non
     return without
 
 
-@contextlib.contextmanager
-def _windows(pipe: Any) -> Iterator[list[list[tuple[int, int]]]]:  # noqa: ANN401 - a transformers ASR pipeline or the stub
-    """Record, for the block, the windows `pipe` cuts each of its inputs into, in order: their spans in samples."""
-    cut: list[list[tuple[int, int]]] = []
-    original = getattr(pipe, "preprocess", None)
-    if original is None:
-        yield cut
-        return
-
-    def recording(*args: Any, **kwargs: Any) -> Iterator[Any]:  # noqa: ANN401 - passthrough
-        spans: list[tuple[int, int]] = []
-        cut.append(spans)
-        end = 0
-        for window in original(*args, **kwargs):
-            size, left, right = window["stride"]  # its samples, and those it shares with the window before and after
-            start = end - left
-            end = start + size - right
-            spans.append((start, start + size))
-            yield window
-
-    pipe.preprocess = recording
-    try:
-        yield cut
-    finally:
-        del pipe.preprocess
-
-
 def _detected(
     pipe: Any,  # noqa: ANN401 - as above
     windows: Sequence[Window],
     counts: Sequence[int],
-    items: int,
     least: float,
 ) -> list[Heard | None]:
-    """Return the language heard in each item from the `windows` of all of them, `counts` of each.
+    """Return the language heard in each item from the `windows` of all of them, a window per piece, `counts` of each.
 
     A window counts from the probability `least`.
 
     A model of English alone detects nothing and its items are English; any other model that detects none gives None.
 
     Raises:
-        InfrastructureFault: the windows with a language are not those the items were cut into.
+        InfrastructureFault: the windows with a language are not the pieces the items were cut into.
     """
     if not windows:
         only = getattr(getattr(pipe.model, "generation_config", None), "is_multilingual", None) is False
         code = ENGLISH if only else getattr(pipe, "detects", None)
-        return [None if code is None else heard([(code, 1.0)], least)] * items
-    if len(counts) != items or sum(counts) != len(windows):
-        raise InfrastructureFault(f"{len(windows)} windows with a language for items of {list(counts)} windows")
+        return [None if code is None else heard([(code, 1.0)], least)] * len(counts)
+    if sum(counts) != len(windows):
+        raise InfrastructureFault(f"{len(windows)} windows with a language for items of {list(counts)} pieces")
     ends = list(itertools.accumulate(counts))
     return [heard(windows[end - count : end], least) for end, count in zip(ends, counts, strict=True)]
 
 
-def _cut_off(
-    state: State, blocks: Blocks, cut: Sequence[Sequence[tuple[int, int]]], items: int
-) -> list[list[tuple[int, int]]]:
-    """Return the spans in ns of the windows of each item that lost text at the token limit.
+def _cut_off(state: State, blocks: Blocks, cut: Sequence[Sequence[tuple[int, int]]]) -> list[list[tuple[int, int]]]:
+    """Return the spans in ns of the pieces of each item that lost text at the token limit.
 
-    `blocks` are those of all windows and `cut` the windows' spans in samples, per item.
+    `blocks` are those of all pieces and `cut` the pieces' spans in samples, per item.
 
     Raises:
-        InfrastructureFault: the decodes recorded are not those of the windows, so none can be called complete.
+        InfrastructureFault: the decodes recorded are not those of the pieces, so none can be called complete.
     """
     if not callable(getattr(state.pipe.model, "generate", None)):
-        return [[] for _ in range(items)]
-    if len(cut) != items or sum(map(len, cut)) != len(blocks.cut_off):
+        return [[] for _ in cut]
+    if sum(map(len, cut)) != len(blocks.cut_off):
         raise InfrastructureFault(
-            f"{len(blocks.cut_off)} decodes recorded for items of {[len(spans) for spans in cut]} windows: "
+            f"{len(blocks.cut_off)} decodes recorded for items of {[len(spans) for spans in cut]} pieces: "
             "whether the transcripts are complete is not known"
         )
     flags = iter(blocks.cut_off)
@@ -377,22 +364,20 @@ def _cut_off(
     ]
 
 
-def _block(blocks: Blocks, count: int, index: int) -> dict[str, Any] | None:
-    """Return the confidence block of item `index`: one per item, or all merged for a lone item, else none.
+def _block(blocks: Blocks, counts: Sequence[int], own: slice) -> dict[str, Any] | None:
+    """Return the confidence block of the item of `own` pieces, merged from theirs; None when no piece has one.
+
+    `counts` are the pieces of each item.
 
     Raises:
         InfrastructureFault: if several items ran and some generate call recorded no block, so no block can be
             attributed to its item.
     """
-    if count > 1 and blocks and blocks.missed:
+    if len(counts) > 1 and blocks and blocks.missed:
         raise InfrastructureFault(f"{blocks.missed} generate calls recorded no confidence; blocks cannot be paired")
-    if blocks.missed:
+    if blocks.missed or len(blocks) != sum(counts):
         return None
-    if len(blocks) == count:
-        return blocks[index]
-    if count == 1 and blocks:
-        return merge_confidence_blocks(blocks)
-    return None
+    return merge_confidence_blocks(blocks[own])
 
 
 def _span(stamp: Sequence[float | None], clock_id: str, floor_ns: int, duration_ns: int) -> Span:
