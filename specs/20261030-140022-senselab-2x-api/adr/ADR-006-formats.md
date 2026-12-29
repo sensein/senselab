@@ -980,3 +980,15 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
   a FLAC file depend on its library. `audio@5.0` keeps its layout everywhere but in an entry.
 - An entry with an array is read as before. Sound FLAC cannot hold stays an array: more than 8 channels, a rate that is
   no whole number, or one no file can state.
+
+## Amendment 2026-12-29: which stream of a container was read (#1051)
+
+- `senselab-vocab@3.4` adds `senselab:decoded`: the index of the sound stream `multimodal.demux` read, whether the file
+  has a moving picture too, and the decoder with its version. The stored entry holds it under `decoded`, and a lineage
+  shows it. It is not keyed: the stream is chosen by the content of the file and the param `stream`.
+- `sl.Dataset.files(where, demux=True)` runs `multimodal.demux` over the files with a sound suffix that soundfile does
+  not open, before the dataset is returned. A record then names a stored output (`StoredInput`). The other way, a step
+  in the graph that hands sound files on unchanged, was tried: the output of such a route cannot feed a whole pipeline,
+  and a record with one of two inputs is refused at planning.
+- The sound of a file with a sound suffix is taken also where the file has a picture: the user asked for it, and
+  `other-kind` would leave it out without stopping the run.

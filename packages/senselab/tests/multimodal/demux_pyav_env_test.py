@@ -66,6 +66,27 @@ decoded = container.decode_audio(open(sys.argv[1], "rb"), audio["index"])
 print(json.dumps({"start_ns": audio["start_ns"], "shape": decoded.samples.shape, "first_ns": decoded.first_ns}))
 """
 
+MEMO = """
+import sys
+from fractions import Fraction
+import av
+import numpy
+
+out, rate = av.open(sys.argv[1], "w"), 16000
+made = [(out.add_stream("aac", rate=rate), pitch) for pitch in (440, 880)]
+for stream, _ in made:
+    stream.cctx.layout = "mono"
+for stream, pitch in made:
+    tone = (numpy.sin(2 * numpy.pi * pitch * numpy.arange(rate) / rate) * 0.5).astype(numpy.float32)
+    for at in range(0, rate - 1023, 1024):
+        frame = av.AudioFrame.from_ndarray(tone[None, at : at + 1024], format="fltp", layout="mono")
+        frame.sample_rate, frame.pts, frame.time_base = rate, at, Fraction(1, rate)
+        out.mux(stream.encode(frame))
+    out.mux(stream.encode())
+out.close()
+print(av.__version__, end="")
+"""
+"""Make a file with two sound tracks, of 440 and of 880 Hz."""
 RANGES = """
 import io, json, re, sys
 import av
@@ -177,6 +198,18 @@ def test_audio_that_starts_late_in_a_real_container_is_preceded_by_silence(
     samples = audio.read()
     assert samples.shape[1] == OFFSET_SAMPLES + decoded["shape"][1] and audio.anchor == video.anchor
     assert not numpy.any(samples[:, :OFFSET_SAMPLES]) and numpy.any(samples[:, OFFSET_SAMPLES:])
+
+
+def test_of_two_sound_tracks_the_first_is_taken_and_the_note_says_so(real_worker: RealWorkers, tmp_path: Path) -> None:
+    """The sound is the tone of the first track, and the note has its index, no picture and PyAV's version."""
+    path = tmp_path / "two.m4a"
+    version = _in_env(_python(real_worker), MEMO, str(path))
+    item = {"id": "a", "inputs": {"video": wire_form(video_io.open_video(path))}}
+    [result] = real_worker("multimodal.demux", "pyav").run([item], PARAMS)
+    samples = _audio(result).read()[0]
+    pitch = numpy.argmax(numpy.abs(numpy.fft.rfft(samples))) * 16000 / samples.size
+    assert abs(pitch - 440) < 5
+    assert result["notes"] == [{"stream": 0, "picture": False, "decoder": "PyAV", "version": version}]
 
 
 @pytest.mark.parametrize(

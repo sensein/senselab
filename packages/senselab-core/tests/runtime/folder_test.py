@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from layout_tree_fixture import write_audio
-from senselab_core.kernel.dataset import FileInput
+from senselab_core.kernel.dataset import Dataset, FileInput, StoredInput
 from senselab_core.kernel.graph import Edge, Graph, TaskNode
 from senselab_core.runtime.datasets import NoRecordings
 from senselab_core.runtime.folder import file_dataset
@@ -150,8 +150,50 @@ def test_sound_in_a_container_names_the_way_to_it(folder: Path, suffix: str) -> 
     (folder / f"memo.{suffix}").write_bytes(M4A)
     data = file_dataset(folder)
     assert data.ignored["sound-in-container"] == (f"memo.{suffix}",)
-    with pytest.raises(IgnoredInputs, match=rf'memo\.{suffix}.*kind="video".*multimodal\.demux'):
+    with pytest.raises(IgnoredInputs, match=rf"memo\.{suffix}.*demux=True"):
         plan(GRAPH, data)
+
+
+def _stored(name: str) -> StoredInput:
+    return StoredInput(checksum=name, fingerprint="0" * 64, outputs="output:" + "0" * 64, port="audio")
+
+
+@pytest.mark.parametrize("head", [b"\xff\xf1", b"\xff\xf9", b"#!AMR"])
+def test_sound_is_taken_out_of_containers_beside_sound_files(
+    folder: Path, head: bytes, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The one dataset has files and stored sounds; a file that gives no sound is unreadable, and one line says why."""
+    caplog.set_level(logging.INFO, "senselab")
+    (folder / "day1" / "memo.m4a").write_bytes(M4A)
+    (folder / "bare.aac").write_bytes(head + bytes(64))
+    (folder / "broken.m4a").write_bytes(M4A)
+    (folder / "nothing.m4a").write_bytes(b"")
+    asked: list[str] = []
+
+    def demux(videos: Dataset) -> dict[str, StoredInput | str]:
+        for record in videos.records():
+            given = record.inputs["video"]
+            assert isinstance(given, FileInput) and Path(videos.locate(given.path)).is_file()
+            asked.append(record.id)
+        return {i: "it holds no sound" if i == "broken.m4a" else _stored(i) for i in asked}
+
+    data = file_dataset(folder, demux=demux)
+    assert asked == ["bare.aac", "broken.m4a", "day1/memo.m4a"]
+    assert [r.id for r in data.records()] == ["b.WAV", "bare.aac", "day1/a.wav", "day1/memo.m4a"]
+    assert {r.id: r.inputs["audio"] for r in data.records()}["day1/memo.m4a"] == _stored("day1/memo.m4a")
+    assert data.ignored["unreadable"] == ("broken.m4a", "nothing.m4a")
+    assert caplog.records[-1].getMessage().split("; ")[2] == "1 gave no sound: it holds no sound"
+
+
+def test_no_demux_runs_without_a_container_and_none_for_videos(folder: Path) -> None:
+    """A folder of sound files alone needs no run, and `kind="video"` is refused with it."""
+
+    def never(videos: Dataset) -> dict[str, StoredInput | str]:
+        raise AssertionError(videos)
+
+    assert _ids(folder) == [r.id for r in file_dataset(folder, demux=never).records()]
+    with pytest.raises(ValueError, match="demux"):
+        file_dataset(folder, kind="video", demux=never)
 
 
 def test_links_to_files_are_read_and_a_linked_folder_is_counted(folder: Path, tmp_path: Path) -> None:

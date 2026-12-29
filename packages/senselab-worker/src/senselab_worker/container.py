@@ -114,7 +114,7 @@ def open_container(av: Any, source: BinaryIO) -> Any:  # noqa: ANN401 - an av co
         raise NotAContainer(f"not a container PyAV opens: {exc}") from exc
 
 
-def _stream(s: Any) -> dict[str, Any] | None:  # noqa: ANN401 - an av stream
+def _stream(av: Any, s: Any) -> dict[str, Any] | None:  # noqa: ANN401 - av objects
     """Return the plain form of stream `s`, or None for a kind a video does not hold."""
     if s.type not in {"video", "audio"}:
         return None
@@ -125,6 +125,8 @@ def _stream(s: Any) -> dict[str, Any] | None:  # noqa: ANN401 - an av stream
         "start_ns": ticks_ns(s.start_time, s.time_base) or 0,
         "duration_ns": ticks_ns(s.duration, s.time_base),
     }
+    if s.type == "video":
+        base["cover"] = bool(s.disposition & av.stream.Disposition.attached_pic)
     if context is None:
         return {**base, "kind": s.type}
     if s.type == "video":
@@ -185,8 +187,7 @@ def first_frame(av: Any, opened: Any, stream: Any) -> Any:  # noqa: ANN401 - av 
 def _upright_size(av: Any, opened: Any, stream: Mapping[str, Any]) -> dict[str, int | None]:  # noqa: ANN401 - av objects
     """Return the rotation of a video `stream`'s first frame and the size of its upright frames, or None for each."""
     held = opened.streams[stream["index"]]
-    cover = held.disposition & av.stream.Disposition.attached_pic
-    frame = None if cover else first_frame(av, opened, held)
+    frame = None if stream["cover"] else first_frame(av, opened, held)
     rotation = None if frame is None else rotation_of(display_matrix(frame))
     if rotation is None:
         return {"rotation": None, "width": None, "height": None}
@@ -233,9 +234,11 @@ def streams_of(opened: Any) -> list[dict[str, Any]]:  # noqa: ANN401 - an av con
 
     A stream with no start time starts at zero. A video stream's `stored_width` and `stored_height` are those of its
     frames as stored, before any rotation the file states. A stream that this build of FFmpeg has no decoder for has
-    `codec` None and no field of its frames or samples: `decodable` refuses it where it is the one to read.
+    `codec` None and no field of its frames or samples: `decodable` refuses it where it is the one to read. `cover`
+    says of a video stream whether it is an attached picture and no moving one.
     """
-    return [found for s in opened.streams if (found := _stream(s)) is not None]
+    av = load_av()
+    return [found for s in opened.streams if (found := _stream(av, s)) is not None]
 
 
 def decodable(stream: Mapping[str, Any]) -> Mapping[str, Any]:

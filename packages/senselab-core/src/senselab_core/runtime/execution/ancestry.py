@@ -7,7 +7,7 @@ from typing import Any, Literal, Protocol
 
 from senselab_core.kernel.absent import AbsentClass
 from senselab_core.kernel.identity import CallIdentity, ExecutionContext, ModelRef
-from senselab_core.runtime.execution.executor import EntryAddress, Rounding, Stored
+from senselab_core.runtime.execution.executor import DecodedStream, EntryAddress, Rounding, Stored
 from senselab_core.runtime.execution.lineage import (
     READS_FORM,
     AbsentValueRead,
@@ -19,6 +19,7 @@ from senselab_core.runtime.execution.lineage import (
 )
 from senselab_core.runtime.execution.portable import (
     CALL,
+    DECODED,
     JOB,
     READS,
     ROUNDING,
@@ -67,7 +68,8 @@ class EntryNode:
     `element` are its job's in that plan. `inputs` is what was read for the result asked about, by port, in position
     order, what a port dropped after what it kept. `first_inputs` is None, or, where the entry was served to a job that
     read something else of equal content, what the execution that made it read. `left_out` is each list the job it was
-    given to read nothing of, when that job runs for a group. `roundings` is how the sound of each output was rounded.
+    given to read nothing of, when that job runs for a group. `roundings` is how the sound of each output was rounded,
+    and `decoded` which stream of its container its sound was.
     """
 
     stored: Stored
@@ -83,6 +85,7 @@ class EntryNode:
     first_inputs: tuple[Edge, ...] | None = None
     left_out: tuple[LeftOut, ...] = ()
     roundings: tuple[Rounding, ...] = ()
+    decoded: tuple[DecodedStream, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -150,6 +153,11 @@ class Lineage:
                 lines.append(f"{numbers[index]}. {_made(node)}")
                 lines += [f"   {self._edge(e, numbers)}" for e in node.inputs]
                 lines += [f"   {gone.port}: {gone}" for gone in node.left_out]
+                lines += [
+                    f"   read stream {d.stream} of the file with {d.decoder} {d.version}"
+                    + ("; the file has a picture too" if d.picture else "")
+                    for d in node.decoded
+                ]
                 lines += [
                     f"   {r.port}: rounded to 24 bits, a sample moved by at most {r.moved:.1e}"
                     for r in node.roundings
@@ -369,5 +377,6 @@ def _entry(read: ReadContext, named: Stored) -> tuple[EntryNode | UnrecordedNode
         started=datetime.fromisoformat(job["started"]),
         ended=datetime.fromisoformat(job["ended"]),
         roundings=tuple(Rounding.model_validate(r) for r in job.get(ROUNDING, ())),
+        decoded=tuple(DecodedStream.model_validate(d) for d in job.get(DECODED, ())),
     )
     return node, reads

@@ -13,6 +13,7 @@ from senselab_core.runtime.execution.executor import (
     AbsentRead,
     Carried,
     CutFile,
+    DecodedStream,
     ElementRef,
     EncodeMode,
     EntryAddress,
@@ -556,6 +557,14 @@ def register_ending_samples(register: Register) -> None:
         CutFile,
         lambda: [CutFile(input=read, stated=2, held=1), CutFile(input=read, stated=1, held=0)],
         invalid_updates=[{"input": "a"}, {"stated": 0}, {"held": -1}],
+    )
+    register(
+        DecodedStream,
+        lambda: [
+            DecodedStream(stream=1, picture=True, decoder="PyAV", version="14.2.0"),
+            DecodedStream(stream=0, picture=False, decoder="PyAV", version="14.2.0"),
+        ],
+        invalid_updates=[{"stream": -1}, {"decoder": ""}, {"version": ""}],
     )
     register(
         EncodeMode,

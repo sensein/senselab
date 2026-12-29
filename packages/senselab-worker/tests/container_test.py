@@ -42,6 +42,7 @@ def test_probe_gives_each_stream_in_nanoseconds_on_the_containers_timeline(monke
         "duration_ns": 1_000_000_000,
         "stored_width": 640,
         "stored_height": 480,
+        "cover": False,
         "rotation": 0,
         "width": 640,
         "height": 480,
@@ -96,6 +97,7 @@ def test_streams_are_read_without_a_decode_and_a_cover_is_never_decoded(monkeypa
     install(monkeypatch, Sealed([cover, Stream(1, "video", codec="h264", width=6, height=8)], []))
     first, second = container.streams(io.BytesIO())
     assert [first["stored_width"], second["stored_width"]] == [2, 6] and "rotation" not in second
+    assert (first["cover"], second["cover"]) == (True, False)
     install(monkeypatch, Sealed([cover], []))
     [found] = container.probe(io.BytesIO())
     assert (found["rotation"], found["width"], found["height"], found["stored_width"]) == (None, None, None, 2)

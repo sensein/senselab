@@ -1,4 +1,4 @@
-"""The notes of an item's result, `{"outputs": ..., "notes": [...]}`: what a backend left out, repaired or assumed."""
+"""The notes of an item's result, `{"outputs": ..., "notes": [...]}`: what a backend left out, repaired or read."""
 
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -24,6 +24,14 @@ def validation(
     spans = {str(k): [[int(start), int(end)] for start, end in v] for k, v in (spans_ns or {}).items() if v}
     note: dict[str, Any] = {"backend": backend, "counts": {str(k): int(v) for k, v in counts.items()}}
     return {**note, "spans_ns": spans} if spans else note
+
+
+def decoded(stream: int, picture: bool, decoder: str, version: str) -> dict[str, Any]:
+    """Return the note that an item is sound stream `stream` of its container, read by `version` of `decoder`.
+
+    `picture` is whether the container has a moving picture too; a cover is none.
+    """
+    return {"stream": int(stream), "picture": bool(picture), "decoder": decoder, "version": version}
 
 
 def language(

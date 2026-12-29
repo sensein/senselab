@@ -255,11 +255,25 @@ def test_the_stream_param_chooses_the_audio_stream() -> None:
 
 
 @pytest.mark.logic
+@pytest.mark.parametrize("cover", [False, True])
+def test_the_result_says_which_stream_was_read_and_by_what(cover: bool) -> None:  # noqa: FBT001 - a case
+    """The note has the stream's index in the file, whether there is a picture other than a cover, and the decoder."""
+    video, audio = _plain()
+    fake = _Fake([{**video, "cover": cover}, audio, {**audio, "index": 2}], _samples())
+    engine = worker.PyAvEngine(fake.probe, fake.decode_audio, version="1.2")
+    items = [_item("a", _video()), _item("b", _video("b"))]
+    for stream, read in ((None, 1), (2, 2)):
+        results = worker.handle(worker.State(engine), items, {**PARAMS, "stream": stream})
+        note = {"stream": read, "picture": not cover, "decoder": "PyAV", "version": "1.2"}
+        assert [r["notes"] for r in results] == [[note], [note]]
+
+
+@pytest.mark.logic
 def test_a_video_with_no_audio_has_an_absent_audio() -> None:
     """A container with no audio stream gives an `Absent` audio (`no-audio`), decoding nothing and making up nothing."""
     fake = _Fake(_plain()[:1], numpy.zeros((1, 8), dtype=numpy.float32))
     [result] = _handle(_real(fake), _video())
-    assert result["outputs"]["audio"] == worker.NO_AUDIO and fake.decoded == []
+    assert result == {"outputs": {"audio": worker.NO_AUDIO}} and fake.decoded == []
 
 
 @pytest.mark.logic
