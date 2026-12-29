@@ -8,7 +8,7 @@
 
 2. Place the words with each model, on a GPU if there is one, and save the transcripts in a file of the current folder:
 
-    python benchmarks/word_masks.py place Qwen/Qwen3-ForcedAligner-0.6B
+    python benchmarks/word_masks.py place Qwen/Qwen3-ForcedAligner-0.6B@c7cbfc2048c462b0d63a45797104fc9db3ad62b7
 
 3. Report on the saved files:
 
@@ -292,7 +292,7 @@ def main(given: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     steps = parser.add_subparsers(dest="step", required=True)
     steps.add_parser("fetch", help="download the meetings")
-    steps.add_parser("place", help="place the words").add_argument("model", help="a model of `audio.align`")
+    steps.add_parser("place", help="place the words").add_argument("model", help="org/name@revision")
     reporting = steps.add_parser("report", help="compare the saved transcripts")
     reporting.add_argument("saved", nargs="+", type=Path)
     reporting.add_argument("--pad", type=float, default=0.3, help="the `pad_s` of the masks, in seconds")
