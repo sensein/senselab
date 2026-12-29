@@ -2,6 +2,7 @@
 
 from pydantic import Field, model_validator
 from senselab_core.kernel.declare import TaskParams, task
+from senselab_core.kernel.option_probabilities import OptionProbabilities
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Text
 
@@ -21,10 +22,9 @@ class DecideParams(TaskParams):
     names: tuple[str, ...] | None = Field(
         default=None,
         min_length=1,
-        description="A name for each of `texts`, in order, which the model reads with it. Left out, there is one "
-        "text, and it is read as it is.",
+        description="A name for each of `texts`, in order, which the model reads with it; it reads them sorted by "
+        "name. Left out, there is one text, and it is read as it is.",
         examples=[["message", "reply"]],
-        json_schema_extra={"contract_probe": ["first", "second"]},
     )
 
     @model_validator(mode="after")
@@ -39,13 +39,18 @@ class DecideParams(TaskParams):
 class Decide:
     """Answer typed questions about a text, or about several named texts, with a probability for each answer.
 
-    `probabilities` is a row per option of each question, labeled `<question>: <option>`; those of a question sum to
-    1. `answers` is a row per question, labeled with its most probable option, the first on a tie: its `probability`,
-    and for a `score` the `expected_level`, the mean of the levels by their probabilities (NaN for the other types).
-    No threshold is applied and nothing is decided. `size` has the tokens of the texts, those of the whole input, and
-    the most the model takes: an input over that is refused, never cut.
+    `probabilities` is a row per option of each question, and those of a question sum to 1. `answers` is the most
+    probable option of each question; options that share the highest probability are a row each. `levels` is, for each
+    `score`, the `expected_level`: the mean of its levels, counted from 0, weighted by their probabilities. No
+    threshold is applied and nothing is decided. `size` is the tokens of the texts, those of the whole input, and the
+    most that are taken: an input over that is refused, never cut. Text without a word is refused.
     """
 
     inputs = {"texts": list[Text]}
-    outputs = {"probabilities": Intervals, "answers": Intervals, "size": Intervals}
+    outputs = {
+        "probabilities": OptionProbabilities,
+        "answers": OptionProbabilities,
+        "levels": Intervals,
+        "size": Intervals,
+    }
     Params = DecideParams

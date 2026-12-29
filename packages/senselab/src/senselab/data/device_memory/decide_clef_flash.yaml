@@ -1,0 +1,3 @@
+# The device memory Clef Flash needs, in bytes; a card with less is refused at placement.
+format: device-memory@1.0
+device_memory_bytes: 24254611456

@@ -289,6 +289,28 @@ entries:
     source: Cloudflare/clairic-flash README.md at 36ad68b999560f56b57ef16a22180f8cb83c6d77
     verified: {date: 2026-12-28, how: hf-card}
     gated: false
+- id: Cloudflare/clef  # languages: not stated on the card
+  revision: 171287b2571042abec9e7b99752aee58216b0ed0
+  tasks: [text.decide]
+  backends: [clef]
+  stacks: [transformers]
+  default_for: [text.decide]
+  license:
+    expression: Apache-2.0
+    source: Cloudflare/clef README.md and LICENSE at 171287b2571042abec9e7b99752aee58216b0ed0
+    verified: {date: 2026-12-29, how: hf-card}
+    gated: false
+- id: Cloudflare/clef-flash  # languages: not stated on the card
+  revision: 22b75507981345858dd152fbd9a6f8c0c4068b0a
+  tasks: [text.decide]
+  backends: [clef-flash]
+  stacks: [transformers]
+  default_for: []
+  license:
+    expression: Apache-2.0
+    source: Cloudflare/clef-flash README.md and LICENSE at 22b75507981345858dd152fbd9a6f8c0c4068b0a
+    verified: {date: 2026-12-29, how: hf-card}
+    gated: false
 - id: Qwen/Qwen3-ASR-1.7B
   revision: 7278e1e70fe206f11671096ffdd38061171dd6e5
   tasks: [audio.speech_to_text]

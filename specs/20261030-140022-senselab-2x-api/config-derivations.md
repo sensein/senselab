@@ -1910,6 +1910,18 @@ The device memory the server holds, in bytes, taken from the 1.x runs of the sam
 
 23131 MiB, 24254611456 bytes: the card's used memory at its peak while the `clairic-flash` backend served `text.pii_spans` on an H100 of 81559 MiB (ORCD job 35074840; the worker's request peaks were 23.0 GB for a text of about 2400 tokens and 22.2 GB for one sentence). A card with less is refused at placement.
 
+## packages/senselab/src/senselab/data/device_memory/decide_clef.yaml
+
+### device_memory_bytes
+
+Provisional: the figure of `pii_spans_clairic.yaml`, a model of the same base and size. To be replaced by a measurement.
+
+## packages/senselab/src/senselab/data/device_memory/decide_clef_flash.yaml
+
+### device_memory_bytes
+
+Provisional: the figure of `pii_spans_clairic_flash.yaml`, a model of the same base and size. To be replaced by a measurement.
+
 ## packages/senselab/src/senselab/data/device_memory/describe_scene_transformers.yaml
 
 ### device_memory_bytes
@@ -4757,6 +4769,12 @@ Ten seconds of one hour of stereo at 48 kHz in MP4, each read twice in a process
 | FLAC | from 3590 s | 5.4 s, 4.1 GB | 0.02 s, 62 MB | 106 of 37,500 |
 
 The whole hour takes as long and as much memory as before.
+
+## packages/senselab/src/senselab/data/task_settings/decide_clef.yaml
+
+### max_input_tokens
+
+16384: the default `max_length` of `encode_record` in the model's pinned code, which cuts the state to it without a sign. senselab counts first and refuses. The base models take longer inputs; how well the decision head reads them was not measured.
 
 ## packages/senselab/src/senselab/data/task_settings/pii_spans_clairic.yaml
 
