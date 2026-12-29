@@ -183,14 +183,23 @@ def paired(task: Any, upstream: Mapping[str, State]) -> Any:  # noqa: ANN401 - a
     upstream, and pydra expands no reader of such a node per element.
     """
     names = tuple(f"_{u}" for u in sorted(upstream))
-    of_records = all(map(_of_records, upstream.values()))
-    return task.split(names[0] if of_records else names) if len(names) > 1 else task
+    return task.split(names[0] if _of_records(upstream) else names) if len(names) > 1 else task
 
 
-def _of_records(state: State) -> bool:
-    """Return whether `state` is a split over the records alone, with no gather or grouping in it or before it."""
-    alone = state.splitter_rpn == [f"{RECORDS}.{RECORD_FIELD}"] and not state.combiner
-    return alone and all(_of_records(before) for before, _ in state.other_states.values())
+def _of_records(states: Mapping[str, State]) -> bool:
+    """Return whether each of `states`, by node, is a split over the records alone, with no gather or group before it.
+
+    Each node before them is looked at once, whatever number of nodes read it.
+    """
+    seen, left = set(states), list(states.values())
+    while left:
+        state = left.pop()
+        if state.splitter_rpn != [f"{RECORDS}.{RECORD_FIELD}"] or state.combiner:
+            return False
+        before = {name: held for name, (held, _) in state.other_states.items() if name not in seen}
+        seen |= before.keys()
+        left += before.values()
+    return True
 
 
 def _positions(groups: Sequence[Sequence[int]]) -> list[int]:
