@@ -226,6 +226,7 @@ ABOUT: dict[str, About] = {
             "A pitch tracker can jump by an octave, and that counts as movement: look for a `largest_step` near 12 "
             "semitones. `max_step` leaves such steps out and counts them, but also a real leap of the voice. A tracker "
             "that is an octave off throughout does not show.",
+            "The example compares the level with the quietest moment, so a note that fills the recording has no hold.",
             "Without `smooth_s` one wrong reading is a rise and a fall. With it, turns shorter than about half of it "
             "are lost, so keep it well under a wave of vibrato, about 0.2 s.",
         ),

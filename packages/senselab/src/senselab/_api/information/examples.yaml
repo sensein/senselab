@@ -126,7 +126,7 @@ signal.track_movement: |
   audio = note.input("audio", "Audio")  # one channel at 16 kHz
   # Holds: the level is 10 dB over the quietest moment. Falls of up to 0.25 s are no break.
   band = note.add(sl.signal.Filter(kind="bandpass", cutoff_hz=[80.0, 4000.0]), series=audio)
-  level = note.add(sl.signal.Envelope(method="rms", smooth_s=0.1, units="dbfs"), series=band.out.filtered)
+  level = note.add(sl.signal.Envelope(method="rms", smooth_s=0.04, units="dbfs"), series=band.out.filtered)
   quiet = {"relative": True, "floor_percentile": 0.0}
   holds = note.add(sl.signal.Activity(on_level=10.0, min_gap_s=0.25, **quiet), series=level.out.envelope)
   whole = note.add(sl.signal.Spans(op="merge_gaps", gap_s=2.0), id="whole", spans=[holds.out.spans])
