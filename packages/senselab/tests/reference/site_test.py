@@ -164,8 +164,9 @@ def test_describe_and_help_say_what_a_task_does_takes_gives_and_where_it_fails(n
     limits = " ".join(["Limits:", *(f"- {limit}" for limit in described["limits"])])
     assert shown.startswith(" ".join([*described["description"].split("\n\n")[0].split(), limits]))
     for port, meaning in about.inputs.items():
-        assert meaning and described["inputs"]["properties"][port]["description"].startswith(meaning)
-        assert f"{port}: {meaning}" in shown
+        said = f"{'May be left out. ' if port in PACKAGED_REGISTRY.spec(name).optional else ''}{meaning}"
+        assert meaning and described["inputs"]["properties"][port]["description"].startswith(said)
+        assert f"{port}: {said}" in shown
     for port, output in about.outputs.items():
         said = described["outputs"]["properties"][port]["description"]
         assert output.measures in said and output.units in said and output.resolution in said

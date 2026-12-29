@@ -4,6 +4,7 @@
 import platform
 import threading
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -14,6 +15,7 @@ from lifecycle_probes_fixture import interpreter
 from senselab_core.kernel.declare import Env
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution import warm
+from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.providers import WORKER, Loader, Model, SenselabWorker, model_of
 from senselab_core.runtime.execution.workers import WorkerLoadFailed
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -263,3 +265,19 @@ def test_close_gives_a_worker_deaf_to_its_stop_line_its_stop_window(
     [(term_s, kill_s), *_] = seen
     assert term_s == 0.0 and kill_s == profile.worker.kill_s
     assert handle.group.members() == []
+
+
+@pytest.mark.parametrize("fault", ["import", "interpreter"])
+def test_a_worker_that_does_not_start_says_why_and_names_its_tool_and_env(
+    fault: str, tmp_path: Path, provider: SenselabWorker
+) -> None:
+    """A module that cannot be imported, and an env whose Python is gone, whose folder is not shown."""
+    backend, env = ISOLATED.model_copy(update={"worker": "no_such_module"}), ENV
+    if fault == "interpreter":
+        backend, env = ISOLATED, replace(ENV, python=str(tmp_path / "gone" / "python"))
+    with pytest.raises(WorkerLoadFailed) as failed:
+        provider.load(Loader(backend, env, None, "cpu", PROFILE).spec, Device())
+    message = FaultRecord.from_pool(warm.classify(failed.value, "load").to_json(), "TaskError").message
+    assert message.startswith(f"backend {ISOLATED.name!r} of {ISOLATED.task!r} in env 'fake': ")
+    assert ("No module named 'no_such_module'" if fault == "import" else "FileNotFoundError") in message
+    assert str(tmp_path) not in message
