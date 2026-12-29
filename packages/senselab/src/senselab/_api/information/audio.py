@@ -42,12 +42,14 @@ ABOUT: dict[str, About] = {
         use="Transcripts feed language measures (word counts, vocabulary, content), word-level timing for speaking "
         "and pause measures, and the private-information pipeline.",
         limits=(
-            "`crisperwhisper` and `qwen-asr` can shorten real repeats, as in stuttering and syllable tasks: what they "
-            "write many times on end is cut to one copy. The backend param `cut_repeats=False` turns it off, and "
-            "keeps what the model made up too: `crisperwhisper` can then write one syllable on and on until its limit "
-            "of tokens, and the recording fails. `crisperwhisper` also decodes slow speech a second time, unless "
-            "`decode_again=False`. The run counts the repeats removed and the windows decoded again, and says where. "
-            "A model can also leave out repeats by itself, which nothing counts.",
+            "`qwen-asr` can shorten real repeats, as in stuttering and syllable tasks: it cuts what it writes 20 times "
+            "or more on end to one copy. `crisperwhisper` does so only where its text would otherwise run into "
+            "`max_new_tokens`, from 40 copies on (`copies_to_cut`); a text that ends by itself keeps all of them. The "
+            "backend param `cut_repeats=False` turns the cut off, and keeps what the model made up too: a recording on "
+            "which `crisperwhisper` writes one syllable on and on until the limit is then refused. `crisperwhisper` "
+            "also decodes slow speech a second time, unless `decode_again=False`. The run counts the repeats removed "
+            "and the windows decoded again, and says where, in the provenance (`senselab:validation`). A model can "
+            "also leave out repeats by itself, which nothing counts. Children and people who stutter were not tested.",
             "Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and `signal.resample`.",
             "Accuracy falls with noise, overlapping talkers, distant microphones and accents or ages unlike the "
             "model's training data; check a sample by hand before relying on it.",

@@ -469,7 +469,9 @@ def _cut_off(
 
     The library does not go on from there: the next window starts at a fixed time.
     """
-    return tuple(itertools.compress(spans, (len(ids) >= limit and end not in ids for ids in windows)))
+    from senselab.audio.tasks.speech_to_text.window_confidence import stopped_at_limit  # noqa: PLC0415 - as above
+
+    return tuple(itertools.compress(spans, (stopped_at_limit(ids, end, limit) for ids in windows)))
 
 
 def _cut_from(edits: Edits) -> tuple[Any, int]:

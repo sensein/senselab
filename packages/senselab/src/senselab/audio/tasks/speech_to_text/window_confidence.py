@@ -24,11 +24,13 @@ from senselab.audio.tasks.speech_to_text.token_confidence import (
 
 __all__ = [
     "Decode",
+    "RepeatCut",
     "Window",
     "capture_decodes",
     "capture_windows",
     "ct2_window_logits",
     "spliced_block",
+    "stopped_at_limit",
     "surviving_windows",
     "window_confidence",
 ]
@@ -63,6 +65,11 @@ class Window:
     decoded_again: bool = False
 
 
+def stopped_at_limit(ids: Sequence[int], end: int | None, limit: int) -> bool:
+    """Return whether the decode `ids` stopped at `limit` ids, without the id `end` that ends a text."""
+    return len(ids) >= limit and end not in ids
+
+
 @dataclass(frozen=True)
 class RepeatCut:
     """When a repeated piece is cut: in a decode of `limit` ids without the id `end`, from `copies` on end.
@@ -74,10 +81,6 @@ class RepeatCut:
     copies: int
     limit: int
     end: int | None
-
-    def ended(self, ids: Sequence[int]) -> bool:
-        """Return whether the text of `ids` ended by itself, before the limit."""
-        return len(ids) < self.limit or self.end in ids
 
 
 @dataclass
@@ -207,7 +210,7 @@ class _Recorder:
             if self.pieces is None or self.cut is None:
                 return original(ids, *args, **kwargs)
             self.wrote = self.wrote or [int(t) for t in ids]
-            if self.cut.ended(ids):
+            if not stopped_at_limit(ids, self.cut.end, self.cut.limit):
                 return None
             longest = self.cut.limit // self.cut.copies
             found = original(ids, min_ngram=1, max_ngram=longest, reps=self.cut.copies)

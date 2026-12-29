@@ -416,10 +416,8 @@ def test_each_change_is_at_the_window_it_is_in_and_a_text_decoded_again_has_no_r
         ([[7, 3, 3, 3, 3, 3, 3, 3], [7, 3, 9, 3, 3, 3, 3, 3], [7, 3, 9, 3, EOT]], 5),
         ([[8, 8, 8, 8, 3, 3, 3, 3], [8, 3, 8, 8, 8, 3, 3, EOT]], 0),
         ([[3, 3, 3, 3, 3, 3, 3, 3], [3, 9, 9, 9, 9, 9, 9, 9], [3, 9, EOT]], 7),
-        ([[3, 3, 3, 3, 3, 3, 3, EOT]], 0),
-        ([[3, 3, 3, 3, 3, 3]], 0),
     ],
-    ids=["written-again-and-cut", "all-written-again", "another-piece", "ended-at-the-limit", "ended-before"],
+    ids=["written-again-and-cut", "all-written-again", "another-piece"],
 )
 def test_only_the_copies_the_text_lost_are_counted(written: list[list[int]], removed: int) -> None:
     """The count is of the copies the model wrote first and the text no longer has, whatever was cut in between."""
@@ -435,6 +433,33 @@ def test_only_the_copies_the_text_lost_are_counted(written: list[list[int]], rem
     with capture_windows(engine, cut=RepeatCut(library, 4, 8, EOT)) as windows:
         engine.generate_with_repair(object(), PROMPT)
     assert [w.repeats_removed for w in windows] == [removed]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("ids", "found"),
+    [
+        ([3] * 8, (0, (3,))),
+        ([1, 2, 1, 2, 3, 3, 3, 3], (4, (3,))),
+        ([1, 2, 1, 2, 1, 3, 3, 3], None),
+        ([3] * 7 + [EOT], None),
+        ([3] * 7, None),
+    ],
+    ids=["at-the-limit", "from-the-number-of-copies", "fewer-copies", "ended-at-the-limit", "ended-before"],
+)
+def test_only_a_text_that_ran_into_the_limit_is_cut(ids: list[int], found: tuple[int, tuple[int]] | None) -> None:
+    """A text that ends by itself keeps its repeats, however many; one at the limit is cut from `copies` on."""
+    library, seen = sys.modules[cw.LOOPS], []
+
+    class _Asking(Engine):
+        def generate_with_repair(self, features: Any, prompt_tokens: Any, **_: Any) -> Any:  # noqa: ANN401, ARG002
+            seen.append(library.find_token_loop(ids, min_ngram=1, max_ngram=5, reps={1: 2}))
+            return ids, 0
+
+    engine = _Asking("ct2", "repair")
+    with capture_windows(engine, cut=RepeatCut(library, 4, 8, EOT)):
+        engine.generate_with_repair(object(), PROMPT)
+    assert seen == [found]
 
 
 @pytest.mark.env
