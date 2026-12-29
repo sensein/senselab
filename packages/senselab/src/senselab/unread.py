@@ -1,13 +1,15 @@
 """The windows of a run for which an answer of the model could not be read."""
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from senselab_core.kernel.graph import LeafGraph, split
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.results import JobReader, ResultSet
+from senselab_core.runtime.execution.run import Run
 
 __all__ = ["UnreadWindow", "unread_windows"]
 
@@ -44,25 +46,39 @@ def unread_windows(results: ResultSet) -> list[UnreadWindow]:
     """
     if results.run is None:
         raise ValueError("these results are not of a run: give what senselab.run or senselab.resume returned")
-    plan = results.run.plan
-    graph = plan.graph
-    steps = [n.id for n in graph.nodes if n.task == "video.localize_events"]
-    if not steps:
-        return []
-    from senselab_core.runtime.execution.portable import read_context, recorded_validations  # noqa: PLC0415 - pydra
+    plan, found = results.run.plan, []
+    for step, element, answers in noted(results.run, "video.localize_events", "unparsed"):
+        jobs = results.run.jobs()
+        of = jobs.records(step, element)
+        record = plan.manifest.rows[of[0]].id if of is not None and len(of) == 1 else None
+        start_ns, end_ns = _times(plan.graph, jobs, step, element)
+        found.append(UnreadWindow(step, record, start_ns, end_ns, answers))
+    return found
 
-    jobs, rows, found = results.run.jobs(), plan.manifest.rows, []
+
+def noted(run: Run, task: str, count: str) -> Iterator[tuple[str, tuple[int, ...], int]]:
+    """Yield the step, the element, and the `count` its worker noted, of each job of `task` with any.
+
+    Raises:
+        FileNotFoundError, OSError, ValueError, LookupError: as `unread_windows`.
+    """
+    steps = [n.id for n in run.plan.graph.nodes if n.task == task]
+    if not steps:
+        return
+    from senselab_core.runtime.execution.portable import read_context  # noqa: PLC0415 - needs pydra
+
+    jobs = run.jobs()
     for step in steps:
         for element, event in jobs.by_node.get(step, {}).items():
-            if event.entry is None:
-                continue
-            notes = recorded_validations(read_context(results.run.store(), event.entry))
-            if answers := sum(note["counts"].get("unparsed", 0) for note in notes):
-                of = jobs.records(step, element)
-                record = rows[of[0]].id if of is not None and len(of) == 1 else None
-                start_ns, end_ns = _times(graph, jobs, step, element)
-                found.append(UnreadWindow(step, record, start_ns, end_ns, answers))
-    return found
+            if event.entry is not None and (number := count_in(read_context(run.store(), event.entry), count)):
+                yield step, element, number
+
+
+def count_in(context: Mapping[str, Any], count: str) -> int:
+    """Return the sum of the `count` in the notes of an entry's recorded `context`."""
+    from senselab_core.runtime.execution.portable import recorded_validations  # noqa: PLC0415 - needs pydra
+
+    return sum(note["counts"].get(count, 0) for note in recorded_validations(context))
 
 
 def _times(graph: LeafGraph, jobs: JobReader, step: str, element: tuple[int, ...]) -> tuple[int | None, int | None]:
