@@ -725,10 +725,12 @@ class JobReader:
         return from_wire_form(held) if isinstance(held, Mapping) else held
 
     def _stored(self, entry: EntryAddress, output: str) -> Mapping[str, object] | None:
-        """Return the stored outputs of `entry`, read once."""
-        if (entry, output) not in self.held:
-            self.held[entry, output] = self.read(entry, output)
-        return self.held[entry, output]
+        """Return the stored outputs of `entry`; only the last ones read are kept, as those of a run may be large."""
+        found = self.held.get((entry, output))
+        if found is None:
+            self.held.clear()
+            found = self.held[entry, output] = self.read(entry, output)
+        return found
 
     def _failure(self, node: str, pattern: Pattern) -> tuple[tuple[int, ...], FaultRecord] | None:
         """Return the first failed job of `node`, by element, that `pattern` matches."""

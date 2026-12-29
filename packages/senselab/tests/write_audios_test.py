@@ -2,6 +2,8 @@
 
 import functools
 import weakref
+from collections import Counter
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +13,8 @@ import soundfile
 from senselab_core.kernel.dataset import Record
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import wire_form
-from senselab_core.runtime.execution.results import Group, NotRun, Output, ResultSet
+from senselab_core.runtime.execution.executor import EntryAddress
+from senselab_core.runtime.execution.results import Group, NotRun, Output, ResultSet, read_results
 
 import senselab as sl
 
@@ -168,3 +171,58 @@ def test_the_sounds_of_a_real_run_are_written(tmp_path: Path) -> None:
         want = given.outputs["channels"]["groups"]["audio"]["data"]  # type: ignore[index]
         got = soundfile.read(report.path, dtype="float32", always_2d=True)[0].T
         assert float(numpy.abs(got - want).max()) == pytest.approx(report.moved, abs=1e-12)
+
+
+@pytest.mark.logic
+def test_no_layer_keeps_the_sounds_of_a_real_run(tmp_path: Path) -> None:
+    """The result set and its reader hold one array the store gave at most, and with the one in use there are two."""
+    count = 5
+    (tmp_path / "in").mkdir()
+    for n in range(count):
+        noise = numpy.random.default_rng(n).normal(0, 0.1, (4_000, 2))
+        soundfile.write(tmp_path / "in" / f"{n}.wav", noise, 16_000, subtype="PCM_16")
+    with sl.use(store=tmp_path / "store"):
+        run = sl.signal.Channels(op="mean").map(sl.Dataset.files(tmp_path / "in")).run
+    assert run is not None
+    given: list[weakref.ref[Any]] = []
+    alive = []
+
+    def read(entry: EntryAddress, identity: str) -> Mapping[str, object] | None:
+        held = run.entry(entry, identity)
+        assert held is not None
+        form: Any = held.outputs["channels"]
+        given.append(weakref.ref(form["groups"]["audio"]["data"]))
+        alive.append(sum(ref() is not None for ref in given))
+        return held.outputs
+
+    results = read_results(run.plan, run.events(), read)
+    assert len(sl.write_audios(results, tmp_path / "out")) == count
+    assert max(alive) <= 2  # noqa: PLR2004 - the one being read and the one before it
+    assert sum(ref() is not None for ref in given) <= 1 and len(given) == 2 * count
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("second", [None, 0.9])
+def test_a_sound_that_is_gone_or_another_when_read_again_shifts_no_other(tmp_path: Path, second: float | None) -> None:
+    """Each file holds the sound that was checked for it; one that cannot be read again is named, and has no file."""
+    reads: Counter[str] = Counter()
+
+    def read(name: str, value: float) -> Output | NotRun:
+        reads[name] += 1
+        if name == "a" and reads[name] > 1:
+            return NotRun("pending") if second is None else Output({"x": _sound(second)})
+        return Output({"x": _sound(value)})
+
+    values = {"a": 0.1, "b": 0.25, "c": 0.5}
+    results = ResultSet([(Record(id=n), functools.partial(read, n, v)) for n, v in values.items()])
+    with pytest.raises(OSError, match=r"a_x\.flac.*2 others are written"):
+        sl.write_audios(results, tmp_path)
+    assert _names(tmp_path) == ["b_x.flac", "c_x.flac"]
+    assert [soundfile.read(tmp_path / f"{n}_x.flac")[0][0] for n in "bc"] == [0.25, 0.5]
+
+
+@pytest.mark.logic
+def test_a_folder_may_have_a_backslash_in_its_name(tmp_path: Path) -> None:
+    """The file's own name may not."""
+    sl.write_audios(_results(**{"a\\b/c": {"x": _sound()}}), tmp_path)
+    assert _names(tmp_path) == ["a\\b/c_x.flac"]

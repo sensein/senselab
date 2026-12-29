@@ -87,9 +87,13 @@ def _key(path: Path) -> str:
 
 def _checked(
     results: ResultSet, outputs: Sequence[str] | None, folder: Path, how: Mapping[str, Any], *, wav_if_needed: bool
-) -> list[Writing]:
-    """Return how each sound is to be written, `how` as `prepared` takes it, after every check of `write_audios`."""
-    writings: list[Writing] = []
+) -> dict[str, tuple[str, Writing]]:
+    """Return the identity of each sound and how it is to be written, by name, after every check of `write_audios`.
+
+    `how` is as `prepared` takes it.
+    """
+    writings: dict[str, tuple[str, Writing]] = {}
+    paths: list[Path] = []
     gave: set[str] = set()
     with_sound: set[str] = set()
     failed, silent = 0, Counter[str]()
@@ -104,12 +108,13 @@ def _checked(
             with_sound.add(kind)
             sound = sound_of(value)
             path = _path(folder, name, sound, wav_if_needed=wav_if_needed)
-            writings.append(prepared(sound, path, **how))
+            paths.append(path)
+            writings[name] = sound.identity, prepared(sound, path, **how)
     if lacking := [o for o in outputs or () if o not in gave]:
         raise ValueError(f"the run gave no sound as {lacking}; it gave some as {sorted(gave)}")
     if not gave:
         raise ValueError("the run gave no sound: see results.failures")
-    _require_apart([w.path for w in writings])
+    _require_apart(paths)
     if without := failed + sum(silent[kind] for kind in with_sound):
         logger.warning(
             "%d records or groups gave no sound and have no file: see results.failures and results.left_out", without
@@ -134,18 +139,27 @@ def write_audios(  # noqa: PLR0913 - what to write, then how
     follows for each sound of a list. A record's id that is a path, as `Dataset.files` gives, keeps its folders. All
     sounds are checked first: when one is refused, nothing is written. With `wav_if_needed`, a sound FLAC cannot hold
     is written as WAV, not refused. `bits` is as `write_audio` takes it. A record that failed has no file, and a warning
-    counts those. The sounds are read one at a time and not kept.
+    counts those. The sounds are read one at a time, once to check them and once to write them, and not kept.
 
     Raises:
         FileExistsError: a file is there already and `replace` is False.
         ValueError: there is no such sound, two would have one name, or `write_audio` refuses one.
-        OSError: as `write_audio`.
+        OSError: as `write_audio`, or a sound that was checked could not be read again; all others are written.
     """
     how = {"out_of_range": out_of_range, "replace": replace, "bits": bits}
     writings = _checked(results, outputs, Path(folder), how, wav_if_needed=wav_if_needed)
     reports: list[AudioWriteReport] = []
-    values = (value for _, found in _given(results, outputs) for _, _, value in found or ())
-    for value, writing in zip(values, writings, strict=True):
+    for name, value in ((name, value) for _, found in _given(results, outputs) for _, name, value in found or ()):
+        sound = sound_of(value)
+        identity, writing = writings.get(name, (None, None))
+        if writing is None or sound.identity != identity:
+            continue
         writing.path.parent.mkdir(parents=True, exist_ok=True)
-        reports.append(written(sound_of(value), writing))
+        reports.append(written(sound, writing))
+        del writings[name]
+    if writings:
+        gone = [str(writing.path) for _, writing in writings.values()]
+        raise OSError(
+            f"the sounds of {gone} could not be read again and have no file; {len(reports)} others are written"
+        )
     return reports

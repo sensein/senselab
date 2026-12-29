@@ -98,7 +98,7 @@ def _require_place(target: Path, *, replace: bool) -> None:
             if not folder.is_dir():
                 raise NotADirectoryError(f"{str(folder)!r} is no folder to write {target.name!r} in")
             break
-        path_component(folder.name)
+        path_component(folder.name.replace("\\", "_"))  # a folder may have a backslash in its name
     if target.is_dir():
         raise IsADirectoryError(f"{str(target)!r} is a folder; no sound is written over it")
     if not replace and os.path.lexists(target):
