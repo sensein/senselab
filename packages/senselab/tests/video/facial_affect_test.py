@@ -53,7 +53,7 @@ def test_a_face_is_given_in_degrees_and_pixels_of_the_video() -> None:
     row = dict(zip(NAMES, values, strict=True))
     assert (row["face_present"], row["n_faces"], row["face_score"]) == (1, 1, 0.9)
     assert [row[n] for n in ("face_x", "face_y", "face_width", "face_height")] == [108, 66, 16, 12]
-    for name in ("head_pitch", "head_yaw", "head_roll", "gaze_pitch", "gaze_yaw"):
+    for name in ("head_pitch", "head_yaw", "head_roll"):
         assert row[name] == pytest.approx(numpy.degrees(0.5)) and worker.COLUMNS[name] == "deg"
     assert row["happy"] == row["valence"] == row["AU12"] == 0.5
 
@@ -62,8 +62,8 @@ def test_a_face_is_given_in_degrees_and_pixels_of_the_video() -> None:
 def test_each_column_holds_the_measure_it_names() -> None:
     """A table with another value in every column of py-feat gives each to the column of its name, and no other."""
     named = {
-        "Pitch": "head_pitch", "Yaw": "head_yaw", "Roll": "head_roll", "gaze_pitch": "gaze_pitch",
-        "gaze_yaw": "gaze_yaw", "FaceScore": "face_score", "Neutral": "neutral", "Happy": "happy", "Sad": "sad",
+        "Pitch": "head_pitch", "Yaw": "head_yaw", "Roll": "head_roll", "FaceScore": "face_score", "Neutral": "neutral",
+        "Happy": "happy", "Sad": "sad",
         "Surprise": "surprise", "Fear": "fear", "Disgust": "disgust", "Anger": "anger",
     }  # fmt: skip
     given = {n: 0.01 * k for k, n in enumerate(worker.DETECTED, 1)}
@@ -74,6 +74,12 @@ def test_each_column_holds_the_measure_it_names() -> None:
             continue
         column = named.get(name, name)
         assert row[column] == pytest.approx(numpy.degrees(value) if worker.COLUMNS[column] == "deg" else value), name
+
+
+@logic
+def test_the_models_gaze_is_not_given() -> None:
+    """No column of the model's gaze is read or given."""
+    assert not [n for n in (*worker.DETECTED, *worker.COLUMNS) if "gaze" in n]
 
 
 @logic

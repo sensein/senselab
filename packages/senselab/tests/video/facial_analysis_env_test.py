@@ -70,8 +70,8 @@ NAMES_1X = {
     "face_h": "face_height",
 }
 """1.x's names of the columns that differ by more than `bs_` before or `_deg` after."""
-ONLY_1X = {"geometry": set[str](), "affect": {"gaze_angle"}}
-"""The columns of 1.x's tables that 2.x has none for: the angle of the gaze is that of its pitch and yaw."""
+ONLY_1X = {"geometry": set[str](), "affect": {"gaze_pitch", "gaze_yaw", "gaze_angle"}}
+"""The columns of 1.x's tables that 2.x has none for: the affect model's gaze, which was wrong against known gazes."""
 REDEFINED = {"mouth_aspect"}
 """The columns that hold another ratio than 1.x's, which its own value does not give: not compared."""
 PAIR = (640, 360, {"left": 170, "right": 110})

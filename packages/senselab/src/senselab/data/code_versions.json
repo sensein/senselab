@@ -199,7 +199,7 @@
         "senselab.video.tasks.face_landmarks.mediapipe_backend": "9bf209624fe3b31424c07f1e541ca05dd660f0250ca00ada81f74488556ac726",
         "senselab.video.tasks.face_landmarks.settings": "15d51a52cf3eaad010a24e86cdbd8e0b53c1be208e44602ecd3578dfd5fb8acd",
         "senselab.video.tasks.facial_affect.api": "6e10a55419b75cd50c4acbb08224e5cc6667161305ee12df425c8aff7c6b2e94",
-        "senselab.video.tasks.facial_affect.pyfeat": "a163bb73485f176763829d69737e9a46b76fd6c84d59e27096a67550fdd58688",
+        "senselab.video.tasks.facial_affect.pyfeat": "a09cdfe12acee3d6e6da14547e65637d979f6e86cfe792a77d6c54d0c46ae14b",
         "senselab.video.tasks.facial_affect.pyfeat_backend": "bb77b644ed89a13195fdba5a0d4e2e2b7b70cacd78b8d97b8b18e855f160d0a3",
         "senselab.video.tasks.facial_affect.settings": "0f336b3f8afaa3a846cbdb866c0f77403ee7cb891aa93569fde006ad1b618c3e",
         "senselab.video.tasks.frame_metrics.api": "6cd53cec6a4f7be0ca7e46443e0d26d7f6a4dfac88ae12c9aee40897cf4a6cee",
@@ -4444,7 +4444,7 @@
             ]
         },
         "video.facial_affect": {
-            "version": "4",
+            "version": "5",
             "sources": [
                 "senselab.video.params",
                 "senselab.video.tasks.facial_affect.api",
@@ -4456,7 +4456,7 @@
             ]
         },
         "video.facial_affect/pyfeat": {
-            "version": "3",
+            "version": "4",
             "sources": [
                 "senselab.device_memory",
                 "senselab.item_faults",

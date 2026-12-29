@@ -715,7 +715,7 @@ ABOUT: dict[str, About] = {
         },
         outputs={
             "affect": Output(
-                measures="Seven emotions, valence, arousal, 20 facial action units, head pose and gaze of each "
+                measures="Seven emotions, valence, arousal, 20 facial action units, and head pose of each "
                 "face in each tile, with the number of faces found (`n_faces`).",
                 units=f"{_NS} on the video's clock; probabilities that sum to 1, valence and arousal from -1 to 1, "
                 "action units from 0 to 1, degrees, boxes in pixels of the upright frame.",
@@ -733,8 +733,8 @@ ABOUT: dict[str, About] = {
             _TWO_PEOPLE,
             _CAMERAS,
             "By the model's card, AU20 does not work (F1 0.057), and AU06 and AU15 are weak.",
-            "`gaze_pitch` (up) and `gaze_yaw` (to the person's right) are the model's own estimate from the face crop, "
-            "not checked here against a known gaze, and not those of `video.gaze`.",
+            "It gives no gaze: the model's own estimate was wrong for 15 people with known gazes. Use `video.gaze` "
+            "on the output of `video.face_landmarks`.",
             _UNTESTED,
             "The default model is licensed for noncommercial research only.",
             "On another device an action unit can differ by a few hundredths in rare frames.",

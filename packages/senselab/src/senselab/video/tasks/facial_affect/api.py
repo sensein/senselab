@@ -9,7 +9,7 @@ from senselab.video.params import READ_COUNTS, TileParams
 
 @task(
     name="video.facial_affect",
-    version="4",
+    version="5",
     kind="transform",
     other_counts=READ_COUNTS,
     constraints=(InputsAgree(ports=("video", "tiles"), property="clock_id"),),
@@ -32,10 +32,10 @@ class FacialAffect:
 
     The columns are `face_present`, `n_faces`, the number of faces found in the tile, `face_score` (the detector's, 0 to
     1), the box of the square crop the face was read from in pixels of the video at the size of its first frame, as the
-    boxes in `tiles`, `head_pitch` (up), `head_yaw` (to the person's right), `head_roll` (to their right), `gaze_pitch`
-    (up) and `gaze_yaw` (to the person's right) in degrees, the probabilities of seven emotions, which sum to 1,
-    `valence` and `arousal` (-1 to 1), and 20 facial action units by their FACS number, 0 to 1. They score what a face
-    shows, as raters labeled other faces; they do not measure what a person feels.
+    boxes in `tiles`, `head_pitch` (up), `head_yaw` (to the person's right), `head_roll` (to their right) in
+    degrees, the probabilities of seven emotions, which sum to 1, `valence` and `arousal` (-1 to 1), and 20 facial
+    action units by their FACS number, 0 to 1. They score what a face shows, as raters labeled other faces; they do not
+    measure what a person feels.
 
     The result's record, under `senselab:validation`, says how much time of the tiles was covered
     (`covered_ns`), and how many instants of the rate have no frame of their own (`held_frames`), one that may be too
@@ -58,11 +58,11 @@ class FacialAffect:
     Limit: the default model is licensed for noncommercial research only.
 
     Limit: a CPU and a GPU give nearly the same values, not identical ones. On two short videos they found the same
-    faces. Gaze differed by up to 0.7 degrees, head angles by 0.03 degrees, an action unit by 0.022, and an emotion,
-    `valence` or `arousal` by 0.002.
+    faces. Head angles differed by up to 0.03 degrees, an action unit by 0.022, and an emotion, `valence` or `arousal`
+    by 0.002.
 
-    Limit: `gaze_pitch` and `gaze_yaw` are the model's own estimate from the face crop, not checked here against a known
-    gaze. They are not those of `video.gaze`, which come from the landmarks' head pose and iris.
+    Limit: the model's own estimate of the gaze is not given, as it was wrong for 15 people with known gazes. Use
+    `video.gaze` on the output of `video.face_landmarks`.
 
     Limit: tested on one photograph of one adult, not on children, dark scenes or side views.
 

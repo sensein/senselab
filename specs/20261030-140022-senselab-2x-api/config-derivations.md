@@ -2672,7 +2672,7 @@ line of sight:
 
 Taking the whole direction out of `toward_camera` would leave as much as it removes, and half is a number from one face with
 no derivation. So nothing is taken out, and the task states the limit. The head angles of `video.facial_affect`, read from a
-crop of the face, changed by less than 4 degrees in the same views at 63 degrees, and its gaze by up to 10.
+crop of the face, changed by less than 4 degrees in the same views at 63 degrees.
 
 A target measured at the place repairs the score for that place. The same photograph and its mirror image, 10 views at each
 place that differ by up to 1 degree, true field of view 63 degrees; medians of `toward_camera`. The own target is the
@@ -3136,6 +3136,22 @@ and no TF32, moved the features by about 7e-4 and changed one or two choices: AU
 clip's crops, AU14 by 0.033 in another's. The gaps between the fourth and the fifth were near 1e-5 or less. 1.x does the
 same. Were the other neighbor taken everywhere, the largest move would be 0.068 (AU05). The emotions, valence, arousal,
 gaze and head angles do not read the action units. Two runs of one env on one H100 were equal.
+
+### The model's gaze is not given
+
+py-feat's table has a `gaze_pitch` and a `gaze_yaw`. They were given until 2026-12-29 and are left out since, because they are
+wrong. They were compared with the direction from the face to the point looked at in MPIIFaceGaze (15 adults at their laptops,
+1,792 pictures drawn from it), as angles to the line from the face to the camera:
+
+| | Error, median | 90th percentile |
+| --- | --- | --- |
+| The model's gaze | 22.9 | 42.3 |
+| Everyone looks straight at the camera | 14.8 | 23.1 |
+| `video.gaze` at that date | 13.2 | 23.1 |
+
+Its rank correlation with the truth was -0.46 in yaw and -0.47 in pitch. In yaw it was negative for 12 of the 15 people, in
+pitch for 14. In a regression on the turn of the eyes in the head, the slope was -0.55 in yaw and -0.79 in pitch. On faces
+drawn by a computer, whose gaze is exact, the sign was right (slope 0.96 in yaw), so no change of sign repairs it.
 
 ## packages/senselab/src/senselab/data/env_locks/inputs.yaml (facial tasks)
 

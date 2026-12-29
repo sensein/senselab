@@ -33,13 +33,7 @@ EMOTIONS = ("Neutral", "Happy", "Sad", "Surprise", "Fear", "Disgust", "Anger")
 ACTION_UNITS = tuple(f"AU{n:02d}" for n in (1, 2, 4, 5, 6, 7, 9, 10, 11, 12, 14, 15, 17, 20, 23, 24, 25, 26, 28, 43))
 """The model's facial action units, in its order."""
 _BOX = ("FaceRectX", "FaceRectY", "FaceRectWidth", "FaceRectHeight")
-_ANGLES = {
-    "Pitch": "head_pitch",
-    "Yaw": "head_yaw",
-    "Roll": "head_roll",
-    "gaze_pitch": "gaze_pitch",
-    "gaze_yaw": "gaze_yaw",
-}
+_ANGLES = {"Pitch": "head_pitch", "Yaw": "head_yaw", "Roll": "head_roll"}
 DETECTED = ("FaceScore", *_BOX, *_ANGLES, *EMOTIONS, "valence", "arousal", *ACTION_UNITS)
 """The columns read from py-feat's table of faces: the box in pixels, the angles in radians."""
 COLUMNS = {

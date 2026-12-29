@@ -10786,7 +10786,7 @@ class video:
     class FacialAffect(ConfiguredTask):
         """Score the expression of each face in each tile of a video: emotions, valence, arousal, action units.
 
-        The configured, immutable task video.facial_affect v4 (transform): video, tiles -> affect.
+        The configured, immutable task video.facial_affect v5 (transform): video, tiles -> affect.
         `help(senselab.video.facial_affect)` says what it takes and gives and where it fails.
         """
 
@@ -10887,8 +10887,8 @@ class video:
               tiles share the recording's clock, but each picture came with a delay of its own, which is not
               known. A tile is not a person: several can be in it.
             - By the model's card, AU20 does not work (F1 0.057), and AU06 and AU15 are weak.
-            - `gaze_pitch` (up) and `gaze_yaw` (to the person's right) are the model's own estimate from the
-              face crop, not checked here against a known gaze, and not those of `video.gaze`.
+            - It gives no gaze: the model's own estimate was wrong for 15 people with known gazes. Use
+              `video.gaze` on the output of `video.face_landmarks`.
             - Tested on one photograph of one adult, not on children, dark scenes or side views.
             - The default model is licensed for noncommercial research only.
             - On another device an action unit can differ by a few hundredths in rare frames.
@@ -10905,8 +10905,8 @@ class video:
                 the whole frame.
 
         Outputs:
-            affect: Seven emotions, valence, arousal, 20 facial action units, head pose and gaze of each
-                face in each tile, with the number of faces found (`n_faces`).
+            affect: Seven emotions, valence, arousal, 20 facial action units, and head pose of each face in
+                each tile, with the number of faces found (`n_faces`).
 
         `senselab.describe("video.facial_affect")` has every setting, with its default and range.
 

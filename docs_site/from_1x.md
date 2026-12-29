@@ -38,6 +38,9 @@ largest = {(faces.label[k], faces.start_ns[k]): k for k in numpy.argsort(side)} 
 values = faces.values[sorted(largest.values())]  # a row per tile and frame, in their order
 ```
 
+`gaze_pitch`, `gaze_yaw`, and `gaze_angle` of 1.x's affect table have no column here. For 15 people with known gazes they
+ran against the true direction for most of them. `video.gaze` measures the gaze from the output of `video.face_landmarks`.
+
 The largest face can be another person from one frame to the next. With `backend_params={"settings": {"num_faces": 1}}`
 the model of `video.face_landmarks` follows one face, as in 1.x.
 
