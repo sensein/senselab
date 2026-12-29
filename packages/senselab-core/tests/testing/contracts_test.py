@@ -46,12 +46,12 @@ from senselab_core.runtime.worker_client import WorkerFatal
 from senselab_core.testing import contracts
 from senselab_core.testing.contracts import (
     PLACEMENT_ONLY,
-    WIRE_INPUTS,
     batch_invariance_cases,
     contract_cases,
     contract_items,
 )
 from senselab_core.testing.synth_video import AVI_FPS
+from senselab_core.testing.wire_inputs import AUDIO_FRAMES, AUDIO_RATE, WIRE_INPUTS, video_frames
 from senselab_worker.fake import FakeFaults
 from senselab_worker.files import OUTPUT_DIR_KEY
 
@@ -722,7 +722,7 @@ def test_batch_invariance_feeds_speech_of_differing_lengths() -> None:
     assert len({d.size for d in data}) == 4
     assert all(numpy.array_equal(d, speech[: d.size]) for d in data)
     ends = [item["inputs"]["transcript"]["extent"]["end_ns"] for item in sent[:4]]
-    assert ends == [d.size * 1_000_000_000 // contracts.AUDIO_RATE for d in data]
+    assert ends == [d.size * 1_000_000_000 // AUDIO_RATE for d in data]
 
 
 @pytest.mark.contract
@@ -854,7 +854,7 @@ def test_like_keeps_class_fails_a_class_dropped_or_refused_without_naming_it(mod
 def test_contract_items_of_one_recording_share_its_clock_and_the_text_of_its_spans() -> None:
     """Each item's transcript is on its audio's clock and inside it, over the text of its spans, its words timed."""
     task = _registry({"inputs": {"audio": "Audio", "spans": "TextSpans", "transcript": "Transcript"}}).tasks()[0]
-    duration = contracts.AUDIO_FRAMES * 10**9 // contracts.AUDIO_RATE
+    duration = AUDIO_FRAMES * 10**9 // AUDIO_RATE
     for item in contract_items(task):
         audio, spans, transcript = (from_wire_form(item["inputs"][p]) for p in ("audio", "spans", "transcript"))
         assert isinstance(audio, Audio) and isinstance(spans, TextSpans) and isinstance(transcript, Transcript)
@@ -927,8 +927,8 @@ def test_an_audio_beside_a_video_keeps_its_declared_form() -> None:
     for item in [*contract_items(spec), *contracts._batch_items(spec, 3, None)]:  # noqa: SLF001
         audio = from_wire_form(item["inputs"]["audio"])
         assert isinstance(audio, Audio) and [c.name for c in audio.channels] == ["left", "right"]
-        frames = contracts.video_frames(item["id"], "video")
-        assert audio.frames * AVI_FPS >= frames * contracts.AUDIO_RATE > (audio.frames - 1) * AVI_FPS
+        frames = video_frames(item["id"], "video")
+        assert audio.frames * AVI_FPS >= frames * AUDIO_RATE > (audio.frames - 1) * AVI_FPS
 
 
 @pytest.mark.logic
@@ -975,7 +975,7 @@ def test_every_generated_item_holds_a_port_in_its_declared_form() -> None:
         assert [[c.name for c in values[p].channels] for p in ("pair", "whole")] == [["left", "right"], ["ch0"]]
         assert values["pair"].frames == values["whole"].frames
     lengths = [values["pair"].frames for values in sent]
-    assert lengths == [contracts.AUDIO_FRAMES] * 3 + [1_000, 2_000, 3_000, 4_000]
+    assert lengths == [AUDIO_FRAMES] * 3 + [1_000, 2_000, 3_000, 4_000]
 
 
 @pytest.mark.logic
@@ -1089,8 +1089,8 @@ def test_an_audio_beside_a_video_lasts_as_long_as_the_video() -> None:
     for item in items:
         video, audio = from_wire_form(item["inputs"]["video"]), from_wire_form(item["inputs"]["audio"])
         assert isinstance(video, Video) and isinstance(audio, Audio)
-        frames = contracts.video_frames(item["id"], "video")
-        assert audio.frames * AVI_FPS >= frames * contracts.AUDIO_RATE > (audio.frames - 1) * AVI_FPS
+        frames = video_frames(item["id"], "video")
+        assert audio.frames * AVI_FPS >= frames * AUDIO_RATE > (audio.frames - 1) * AVI_FPS
 
 
 @pytest.mark.logic
