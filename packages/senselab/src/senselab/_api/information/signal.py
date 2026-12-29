@@ -304,6 +304,8 @@ ABOUT: dict[str, About] = {
         "The rule stands in your pipeline, where a reader sees it, and it is yours: no limit is built in or "
         "recommended.",
         limits=(
+            "The columns and their units are in `value_names` and `value_units` of the rows; the page of the tool that "
+            "made them says what they mean. `unit` has to be the column's own: `1` for a number without one.",
             "A row without a value in the column (NaN, or the lowest level in dB) is left out; `if_missing=True` keeps "
             "it. The result does not say how many were left out: compare the numbers of rows.",
             "When no row fulfills the rule the result is empty and is no error. A label that no row has gives the "
