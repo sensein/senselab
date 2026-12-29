@@ -284,7 +284,8 @@ class audio:
 
         Outputs:
             transcript: What was said: the text, divided into segments and, by default, words, each with its
-                start and end time. Some backends add a per-word confidence.
+                start and end time. `transformers` and `crisperwhisper` add a confidence to each word, the
+                probability that the model gave its text.
 
         `senselab.describe("audio.speech_to_text")` has every setting, with its default and range.
 
