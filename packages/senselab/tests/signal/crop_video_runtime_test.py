@@ -139,6 +139,7 @@ def test_only_the_backends_that_honour_a_span_declare_that_they_read_clips() -> 
     """Only the backends listed read clips; others read whole files."""
     import senselab.multimodal.tasks.demux.pyav_backend  # noqa: F401, PLC0415 - declares the backend
     import senselab.video.tasks.embeddings.transformers_backend  # noqa: F401, PLC0415 - as above
+    import senselab.video.tasks.face_boxes.mediapipe_backend  # noqa: F401, PLC0415 - as above
     import senselab.video.tasks.face_boxes.yunet_backend  # noqa: F401, PLC0415 - as above
     import senselab.video.tasks.face_embeddings.sface_backend  # noqa: F401, PLC0415 - as above
     import senselab.video.tasks.face_landmarks.mediapipe_backend  # noqa: F401, PLC0415 - as above
@@ -156,6 +157,7 @@ def test_only_the_backends_that_honour_a_span_declare_that_they_read_clips() -> 
         ("video.embeddings", "transformers"),
         ("video.localize_events", "vllm"),
         ("video.localize_events", "glimmer"),
+        ("video.face_boxes", "mediapipe"),
         ("video.face_boxes", "yunet"),
         ("video.face_embeddings", "sface"),
         ("video.face_landmarks", "mediapipe"),

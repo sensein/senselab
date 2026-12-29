@@ -51,6 +51,9 @@ logger = logging.getLogger("senselab")
 KEPT_BYTES: Final = 64 * 2**20  # invariant: a bound on memory that changes how often the store is read and no value
 """The most of the values read from the store that a run's results keep, beside the one read last."""
 
+EVERY_RECORD: Final = "all records"
+"""The one key of `ResultSet.outputs` for an output made once for the run, where others have a record or a group."""
+
 if TYPE_CHECKING:
     from senselab_core.runtime.execution.ancestry import Lineage
     from senselab_core.runtime.execution.portable import StoredContexts
@@ -209,12 +212,13 @@ class ResultSet:
         stored: "Callable[[str, _Scope], StoredInput | Absent | FaultRecord | NotRun] | None" = None,
         unread: Callable[[], Iterable[LeftOut]] = tuple,
         cut_inputs: Sequence[CutInput] = (),
+        names: Iterable[str] = (),
     ) -> None:
         """Hold `entries` in the order given.
 
         `traced` gives the lineage of a graph output in a scope, `stored` where one is and `unread` the input files
         that could not be read;
-        `cut_inputs` are those that were cut.
+        `cut_inputs` are those that were cut. `names` are the graph outputs there are; without it, those given.
         """
         self._cut_inputs = list(cut_inputs)
         self._entries = list(entries)
@@ -222,6 +226,7 @@ class ResultSet:
         self._groups = {key: list(held) for key, (_, held) in (groups or {}).items()}
         self._grouped = {name: key for key, (names, _) in (groups or {}).items() for name in names}
         self._once_failed = list(once_failed)
+        self._names = frozenset(names)
         self.run = run
         self._kept: dict[Callable[[], Given], tuple[Given, int]] = {}
         self._kept_bytes = 0
@@ -344,15 +349,25 @@ class ResultSet:
         return list(found.values())
 
     def outputs(self, port: str) -> dict[str, object]:
-        """Return output `port` of each record by its id, or of each group by its key value, as `port` runs.
+        """Return output `port` of each record by its id, of each group by its key value, or of all records.
 
-        A fault or `NotRun` stands in for a record or group that gave no outputs.
+        An output made once for the run, such as by a step that reads every record, has the one key `"all records"`.
+        A fault or `NotRun` stands in for what gave no outputs.
 
         Raises:
-            KeyError: a record or group that gave outputs has no output `port`.
+            KeyError: there is no output `port`; the message lists those there are.
         """
-        key = self._grouped.get(port)
-        held = [(r.id, o) for r, o in self] if key is None else [(g.value, o) for g, o in self.groups[key]]
+        if self._names and port not in self._names:
+            raise _no_output(port, self._names)
+        if port in self._shared:
+            held = [(EVERY_RECORD, self._read(self._shared[port]))]
+        elif port in self._grouped:
+            held = [(g.value, o) for g, o in self.groups[self._grouped[port]]]
+        else:
+            held = [(r.id, o) for r, o in self]
+        given = [o.outputs for _, o in held if isinstance(o, Output)]
+        if any(port not in outputs for outputs in given):
+            raise _no_output(port, {*self._shared, *self._grouped}.union(*given))
         return {name: o.outputs[port] if isinstance(o, Output) else o for name, o in held}
 
     def stored(self, port: str) -> "dict[str, StoredInput | Absent | FaultRecord | NotRun]":
@@ -369,7 +384,7 @@ class ResultSet:
         return {record.id: self._stored(port, _Scope(i)) for i, (record, _) in enumerate(self._entries)}
 
     def table(self, port: str) -> Table:
-        """Return output `port` of all records as rows: the record's id or the group's key, then the output's columns.
+        """Return output `port` as rows: the key that `outputs` gives it by, then the output's columns.
 
         Each interval, event or text span is a row, as is each segment of a transcript, without the times of the words
         in it, and a single value such as a metric is one. Times are in seconds, a column measured with a unit is in
@@ -378,7 +393,7 @@ class ResultSet:
         `Table` is a list of mappings, which `pandas.DataFrame` takes as it is, and `to_csv` writes it.
 
         Raises:
-            KeyError: a record or group that gave outputs has no output `port`.
+            KeyError: as `outputs`.
             TypeError: the output is of a type without rows, such as sound or an embedding.
         """
         held, key = self.outputs(port), self._grouped.get(port, "record")
@@ -455,6 +470,10 @@ class ResultSet:
         columns["fault"] = [o.fault if isinstance(o, FaultRecord) else None for _, o in items]
         columns["not_run"] = [o.kind if isinstance(o, NotRun) else None for _, o in items]
         return pandas.DataFrame(columns, index=index)
+
+
+def _no_output(port: str, names: Iterable[str]) -> KeyError:
+    return KeyError(f"no output {port!r}; there are {sorted(names)}")
 
 
 def _without(group: Group, gone: LeftOut) -> FaultRecord:
@@ -970,4 +989,5 @@ def read_results(placed: Plan, events: Sequence[Event], read: Reader, run: "Run 
         stored=reader.stored,
         unread=reader.unread,
         cut_inputs=cut,
+        names=graph.outputs,
     )
