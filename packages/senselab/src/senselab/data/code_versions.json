@@ -119,7 +119,7 @@
         "senselab.signal.tasks.impute": "ec6be7261cf69024a97083bd206c7e518573e6f889b48f342e31329b5baf2382",
         "senselab.signal.tasks.mask_by_label": "e5d8a1e2b19320a5acf55235bb90f3c19fbf28240f66005bdcbfedb5b55bc978",
         "senselab.signal.tasks.merge_windows": "e87a40cf43725e80fd2f97f370d35994c4525623edb0496fe05999715743f89b",
-        "senselab.signal.tasks.peaks": "fba2b5b6b9c3c1ff691d6421cf8b4bc1e1979f98c7dc160cb52c14bf83239a34",
+        "senselab.signal.tasks.peaks": "b7d7c5b79823d6c513af85836c223528ea94d30deaa14f9c161c8eb5e8994c71",
         "senselab.signal.tasks.place": "63b663484c59b439de32d86a261a374289c6803bf7b5bee4db03538747955afa",
         "senselab.signal.tasks.qc": "292b62e9314a2363d29a2412be990fc24477f8beed69bdb4171c9da8c8ca31f6",
         "senselab.signal.tasks.regularize": "4e47cae515a92ea151d00647ef72445bceb9dfc9c87d0425a3a22bddd00d309e",
@@ -239,8 +239,8 @@
         "senselab/signal/data/embedding_bands.yaml": "6f225ce14029fb974f3031725de4b08276cea8a34e0c388a494e10c22993e3a1",
         "senselab/signal/data/filter.yaml": "2021dcbf418f3efe5ac603b31bc0c35528e216241f1cacc04c8b6fb9ac813434",
         "senselab/signal/data/mask.yaml": "aee65418d501131ea7c489e3db32798693a7f48c6edfbce6a3b07101149120c8",
-        "senselab/signal/data/peak_profiles/accel_step.yaml": "8ce0762d1c90e8d7f49c1cf64fb835067d4a623c4ffb6853dbcd1e0192a6d769",
-        "senselab/signal/data/peak_profiles/ecg_rpeak.yaml": "9301804511ac55b2b349e460df7e710ac00e3fd3dd628f2a2bcaf6cc685a3315",
+        "senselab/signal/data/peak_profiles/accel_step.yaml": "9f61ac7127fc83e1ce3d5270a4feeb4a098b819f660fce30878b8ff47b31e289",
+        "senselab/signal/data/peak_profiles/ecg_rpeak.yaml": "060a618a814bae309d081aafd5d7d04a060ce6a4784997084dcd2128b402d2dd",
         "senselab/signal/data/qc.yaml": "ee5189daa82c6dcf7f361329ec495171dec6414632699875e46e67f10c191506",
         "senselab/signal/data/resample.yaml": "2b83ba82fb44671c1a30f97e528cc2c9eee75111cc643385967bd6a996359082",
         "senselab/signal/data/spectrum.yaml": "37dbcb8da8f091715f4c194b00e3aea0c7ab173c3e7f4351e452690b9f2d9dea",
@@ -2321,7 +2321,7 @@
             ]
         },
         "signal.detect_peaks": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.signal.tasks.filter",
                 "senselab.signal.tasks.peaks",
@@ -2350,7 +2350,7 @@
             ]
         },
         "signal.detect_peaks/numpy": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.signal.tasks.filter",
                 "senselab.signal.tasks.peaks",
