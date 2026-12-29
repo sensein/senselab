@@ -102,6 +102,9 @@ C = TypeVar("C", bound=Counted)
 P = TypeVar("P", bound=TaskParams)
 
 
+ROUNDING = 1e-9  # invariant: an overlap that is the least asked for may read this much less
+
+
 class Boxes(NamedTuple):
     """The boxes of one side, a row each, as `Intervals` holds them."""
 
@@ -278,3 +281,8 @@ def serve(  # noqa: PLR0913 - the call, and the three steps of a metric
         return [validation(task, said | left_out(held))]
 
     return _worker.serve(None, items, params, model, lambda _, given: metric(made.pop(), given), notes)
+
+
+def least_overlap(given: float | None) -> float:
+    """Return the least overlap at which two boxes are one, `given` or else the packaged one, less the rounding."""
+    return float(SETTINGS["min_overlap"] if given is None else given) - ROUNDING

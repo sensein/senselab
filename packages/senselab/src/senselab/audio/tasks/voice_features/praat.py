@@ -64,7 +64,7 @@ SUMMARY: dict[str, tuple[str, str]] = {
     "std_f0_hertz": ("pitch", "Hz"),
     "mean_intensity_db": ("intensity", "dB"),
     "std_intensity_db": ("intensity", "dB"),
-    "range_ratio_intensity_db": ("intensity", "1"),
+    "range_ratio_intensity": ("intensity", "1"),
     "mean_hnr_db": ("harmonicity", "dB"),
     "std_hnr_db": ("harmonicity", "dB"),
     "hnr_frames_left_out": ("harmonicity", "1"),
@@ -489,7 +489,7 @@ class PraatEngine:
         return {
             "mean_intensity_db": float(self.call(intensity, "Get mean", 0, 0, "energy")),
             "std_intensity_db": float(self.call(intensity, "Get standard deviation", 0, 0)),
-            "range_ratio_intensity_db": high / low,
+            "range_ratio_intensity": high / low,
         }
 
     def harmonicity(self, snd: Any, floor: float, hop_s: float) -> dict[str, float]:  # noqa: ANN401

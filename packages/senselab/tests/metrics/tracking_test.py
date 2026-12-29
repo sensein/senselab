@@ -76,6 +76,13 @@ def test_one_track_for_each_person_is_right() -> None:
 
 
 @pytest.mark.logic
+def test_the_same_boxes_have_their_tracks_at_an_overlap_of_1() -> None:
+    """The areas of equal boxes are equal but for rounding."""
+    places = [(k, k / 3, 1.0) for k in range(60)]
+    assert parts(people(*places), tracks(*places), "without_track", min_overlap=1.0) == (0, 60)
+
+
+@pytest.mark.logic
 def test_two_people_exchanged_are_two_swaps() -> None:
     """Each track goes over to the other person, neither person gets a new one, and half the boxes are right."""
     found = tracks(*((k, x, who if k < 2 else 3 - who) for k, x, who in TWO))

@@ -370,6 +370,7 @@ def test_two_pose_tools_are_compared_on_labeled_points() -> None:
     for measure in ("oks", "without_pose"):
         result = compare(tools, recordings, sl.metrics.PoseSimilarity(measure=measure), labeled)
         found[measure] = (result.better, *(row.own.value for row in result.scores))
+        assert [note for note in result.notes if note.startswith("labeled frames looked at: all 3 of 3")]
     assert found == {"oks": ("higher", 1.0, 1 / 3), "without_pose": ("lower", 0.0, 2 / 3)}
 
 
@@ -389,6 +390,7 @@ def test_two_trackers_are_compared_on_labeled_people() -> None:
     for measure in ("idf1", "swaps", "breaks"):
         result = compare(tools, recordings, sl.metrics.Tracking(measure=measure), labeled)
         found[measure] = (result.better, *(row.own.value for row in result.scores))
+        assert [note for note in result.notes if note.startswith("labeled frames looked at: keeps 4 of 4")]
     assert found == {"idf1": ("higher", 1.0, 5 / 8), "swaps": ("lower", 0.0, 2 / 8), "breaks": ("lower", 0.0, 1 / 8)}
 
 
@@ -416,6 +418,23 @@ def _noses(*places: float, area: float | None = None) -> Intervals:
         value_units=("px", "px", "px^2")[: 2 + len(extra)],
         values=[[place, place, *extra] for place in places],
     )
+
+
+def test_a_comparison_says_how_much_of_the_labels_each_tool_looked_at() -> None:
+    """A tool that looked at one labeled frame of three has a recall of 1 on it, and the text says on how many."""
+    a = (0, 0, 10, 10)
+    labeled = {"r0": _boxes((0, a), (1, a)), "r1": _boxes((0, a))}
+    tools = {"often": {"r0": _boxes((0, a), (1, a)), "r1": _boxes((0, a))}, "once": {"r0": _boxes((1, a))}}
+    recordings = sl.Dataset.from_records({"id": i, "inputs": {"payload": i}} for i in labeled)
+    result = compare(tools, recordings, sl.metrics.BoxDetection(measure="recall"), labeled)
+    assert [row.own.value for row in result.scores] == [1.0, 1.0]
+    [said] = [note for note in result.notes if "looked at" in note]
+    assert (
+        said == "labeled frames looked at: often 3 of 3 (100 %), once 1 of 2 (50 %); the others are not in the scores"
+    )
+    assert said in " ".join(str(result).split())
+    frames = compare(tools, recordings, sl.metrics.BoxDetection(measure="frames"), labeled)
+    assert not [note for note in frames.notes if "looked at" in note]
 
 
 def _boxes(*rows: tuple[int, tuple[float, ...]]) -> Intervals:

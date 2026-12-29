@@ -17,7 +17,6 @@ from senselab.metrics.tasks._boxes import (
     MIN_OVERLAP,
     OVERLAP,
     REFERENCE_BOX,
-    SETTINGS,
     SETTINGS_FILE,
     SKIPPED,
     TOLERANCE_S,
@@ -27,6 +26,7 @@ from senselab.metrics.tasks._boxes import (
     check_seen,
     frames,
     inside,
+    least_overlap,
     overlaps,
     ratio,
     read_both,
@@ -195,7 +195,7 @@ def counts(inputs: Mapping[str, Any], params: TrackingParams) -> Counts:
         raise ContentFault(f"a labeled box has no value in {PERSON!r}, which says whose it is")
     whose, which = _numbers(ours.rows.label, people, real), _numbers(theirs.rows.label, tracks, given)
     both = frames(ours.rows, theirs.rows, params.tolerance_s)
-    least = SETTINGS["min_overlap"] if params.min_overlap is None else params.min_overlap
+    least = least_overlap(params.min_overlap)
     pairs: list[tuple[int, int]] = []
     shared: Counter[tuple[int, int]] = Counter()
     labeled = tracked = ignored = 0
