@@ -14,6 +14,7 @@ from senselab_core.runtime.execution.outputs import InputClocks, job_clocks, val
 from senselab_core.testing.contracts import WIRE_INPUTS
 
 CLOCK_AGNOSTIC = {
+    "labels.check_rules": "reads each measure's rows alone; its evidence is untimed",
     "signal.place": "maps each element's own clock onto the spans'",
     "signal.merge_windows": "maps each window's elements from their own clocks onto the windows'",
     "video.localize_events": "cuts the audio by the clip's span from the source's zero; that the audio is the clip's "
@@ -22,7 +23,7 @@ CLOCK_AGNOSTIC = {
     "metrics.wer": "compares text",
     "metrics.resample_error": "compares samples by position",
 }
-"""Tasks with two or more clocked inputs whose backends compare no clock across them."""
+"""Tasks that take two or more clocked values, in as many ports or in one list, and compare no clock across them."""
 RECORDINGS = ("RegularSeries", "Sequenced", "Recording")
 """Port types a recording is read through."""
 LIVE = TimeAnchor(clock_id="session", absolute_start_ns=None)
@@ -61,7 +62,13 @@ def _agreeing(spec: TaskSpec) -> set[str]:
     return {p for c in spec.constraints if isinstance(c, InputsAgree) and c.property == "clock_id" for p in c.ports}
 
 
-TASKS = sorted((s for s in packaged().registry.tasks() if len(_clocked(s)) >= 2), key=lambda s: s.name)
+def _takes_several(spec: TaskSpec) -> bool:
+    """Return whether a call of `spec` can hold two clocked values: two clocked ports, or a list of them."""
+    clocked = _clocked(spec)
+    return len(clocked) >= 2 or any(isinstance(v, list) for v in clocked.values())
+
+
+TASKS = sorted((s for s in packaged().registry.tasks() if _takes_several(s)), key=lambda s: s.name)
 
 
 @pytest.mark.contract

@@ -351,6 +351,14 @@ def test_if_missing_decides_when_nothing_was_measured(readings: list[float], sta
 
 
 @pytest.mark.logic
+def test_a_floor_held_in_float32_is_no_quiet_reading() -> None:
+    """The float32 nearest to the floor is not the same number, and reads as the floor all the same."""
+    frames = _intervals([0, 1], [1, 2], [[float(numpy.float32(FLOOR_DBFS))]] * 2, ("level",), ("dB",))
+    got = _evidence(_run([frames], names=["frames"], rules=[_rule(op="<", value=-60.0, unit="dB")]))
+    assert numpy.isnan(got["value"]).all() and (got["fired"], got["missing"]) == ([0.0], [1.0])
+
+
+@pytest.mark.logic
 def test_a_reading_at_the_floor_is_left_out_and_counted() -> None:
     """`min` is that of the readings with power, and `missing_count` says that there were others."""
     frames = _intervals([0, 1], [1, 2], [[-20.0], [FLOOR_DBFS]], ("level",), ("dB",))

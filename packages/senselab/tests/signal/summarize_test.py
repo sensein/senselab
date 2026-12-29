@@ -7,10 +7,12 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from pydantic import ValidationError
-from senselab.signal.tasks import summarize
+from senselab.labels.tasks import membership
+from senselab.signal.tasks import changes, qc, summarize
 from senselab.signal.tasks.floor import FLOOR_DBFS
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
+from senselab_core.kernel.signals import Audio
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.signal_samples import Refused, Run
@@ -124,13 +126,18 @@ def test_missing_values_are_in_no_statistic_and_a_column_with_none_measured_is_m
 
 
 @pytest.mark.logic
-def test_a_group_with_no_measured_reading_reads_the_floor_and_a_zero_count(run: Run) -> None:
-    """Nothing measured in a `dB` column reads `FLOOR_DBFS` for a level, 0 for a spread and a count; never NaN."""
-    source = _valued([0, 1], [1, 2], [0, 0], [[FLOOR_DBFS], [FLOOR_DBFS]], ("level",), ("dB",))
-    out = run(summarize, {"stats": ["mean", "median", "std", "iqr", "count"]}, measures=source)["summary"]
-    got = _columns(out)
-    assert (got["level.mean"], got["level.median"]) == ([FLOOR_DBFS], [FLOOR_DBFS])
-    assert (got["level.std"], got["level.iqr"], got["level.count"]) == ([0.0], [0.0], [0.0])
+@pytest.mark.parametrize("unit", ["dB", "dBFS", "Hz"])
+@pytest.mark.parametrize("stat", [s for s in summarize.Stat if s is not summarize.Stat.COUNT])
+def test_a_statistic_of_nothing_measured_is_missing_with_a_count_of_zero(run: Run, stat: str, unit: str) -> None:
+    """In a column of any unit, a missing reading and one of a level column at the floor measure nothing."""
+    unmeasured = numpy.nan if unit == "Hz" else FLOOR_DBFS
+    source = _valued([0, 1, 2], [1, 2, 3], [0, 0, 1], [[unmeasured], [numpy.nan], [5.0]], ("x",), (unit,))
+    out = run(summarize, {"stats": [stat], "over": "label"}, measures=source)
+    assert out["summary"].value_names == (f"x.{stat}",) and out["summary"].value_units == (unit,)
+    assert out["counts"].value_names == ("x.count",) and out["counts"].value_units == ("count",)
+    got = _columns(out["summary"]) | _columns(out["counts"])
+    assert numpy.isnan(got[f"x.{stat}"][0]) and got[f"x.{stat}"][1] == (0.0 if stat in ("std", "iqr") else 5.0)
+    assert got["x.count"] == [0.0, 1.0]
 
 
 @pytest.mark.logic
@@ -211,12 +218,50 @@ def test_params_refuse_no_statistics_repeated_ones_and_other_keys() -> None:
 
 
 @pytest.mark.logic
+@pytest.mark.parametrize("stats", [["mean"], ["count", "mean"]])
+def test_the_counts_are_an_output_of_their_own_with_the_rows_of_the_summary(run: Run, stats: list[str]) -> None:
+    """The summary has the statistics asked for and no other column; the counts have one column per measure."""
+    out = run(summarize, {"stats": stats, "over": "label"}, measures=_windows())
+    summary, counts = out["summary"], out["counts"]
+    assert summary.value_names == tuple(f"{column}.{stat}" for column in ("a", "b") for stat in stats)
+    assert counts.value_names == ("a.count", "b.count") and _columns(counts)["b.count"] == [2.0, 3.0]
+    for column in ("start_ns", "end_ns", "label"):
+        assert getattr(counts, column).tolist() == getattr(summary, column).tolist()
+    assert (counts.clock_id, counts.time_step_ns) == (summary.clock_id, summary.time_step_ns)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("unit", ["1", "Hz"])
+def test_the_means_of_a_table_of_scores_are_ranked_and_compared_as_scores(run: Run, unit: str) -> None:
+    """`labels.membership` and `signal.changes` read every column of the summary, so it holds nothing but the means."""
+    scores = [[0.9, 0.1], [0.7, 0.3], [0.2, 0.8]]
+    source = _valued([0, 1, 2], [1, 2, 3], [0, 0, 1], scores, ("Speech", "Music"), (unit, unit))
+    summary = run(summarize, {"stats": ["mean"], "over": "label"}, measures=source)["summary"]
+    top = run(membership, {"top_k": 1}, scores=summary)["labels"]
+    assert top.label.tolist() == ["Speech.mean", "Music.mean"]
+    assert top.values[:, 0].tolist() == pytest.approx([0.8, 0.8])
+    changed = run(changes, {}, measures=summary)["changes"]
+    assert changed.label.tolist() == ["Speech.mean", "Music.mean"]
+
+
+@pytest.mark.logic
+def test_a_recording_without_a_measured_snr_has_a_missing_one(run: Run) -> None:
+    """`signal.qc` gives digital silence the floor as its SNR; its other measures are kept."""
+    silence = Audio.from_array(numpy.zeros((1, 16_000), dtype=numpy.float32), 16_000)
+    measures = run(qc, {"measures": ["snr_db", "out_of_range_fraction"]}, series=silence)["measures"]
+    out = run(summarize, {"stats": ["mean"]}, measures=measures)
+    [snr, share] = [column for [column] in _columns(out["summary"]).values()]
+    assert numpy.isnan(snr) and share == 0.0
+    assert list(_columns(out["counts"]).values()) == [[0.0], [1.0]]
+
+
+@pytest.mark.logic
 def test_min_and_max_leave_out_missing_readings_and_the_floor(run: Run) -> None:
-    """The smallest and largest measured readings; with none, the floor in a level column and missing in another."""
+    """The smallest and largest measured readings; with none, missing in a column of any unit."""
     rows = [[3.0, FLOOR_DBFS], [numpy.nan, -20.0], [1.0, -30.0]]
     out = [_extremes(run, numpy.array(part)) for part in (rows, [[numpy.nan, FLOOR_DBFS]])]
     assert out[0] == [1.0, 3.0, -30.0, -20.0]
-    assert numpy.isnan(out[1][:2]).all() and out[1][2:] == [FLOOR_DBFS] * 2
+    assert numpy.isnan(out[1]).all()
 
 
 def _extremes(run: Run, values: numpy.ndarray) -> list[float]:
@@ -233,8 +278,8 @@ def _extremes(run: Run, values: numpy.ndarray) -> list[float]:
     )
     summary = run(summarize, {"stats": ["min", "max"]}, measures=measures)["summary"]
     assert isinstance(summary, Intervals) and summary.values is not None
-    found: list[float] = summary.values[0].tolist()
-    return found
+    columns = _columns(summary)
+    return [columns[name][0] for name in ("count.min", "count.max", "level.min", "level.max")]
 
 
 @pytest.mark.contract

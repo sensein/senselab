@@ -2132,7 +2132,7 @@ class labels:
         )(turns)
 
     class CheckRules(ConfiguredTask):
-        """The configured, immutable task labels.check_rules v1 (transform): measures -> answer, evidence."""
+        """The configured, immutable task labels.check_rules v2 (transform): measures -> answer, evidence."""
 
         name = "labels.check_rules"
 
@@ -4772,7 +4772,7 @@ class signal:
         )(series)
 
     class Summarize(ConfiguredTask):
-        """The configured, immutable task signal.summarize v2 (transform): measures -> summary."""
+        """The configured, immutable task signal.summarize v3 (transform): measures -> summary, counts."""
 
         name = "signal.summarize"
 

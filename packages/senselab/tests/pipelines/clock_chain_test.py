@@ -298,14 +298,49 @@ def _union(pipeline: sl.Pipeline, windows: Any) -> None:  # noqa: ANN401 - a nod
     pipeline.output(union=union.out.spans)
 
 
-def _gathered() -> sl.Pipeline:
-    """Return mono, resampled, windows per record, and the union of every record's windows."""
+def _counted(pipeline: sl.Pipeline, windows: Any, measures: int) -> None:  # noqa: ANN401 - a node's output
+    """Add a rule read from each of `measures` gathered values alone, by a task that compares no clock across them."""
+    names = tuple(f"m{i}" for i in range(measures))
+    rule = {"measure": names[-1], "column": None, "statistic": "count", "op": ">", "value": 0.0}
+    rules: Any = [{**rule, "if_missing": False, "reason": "some"}]
+    read = pipeline.add(sl.labels.CheckRules(names=names, rules=rules), measures=pipeline.gather(windows))
+    pipeline.output(evidence=read.out.evidence)
+
+
+def _refused_union(results: ResultSet) -> None:
+    """Check that `signal.spans`, which reads times across its inputs, refused two starts under one clock."""
+    [(_, failure)] = results.failures
+    assert isinstance(failure, FaultRecord) and failure.type == "AmbiguousClock"
+    assert "`signal.place`" in failure.message
+    assert _kinds(results, "spans") == []
+
+
+def _gathered(*, union: bool) -> sl.Pipeline:
+    """Return mono, resampled, windows per record, and the union of two records' windows or a rule over them."""
     pipeline = sl.Pipeline("gathered")
     mono = pipeline.add(sl.signal.Channels(op="mean"), series=_mapped(pipeline))
     rated = pipeline.add(sl.signal.Resample(target_rate=16_000), series=mono.out.channels)
     windows = pipeline.add(sl.signal.Windows(length_s=1.0, hop_s=1.0), series=rated.out.series)
     pipeline.output(rated=rated.out.series)
-    _union(pipeline, windows.out.windows)
+    if union:
+        _union(pipeline, windows.out.windows)
+    else:
+        _counted(pipeline, windows.out.windows, 2)
+    return pipeline
+
+
+def _clips(*, union: bool) -> sl.Pipeline:
+    """Return a clip per second, windows of each clip, and the union of the windows or a rule over them."""
+    pipeline = sl.Pipeline("clips")
+    audio = _mapped(pipeline)
+    windows = pipeline.add(sl.signal.Windows(length_s=1.0, hop_s=1.0), series=audio)
+    clips = pipeline.add(sl.signal.Crop(), series=audio, spans=windows.out.windows)
+    each = pipeline.add(sl.signal.Windows(length_s=0.5, hop_s=0.5), series=pipeline.map(clips.out.clips))
+    pipeline.output(clips=clips.out.clips)
+    if union:
+        _union(pipeline, each.out.windows)
+    else:
+        _counted(pipeline, each.out.windows, SECONDS)
     return pipeline
 
 
@@ -352,30 +387,35 @@ def test_a_reader_of_a_nested_pipelines_twins_never_takes_one_twins_clock(
 def test_a_gather_of_twins_on_two_sessions_leaves_their_shared_clock_unbound_on_any_store(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """One mono mix on two sessions' clocks: the union runs, on the mix's own clock, named unbound, store or none."""
+    """One mono mix on two sessions' clocks: a task that compares no clock runs, and the union of both is refused."""
     monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
     a, b = _wav(tmp_path / "a.wav"), _wav(tmp_path / "b.wav", swap=True)
     rows = [{"id": "a", "inputs": {"audio": str(a)}}, {"id": "b", "inputs": {"audio": str(b)}}]
     served = []
     for store in ("one", "one", "two"):
-        results = _ran(_gathered(), tmp_path / store, rows, _on(a, SESSION), _on(b, OTHER))
+        results = _ran(_gathered(union=False), tmp_path / store, rows, _on(a, SESSION), _on(b, OTHER))
         canonical = _outputs(results, "a")["rated"]["identity"]
         assert _outputs(results, "b")["rated"]["identity"] == canonical
-        assert _clocks(_shared(results, "union")["union"]) == {canonical} == _unbound(results, "spans")
-        served.append(_shared(results, "union")["union"])
-    assert _clocks(served) == {served[0]["clock_id"]}
+        assert _unbound(results, "check_rules") == {canonical}
+        served.append(list(_shared(results, "evidence")["evidence"]["label"]))
+    assert served[0] == served[1] == served[2]
+    _refused_union(_run(_gathered(union=True), tmp_path / "one", rows, _on(a, SESSION), _on(b, OTHER)))
 
 
 @pytest.mark.logic
 def test_a_gather_of_one_file_twice_under_one_anchor_is_served_live(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Two records of one file on one session's clock bind its clocks alike: the union is served on the session's."""
+    """Two records of one file on one session's clock bind its clocks alike: the union is on it, store or none."""
     monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
     a = _wav(tmp_path / "a.wav")
     rows = [{"id": "a", "inputs": {"audio": str(a)}}, {"id": "b", "inputs": {"audio": str(a)}}]
-    results = _ran(_gathered(), tmp_path / "store", rows, _on(a, SESSION))
-    assert _clocks(_shared(results, "union")["union"]) == {"session"} and _unbound(results, "spans") == set()
+    served = []
+    for store in ("one", "one", "two"):
+        results = _ran(_gathered(union=True), tmp_path / store, rows, _on(a, SESSION))
+        served.append(_shared(results, "union")["union"])
+        assert _clocks(served[-1]) == {"session"} and _unbound(results, "spans") == set()
+    assert len({(*s["start_ns"], *s["end_ns"]) for s in served}) == 1
 
 
 @pytest.mark.logic
@@ -384,19 +424,14 @@ def test_identical_clips_each_keep_their_own_absolute_start_through_a_map_and_a_
 ) -> None:
     """Clips of one value at three starts of a present-day recording are each served at their own start.
 
-    So is each element job's result; the entry holds no start; a gather of per-clip results leaves the clip unbound.
+    So is each element job's result; the entry holds no start; a gather of per-clip results leaves the clip unbound,
+    and their union is refused.
     """
     monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
     wav = _tiled(tmp_path / "a.wav")
-    pipeline = sl.Pipeline("clips")
-    audio = _mapped(pipeline)
-    windows = pipeline.add(sl.signal.Windows(length_s=1.0, hop_s=1.0), series=audio)
-    clips = pipeline.add(sl.signal.Crop(), series=audio, spans=windows.out.windows)
-    each = pipeline.add(sl.signal.Windows(length_s=0.5, hop_s=0.5), series=pipeline.map(clips.out.clips))
-    pipeline.output(clips=clips.out.clips)
-    _union(pipeline, each.out.windows)
     present = TimeAnchor(clock_id="session", absolute_start_ns=PRESENT)
-    results = _ran(pipeline, tmp_path / "store", _one(wav), _on(wav, present))
+    _refused_union(_run(_clips(union=True), tmp_path / "store", _one(wav), _on(wav, present)))
+    results = _ran(_clips(union=False), tmp_path / "store", _one(wav), _on(wav, present))
     out = _outputs(results)
     assert len({c["identity"] for c in out["clips"]}) == 1
     starts = [PRESENT + s * 10**9 for s in range(SECONDS)]
@@ -411,7 +446,7 @@ def test_identical_clips_each_keep_their_own_absolute_start_through_a_map_and_a_
         for _, a in f.pairs
     )
     assert [s for _, s in framed] == starts
-    assert _unbound(results, "spans") == {out["clips"][0]["identity"]}
+    assert _unbound(results, "check_rules") == {out["clips"][0]["identity"]}
 
 
 @pytest.mark.logic
