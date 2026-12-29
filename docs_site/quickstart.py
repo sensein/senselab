@@ -27,5 +27,5 @@ print(audio.sampling_rate, audio.read().shape)  # 8000.0 (1, 8000)
 # The same task over a dataset: one job per record, its results in a ResultSet.
 dataset = sl.Dataset.from_records([{"id": "tone", "inputs": {"series": str(tone)}}])
 results = sl.signal.Resample(target_rate=8000).map(dataset)
-stored = results.outputs("series")["tone"]  # a run returns each output in its JSON form
-print(stored["identity"] == audio.identity)  # True: the same content has the same identity
+again = results.outputs("series")["tone"]  # read from the store, as the call gave it
+print(again.identity == audio.identity)  # True: the same content has the same identity

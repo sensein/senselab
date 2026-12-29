@@ -3,14 +3,13 @@
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from api_test import _this_interpreter
 from senselab._api.packaged import CATALOGUE
 from senselab_core.kernel.dataset import Dataset
 from senselab_core.kernel.declare import REGISTRY, BackendSpec, Env, Registry
 from senselab_core.kernel.pipeline import Pipeline
-from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.call import Packaged, use_packaged
 from senselab_core.runtime.execution.results import Output
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -62,4 +61,4 @@ def run_silent(
     assert not results.failures, results.failures
     [(_, output)] = results
     assert isinstance(output, Output)
-    return {port: from_wire_form(cast(dict[str, Any], output.outputs[port])) for port in ports}
+    return {port: output.outputs[port] for port in ports}

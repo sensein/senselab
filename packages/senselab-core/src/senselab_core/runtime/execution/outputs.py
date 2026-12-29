@@ -274,25 +274,24 @@ def _live(value: object, frame: ClockFrame, items: Sequence[ClockFrame]) -> obje
     return frame.to_live(value)
 
 
-def served_form(  # noqa: PLR0913 - the port, its stored form and its frames
-    task: str, port: str, declared: str, form: object, frame: ClockFrame, items: Sequence[ClockFrame]
-) -> object:
-    """Return the stored form of output `port` of `task` on its frames in the run, decoded only when one binds a clock.
+@dataclass(frozen=True)
+class StoredPort:
+    """The stored `form` of output `port` of `task`, `declared` as its type, with its frames in the run."""
 
-    Raises:
-        As `read_port`.
-    """
-    if not frame.pairs and not any(f.pairs for f in items):
-        return form
-    value = read_port(task, port, declared, form)
-    if isinstance(value, list) and items:
-        forms = typing.cast(list[object], form)
-        return [_moved_form(port, v, f.to_live(v), raw) for v, f, raw in zip(value, items, forms, strict=True)]
-    return _moved_form(port, value, frame.to_live(value), form)
+    task: str
+    port: str
+    declared: str
+    form: object
+    frame: ClockFrame = ClockFrame()
+    items: Sequence[ClockFrame] = ()
 
+    def served(self) -> object:
+        """Return the value, as `served` gives it.
 
-def _moved_form(port: str, value: object, live: object, form: object) -> object:
-    return form if live is value else _without_provenance(as_wire({port: live})[port])
+        Raises:
+            As `read_port`.
+        """
+        return _live(read_port(self.task, self.port, self.declared, self.form), self.frame, self.items)
 
 
 def decoded(spec: TaskSpec, outputs: Mapping[str, object]) -> dict[str, object]:

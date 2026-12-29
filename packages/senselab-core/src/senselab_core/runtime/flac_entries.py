@@ -20,11 +20,13 @@ import soundfile
 
 from senselab_core.kernel.formats import readable
 from senselab_core.kernel.signals import Audio
+from senselab_core.kernel.wire import WIRE_FORMATS
 from senselab_core.runtime import pcm
-from senselab_core.runtime.sound_files import FLAC, MAX_RATE, flac_holds, is_sound
+from senselab_core.runtime.sound_files import FLAC, MAX_RATE, flac_holds
 
 FORMAT = "flac-samples@1.0"
 """The format of the samples of a sound held as FLAC."""
+_AUDIO = next(tag for tag, kind in WIRE_FORMATS.items() if kind is Audio)
 _SUBTYPE, _EMPTY_BITS = f"PCM_{pcm.LONG}", 32 - pcm.LONG
 
 
@@ -49,7 +51,7 @@ def resolved(outputs: Mapping[str, object]) -> dict[str, Any]:
 def _each(form: object, convert: Callable[[Mapping[str, Any]], object]) -> object:
     if isinstance(form, list):
         return [_each(f, convert) for f in form]
-    if not (isinstance(form, Mapping) and is_sound(form)):
+    if not (isinstance(form, Mapping) and readable(_AUDIO, form.get("format"))):
         return form
     group = form["groups"][Audio.GROUP]
     return {**form, "groups": {**form["groups"], Audio.GROUP: {**group, "data": convert(group)}}}
