@@ -212,6 +212,11 @@ rows:
   status: renamed or merged
   note: output="track".
 - area: Voice features
+  1x: held notes and glides in triage (voice_phonation)
+  tasks: [signal.activity, signal.spans, signal.track_movement]
+  status: partial
+  note: Holds, breaks, and how far the pitch moves; the example of `signal.track_movement` has the steps. The rules on a task that was asked for are not here.
+- area: Voice features
   1x: openSMILE
   tasks: [audio.voice_features]
   status: partial
