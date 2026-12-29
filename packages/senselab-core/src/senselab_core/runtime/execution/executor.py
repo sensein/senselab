@@ -448,12 +448,14 @@ class ValueClocks(Frozen):
     """The clocks a stored value carries: their ids (`clocks_in`), and its identity when it is a recording or video.
 
     `origin` is, for a recording on a clock of its own (a clip), the input recording's identity and the offset in ns
-    of its zero from that recording's: a fact of content, from which a run re-applies its absolute start.
+    of its zero from that recording's: a fact of content, from which a run re-applies its absolute start. `step_ns` is
+    the time between two samples of a recording sampled at one rate.
     """
 
     names: tuple[NonEmptyStr, ...] = ()
     recording: NonEmptyStr | None = None
     origin: tuple[NonEmptyStr, int] | None = None
+    step_ns: Annotated[int, Field(ge=1)] | None = None
 
 
 class Producer(Frozen):
@@ -491,7 +493,8 @@ class UpstreamRef(Frozen):
     and `port_hashers`, or `element_identities` and `element_hashers` for an item); `length_ns` is the span of the
     port's value when it is a recording (`ResultRef.lengths_ns`), else None. `clocks` are the clocks the stored value
     carries and `frame` the producing job's live anchor of each of them in this run, unkeyed; `unbound` the clocks
-    the jobs that gave the value bind differently, served canonical.
+    the jobs that gave the value bind differently, served canonical. For a list read whole, `item_clocks` and
+    `item_frames` are those of each of its members, which has a start of its own in the run.
     """
 
     entry: EntryAddress
@@ -505,6 +508,8 @@ class UpstreamRef(Frozen):
     clocks: ValueClocks = ValueClocks()
     frame: ClockFrame = ClockFrame()
     unbound: tuple[NonEmptyStr, ...] = ()
+    item_clocks: tuple[ValueClocks, ...] = ()
+    item_frames: tuple[ClockFrame, ...] = ()
 
     @property
     def producer(self) -> Producer:

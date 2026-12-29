@@ -238,7 +238,8 @@ class Step(Protocol):
         """Return each list of the job's group it read nothing of."""
 
 
-NOT_KNOWN = "a value given to the call; no earlier result is known for it"
+GIVEN_TO_CALL = "a value given to the call"
+NOT_KNOWN = f"{GIVEN_TO_CALL}; no earlier result is known for it"
 """What a lineage calls a source of a direct call."""
 
 
