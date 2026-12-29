@@ -22,6 +22,7 @@ from senselab_worker.notes import validation
 from senselab_worker.units import NS_PER_S, frame_at
 
 from senselab.item_faults import absent, init_model, per_item, refuse_other_form, wire_audio
+from senselab.multimodal.frame_notes import counted
 from senselab.multimodal.frames import PyAvFrames, StubFrames, Timeline, at_rate, native_rate
 from senselab.multimodal.vllm_engine import EngineState, OfflineEngine, Refused, settings_of
 from senselab.signal.tasks.windowing import intervals_wire
@@ -37,15 +38,6 @@ AUDIO_FILLED = "audio_filled_samples"
 """The validation count of the zero samples that filled audio ending before the clip, within the tolerance."""
 AUDIO_ABSENT = "audio_absent"
 """The validation count that is 1 when the item had no audio (an `Absent` audio) and the video was sent alone."""
-HELD_FRAMES = "held_frames"
-"""The count of the instants sent the frame on screen because no frame falls in them; the note's spans of this name
-say which."""
-LATE_FRAMES = "late_frames"
-"""The count of the instants whose frame may be one too late, by the rounding of the frame times (`Taken.late`); the
-note's spans of this name run from each instant to its frame."""
-PASSED_OVER = "passed_over"
-"""The count of the instants that a frame reads just too early for, so that the next one is sent (`Taken.passed_over`);
-the note's spans of this name run from each instant to its frame."""
 FIRST_FRAME_GAP = "first_frame_gap"
 """The count that is 1 when the item's first frame is after its start; the note's span of this name runs from the
 item's start to its first frame."""
@@ -240,8 +232,7 @@ class Shown(NamedTuple):
     counts: dict[str, int]
     """How many are repeated (`HELD_FRAMES`), may be a frame late (`LATE_FRAMES`) or had a frame `PASSED_OVER`."""
     spans_ns: dict[str, list[tuple[int, int]]]
-    """Where: consecutive repeated ones from the first instant to the next that has a frame; each of the
-    others from its instant to its frame."""
+    """Where, as `counted` gives it."""
 
 
 def fill(line: Timeline, fps: Fraction) -> Shown:
@@ -256,23 +247,10 @@ def fill(line: Timeline, fps: Fraction) -> Shown:
     count = max(int(taken.instants[-1]) + 1, taken.whole)
     source = line.on_source()[0]
     period = NS_PER_S / fps
-    after = numpy.array([round(k * period) for k in range(count + 1)], dtype=numpy.int64)
-    frames = numpy.searchsorted(source, source[0] + after[:-1], side="right") - 1
+    after = numpy.array([round(k * period) for k in range(count)], dtype=numpy.int64)
+    frames = numpy.searchsorted(source, source[0] + after, side="right") - 1
     frames[taken.instants] = taken.frames
-    held = numpy.ones(count, dtype=bool)
-    held[taken.instants] = False
-    edges = numpy.flatnonzero(numpy.diff(held, prepend=False, append=False)).reshape(-1, 2)
-    spans = [(int(line.times_ns[0] + after[a]), int(line.times_ns[0] + after[b])) for a, b in edges]
-    late, passed_over = (
-        [(int(line.times_ns[0] + after[k]), int(line.times_ns[0] + source[frames[k]] - source[0])) for k in instants]
-        for instants in (taken.late, taken.passed_over)
-    )
-    return Shown(
-        numpy.maximum.accumulate(frames),
-        line.times_ns[0] + after[:-1],
-        {HELD_FRAMES: int(held.sum()), LATE_FRAMES: len(late), PASSED_OVER: len(passed_over)},
-        {HELD_FRAMES: spans, LATE_FRAMES: late, PASSED_OVER: passed_over},
-    )
+    return Shown(numpy.maximum.accumulate(frames), line.times_ns[0] + after, *counted(line, taken, fps))
 
 
 @dataclass

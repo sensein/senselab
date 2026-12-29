@@ -17,6 +17,7 @@ from senselab_worker import container
 from senselab_worker.chunked import through_checked
 from senselab_worker.fake import injected
 from senselab_worker.faults import ContentFault
+from senselab_worker.notes import decoded
 from senselab_worker.units import NS_PER_S, frame_at
 
 from senselab.item_faults import absent, per_item
@@ -39,10 +40,12 @@ class State:
 
 
 class Sound(NamedTuple):
-    """The samples `(channels, n)` of a video or a clip from its start on, and their rate."""
+    """The samples `(channels, n)` of a video or a clip from its start on, their rate and where they are from."""
 
     samples: numpy.ndarray
     sampling_rate: float
+    notes: list[dict[str, Any]]
+    """Which stream of the file it is and what decoded it (`notes.decoded`)."""
 
 
 def leading_samples(offset_ns: int, sampling_rate: float) -> int:
@@ -96,7 +99,7 @@ class StubEngine:
         shape = (1, 1 + int(video["stamp"]["size"]) % STUB_SPAN)
         noise = numpy.random.default_rng(seed).standard_normal(shape)
         samples = numpy.clip(noise * STUB_AMPLITUDE, -1.0, 1.0).astype(numpy.float32)
-        return Sound(samples[:, slice(*samples_of(video, STUB_RATE))], STUB_RATE)
+        return Sound(samples[:, slice(*samples_of(video, STUB_RATE))], STUB_RATE, [decoded(1, True, "stub", "1")])
 
 
 class PyAvEngine:
@@ -107,9 +110,13 @@ class PyAvEngine:
         probe: Callable[[BinaryIO], list[dict[str, Any]]] = container.streams,
         decode: Callable[[BinaryIO, int, container.Window], container.Decoded] = container.decode_audio,
         unknown: Callable[[BinaryIO], list[int]] = container.unknown_streams,
+        version: str | None = None,
     ) -> None:
-        """Read streams with `probe`, samples with `decode` and those of no known kind with `unknown`, PyAV's."""
-        self._probe, self._decode, self._unknown = probe, decode, unknown
+        """Read streams with `probe`, samples with `decode` and those of no known kind with `unknown`, PyAV's.
+
+        `version` is PyAV's, for the note of each item; without it there is none.
+        """
+        self._probe, self._decode, self._unknown, self._version = probe, decode, unknown, version
 
     def audio(self, video: Mapping[str, Any], stream: int | None) -> Sound:
         """Return the audio stream of the checked file `video` names, from the start of the container or of the clip.
@@ -138,10 +145,12 @@ class PyAvEngine:
         def window(first_ns: int | None) -> tuple[int, int]:
             return max(low - lead(first_ns), 0), max(high - lead(first_ns), 0)
 
-        decoded = through_checked(video, lambda file: self._decode(file, chosen["index"], window))
-        silence = min(max(lead(decoded.first_ns), low), high) - low
-        zeros = numpy.zeros((decoded.samples.shape[0], silence), dtype=numpy.float32)
-        return Sound(numpy.concatenate([zeros, decoded.samples], axis=1), decoded.sampling_rate)
+        read = through_checked(video, lambda file: self._decode(file, chosen["index"], window))
+        silence = min(max(lead(read.first_ns), low), high) - low
+        zeros = numpy.zeros((read.samples.shape[0], silence), dtype=numpy.float32)
+        picture = any(s["kind"] == "video" and not s.get("cover") for s in streams)
+        notes = [] if self._version is None else [decoded(chosen["index"], picture, "PyAV", self._version)]
+        return Sound(numpy.concatenate([zeros, read.samples], axis=1), read.sampling_rate, notes)
 
 
 def load(init: Mapping[str, Any]) -> State:
@@ -150,7 +159,7 @@ def load(init: Mapping[str, Any]) -> State:
     Raises:
         ValueError: on an unknown key or a `model`.
     """
-    return State(StubEngine() if check_init(init) else PyAvEngine())
+    return State(StubEngine() if check_init(init) else PyAvEngine(version=container.library_version()))
 
 
 def audio_wire(samples: numpy.ndarray, sampling_rate: float, anchor: Mapping[str, Any]) -> dict[str, Any]:
@@ -164,7 +173,7 @@ def audio_wire(samples: numpy.ndarray, sampling_rate: float, anchor: Mapping[str
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"audio": <audio@5.0 wire form>}}` per item, or its typed fault.
+    """Return one `{"outputs": {"audio": <audio@5.0 wire form>}, "notes": [...]}` per item, or its typed fault.
 
     `params` holds the task's `stream`; the backend takes no other param.
 
@@ -174,6 +183,8 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     if params.get("backend_params"):
         raise ValueError(f"pyav takes no backend params, got {sorted(params['backend_params'])}")
 
+    notes: dict[str, list[dict[str, Any]]] = {}
+
     def audio(item: dict[str, Any]) -> dict[str, Any]:
         video = item["inputs"]["video"]
         try:
@@ -182,6 +193,11 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
             return {"audio": NO_AUDIO}
         if video.get("span") is not None and not sound.samples.shape[1]:
             return {"audio": NO_AUDIO}
+        notes[item["id"]] = sound.notes
         return {"audio": audio_wire(sound.samples, sound.sampling_rate, video["anchor"])}
 
-    return per_item(items, injected(params), audio, ("audio",))
+    results = per_item(items, injected(params), audio, ("audio",))
+    return [
+        {**result, "notes": found} if (found := notes.get(item["id"])) else result
+        for item, result in zip(items, results, strict=True)
+    ]

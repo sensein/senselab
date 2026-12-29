@@ -5,7 +5,10 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+import senselab._api.packaged  # noqa: F401 - declares the backends
 from senselab.deterministic import LAUNCH_VARIABLES, deterministic
+from senselab_core.kernel.declare import REGISTRY
+from senselab_core.kernel.variations import DIFFERED
 
 
 class _Torch:
@@ -97,3 +100,55 @@ def test_another_error_passes_as_it_is(torch: _Torch) -> None:
 def test_the_launch_variables_fix_cudas_workspace() -> None:
     """CUDA's matrix products are reproducible only with a fixed workspace."""
     assert LAUNCH_VARIABLES == {"CUBLAS_WORKSPACE_CONFIG": ":4096:8"}
+
+
+MAY, STEADY = "may differ", "nothing declared"
+
+
+@pytest.mark.contract
+def test_every_backend_with_a_model_on_a_gpu_is_listed_with_what_it_declares_of_another_run() -> None:
+    """A new backend fails here until somebody decides: does its model write text, and was a repeat measured?"""
+    found = {
+        f"{task.name}/{backend.name}": {v.on: v.measured or MAY for v in backend.varies} or STEADY
+        for task in REGISTRY.tasks()
+        for backend in REGISTRY.backends(task.name)
+        if {"cuda", "mps"} & {*backend.precision}
+    }
+    assert found == {
+        "audio.align/mms": STEADY,
+        "audio.align/pasketti-phonetic": STEADY,
+        "audio.align/qwen-aligner": STEADY,
+        "audio.classify/transformers": STEADY,
+        "audio.diarize/pyannote": STEADY,
+        "audio.diarize/sortformer": STEADY,
+        "audio.embeddings/speechbrain": STEADY,
+        "audio.embeddings/transformers": STEADY,
+        "audio.enhance/sepformer": STEADY,
+        "audio.scene_quality/brouhaha": STEADY,
+        "audio.speech_to_text/canary-qwen": {"cuda": MAY},
+        "audio.speech_to_text/crisperwhisper": {"mps": MAY},
+        "audio.speech_to_text/qwen-asr": {"cuda": MAY},
+        "audio.speech_to_text/transformers": {"cuda": MAY},
+        "audio.turn_taking/maai": STEADY,
+        "text.classify/transformers": STEADY,
+        "text.dialogue_acts/vllm": {"cuda": MAY},
+        "text.pii_spans/transformers": STEADY,
+        "text.pii_spans/vllm": STEADY,
+        "video.describe_scene/transformers": {
+            "cuda": "10 of 16 frames, chosen as hard to decide, did not get one reply in four runs",
+            "mps": MAY,
+        },
+        "video.describe_scene/vllm": {"cuda": MAY},
+        "video.embeddings/transformers": STEADY,
+        "video.facial_affect/pyfeat": STEADY,
+        "video.localize_events/glimmer": {"cuda": MAY},
+        "video.localize_events/vllm": {"cuda": MAY},
+    }
+
+
+@pytest.mark.contract
+def test_describe_scene_says_nothing_of_another_run_while_it_is_held_to_one_reply() -> None:
+    """Runs differed without the deterministic setting, and none did with it."""
+    [scene] = [b for b in REGISTRY.backends("video.describe_scene") if b.name == "transformers"]
+    said = [scene.reproducibility("cuda", scene.params(deterministic=on)) for on in (True, False)]  # type: ignore[call-arg]
+    assert said == [None, DIFFERED]

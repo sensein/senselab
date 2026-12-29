@@ -16,7 +16,7 @@ from senselab_core.kernel.rounds import round_of
 from senselab_core.kernel.signals import Audio, RegularSeries, Sequenced
 from senselab_core.runtime.call import InputMismatch, InputUnreadable, packaged
 from senselab_core.runtime.datasets import Opened
-from senselab_core.runtime.execution.executor import EntryAddress, Hex64, InputRef, UpstreamRef, ValueClocks
+from senselab_core.runtime.execution.executor import CutFile, EntryAddress, Hex64, InputRef, UpstreamRef, ValueClocks
 from senselab_core.runtime.execution.job import Upstream, recording_span_ns
 from senselab_core.runtime.execution.outputs import PORTS, read_port, value_clocks
 from senselab_core.runtime.planner import Plan
@@ -32,7 +32,7 @@ class StoredRead(Frozen):
     """Where a graph input is stored: the read `ref` of an output of task `task`, declared `declared`, and its key.
 
     `port_type` is the type of the input it was opened for, and `policy` the digest of the identity policy it was
-    opened under.
+    opened under. `cut` is each file the job that made it read that ends too early.
     """
 
     ref: UpstreamRef
@@ -41,6 +41,7 @@ class StoredRead(Frozen):
     key: InputRef
     port_type: str
     policy: Hex64
+    cut: tuple[CutFile, ...] = ()
 
     @property
     def upstream(self) -> Upstream:
@@ -131,7 +132,8 @@ class StoredInputs:
             span_recorded=True,
         )
         policy = self._policy.digest()
-        read = StoredRead(ref=ref, task=task, declared=declared, key=key, port_type=port_type, policy=policy)
+        cut = tuple(CutFile.model_validate(c) for c in portable.recorded_cuts(context))
+        read = StoredRead(ref=ref, task=task, declared=declared, key=key, port_type=port_type, policy=policy, cut=cut)
         source = {STORED: read.model_dump(mode="json")}
         if part.sound:
             return Opened(source, identity=part.keyed.identity)

@@ -91,6 +91,7 @@ from senselab_core.kernel.signals import (
     SourceStamp,
 )
 from senselab_core.kernel.time import Span, TimeAnchor, TimeMap
+from senselab_core.kernel.variations import Variation
 from senselab_core.runtime import audio_io
 from senselab_core.runtime.audio_io import READER
 from senselab_core.runtime.calibration import RunCalibration
@@ -814,6 +815,11 @@ def _register_kernel_samples() -> None:
             Companion(role="encoder", model=f"url:https://example.org/w.pt#sha256={'b' * 64}"),
         ],
         invalid_updates=[{"role": ""}, {"model": "org/m@main"}, {"when": {"timestamps": ()}}],
+    )
+    register_samples(
+        Variation,
+        lambda: [Variation(on="cuda"), Variation(on="mps", measured="1 of 20 runs", when={"batch_size": (2, 4)})],
+        invalid_updates=[{"on": "cpu"}, {"measured": ""}, {"when": {"batch_size": ()}}],
     )
     backend = {"task": "t", "version": "1", "stack": "fake", "worker": "w", "load_stub": {}}
     register_samples(

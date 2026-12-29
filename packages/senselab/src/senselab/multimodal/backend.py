@@ -6,10 +6,22 @@ from typing import Any
 
 from senselab_core.kernel.declare import Env, backend
 
-__all__ = ["FRAMES", "ITEM_FAULTS", "ROWS", "VLLM_ENGINE", "WINDOWING", "cut_backend", "pyav_backend", "worker_sources"]
+__all__ = [
+    "FRAMES",
+    "FRAME_NOTES",
+    "ITEM_FAULTS",
+    "ROWS",
+    "VLLM_ENGINE",
+    "WINDOWING",
+    "cut_backend",
+    "pyav_backend",
+    "worker_sources",
+]
 
 FRAMES = "senselab.multimodal.frames"
 """The module of the frame reader, which the worker of a task over frames imports."""
+FRAME_NOTES = "senselab.multimodal.frame_notes"
+"""The module that counts what a choice of frames leaves out; it imports `FRAMES`."""
 ITEM_FAULTS = "senselab.item_faults"
 VLLM_ENGINE = "senselab.multimodal.vllm_engine"
 """The module of vLLM's offline engine, for a worker in an env that locks vLLM."""

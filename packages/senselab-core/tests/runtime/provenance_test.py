@@ -18,6 +18,7 @@ from senselab_core.runtime.provenance import (
     MalformedDocument,
     ProvenanceFormatRefused,
     ProvStore,
+    document_job,
 )
 from senselab_core.runtime.vocabulary import core_vocabulary
 from senselab_worker.canonical import jcs_dumps, jcs_loads
@@ -462,3 +463,14 @@ def test_the_format_sniff_reads_to_the_depth_bound_and_no_further() -> None:
 
     assert _declared_format(document(64)) == "provenance@3.0"
     assert _declared_format(document(65)) is None
+
+
+def test_a_document_about_one_job_is_found_by_its_name(tmp_path: Path) -> None:
+    """`by_job` names it without opening it, `read_documents` reads it alone, and one about no job is not listed."""
+    whole, one = ProvStore(), ProvStore()
+    whole.write(tmp_path)
+    one.write(tmp_path, ("t", (3,)))
+    names = {document_job("t", [3]): [f"{document_job('t', [3])}{one.writer}.jsonld"]}
+    assert ProvStore.by_job(tmp_path) == names and ProvStore.by_job(tmp_path / "none") == {}
+    assert list(ProvStore.read_documents(tmp_path, names[document_job("t", [3])])) == names[document_job("t", [3])]
+    assert len(ProvStore.read_documents(tmp_path)) == 2 and document_job("t", [30]) != document_job("t", [3])  # noqa: PLR2004 - both

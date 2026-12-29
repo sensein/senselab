@@ -98,7 +98,7 @@ _FCPE = Companion(
 
 @voice_backend(
     "praat",
-    "5",
+    "6",
     WORKER_MODULE,
     _WORKER_SOURCES,
     OFFERED,

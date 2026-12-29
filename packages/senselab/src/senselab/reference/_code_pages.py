@@ -291,6 +291,47 @@ def _few_of_a_label() -> str:
     )
 
 
+def _delong_missed() -> str:
+    """Return the table of how often DeLong's bounds miss, by the rows of the rarer label."""
+    rows = [[str(n), *(f"{100 * s:.1f}" for s in shares)] for n, shares in DEFAULTS["delong"]["missed"].items()]
+    return table(["rows of the rarer label", "AUROCs up to 0.97", "one AUROC of 0.99"], rows)
+
+
+def _delong_and_holm_text() -> str:
+    """Return the reference of DeLong's comparison and of Holm's adjustment."""
+    return f"""{_api.entry("senselab.evaluation.delong", evaluation.delong)}
+### `DeLongSettings`
+
+{_api.doc(evaluation.DeLongSettings)}
+
+Defaults: {", ".join(f"`{name}` {value}" for name, value in evaluation.DeLongSettings())}. With fewer rows of a label
+the bounds are too narrow. This is how often, in %, nominal 95 % bounds missed the true difference on made-up data, at
+worst; it should be 5 %:
+
+{_delong_missed()}
+
+Even with {evaluation.DeLongSettings().min_each} or more rows of each label, 95 % bounds can miss the true difference in
+about 8 % of cases rather than 5 %. That holds up to a true AUROC of 0.97. At 0.99 against 0.95 it was about 12 %.
+Nearer to 1 it was not measured and is likely more.
+
+### `DeLong`
+
+{_api.doc(evaluation.DeLong)}
+
+{_api.properties(evaluation.DeLong, ("notes",))}
+
+{_api.members(evaluation.DeLong, ("to_dict",))}
+## Several comparisons
+
+{_api.entry("senselab.evaluation.holm", evaluation.holm)}
+### `HolmAdjustment`
+
+{_api.doc(evaluation.HolmAdjustment)}
+
+{_api.members(evaluation.HolmAdjustment, ("to_dict",))}
+"""
+
+
 def _predictions_text() -> str:
     """Return the reference of the table, the split check, the classification report and the comparison of two."""
     settings = evaluation.Resampling()
@@ -346,9 +387,11 @@ the true value on made-up data with two labels, for the metric with the most mis
 
 {_few_of_a_label()}
 
-Even with {settings.min_label_groups} or more people of each label, a 95 % interval can miss the true value in about 9 %
-of cases rather than 5 %. That was so for the AUROC of a classifier with a true AUROC of 0.97. Balanced accuracy and
-PR-AUC came next, with about 7 %.
+Even with {settings.min_label_groups} or more people of each label, a 95 % interval of one classifier can miss the true
+value in about 9 % of cases rather than 5 %, and that of a difference in about 7 % of cases rather than 5 %. That holds
+up to a true AUROC of 0.97. For one classifier at 0.99 it was about 15 % with 40 people and 11 % with 60; for a
+difference at 0.99 it was about 9 %. AUROC misses most often, then balanced accuracy and PR-AUC. Nearer to 1 it was not
+measured and is likely more.
 
 To get an interval with fewer people, such as 25 of a label, give
 `intervals=sl.evaluation.Resampling(min_label_groups=25)` and report the error of the table with it. That the minimum of
@@ -365,7 +408,8 @@ To get an interval with fewer people, such as 25 of a label, give
 ### `Difference`
 
 {_api.doc(evaluation.Difference)}
-"""
+
+{_delong_and_holm_text()}"""
 
 
 def _detection_text() -> str:

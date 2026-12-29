@@ -110,7 +110,7 @@ class IgnoredInputs(ValueError):
         """Name each ignored path with its reason."""
         self.ignored = ignored
         listed = "; ".join(f"{reason}: {', '.join(paths)}" for reason, paths in ignored.items())
-        demux = f'; for {CONTAINER_SOUND}, read Dataset.files(where, kind="video") and run multimodal.demux on it'
+        demux = f"; for {CONTAINER_SOUND}, read Dataset.files(where, demux=True)"
         super().__init__(
             f"the dataset has files that are not records ({listed}); pass allow_ignored=True to plan anyway"
             + (demux if CONTAINER_SOUND in ignored else "")

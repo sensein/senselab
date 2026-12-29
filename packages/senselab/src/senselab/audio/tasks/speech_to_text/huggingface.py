@@ -19,6 +19,7 @@ from pydantic import Field
 from senselab_core.kernel.declare import MODEL_RATE, BackendParams, Env, backend
 from senselab_core.kernel.results import Transcript, TranscriptNode
 from senselab_core.kernel.time import Span
+from senselab_core.kernel.variations import Variation
 from senselab_core.kernel.wire import wire_form
 from senselab_worker.fake import FakeFaults, injected, without_fault
 from senselab_worker.faults import ContentFault, FaultClass, InfrastructureFault, classify
@@ -84,6 +85,7 @@ class TransformersParams(BackendParams):
     min_input_ns=MIN_INPUT_NS,
     output_affecting=("batch_formation",),
     devices=("cuda", "cpu"),
+    varies=(Variation(on="cuda"),),
     precision={"cuda": "float16", "cpu": "float32"},
     env=Env.host(),
     requirements=("transformers>=5.8", "torch>=2.4", "numpy"),

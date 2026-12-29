@@ -9,7 +9,7 @@ from senselab.video.params import TileParams
 
 @task(
     name="video.face_landmarks",
-    version="3",
+    version="4",
     kind="transform",
     constraints=(InputsAgree(ports=("video", "tiles"), property="clock_id"),),
     input_forms={"tiles": "senselab.video.tasks.forms:timed"},
@@ -44,6 +44,10 @@ class FaceLandmarks:
     in pixels of the video at the size of its first frame, as the boxes in `tiles`, the iris offset in eye widths
     (`eye_horizontal` to the image's right, `eye_vertical` down), `mouth_aspect` (opening over width), and the model's
     52 blendshapes, 0 to 1, by their own names.
+
+    The result's record, under `senselab:validation`, says how much time of the tiles was covered
+    (`covered_ns`), and how many instants of the rate have no frame of their own (`held_frames`), one that may be too
+    late (`late_frames`) or one after a frame that reads just too early (`passed_over`), and where.
 
     A rotation that the file states, as many phone videos do, is applied: frames are upright, and the boxes in `tiles`
     are read in its pixels. A file that states a mirroring, an angle that is no multiple of 90 degrees or a rotation

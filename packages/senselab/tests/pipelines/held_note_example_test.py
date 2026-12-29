@@ -16,7 +16,7 @@ from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.call import Packaged, use_packaged
 from senselab_core.testing.pools import served
-from senselab_core.testing.workers import mit_lock_records
+from senselab_core.testing.workers import mit_lock_records, on_devices
 
 import senselab as sl
 
@@ -30,8 +30,9 @@ def pitch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     for task in REGISTRY.tasks():
         registry.add_task(task)
         for backend in REGISTRY.backends(task.name):
-            stood = {**UNMODELED, "worker": "canned_pitch_fixture"} if task.name == "audio.voice_features" else {}
-            registry.add_backend(type(backend)(**{**dict(backend), **stood}))
+            stood = task.name == "audio.voice_features"
+            canned = on_devices(backend, ("cpu",), **UNMODELED, worker="canned_pitch_fixture") if stood else backend
+            registry.add_backend(canned)
     monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
     previous = use_packaged(Packaged(CATALOGUE, _this_interpreter, registry, mit_lock_records))
     try:

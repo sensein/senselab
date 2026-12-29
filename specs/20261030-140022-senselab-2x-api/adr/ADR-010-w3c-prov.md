@@ -220,7 +220,7 @@ Source: bids-standard/BEP028_BIDSprov, `bep028spec.md` at master 162bea57 (2026-
   from the stored context, so it is the same node the execution that computed the result recorded.
 - **Core terms added** (`senselab-vocab@1.2`): `senselab:envLock` (`prov:Agent`, `xsd:string`),
   `senselab:license` (`prov:Agent`, `rdf:JSON`), `senselab:storedAgent` (`prov:Activity`, `xsd:string`).
-  `senselab:context` and `senselab:storedContext` are `execution-context@4.3` records (was `@4.2`, #1111; `@4.1`, #758; `@4.0`, #868; `@3.0`/`@3.1`; ADR-006 amendment 2026-11-08, Task 20R-S2).
+  `senselab:context` and `senselab:storedContext` are `execution-context@4.4` records (was `@4.3`, #871; `@4.2`, #1111; `@4.1`, #758; `@4.0`, #868; `@3.0`/`@3.1`; ADR-006 amendment 2026-11-08, Task 20R-S2).
 
 ## Amendment 2026-11-02: the thresholds of a verify decision are recorded (P2-95; Phase 2 Task 34e)
 
@@ -388,3 +388,28 @@ Adds no rule. It records what the Phase 3 head holds, so the amendments above ca
 
 - `senselab:identityPolicy` gains `types`, the tags of the kernel types the job uses, and its `slice` is of those types'
   hashers alone (ADR-002 amendment of this date). A `senselab:Reuse` names the types the served entry records.
+
+## Amendment 2026-12-29: a document names the job it is about (#960)
+
+- The document of an execution or a `senselab:Reuse` is `<job><writer>.jsonld`: `<job>` is the first 32 hex digits of
+  `identity_digest("prov-job@1", {"node": <node>, "element": <element>})`, and `<writer>` the uuid4 hex as before. A document about no job, or of an earlier version,
+  has the writer alone. The content is `provenance@3.0` still.
+- `ResultSet.lineage` lists the names once and opens only the documents of the jobs it follows. Before, it read all of
+  them the first time. A run of an earlier version has no such names, so its lineage is refused with that reason; run it
+  again to read it. `check_provenance` and an export read every document, as before.
+- A name is not trusted: an opened document must state the job its name is of, or the lineage is refused. For
+  `check_provenance` such a document is a problem, and so is a job with a result and no document of its own; a run of an
+  earlier version therefore does not pass.
+- What a step read is stored twice on purpose, as the two answer other questions. The context of an entry says what it was
+  first made from, in whichever run. The activity says what the job of this run read, which can be other entries of equal
+  content. It is also all that is left of a run when its store is deleted, and what an export takes along.
+- Measured on one laptop, each record through two steps and all gathered by a third:
+
+| Records | Documents | First lineage of a record | Lineage of the gathered value | `check_provenance` |
+|---|---|---|---|---|
+| 100 | 201, 1.0 MB | 0.02 s | 1.8 s | 4.0 s |
+| 1,000 | 2,001, 9.7 MB | 0.03 s | 20 s | 41 s |
+| 10,000 | 20,001, 97 MB | 0.08 s | not measured | 427 s |
+
+  Before, the first lineage of any record at 1,000 read all documents, 11 s. That of a value gathered from all records was
+  15 s at 1,000: it now rebuilds the plan and the agent once for each document.
