@@ -1027,3 +1027,13 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
   and a record with one of two inputs is refused at planning.
 - The sound of a file with a sound suffix is taken also where the file has a picture: the user asked for it, and
   `other-kind` would leave it out without stopping the run.
+
+## Amendment 2026-12-29: what was left out of a model's reply (#967)
+
+- `run-event@11.5` adds `validation` to the event of a result: the counts above zero of its notes, without their spans,
+  which stay in the stored entry (`senselab:validation`). An entry stored before has the counts, so a result served from it
+  says them. An event written before has none: the run says them again once it is resumed.
+- A task declares what each count says, as `reply_changes` or `other_counts`. Both are in no key, no plan hash, and no code
+  digest. Of counts that are not declared only the number is shown, as a name may be text of a
+  reply; they fail the contract harness alone.
+- It is in the printed result and not in the log, as `reproducibility` is.

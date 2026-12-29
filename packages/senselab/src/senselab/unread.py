@@ -6,6 +6,7 @@ from typing import Any
 
 from senselab_core.kernel.graph import LeafGraph, split
 from senselab_core.kernel.results import Intervals
+from senselab_core.runtime.execution.events import Event
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.results import JobReader, ResultSet
 from senselab_core.runtime.execution.run import Run
@@ -59,13 +60,9 @@ def record_of(run: Run, step: str, element: tuple[int, ...]) -> str | None:
 
 
 def noted(run: Run, task: str, count: str) -> Iterator[tuple[str, tuple[int, ...], int]]:
-    """Yield the step, the element, and the `count` its worker noted, of each job of `task` with any.
-
-    Raises:
-        FileNotFoundError, OSError, ValueError, LookupError: as `unread_windows`.
-    """
-    for step, element, context in contexts(run, task):
-        if number := count_in(context, count):
+    """Yield the step, the element, and the `count` its worker noted, of each job of `task` with any."""
+    for step, element, event in _ended(run, task):
+        if number := sum(note.counts.get(count, 0) for note in event.validation):
             yield step, element, number
 
 
@@ -73,18 +70,21 @@ def contexts(run: Run, task: str) -> Iterator[tuple[str, tuple[int, ...], Mappin
     """Yield the step, the element, and the recorded context of each job of `task` that has a result.
 
     Raises:
-        FileNotFoundError, OSError, ValueError, LookupError: as `unread_windows`.
+        FileNotFoundError, OSError, ValueError, LookupError: a stored result is gone or cannot be read.
     """
-    steps = [n.id for n in run.plan.graph.nodes if n.task == task]
-    if not steps:
-        return
-    from senselab_core.runtime.execution.portable import read_context  # noqa: PLC0415 - needs pydra
+    for step, element, event in _ended(run, task):
+        if event.entry is not None:
+            from senselab_core.runtime.execution.portable import read_context  # noqa: PLC0415 - needs pydra
 
+            yield step, element, read_context(run.store(), event.entry)
+
+
+def _ended(run: Run, task: str) -> Iterator[tuple[str, tuple[int, ...], Event]]:
+    """Yield the step, the element, and the last event of each job of `task`."""
     jobs = run.jobs()
-    for step in steps:
+    for step in [n.id for n in run.plan.graph.nodes if n.task == task]:
         for element, event in jobs.by_node.get(step, {}).items():
-            if event.entry is not None:
-                yield step, element, read_context(run.store(), event.entry)
+            yield step, element, event
 
 
 def count_in(context: Mapping[str, Any], count: str) -> int:

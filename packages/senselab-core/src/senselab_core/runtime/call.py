@@ -79,6 +79,7 @@ from senselab_core.runtime.revision import PROCESS_RESOLVER, Resolver
 if TYPE_CHECKING:
     from senselab_core.runtime.execution.ancestry import GivenToCall, Lineage
     from senselab_core.runtime.execution.executor import LanguageNote
+    from senselab_core.runtime.execution.results import ReplyNote
 
 ITEM_ID = "call"
 
@@ -221,7 +222,8 @@ class Result:
     `reused` is the policy that admitted a stored result, or None when the call executed. `store` is the root of the
     result store that holds it, `lineage_digest` its entry's lineage digest and `given` what the call read of the
     values it was given, with the calls that gave them. `language` is what is known of how the language of its item
-    came about, empty when the call named it or none matters.
+    came about, empty when the call named it or none matters. `reply_notes` is what was left out of a model's reply or
+    changed in it (`ReplyNote`).
     """
 
     outputs: dict[str, object]
@@ -234,6 +236,7 @@ class Result:
     lineage_digest: str = field(repr=False, compare=False)
     given: "GivenToCall" = field(repr=False, compare=False)
     language: "tuple[LanguageNote, ...]" = field(default=(), compare=False)
+    reply_notes: "tuple[ReplyNote, ...]" = field(default=(), compare=False)
 
     @property
     def checksum(self) -> str:
