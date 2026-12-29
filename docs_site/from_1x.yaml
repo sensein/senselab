@@ -399,8 +399,18 @@ rows:
 - area: Input and output
   1x: save_audios
   tasks: []
-  status: not planned yet
-  note: There is no public export of an enhanced or redacted Audio to a file yet.
+  in_2x: sl.write_audios
+  status: renamed or merged
+  note: Takes the results of a run and a folder, and names the files by record and output.
+- area: Input and output
+  1x: Audio.save_to_file, write_audio
+  tasks: []
+  in_2x: sl.write_audio
+  status: partial
+  note: >-
+    Writes FLAC, and WAV only for what FLAC cannot hold; the name ends in .flac or .wav. No other format, and no
+    choice of bit depth: 16 bits for samples that are 16-bit numbers, else 24. out_of_range is as in 1.x. A file that
+    is there already is refused without replace=True.
 - area: Input and output
   1x: Audio
   tasks: []

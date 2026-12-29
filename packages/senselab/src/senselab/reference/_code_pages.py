@@ -12,7 +12,7 @@ from typing import Any, get_args
 from senselab_core.kernel.dataset import Dataset as DatasetProtocol
 from senselab_core.kernel.dataset import InputManifest, Record
 from senselab_core.kernel.plan import LogicalPlan, plan_hash
-from senselab_core.runtime import planner
+from senselab_core.runtime import planner, sound_files
 from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.execution import results as results_module
 from senselab_core.runtime.execution import run as run_module
@@ -28,6 +28,7 @@ import senselab
 from senselab import evaluation
 from senselab._api import facade
 from senselab._api.packaged import CATALOGUE
+from senselab._api.sound_files import write_audios
 from senselab.evaluation.conditions import Kind
 from senselab.evaluation.plausibility import FlagRow
 from senselab.evaluation.resampling import rare_failures
@@ -399,6 +400,12 @@ compile nothing.
 
 {_api.entry("senselab.run", facade.run)}
 {_api.entry("senselab.use", facade.use)}
+## Writing sound to files
+
+{_api.entry("senselab.write_audio", sound_files.write_audio)}
+{_api.entry("senselab.write_audios", write_audios)}
+{_api.doc(sound_files.AudioWriteReport)}
+
 ## `Run`
 
 {_api.doc(run_module.Run)}
