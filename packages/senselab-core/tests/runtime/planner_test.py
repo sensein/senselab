@@ -955,18 +955,6 @@ _TWICE = {
             },
             "node 'j' uses an element split over c.items -> j.a, s.items -> j.b",
         ),
-        (
-            {
-                "nodes": [{"id": "s", "task": SPLIT.name, "task_version": "1"}, _score("e"), _score("m"), _score("g")],
-                "edges": [
-                    {"source": "input.text", "target": "s.text", "kind": "map"},
-                    {"source": "s.items", "target": "e.text", "kind": "map"},
-                    {"source": "e.value", "target": "m.text"},
-                    {"source": "m.value", "target": "g.text", "kind": "gather"},
-                ],
-            },
-            "a gather over m.value, a per-element node not itself split over a list",
-        ),
     ],
 )
 def test_each_construct_not_run_yet_is_refused(document: dict[str, Any], construct: str) -> None:
@@ -980,6 +968,15 @@ def test_each_construct_not_run_yet_is_refused(document: dict[str, Any], constru
 @pytest.mark.parametrize(
     "document",
     [
+        {
+            "nodes": [{"id": "s", "task": SPLIT.name, "task_version": "1"}, _score("e"), _score("m"), _score("g")],
+            "edges": [
+                {"source": "input.text", "target": "s.text", "kind": "map"},
+                {"source": "s.items", "target": "e.text", "kind": "map"},
+                {"source": "e.value", "target": "m.text"},
+                {"source": "m.value", "target": "g.text", "kind": "gather"},
+            ],
+        },
         {
             "nodes": [{"id": "s", "task": SPLIT.name, "task_version": "1"}, _score("e"), _score("g")],
             "edges": [
@@ -1060,7 +1057,15 @@ def test_each_construct_not_run_yet_is_refused(document: dict[str, Any], constru
             ],
         },
     ],
-    ids=["gather-over-elements", "record-side", "element-side", "element-chain-side", "siblings", "chained-siblings"],
+    ids=[
+        "two-steps-an-element",
+        "gather-over-elements",
+        "record-side",
+        "element-side",
+        "element-chain-side",
+        "siblings",
+        "chained-siblings",
+    ],
 )
 def test_element_shapes_pydra_pairs_run(document: dict[str, Any]) -> None:
     """The element shapes pydra pairs by state key pass `check_runnable`."""

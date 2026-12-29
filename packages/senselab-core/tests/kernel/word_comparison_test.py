@@ -79,3 +79,10 @@ def test_times_apart_by_less_than_the_threshold_are_the_same() -> None:
         moved = first.model_copy(update={"end_ns": first.end_ns + later_ns})
         other = held.model_copy(update={"span": (moved, *held.span[1:])})
         assert compare(wire_form(held), wire_form(other), thresholds).agree is agree
+
+
+def test_an_inconsistent_row_is_named_by_its_number_alone() -> None:
+    """Neither the message nor pydantic's echo of the input holds a word."""
+    with pytest.raises(ValidationError, match="row 0 is added") as raised:
+        WordComparison(status=("added",), expected=("Zelvira",), said=("Quonsett",), span=(None,))
+    assert "Zelvira" not in str(raised.value) and "Quonsett" not in str(raised.value)
