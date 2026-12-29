@@ -161,6 +161,7 @@ producers:
   sound: {task: multimodal.demux, output: audio}
   tiles: {task: video.tiles, output: tiles}
   faces: {task: video.face_landmarks, output: faces}
+  followed: {task: video.track, output: boxes, inputs: {boxes: faces}}
   text_scores: {task: text.classify, output: scores}
   pii: {task: text.pii_spans, output: spans}
   spoken_pii: {task: text.pii_spans, output: spans, inputs: {text: transcript}}
@@ -239,3 +240,5 @@ ports:
   video.face_embeddings.tiles: tiles
   video.gaze.faces: faces
   video.track.boxes: faces
+  video.match_boxes.rows: faces
+  video.match_boxes.boxes: followed

@@ -224,6 +224,7 @@ SAMPLES = {
     ),
     ("video.track", "boxes"): FOLLOWED[0],
     ("video.track", "tracks"): FOLLOWED[1],
+    ("video.match_boxes", "rows"): FOLLOWED[0],
     ("video.tiles", "tiles"): Intervals(
         start_ns=[0],
         end_ns=[INTERVALS * 500_000_000],

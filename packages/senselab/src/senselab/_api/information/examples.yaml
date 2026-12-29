@@ -613,6 +613,21 @@ video.track: |
   longest = tracks.values[numpy.argmax(count), tracks.value_names.index("track")]
   mine = sl.signal.select_rows(boxes, column="track", op="==", value=float(longest), unit="1").outputs["rows"]
   seconds = (mine.end_ns - mine.start_ns).sum() / 1e9
+video.match_boxes: |
+  import senselab as sl
+
+  tiles = sl.video.tiles("call.mp4").outputs["tiles"]
+
+  # One tool finds the faces that are followed, another one measures. Both look 10 times a second.
+  faces = sl.video.face_boxes("call.mp4", tiles, fps=10).outputs["faces"]
+  followed = sl.video.track(faces).outputs["boxes"]
+  measured = sl.video.face_landmarks("call.mp4", tiles, fps=10).outputs["faces"]
+
+  # Each measured face gets the track of its person. Both sides are boxes of faces, so compare by the union.
+  rows = sl.video.match_boxes(measured, followed, overlap="union").outputs["rows"]
+
+  # The mean of each measure for each track. The last row is of the faces without one.
+  summary = sl.signal.summarize(rows, stats=["mean"], over_column="track").outputs["summary"]
 video.gaze: |
   import numpy
 

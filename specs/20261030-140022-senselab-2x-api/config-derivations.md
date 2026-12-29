@@ -2752,6 +2752,22 @@ has non-commercial terms, so it is refused until allowed: a refusal is seen, a c
 The default since #866 is MediaPipe's full-range model, see `face_boxes_mediapipe.yaml`. At its defaults it counts 1, 3,
 0, and in the video, read twice a second, 2 to 5; the Haar cascade counts 1 to 6 there in every 15th frame.
 
+## packages/senselab/src/senselab/video/data/match_boxes.yaml
+
+Chosen on made clips of moving people, seeds 500 to 529 of `home` and `crowd` in `packages/senselab/tests/video/track_cases_fixture.py`: two finders look at the same people, each misses a tenth of the boxes, and each has its own size, place, and jitter. A row with a wrong track mixes the data of two people and nothing shows it, while one without a track is counted, so wrong tracks weigh more. To count again: `benchmarks/match_boxes_made.py`. No recorded video was used.
+
+### tolerance_s
+
+0.1 s, the time between two frames at the 10 a second that `video.track` asks for. Rows of the best share of the union, 0.3 or more, in `home`, when all boxes are that much later: 1,049 of 1,159 right and 1 wrong at 0.1 s, 789 of 1,026 and 9 at 0.2 s.
+
+### min_share
+
+0.5 of the smaller box, and 0.3 of the union. Faces of `crowd`, 8 against 10 frames a second, at a margin of 0.25: of about 12,070 rows whose person has a box, 11,959 got it and 4 a wrong one at 0.5 of the smaller, 11,977 and 7 at 0.3. By the union 12,015 and 0 at 0.3, but 10,630 and 0 at 0.5, as two finders box a face differently.
+
+### margin
+
+0.25. The same clips, right and wrong: without a margin 12,002 and 24, with 0.1 11,988 and 17, with 0.25 11,959 and 4, and with 0.5 11,818 and 3 by the smaller box; by the union 12,028 and 1, 12,026 and 0, 12,015 and 0, and 10,478 and 0. In boxes of whole bodies, which overlap more, it costs more: of 12,188 rows 9,466 right and 154 wrong without it, and 8,361 and 30 with 0.25.
+
 ## packages/senselab/src/senselab/video/data/track.yaml
 
 The tracker is our own, on one more rule than the known ones have: where the next best match is nearly as good as the

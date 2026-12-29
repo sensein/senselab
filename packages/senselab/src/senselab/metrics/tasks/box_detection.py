@@ -21,19 +21,18 @@ from senselab.metrics.tasks._boxes import (
     TOLERANCE_S,
     TWO_SIDES,
     Boxes,
-    Overlap,
     Skipped,
     check_seen,
     frames,
     inside,
     least_overlap,
-    overlaps,
     ratio,
     read_both,
     serve,
 )
 from senselab.metrics.tasks._detection import SETTINGS_FILE as COUNTS_FILE
 from senselab.metrics.tasks._detection import prf_metric
+from senselab.video.tile_rows import Overlap, overlaps
 
 WORKER_MODULE = "senselab.metrics.tasks.box_detection"
 load = _worker.load

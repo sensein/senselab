@@ -96,6 +96,7 @@ import senselab.video.tasks.face_landmarks.api
 import senselab.video.tasks.face_landmarks.mediapipe_backend
 import senselab.video.tasks.gaze
 import senselab.video.tasks.track
+import senselab.video.tasks.match_boxes
 import senselab.video.tasks.face_embeddings.api
 import senselab.video.tasks.face_embeddings.sface_backend
 import senselab.video.tasks.face_boxes.api
@@ -10932,6 +10933,157 @@ class video:
             backend_params=backend_params,
         )(boxes)
 
+    class MatchBoxes(ConfiguredTask):
+        """Give each row of measures the track of the box it belongs to, by their places at the same time.
+
+        The configured, immutable task video.match_boxes v1 (transform): rows, boxes -> rows.
+        `help(senselab.video.match_boxes)` says what it takes and gives and where it fails.
+        """
+
+        name = "video.match_boxes"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            rows_box: str | None = None,
+            boxes_box: str | None = None,
+            overlap: Literal["union", "smaller"] = "smaller",
+            tolerance_s: float | None = None,
+            min_share: float | None = None,
+            margin: float | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "rows_box": rows_box,
+                    "boxes_box": boxes_box,
+                    "overlap": overlap,
+                    "tolerance_s": tolerance_s,
+                    "min_share": min_share,
+                    "margin": margin,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            rows_box: str | None = UNSET,
+            boxes_box: str | None = UNSET,
+            overlap: Literal["union", "smaller"] = UNSET,
+            tolerance_s: float | None = UNSET,
+            min_share: float | None = UNSET,
+            margin: float | None = UNSET,
+        ) -> "video.MatchBoxes":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "rows_box": rows_box,
+                    "boxes_box": boxes_box,
+                    "overlap": overlap,
+                    "tolerance_s": tolerance_s,
+                    "min_share": min_share,
+                    "margin": margin,
+                },
+            )
+
+        def call(
+            self,
+            rows: Intervals | str | PathLike[str],
+            boxes: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "rows": rows,
+                    "boxes": boxes,
+                },
+            )
+
+        def __call__(
+            self,
+            rows: Intervals | str | PathLike[str],
+            boxes: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "rows": rows,
+                    "boxes": boxes,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("video.match_boxes")
+    def match_boxes(
+        rows: Intervals | str | PathLike[str],
+        boxes: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        rows_box: str | None = None,
+        boxes_box: str | None = None,
+        overlap: Literal["union", "smaller"] = "smaller",
+        tolerance_s: float | None = None,
+        min_share: float | None = None,
+        margin: float | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Give each row of measures the track of the box it belongs to, by their places at the same time.
+
+        Limits:
+            - Only places are compared. A face on the wrong track stays there: check the tracks first, and
+              read the limits of `video.track`.
+            - Two people whose boxes overlap, such as a child on a lap, are often both left without a track.
+              That is more often so for boxes of whole bodies than for those of faces, so follow faces where
+              you can.
+            - `overlap="union"` fits better where both sides are boxes of faces, and finds nothing where one
+              side is of whole bodies.
+            - Read both at 10 frames a second or more. A row takes the track of the nearest frame, up to 0.1
+              s away, and in that time somebody who moves can be where another person was.
+            - The result's record counts the rows without a track, by reason. Look at it: a measure of a
+              person is over the rows that have the track alone.
+
+        Args:
+            rows: The measures, a row for each face or person in a frame, with its box, such as `gaze` of
+                `video.gaze` or `affect` of `video.facial_affect`.
+            boxes: The followed boxes, `boxes` of `video.track`, of the same video and the same tiles.
+
+        Outputs:
+            rows: The rows given, with the track of the box that each belongs to (`track`), how much the two
+                boxes overlap (`track_share`), and how much the next best ones do (`track_next_share`).
+
+        `senselab.describe("video.match_boxes")` has every setting, with its default and range.
+
+        Run `video.MatchBoxes` on the inputs: exactly `video.MatchBoxes(model, **params)(...)`.
+        """
+        return _video_MatchBoxes(
+            model,
+            rows_box=rows_box,
+            boxes_box=boxes_box,
+            overlap=overlap,
+            tolerance_s=tolerance_s,
+            min_share=min_share,
+            margin=margin,
+            backend_params=backend_params,
+        )(rows, boxes)
+
     class FaceEmbeddings(ConfiguredTask):
         """Find the faces in each tile of a video, frame by frame, and give for each a vector made to tell
         people apart.
@@ -11440,6 +11592,7 @@ _video_FacialAffect = video.FacialAffect
 _video_FrameMetrics = video.FrameMetrics
 _video_Gaze = video.Gaze
 _video_LocalizeEvents = video.LocalizeEvents
+_video_MatchBoxes = video.MatchBoxes
 _video_SampleFrames = video.SampleFrames
 _video_Standardize = video.Standardize
 _video_Tiles = video.Tiles

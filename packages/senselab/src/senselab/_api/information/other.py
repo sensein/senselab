@@ -648,6 +648,38 @@ ABOUT: dict[str, About] = {
         backends={"numpy": "The only backend: the places of the boxes, no model."},
         example=CODE_EXAMPLES["video.track"],
     ),
+    "video.match_boxes": About(
+        questions=("events-in-video",),
+        inputs={
+            "rows": "The measures, a row for each face or person in a frame, with its box, such as `gaze` of "
+            "`video.gaze` or `affect` of `video.facial_affect`.",
+            "boxes": "The followed boxes, `boxes` of `video.track`, of the same video and the same tiles.",
+        },
+        outputs={
+            "rows": Output(
+                measures="The rows given, with the track of the box that each belongs to (`track`), how much the two "
+                "boxes overlap (`track_share`), and how much the next best ones do (`track_next_share`).",
+                units=f"{_NS} on the video's clock; the three without a unit; the other columns as they were given.",
+                resolution="The rows given, in their order. A row that fits no box, or two alike, has no track (NaN).",
+            )
+        },
+        use="Giving each measure of a face the number of the person, when the tool that measured and the tool that "
+        "found the boxes to follow are not the same.",
+        limits=(
+            "Only places are compared. A face on the wrong track stays there: check the tracks first, and read the "
+            "limits of `video.track`.",
+            "Two people whose boxes overlap, such as a child on a lap, are often both left without a track. That is "
+            "more often so for boxes of whole bodies than for those of faces, so follow faces where you can.",
+            '`overlap="union"` fits better where both sides are boxes of faces, and finds nothing where one side is '
+            "of whole bodies.",
+            "Read both at 10 frames a second or more. A row takes the track of the nearest frame, up to 0.1 s away, "
+            "and in that time somebody who moves can be where another person was.",
+            "The result's record counts the rows without a track, by reason. Look at it: a measure of a person is "
+            "over the rows that have the track alone.",
+        ),
+        backends={"numpy": "The only backend: the places of the boxes, no model."},
+        example=CODE_EXAMPLES["video.match_boxes"],
+    ),
     "video.face_embeddings": About(
         questions=("events-in-video",),
         inputs={
