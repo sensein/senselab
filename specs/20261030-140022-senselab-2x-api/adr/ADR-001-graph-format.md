@@ -247,3 +247,13 @@ representations are registered, and the second amendment's supplied checksums an
   - a carry into an input no body node reads;
   - a read of a loop's own `rounds`, `converged` or `stopped`;
   - a loop output used as a graph output.
+
+## Amendment 2026-12-29: an input that may be left out (#1142)
+
+- A task declares it by `T | None`, after the inputs every call gives (`TaskSpec.optional`). The worker reads None.
+- The graph format does not change. A graph input, or a port of a nested graph, may be left out when every port that
+  reads it by a `plain` or `map` edge may be (`optional_inputs`); a list a graph gathers or collects holds no None.
+- A record without the input has no such port in its manifest row. `Plan.explain` says for how many records each such input
+  is given and names the first few without it, and a plan warns when some give it and others do not. A `bind` to a name no
+  record has is refused, as is a record's own input that the graph reads once for all records.
+- Left out is not `Absent`: an `Absent` keeps its mode, and an earlier step that gave nothing never becomes None.

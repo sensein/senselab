@@ -38,6 +38,17 @@ def _registry() -> Registry:
         registry.add_task(
             TaskSpec(name=name, version="1", kind="transform", inputs=inputs, outputs=outputs, params=TaskParams)
         )
+    registry.add_task(
+        TaskSpec(
+            name="speech.floored",
+            version="1",
+            kind="transform",
+            inputs={"audio": "Audio", "floor": "Audio"},
+            optional=("floor",),
+            outputs={"note": "Annotation"},
+            params=TaskParams,
+        )
+    )
     for name, inputs, outputs, like in (
         ("text.normalize", {"text": "Text"}, {"text": "Text"}, {"text": "text"}),
         ("signal.crop", {"series": "Audio", "spans": "Intervals"}, {"clips": "list[Audio]"}, {"clips": "series"}),
@@ -374,6 +385,18 @@ def test_add_names_wrong_inputs_with_suggestions() -> None:
     with pytest.raises(PipelineError, match=r"\['adio', 'mbedding'\]") as both:
         p.add(FakeTask("speech.refine"), adio=audio, mbedding=audio)
     assert both.value.suggestions == ("audio", "embedding")
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("given", [{}, {"floor": None}])
+def test_a_step_may_leave_out_an_input_that_may_be(given: dict[str, None]) -> None:
+    """An optional input that is not given, or given None, gets no edge; None for another input is refused."""
+    p = _pipeline()
+    audio = p.input("audio", "Audio")
+    p.add(FakeTask("speech.floored"), id="f", audio=audio, **given)  # type: ignore[arg-type]
+    assert [e.target for e in p.graph().edges] == ["f.audio"]
+    with pytest.raises((PipelineError, TypeError)):
+        p.add(FakeTask("speech.floored"), id="g", audio=None, floor=audio)  # type: ignore[arg-type]
 
 
 @pytest.mark.logic

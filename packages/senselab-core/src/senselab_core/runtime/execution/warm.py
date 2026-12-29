@@ -238,8 +238,7 @@ def call_nodes(worker: object, carried: Sequence[object]) -> list[object]:
     for request, members in sent.items():
         started = datetime.now(timezone.utc)
         items = [
-            {"id": str(i), "inputs": dict(j.values) if c.placement.backend.env.kind == "host" else as_wire(j.values)}
-            for i, c, j in members
+            {"id": str(i), "inputs": item_inputs(j, host=c.placement.backend.env.kind == "host")} for i, c, j in members
         ]
         first = members[0][1]
         send, incoming = blobs.request_params(
@@ -256,6 +255,12 @@ def call_nodes(worker: object, carried: Sequence[object]) -> list[object]:
             if incoming is not None:
                 blobs.discard(worker_store(first.store, first.work), incoming)
     return found
+
+
+def item_inputs(job: Job, *, host: bool) -> dict[str, object]:
+    """Return the inputs of `job` as its worker's item holds them, None for each optional one that is left out."""
+    given = job.values if host else as_wire(job.values)
+    return {**given, **{p: None for p in job.call.task.optional if p not in given}}
 
 
 def request_params(call: Call, backend_params: Mapping[str, typing.Any]) -> dict[str, typing.Any]:

@@ -421,18 +421,29 @@ def build_manifest(
     return sourced_manifest(dataset, ports, bind=bind)[0]
 
 
-def record_bind(dataset: Dataset, ports: Iterable[str], bind: Mapping[str, str] | None = None) -> dict[str, str]:
+def record_bind(
+    dataset: Dataset, ports: Iterable[str], bind: Mapping[str, str] | None = None, optional: Collection[str] = ()
+) -> dict[str, str]:
     """Return `bind` with the one port that has no input bound to the records' single input.
 
     A port reads `bind[port]`, else the record input of its name. When exactly one port has neither, every record has
-    exactly one input, of one name, and no other port reads it, that port binds to it.
+    exactly one input, of one name, and no other port reads it, that port binds to it. A port in `optional` has no
+    input in a record that lacks it, and binds automatically to none.
 
     Raises:
-        ValueError: if a port has neither and does not bind automatically; the message names the cause, and the
-            `bind` to pass when exactly one input every record has, unread by another port, fits.
+        ValueError: if `bind` gives a port in `optional` a name no record has; if another port has neither and does
+            not bind automatically; the message names the cause, and the `bind` to pass when exactly one input every
+            record has, unread by another port, fits.
     """
     chosen, ports, records = dict(bind or {}), list(ports), list(dataset.records())
-    unbound = [p for p in ports if p not in chosen and any(p not in r.inputs for r in records)]
+    for port in (p for p in ports if p in optional and p in chosen):
+        if records and all(chosen[port] not in r.inputs for r in records):
+            names = sorted({name for r in records for name in r.inputs})
+            raise ValueError(
+                f"bind gives port {port!r} the input {chosen[port]!r}, which no record has; they have {names}"
+            )
+    ports = [p for p in ports if p not in optional or any(chosen.get(p, p) in r.inputs for r in records)]
+    unbound = [p for p in ports if p not in (*chosen, *optional) and any(p not in r.inputs for r in records)]
     if not unbound:
         return chosen
     read = {chosen.get(p, p) for p in ports if p not in unbound}
@@ -480,6 +491,7 @@ def sourced_manifest(  # noqa: PLR0913 - the dataset and what binds its records
     clocks: ClocksGiven | None = None,
     placed: Collection[str] = (),
     open_stored: OpenStored | None = None,
+    optional: Collection[str] = (),
 ) -> tuple[InputManifest, list[dict[str, object]], dict[InputIdentity, object]]:
     """Return the manifest of `dataset` for a graph of inputs `ports`, each row's input sources by port and live values.
 
@@ -491,13 +503,14 @@ def sourced_manifest(  # noqa: PLR0913 - the dataset and what binds its records
     suffix); a single port named for no input binds to the records' single input (`record_bind`). A file input is
     read as `bind_input` reads a path for the port's type, so its identity is the one a run keys on and comes from
     the file's content. An `Absent` is given only to a port in `accepting`. `clocks` holds the run's other inputs
-    and `placed` the ports that a task keys a clip's place by (`refuse_two_clocks`).
+    and `placed` the ports that a task keys a clip's place by (`refuse_two_clocks`). A record without the input of a
+    port in `optional` leaves it out: its row and its sources lack the port.
 
     Raises:
         InputMismatch, InputUnreadable: as `bind_input`, `refuse_absent` and `refuse_two_clocks`, naming the record.
         ValueError: if a record has no input for a port, or a file input is bound to a port type not read from a path.
     """
-    chosen = record_bind(dataset, ports, bind)
+    chosen = record_bind(dataset, ports, bind, optional)
     rows = []
     sources: list[dict[str, object]] = []
     live: dict[InputIdentity, object] = {}
@@ -507,6 +520,8 @@ def sourced_manifest(  # noqa: PLR0913 - the dataset and what binds its records
         read: dict[str, object] = {}
         for port, port_type in ports.items():
             ref = record.inputs.get(chosen.get(port, port))
+            if port in optional and (ref is None or (isinstance(ref, ValueInput) and ref.value is None)):
+                continue
             if ref is None:
                 raise ValueError(
                     f"record {record.id!r} has no input for port {port!r} (looked for {chosen.get(port, port)!r}); "

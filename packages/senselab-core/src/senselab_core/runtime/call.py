@@ -31,7 +31,6 @@ from senselab_core.kernel._base import FrozenMapping, NonEmptyStr
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.content import input_identity
 from senselab_core.kernel.declare import (
-    PORT_PROTOCOLS,
     REGISTRY,
     BackendSpec,
     DuplicateDeclaration,
@@ -57,6 +56,7 @@ from senselab_core.kernel.identity import (
 )
 from senselab_core.kernel.license import License
 from senselab_core.kernel.media import Video, clip_span
+from senselab_core.kernel.port_types import PORT_PROTOCOLS
 from senselab_core.kernel.signals import Audio, PlainText, Recording, StaleSource, UndecodableSource, text_identity
 from senselab_core.kernel.time import TimeAnchor
 from senselab_core.kernel.wire import from_wire_form, holds_array_form
@@ -221,7 +221,7 @@ class Result:
     `reused` is the policy that admitted a stored result, or None when the call executed. `store` is the root of the
     result store that holds it, `lineage_digest` its entry's lineage digest and `given` what the call read of the
     values it was given, with the calls that gave them. `language` is what is known of how the language of its item
-    came about, empty when the call named it or none matters.
+    came about, empty when the call named it or none matters. `not_given` names the optional inputs the call left out.
     """
 
     outputs: dict[str, object]
@@ -234,6 +234,7 @@ class Result:
     lineage_digest: str = field(repr=False, compare=False)
     given: "GivenToCall" = field(repr=False, compare=False)
     language: "tuple[LanguageNote, ...]" = field(default=(), compare=False)
+    not_given: tuple[str, ...] = ()
 
     @property
     def checksum(self) -> str:

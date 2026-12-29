@@ -40,6 +40,7 @@ from senselab_core.kernel.signals import Audio, ChannelInfo, PlainText, RegularG
 from senselab_core.kernel.time import TimeAnchor
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.fake_backend import FAKE, fake_worker, fault_param
+from senselab_core.runtime.host_worker import HostWorker
 from senselab_core.runtime.keys import Call, Placement, call_identity_of
 from senselab_core.runtime.licenses import license_record
 from senselab_core.runtime.worker_client import WorkerFatal
@@ -373,14 +374,12 @@ def test_contract_cases_load_the_declared_stub() -> None:
         _case(_registry({}, {**worker, "load_stub": weights}), "fake::content_fault_isolated")()
 
 
-def _reader(monkeypatch: pytest.MonkeyPatch, read: Callable[[Any], object]) -> dict[str, Any]:
-    """Return the worker of a toy backend whose `handle` answers what `read` makes of an item's audio."""
+def _reader(monkeypatch: pytest.MonkeyPatch, read: Callable[[Any], object], port: str = "audio") -> dict[str, Any]:
+    """Return the worker of a toy backend whose `handle` answers what `read` makes of an item's `port`."""
     module = ModuleType("toy_reader")
     vars(module).update(
         load=lambda init: None,
-        handle=lambda state, items, params: [
-            {"outputs": {"value": str(read(item["inputs"]["audio"]))}} for item in items
-        ],
+        handle=lambda state, items, params: [{"outputs": {"value": str(read(item["inputs"][port]))}} for item in items],
     )
     monkeypatch.setitem(sys.modules, module.__name__, module)
     return {"worker": module.__name__}
@@ -396,6 +395,21 @@ def test_a_host_backend_that_reads_only_the_wire_form_fails(monkeypatch: pytest.
     _case(_registry(audio, _reader(monkeypatch, lambda v: v.anchor.clock_id)), GIVEN)()
     with pytest.raises(AssertionError, match=r"'fake' cannot read .*{'audio': 'Audio'}.*not subscriptable"):
         _case(_registry(audio, _reader(monkeypatch, lambda v: v["anchor"]["clock_id"])), GIVEN)()
+
+
+@pytest.mark.contract
+def test_a_worker_that_needs_an_optional_input_fails_its_case(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every backend is asked for its result without each optional input; one that reads it anyway is named."""
+    floored = {"inputs": {"audio": "Audio", "floor": "Audio"}, "optional": ("floor",)}
+    name = "fake::runs_without_floor"
+    monkeypatch.setattr(
+        contracts,
+        "stub_worker",
+        lambda b, _: contextlib.nullcontext(HostWorker(b.worker, init={}, size_of=lambda _: 0)),
+    )
+    _case(_registry(floored, _reader(monkeypatch, lambda v: v and "read", port="floor")), name)()
+    with pytest.raises(AssertionError, match=r"'fake' does not serve a call of 't.bad' without input 'floor'"):
+        _case(_registry(floored, _reader(monkeypatch, lambda v: v["anchor"], port="floor")), name)()
 
 
 @pytest.mark.logic

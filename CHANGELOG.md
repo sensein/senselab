@@ -8,6 +8,7 @@
 
 #### 🚀 Enhancement
 
+- A tool (2.x) can have an input that may be left out: `spans: Intervals | None` in its declaration, and the tool's code reads None. Leave it out of a call or a step, or give None. In a dataset, records without it are run without it, and the plan says for how many it is given. A result without it keeps its key when the input is added later. `metrics.asr_agreement` (version 3) is the first: with `spans` it measures each span, without them the whole recording, and its setting `resolution` is gone ([#1142](https://github.com/sensein/senselab/issues/1142)).
 - `signal.activity` (2.x, version 4) also says how long each span takes to its highest value, in the column `rise_s` ([#1123](https://github.com/sensein/senselab/issues/1123)).
 - `signal.select_rows` (2.x) keeps the rows of a result by label or by the value of a column, with a rule you write in the pipeline, and `signal.select_embeddings` keeps the embeddings of the same rows with them. `signal.summarize` (version 4) also groups by the value of a column with `over_column`, such as the number of each person's track ([#885](https://github.com/sensein/senselab/issues/885)).
 - `signal.above_background` (2.x) says how far a track, such as a level, is above the background around it, where the noise changes on the way: the percentile you name in the window you name, read in the spans you give. Its example measures how far each sound stands out, and finds short knocks and clicks in quiet recordings without speech ([#1123](https://github.com/sensein/senselab/issues/1123)).

@@ -161,6 +161,16 @@ again).
 By default a task given an `Absent` input gives `Absent` outputs without running. Some tasks declare another mode
 for a port: accept the `Absent` as a value, drop the absent elements of a list, or put a fill value in its place.
 
+## Inputs that may be left out
+
+Some tasks have an input that may be left out, such as the `spans` of `metrics.asr_agreement`. The description of the
+input says so, and what the task then does. Leave it out of the call or the step, or give `None`. In a dataset, the
+records without it are run without it: the plan says for how many records the input is given and names some of the
+others, so that a misspelled name is seen before anything runs. The result names it in `not_given`.
+
+This is not an `Absent`: a step that could not compute a value gives an `Absent`, and the next task never takes that for
+an input left out.
+
 ## Licenses
 
 Every model and every backend environment carries a license record: its SPDX expression, whether it allows

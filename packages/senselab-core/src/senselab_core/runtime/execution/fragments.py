@@ -51,12 +51,12 @@ def node_fragment(
 ) -> PlanFragment:
     """Return the fragment of the jobs of `node`, a node's path or a loop round's (the plan's one node when None).
 
-    A node fed by a graph input has one job per manifest record, its element the record's index when a `map` edge
-    feeds it; an unmapped node fed only by broadcast inputs has one job. A node fed by upstream nodes has one job per
-    element of `reads`, which gives what each reads of each upstream-fed port (`upstream_ref`), as pydra resolved it;
-    a list port's reads (`gather`, `collect`, or an `over` node's of a per-record node) are its input, in order, as one
-    `gather:` identity. An element reads its own record's graph inputs. `elements` selects some of the node's jobs;
-    None selects every one.
+    A node fed by a graph input has one job per manifest record, its element the record's index when a `map` edge feeds
+    it, without the inputs its record leaves out; an unmapped node fed only by broadcast inputs has one job. A node fed
+    by upstream nodes has one job per element of `reads`, which gives what each reads of each upstream-fed port
+    (`upstream_ref`), as pydra resolved it; a list port's reads (`gather`, `collect`, or an `over` node's of a
+    per-record node) are its input, in order, as one `gather:` identity. An element reads its own record's graph inputs.
+    `elements` selects some of the node's jobs; None selects every one.
 
     Raises:
         ValueError: `node` is None and the plan has more than one node; the node reads an upstream node and `reads`
@@ -86,7 +86,8 @@ def node_fragment(
     inputs: list[dict[str, str]] = []
     held_reads: list[dict[str, tuple[Read, ...]]] = []
     for element in chosen:
-        entry: dict[str, str] = {p: rows[element[0] if per_record else 0].inputs[g] for p, g in given.items()}
+        held_inputs = rows[element[0] if per_record else 0].inputs
+        entry: dict[str, str] = {p: held_inputs[g] for p, g in given.items() if g in held_inputs}
         read = {p: tuple((reads or {})[element].get(p, ())) for p in upstream}
         for port, refs in read.items():
             if not refs and port not in listed:
@@ -122,7 +123,9 @@ def _elements(node: str, placed: Plan, kinds: set[str], given: Mapping[str, str]
         if not rows:
             raise ValueError(f"node {node!r} is mapped over a manifest of no record")
         return [(i,) for i in range(len(rows))]
-    if given and (not rows or len({tuple(rows[i].inputs[g] for g in given.values()) for i in range(len(rows))}) > 1):
+    if given and (
+        not rows or len({tuple(rows[i].inputs.get(g) for g in given.values()) for i in range(len(rows))}) > 1
+    ):
         raise ValueError(f"node {node!r} has {len(rows)} records; an unmapped node reads one value of each input")
     return [()]
 

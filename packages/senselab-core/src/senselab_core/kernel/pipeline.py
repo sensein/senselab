@@ -33,6 +33,7 @@ from senselab_core.kernel.graph import (
     TaskNode,
     branches,
     collected,
+    optional_ports,
     task_node,
     typed_outputs,
 )
@@ -487,7 +488,9 @@ class Pipeline:
             raise PipelineError(
                 f"node {node.id!r} has no inputs {unknown}; its inputs are {sorted(declared)}", suggestions=near
             )
-        missing = sorted(declared - set(inputs))
+        optional = optional_ports(node, self.registry)
+        inputs = {p: v for p, v in inputs.items() if v is not None or p not in optional}
+        missing = sorted(declared - set(inputs) - optional)
         if missing:
             raise PipelineError(f"node {node.id!r}: no value for {missing}")
         edges = []

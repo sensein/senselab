@@ -260,7 +260,8 @@ ABOUT: dict[str, About] = {
         inputs={
             "primary": "The transcript whose words are counted.",
             "secondary": "The transcript of another recognizer of the same recording.",
-            "spans": "The spans to measure one by one, such as speaker turns; read only when `resolution` is `spans`.",
+            "spans": "Without it, the whole recording is measured (`recording`). The spans to measure one by one "
+            "(`by_span`), such as speaker turns.",
         },
         outputs={
             "recording": _agreed("over the whole recording", "One row per recording."),

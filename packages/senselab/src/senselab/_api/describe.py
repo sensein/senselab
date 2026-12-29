@@ -72,6 +72,8 @@ PORT_FORMS = {
 STRING_FORMS = {"path": "path to a local file", "text": "the text itself"}
 JSON_FORM = "a JSON value"
 LIST_FORM = "a list of {item}, at least one"
+OPTIONAL = "May be left out."
+"""What the text of an input begins with that a call may leave out or give None (`TaskSpec.optional`)."""
 
 
 def _link_ports(ports: dict[str, Any], declared: Mapping[str, str], *, given: bool) -> dict[str, Any]:
@@ -152,7 +154,7 @@ def _example(spec: TaskSpec, params: dict[str, Any], default_model: str | None) 
     required = {n: p.get("examples", ["<example>"])[0] for n, p in params["properties"].items() if n in names}
     return {
         "task": spec.name,
-        "inputs": {port: placeholders[input_binding(t)] for port, t in spec.inputs.items()},
+        "inputs": {p: placeholders[input_binding(t)] for p, t in spec.inputs.items() if p not in spec.optional},
         "params": required,
         "model": default_model,
         "backend_params": {},
@@ -167,7 +169,8 @@ def _envelope(
         "keys": {
             "task": f"the task name, {spec.name!r}",
             "task_version": f"optional; the declared version, {spec.version!r}",
-            "inputs": "one value per input port, as each port's description says",
+            "inputs": "one value per input port, as each port's description says"
+            + ("; one not in `required` may be left out" if spec.optional else ""),
             "params": _params_note(schema["params"]),
             "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes "
             "`default_model`",
@@ -194,6 +197,13 @@ def task_text(name: str, registry: Registry = REGISTRY) -> str:
     return next((inspect.getdoc(c) or "" for c in held if inspect.isclass(c) and getattr(c, "spec", None) is spec), "")
 
 
+def input_texts(spec: TaskSpec, about: "About | None") -> dict[str, str]:
+    """Return what each input of `spec` holds, `about`'s text of it, after `OPTIONAL` for one that may be left out."""
+    texts = {} if about is None else about.inputs
+    said = {p: f"{OPTIONAL if p in spec.optional else ''} {texts.get(p, '')}".strip() for p in spec.inputs}
+    return {p: text for p, text in said.items() if text}
+
+
 def _say(ports: dict[str, Any], texts: Mapping[str, str], lead: str) -> dict[str, Any]:
     """Return `ports` with each port's text of `texts` first, then `lead` and what its description already says."""
     said = {}
@@ -217,7 +227,9 @@ def _with_defaults(schema: dict[str, Any], model: type[BaseModel]) -> dict[str, 
 
 
 def tasks(accepts: str | None = None, registry: Registry = REGISTRY) -> list[dict[str, Any]]:
-    """Return the declared tasks as `{name, version, kind, inputs, outputs}`.
+    """Return the declared tasks as `{name, version, kind, inputs, outputs, optional}`.
+
+    `optional` lists the inputs that may be left out.
 
     With `accepts`, only the tasks with an input port of that type.
 
@@ -246,6 +258,7 @@ def _summary(spec: TaskSpec) -> dict[str, Any]:
         "kind": spec.kind,
         "inputs": dict(spec.inputs),
         "outputs": dict(spec.outputs),
+        "optional": list(spec.optional),
     }
 
 
@@ -283,7 +296,8 @@ def models(task: str | None = None, catalogue: Catalogue | None = None) -> list[
 def describe(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | None = None) -> dict[str, Any]:
     """Return the JSON Schema of task `name` with its backends, stacks, devices and models.
 
-    `description` says what the task does and `limits` where it fails; each port's description says what it holds, in
+    An input that is not in the `required` of `inputs` may be left out. `description` says what the task does and
+    `limits` where it fails; each port's description says what it holds, in
     which units and at which resolution, and each setting has its text, default and range. They are the texts of the
     task's page. `limits` is empty for a task of your own.
 
@@ -328,9 +342,7 @@ def describe(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | No
             for b in backends
             if b.name in schema["backend_params"]
         },
-        "inputs": _say(
-            _link_ports(schema["inputs"], spec.inputs, given=True), {} if about is None else about.inputs, "Give"
-        ),
+        "inputs": _say(_link_ports(schema["inputs"], spec.inputs, given=True), input_texts(spec, about), "Give"),
         "outputs": _say(
             _link_ports(schema["outputs"], spec.outputs, given=False),
             {} if about is None else {port: output.text for port, output in about.outputs.items()},

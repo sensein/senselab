@@ -74,6 +74,7 @@ def bind_manifest(  # noqa: PLR0913 - the graph and what binds its inputs
     accepting: Collection[str],
     placed: Collection[str] = (),
     open_stored: OpenStored | None = None,
+    optional: Collection[str] = (),
 ) -> Bound:
     """Return the records' manifest, the sources its inputs are read from, the live values and the resolved bind.
 
@@ -82,26 +83,37 @@ def bind_manifest(  # noqa: PLR0913 - the graph and what binds its inputs
     dataset each row holds its record's identity for every record-bound input and the broadcast identity of every
     other input. The resolved bind is `bind` with any automatic binding added (`record_bind`). `accepting` names the
     graph inputs that may be an `Absent` (`accepting_inputs`), `placed` those read by a task that keys a clip's place
-    (`placed_inputs`). The last part is what each input is, by identity.
+    (`placed_inputs`), and `optional` those a record, `inputs` or the call may leave out (`optional_inputs`): a row
+    lacks each it leaves out. The last part is what each input is, by identity.
     """
     live: dict[InputIdentity, object] = {}
     if dataset is not None:
         if call is not None and call.inputs:
             raise ValueError("a call planned over a dataset takes its inputs from the records; it gives none itself")
         record, broadcast = _record_ports(graph)
-        if set(inputs) != set(broadcast):
+        inputs = {port: value for port, value in inputs.items() if value is not None or port not in optional}
+        if not set(broadcast) - set(optional) <= set(inputs) <= set(broadcast):
             raise RecordBinding(
                 tuple(sorted(broadcast)), f"the broadcast inputs are given once as inputs; got {sorted(inputs)}"
             )
+        for port in sorted(set(broadcast) - set(inputs)):
+            if held := [r.id for r in dataset.records() if port in r.inputs]:
+                raise RecordBinding((port,), f"read once for all records, and record {held[0]!r} gives its own; map it")
         if set(bind) - set(record):
             raise RecordBinding(tuple(sorted(set(bind) - set(record))), "bind names record-bound inputs only")
-        bound = {port: bind_shared(port, kind, inputs[port]) for port, kind in broadcast.items()}
+        bound = {port: bind_shared(port, kind, inputs[port]) for port, kind in broadcast.items() if port in inputs}
         refuse_absent({port: value for port, (_, value, _) in bound.items()}, accepting)
         shared = {port: identity for port, (identity, _, _) in bound.items()}
-        bind = record_bind(dataset, record, bind)
+        bind = record_bind(dataset, record, bind, optional)
         clocks = _clocks_given(bound, placed)
         built, rows, live = sourced_manifest(
-            dataset, record, bind=bind, accepting=accepting, clocks=clocks, placed=placed, open_stored=open_stored
+            *(dataset, record),
+            bind=bind,
+            accepting=accepting,
+            clocks=clocks,
+            placed=placed,
+            open_stored=open_stored,
+            optional=optional,
         )
         manifest = InputManifest(
             rows=tuple(ManifestRow(id=r.id, entities=r.entities, inputs={**r.inputs, **shared}) for r in built.rows)
@@ -119,15 +131,14 @@ def bind_manifest(  # noqa: PLR0913 - the graph and what binds its inputs
 
 def _call_manifest(call: TaskCall, spec: TaskSpec) -> Bound:
     """Return what `bind_manifest` does for a call on its own inputs."""
-    if set(call.inputs) != set(spec.inputs):
-        raise ValueError(f"{call.task!r} takes inputs {sorted(spec.inputs)}; the call gives {sorted(call.inputs)}")
-    bound = {port: bind_input(port, spec.inputs[port], value) for port, value in call.inputs.items()}
+    given = spec.given(call.inputs)
+    bound = {port: bind_input(port, spec.inputs[port], value) for port, value in given.items()}
     refuse_absent({port: value for port, (_, value, _) in bound.items()}, spec.accepting)
     clocks = _clocks_given(bound, {*spec.span_keyed, *spec.source_keyed})
     live: dict[InputIdentity, object] = {}
     identities = {port: identity for port, (identity, _, _) in bound.items()}
     manifest = InputManifest(rows=(ManifestRow(id=ITEM_ID, entities={}, inputs=identities),))
-    row = {port: _source(call.inputs[port], identity, value, live) for port, (identity, value, _) in bound.items()}
+    row = {port: _source(given[port], identity, value, live) for port, (identity, value, _) in bound.items()}
     return manifest, {"rows": [row], "shared": {}}, live, {}, clocks
 
 

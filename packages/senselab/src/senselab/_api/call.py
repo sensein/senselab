@@ -21,6 +21,7 @@ from senselab_core.kernel.declare import (
     TaskSpec,
     UnknownTask,
     UnsupportedParams,
+    WrongInputs,
     kernel_types,
 )
 from senselab_core.kernel.identity import ModelRef
@@ -399,13 +400,11 @@ class ConfiguredTask:
 
     def _call(self, inputs: Mapping[str, Any]) -> TaskCall:
         spec = self.spec
-        if set(inputs) != set(spec.inputs):
-            raise ApiError(
-                "wrong_inputs",
-                f"task {spec.name!r} takes inputs {sorted(spec.inputs)}, got {sorted(inputs)}",
-                f"give exactly the inputs {sorted(spec.inputs)}",
-                field=", ".join(sorted(set(inputs) ^ set(spec.inputs))),
-            )
+        try:
+            inputs = spec.given(inputs)
+        except WrongInputs as error:
+            fix = f"see `describe({spec.name!r})` for each input"
+            raise ApiError("wrong_inputs", str(error), fix, field=", ".join(error.ports)) from None
         types = kernel_types()
         for port, value in inputs.items():
             accepted = isinstance(value, Absent) and port in spec.accepting

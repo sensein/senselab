@@ -69,16 +69,17 @@ def _example(spec: TaskSpec, described: Mapping[str, Any]) -> str:
         f'{port} = hf_hub_download("{repo}", "{path}", repo_type="dataset", revision="{revision}")'
         for port, path in samples.items()
     ]
-    args = [p if p in samples else _PLACEHOLDERS[input_binding(t)].format(port=p) for p, t in spec.inputs.items()]
+    given = {p: t for p, t in spec.inputs.items() if p not in spec.optional}
+    args = [p if p in samples else _PLACEHOLDERS[input_binding(t)].format(port=p) for p, t in given.items()]
     args += [f"{k}={v!r}" for k, v in call["params"].items()]
-    values = [p for p, t in spec.inputs.items() if input_binding(t) == "value"]
-    given = f"  # {', '.join(values)}: values an earlier call returned\n" if values else "\n"
+    values = [p for p, t in given.items() if input_binding(t) == "value"]
+    note = f"  # {', '.join(values)}: values an earlier call returned\n" if values else "\n"
     first_output = next(iter(spec.outputs))
     imports = "from huggingface_hub import hf_hub_download\n\n" if fetches else ""
     return (
         f"{imports}import senselab as sl\n\n"
         + "".join(f"{f}\n" for f in fetches)
-        + f"result = sl.{described['callable']['function']}({', '.join(args)}){given}"
+        + f"result = sl.{described['callable']['function']}({', '.join(args)}){note}"
         f'{first_output} = result.outputs["{first_output}"]\n'
     )
 

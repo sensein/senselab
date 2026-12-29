@@ -2,7 +2,7 @@
 
 Task, pipeline, route and loop nodes are joined by plain, `map`, `gather` and `collect` edges. A graph is data:
 it is read from JSON with `graph_form.read_graph`, checked against a registry with `validate` (and against a
-dataset's entities with `grouping_issues`; `typed_outputs` adds its output types), ordered with `order`, its
+dataset's entities with `split_rules.grouping_issues`; `typed_outputs` adds its output types), ordered with `order`, its
 per-element nodes named by `mapped_nodes` and their splits by `node_splits`, its fan-out issues by `fan_out_issues`,
 its nodes at every level by `walk`, and identified by `graph_digest`. `graph_schema` is its published JSON Schema;
 `rounds` names a loop round's nodes.
@@ -31,7 +31,6 @@ from senselab_core.kernel.built import Built
 from senselab_core.kernel.declare import (
     LIST_PORT,
     PORT_NAME,
-    PORT_PROTOCOLS,
     Registry,
     RetiredTask,
     TaskSpec,
@@ -42,6 +41,7 @@ from senselab_core.kernel.declare import (
 )
 from senselab_core.kernel.formats import GRAPH_FORMAT, FormatTag, Formatted
 from senselab_core.kernel.identity import Params
+from senselab_core.kernel.port_types import PORT_PROTOCOLS
 from senselab_core.kernel.refused import Refused
 
 BackendEntries = Annotated[
@@ -396,6 +396,30 @@ def walk(graph: Graph, prefix: str = "") -> Iterator[tuple[str, Node]]:
         yield path, node
         for segment, inner in nested(node):
             yield from walk(inner, path + PATH_SEPARATOR + segment)
+
+
+def optional_inputs(graph: Graph, registry: Registry) -> frozenset[str]:
+    """Return the inputs of `graph` that may be left out: every node that reads one, at least one, may do without it.
+
+    A task node may do without its task's `optional` ports, a pipeline, route or loop without the optional inputs of its
+    graphs (`optional_ports`). An input in a list (`gather`, `collect`) is always given.
+    """
+    ports = {n.id: optional_ports(n, registry) for n in graph.nodes}
+    reads: dict[str, list[bool]] = {}
+    for e in graph.edges:
+        (source, name), (node, port) = split(e.source), split(e.target)
+        if source == INPUT:
+            reads.setdefault(name, []).append(e.kind in ("plain", "map") and port in ports.get(node, ()))
+    return frozenset(name for name, may in reads.items() if name in graph.inputs and all(may))
+
+
+def optional_ports(node: Node, registry: Registry) -> frozenset[str]:
+    """Return the input ports of `node` that may be left unbound; none for a task `registry` does not declare."""
+    if isinstance(node, TaskNode):
+        return frozenset(next((s.optional for s in registry.tasks() if s.name == node.task), ()))
+    held = [(g.inputs, optional_inputs(g, registry)) for g in branches(node)]
+    refused = {p for inputs, optional in held for p in inputs if p not in optional}
+    return frozenset(p for inputs, _ in held for p in inputs) - refused
 
 
 def task_nodes(graph: Graph) -> tuple[TaskNode, ...]:
@@ -899,25 +923,6 @@ def node_splits(graph: "Graph | LeafGraph") -> dict[str, tuple[str, ...]]:
     return dict(_splits(graph).axes)
 
 
-def hoisted_nodes(graph: Graph) -> dict[str, tuple[str, ...]]:
-    """Return, per pipeline node of the root graph `graph`, its inner nodes split less than it, in order.
-
-    An inner node is split less when its splits inlined (`leaf_graph`) do not extend the pipeline's own; it runs beside
-    the pipeline, once per its own element.
-
-    Raises:
-        ValueError: as `leaf_graph`.
-    """
-    flat, axes = node_splits(leaf_graph(graph)), node_splits(graph)
-    found = {}
-    for node in graph.nodes:
-        if isinstance(node, PipelineNode):
-            outer = axes[node.id]
-            prefix = node.id + PATH_SEPARATOR
-            found[node.id] = tuple(n for n in order(node.graph) if flat[prefix + n][: len(outer)] != outer)
-    return found
-
-
 def fan_out_issues(graph: "Graph | LeafGraph") -> list[GraphIssue]:
     """Return the fan-out issues of the root graph `graph`, each on the port it feeds or, for a node's own, its node.
 
@@ -928,20 +933,6 @@ def fan_out_issues(graph: "Graph | LeafGraph") -> list[GraphIssue]:
     are valid: the record lists zip per record.
     """
     return _splits(graph).issues
-
-
-def grouping_issues(graph: Graph, entities: Collection[str]) -> list[GraphIssue]:
-    """Return an `unknown_grouping_key` issue for each node, at any level, whose `over` is not one of `entities`."""
-    return [
-        GraphIssue(
-            code="unknown_grouping_key",
-            node=path,
-            port=None,
-            message=f"node {path!r} groups over {node.over!r}; the dataset's entities are {sorted(entities)}",
-        )
-        for path, node in walk(graph)
-        if node.over is not None and node.over not in entities
-    ]
 
 
 class _Level:
@@ -1166,8 +1157,9 @@ def _validate_level(graph: Graph, registry: Registry, prefix: str, issues: list[
     level.check_gates()
     bound = {e.target for e in graph.edges}
     for node_id, ports in level.inputs.items():
+        optional = optional_ports(level.by_id[node_id], registry)
         for port in ports:
-            if f"{node_id}.{port}" not in bound:
+            if f"{node_id}.{port}" not in bound and port not in optional:
                 level.issue("unbound_input", node_id, port, f"{node_id}.{port}: no edge binds this input")
     found = level.output_types()
     for cycle in _cycles(graph):

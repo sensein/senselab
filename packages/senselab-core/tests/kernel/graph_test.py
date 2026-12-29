@@ -21,11 +21,10 @@ from senselab_core.kernel.graph import (
     UnknownGraphKind,
     branches,
     collected,
-    grouping_issues,
-    hoisted_nodes,
     leaf_graph,
     mapped_nodes,
     node_splits,
+    optional_inputs,
     order,
     validate,
     walk,
@@ -34,6 +33,7 @@ from senselab_core.kernel.graph_form import canonical, graph_digest, graph_schem
 from senselab_core.kernel.identity import gather_identity
 from senselab_core.kernel.rounds import at_round, edges_into, round_of
 from senselab_core.kernel.signals import Audio
+from senselab_core.kernel.split_rules import grouping_issues, hoisted_nodes
 
 ROOT = Path(__file__).resolve().parents[4]
 _spec = importlib.util.spec_from_file_location("generate_graph_schema", ROOT / "scripts" / "generate_graph_schema.py")
@@ -200,6 +200,23 @@ def test_ports_types_tasks_and_bindings_are_checked() -> None:
     ]
     unbound = _graph({}, [_node("e", "speech.embed")], [])
     assert _codes(unbound) == [("unbound_input", "e", "audio")]
+
+
+@pytest.mark.logic
+def test_an_input_may_be_left_out_when_every_node_that_reads_it_may_do_without() -> None:
+    """An optional port needs no edge; a graph's input is optional when no reader, nested ones too, requires it."""
+    registry = _registry()
+    note = {"inputs": {"series": "Audio", "floor": "Audio"}, "optional": ("floor",), "outputs": {"note": "Annotation"}}
+    registry.add_task(TaskSpec(name="signal.floored", version="1", kind="transform", params=TaskParams, **note))
+    ports = {"series": "Audio", "floor": "Audio"}
+    edges = [(f"input.{p}", f"f.{p}", "plain") for p in ports]
+    inner = _graph(ports, [_node("f", "signal.floored")], edges)
+    assert validate(_graph({"series": "Audio"}, [_node("f", "signal.floored")], edges[:1]), registry) == []
+    assert optional_inputs(inner, registry) == {"floor"}
+    held = {"id": "f", "kind": "pipeline", "graph": inner.model_dump(mode="json")}
+    assert optional_inputs(_graph(ports, [held], edges), registry) == {"floor"}
+    read = [*edges, ("input.floor", "e.audio", "plain")]
+    assert optional_inputs(_graph(ports, [held, _node("e", "speech.embed")], read), registry) == frozenset()
 
 
 @pytest.mark.logic

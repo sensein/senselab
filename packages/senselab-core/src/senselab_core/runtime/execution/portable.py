@@ -56,6 +56,8 @@ from senselab_core.runtime.execution.events import run_dir_of
 from senselab_core.runtime.execution.executor import NOTED, EntryAddress, JobRef, Stored, UpstreamRef
 from senselab_core.runtime.execution.job import Job, job_context
 from senselab_core.runtime.execution.lineage import (
+    NOT_GIVEN,
+    NOT_GIVEN_ATTRIBUTE,
     READS_ATTRIBUTE,
     READS_FORM,
     ReadRecord,
@@ -266,6 +268,11 @@ class CarriedJob:
         return port_references(self.task)
 
     @property
+    def not_given(self) -> list[str]:
+        """The optional input ports of its task the job was not given."""
+        return [p for p in self.job.call.task.optional if p not in self.inputs]
+
+    @property
     def outside(self) -> list[dict[str, object]]:
         """The address of each entry the job reads that an earlier run stored, as `senselab:externalReads` lists it."""
         reads = [r for up in self.job.upstream.values() if up.outside for r in up.refs if isinstance(r, UpstreamRef)]
@@ -316,7 +323,7 @@ class CarriedJob:
     def section(self) -> dict[str, Any]:
         """Return the recorded-only `senselab` section: plan, node, element, attempt, what it read, policy, model.
 
-        It also holds `call`, the call identity, and `inputs`, each port's reference, so the record reads back.
+        It also holds `call`, the call identity, `inputs`, each port's reference, and `not_given`, those without one.
         """
         ref = self.ref
         return {
@@ -329,6 +336,7 @@ class CarriedJob:
             MODEL: None if self.model is None else self.model.model_dump(mode="json"),
             CALL: self.call.model_dump(mode="json"),
             INPUTS: self.inputs,
+            NOT_GIVEN: self.not_given,
         }
 
 
@@ -872,6 +880,8 @@ def record_execution(  # noqa: PLR0913 - the run root, then pydra's `on_commit` 
         outside = _OUTSIDE.pop(checksum, None)
     if outside:
         attributes[EXTERNAL_ATTRIBUTE] = outside
+    if missing := _recorded(context, NOT_GIVEN):
+        attributes[NOT_GIVEN_ATTRIBUTE] = missing
     if notes := recorded_notes(context):
         attributes[UNPLACED_ATTRIBUTE] = notes
     attributes |= {f"senselab:{key}": found for key in _REPORTED if (found := _recorded(context, key))}
@@ -933,6 +943,8 @@ def record_reuse(
         "senselab:reusePolicy": policy.value,
         POLICY_ATTRIBUTE: policy_record(doc.run.identity_policy, doc.backend, section[IDENTITY_POLICY]["types"]),
     }
+    if doc.not_given:
+        own[NOT_GIVEN_ATTRIBUTE] = doc.not_given
     if doc.outside:
         own[EXTERNAL_ATTRIBUTE] = doc.outside
     if stored.env_license is None:

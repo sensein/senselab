@@ -24,7 +24,7 @@ from senselab_core.kernel.declare import REGISTRY, Registry, TaskSpec
 from senselab_core.kernel.declare import kernel_types
 
 from senselab._api.call import callable_names
-from senselab._api.describe import limits_of, task_text
+from senselab._api.describe import input_texts, limits_of, task_text
 from senselab._api.information import ABOUT
 from senselab._api.modules import DECLARATION_MODULES
 
@@ -139,7 +139,7 @@ def _said(spec: TaskSpec, registry: Registry) -> list[str]:
             "",
         ]
         measures = {port: output.measures for port, output in about.outputs.items()}
-        for title, texts in (("Args", about.inputs), ("Outputs", measures)):
+        for title, texts in (("Args", input_texts(spec, about)), ("Outputs", measures)):
             lines += [f"{title}:", *(w for p, t in texts.items() for w in _wrapped(f"{p}: {t}", "    ", " " * 8)), ""]
     return [*lines, f'`senselab.describe("{spec.name}")` has every setting, with its default and range.']
 
@@ -185,7 +185,7 @@ def _render_task(spec: TaskSpec, imports: _Imports, said: list[str]) -> tuple[li
         annotated = f"{name}: {_annotation(field.annotation, imports)}"
         params.append(annotated if default is None else f"{annotated} = {default}")
         optional.append(f"{annotated} = UNSET")
-    data = [f"{p}: {_port_annotation(spec, p, imports)}" for p in ports]
+    data = [f"{p}: {_port_annotation(spec, p, imports)}{' | None = None' * (p in spec.optional)}" for p in ports]
     backend = "backend_params: Mapping[str, Any] | None = None"
     model = "model: ModelRef | str | None = None"
     summary = f"{spec.name} v{spec.version} ({spec.kind}): {', '.join(ports)} -> {', '.join(spec.outputs)}."

@@ -3,6 +3,7 @@
 The tasks are read from the packaged registry, so a new task is covered by being declared.
 """
 
+import inspect
 import operator
 import platform
 from collections.abc import Callable, Iterator, Mapping
@@ -40,6 +41,8 @@ LISTED = [t for t in TASKS if any(list_item(kind) for kind in t.inputs.values())
 PEOPLE = ("p01", "p02", "p03")
 GIVE = "stand_in.give"
 """A task that gives its one member: what a pipeline gathers or collects into a list input."""
+FLOORED = "stand_in.floored"
+"""A task with one input that every call gives and one that may be left out."""
 
 by_task = pytest.mark.parametrize("task", TASKS, ids=lambda t: t.name)
 by_listed_task = pytest.mark.parametrize("task", LISTED, ids=lambda t: t.name)
@@ -72,7 +75,16 @@ def _stand_ins() -> Registry:
         )
         for kind in kinds
     ]
-    for task in (*TASKS, *given):
+    floored = TaskSpec(
+        name=FLOORED,
+        version="1",
+        kind="transform",
+        inputs={"text": "PlainText", "floor": "PlainText"},
+        optional=("floor",),
+        outputs={"text": "PlainText"},
+        params=TaskParams,
+    )
+    for task in (*TASKS, *given, floored):
         registry.add_task(task)
         registry.add_backend(
             BackendSpec(
@@ -148,6 +160,23 @@ def test_every_declared_task_is_called_directly_with_inputs_of_its_declared_type
 
 
 @pytest.mark.contract
+@by_task
+def test_a_declared_task_is_called_without_each_input_that_may_be_left_out(task: TaskSpec) -> None:
+    """The class takes the call and the function's signature says so; the worker reads None, the result names it."""
+    if not task.optional:
+        pytest.skip(f"{task.name} needs every input")
+    given, function = _inputs(task, "a"), operator.attrgetter(callable_names(task)[1])(sl)
+    for port in task.optional:
+        assert inspect.signature(function).parameters[port].default is None
+        del stand_in.READ[:]
+        result = _configured(task)(**{**given, port: None})
+        [(_, read)] = stand_in.READ
+        assert read[port] is None and result.not_given == (port,)
+        without = {p: v for p, v in given.items() if p != port}
+        assert _configured(task)(**without).checksum == result.checksum != _configured(task)(**given).checksum
+
+
+@pytest.mark.contract
 @by_listed_task
 def test_map_gives_each_named_record_the_result_of_its_direct_call(task: TaskSpec) -> None:
     """Over records that each hold a list, `.map` gives one result per list, in order, under its record's name."""
@@ -194,6 +223,20 @@ def test_a_direct_call_is_keyed_as_the_task_is_in_a_pipeline(task: TaskSpec, wir
     [piped] = [e for e in run.events() if e.node == "task" and e.kind in ("finished", "cache_hit")]
     direct = configured(**given)
     assert piped.key == direct.checksum and direct.reused is not None
+
+
+@pytest.mark.contract
+def test_a_pipeline_of_one_recording_runs_over_records_with_and_without_its_optional_input(stand_ins: Registry) -> None:
+    """A pipeline whose one other input may be left out runs once per record, given the records' own or None."""
+    pipeline = sl.Pipeline("floored", registry=stand_ins)
+    inputs: dict[str, Any] = {p: pipeline.input(p, "PlainText") for p in ("text", "floor")}
+    found = pipeline.add(_Declared(stand_ins.spec(FLOORED), {}, {}), id="say", **inputs)
+    pipeline.output(text=found.out.text)
+    text = PlainText(content="a")
+    del stand_in.READ[:]
+    results = sl.run(pipeline, sl.Dataset.from_mapping({"r0": {"text": text, "floor": text}, "r1": {"text": text}}))
+    assert [r.not_given for _, r in results if isinstance(r, Output)] == [(), ("floor",)]
+    assert sorted(read["floor"] is None for _, read in stand_in.READ) == [False, True]
 
 
 REPEATS = 20

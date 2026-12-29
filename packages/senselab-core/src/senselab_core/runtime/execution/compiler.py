@@ -30,14 +30,15 @@ from senselab_core.kernel.graph import (
     element_axis,
     fan_out_issues,
     group_key,
-    hoisted_nodes,
     mapped_nodes,
     nested,
     node_splits,
+    optional_ports,
     order,
     split,
 )
 from senselab_core.kernel.rounds import ROUND, at_round, edges_into
+from senselab_core.kernel.split_rules import hoisted_nodes
 from senselab_core.runtime.call import packaged
 from senselab_core.runtime.execution.executor import GraphScope
 from senselab_core.runtime.execution.nodes import (
@@ -367,7 +368,8 @@ def _pipeline_class(compiled: _Compiled, node: PipelineNode | LoopNode, outer: i
 
     inputs = {port_input(p): modes.get((INPUT, p)) for p in ported}
     inputs |= {name: modes.get((s, o.removeprefix(PORT))) for (s, o), name in zip(reads, hoisted_inputs, strict=True)}
-    cls = pipeline_class(construct, inputs, [name for name, _ in declared])
+    optional = {port_input(p) for p in optional_ports(node, packaged().registry)}
+    cls = pipeline_class(construct, inputs, [name for name, _ in declared], optional)
     cls.senselab_passed = _passed(graph, held, reads)
     compiled.nested.append(cls)
     if isinstance(node, PipelineNode):
@@ -668,7 +670,8 @@ class _Level:
             return getattr(self.added[RECORDS], f"{GRAPH_INPUT}{feed.source_port}"), RECORDS
         if feed.source == INPUT:
             rows = self.compiled.placed.manifest.rows
-            return (self.compiled.refs[rows[0].inputs[feed.source_port]] if rows else None), None
+            held = rows[0].inputs.get(feed.source_port) if rows else None
+            return (None if held is None else self.compiled.refs[held]), None
         if key is not None:
             name = grouped_name(feed.source, key, list(self.compiled.positions))
             return getattr(self.added[name], f"{PORT}{feed.source_port}"), name
