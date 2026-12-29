@@ -16,7 +16,7 @@ import unicodedata
 from collections.abc import Iterator
 from contextlib import contextmanager
 from importlib import resources
-from typing import Any, Callable, NoReturn, TypeVar, cast
+from typing import Any, Callable, Final, NoReturn, TypeVar, cast
 
 import numpy
 
@@ -27,6 +27,7 @@ _CANONICAL_KINDS = "biufU"
 _PY_SCALARS = (type(None), bool, int, float, str)
 _NPY_MAGIC = b"\x93NUMPY\x01\x00"
 _NPY_ALIGN = 64
+BLOCK: Final = 2**16  # invariant: elements written at a time, so what is held does not grow with the array
 MAX_DEPTH = 64
 """The most containers on any path from a value's root to a leaf, the root included."""
 MAX_CANONICAL_CHARS = 64 * 2**20
@@ -517,16 +518,37 @@ def canonical_npy_bytes(a: numpy.ndarray) -> bytes:
         TypeError: if `a` is not exactly a `numpy.ndarray` (masked arrays and other subclasses).
         ValueError: on a dtype `npy_bytes` refuses, or a string holding a lone surrogate (`InvalidText`).
     """
-    if type(a) is not numpy.ndarray:
-        raise TypeError(f"not a plain numpy.ndarray: {type(a).__module__}.{type(a).__qualname__}")
-    if a.dtype.fields is None and a.dtype.char not in _PLATFORM_DTYPE_CHARS:
-        if a.dtype.kind == "f":
-            a = _canonical_floats(a)
-        elif a.dtype.kind == "b":
-            a = _canonical_bools(a)
-        elif a.dtype.kind == "U":
-            a = _canonical_strings(a)
-    return npy_bytes(a)
+    return b"".join(canonical_npy_blocks(a))
+
+
+Convert = Callable[[numpy.ndarray], numpy.ndarray]
+"""Gives, for a one-dimensional array, one of the same length."""
+
+
+def canonical_npy_blocks(a: numpy.ndarray, convert: Convert | None = None) -> Iterator[bytes]:
+    """Yield `canonical_npy_bytes(a)` in pieces: the header, then `BLOCK` elements at a time.
+
+    With `convert`, they are those of the array it makes of `a`, a block at a time. An array that is not C-ordered is
+    copied first, and the strings of a string array are held whole.
+
+    Raises:
+        TypeError, ValueError: as `canonical_npy_bytes`.
+    """
+    if type(a) is numpy.ndarray and a.dtype.kind == "U":
+        a = _canonical_strings(a)
+    if convert is None:
+        yield npy_header(a)
+    else:
+        yield npy_header(numpy.broadcast_to(convert(numpy.zeros(1, a.dtype))[0], a.shape))
+    flat = a.reshape(-1)
+    for start in range(0, flat.size, BLOCK):
+        block = flat[start : start + BLOCK]
+        block = block if convert is None else convert(block)
+        if block.dtype.kind == "f":
+            block = _canonical_floats(block)
+        elif block.dtype.kind == "b":
+            block = _canonical_bools(block)
+        yield block.astype(block.dtype.newbyteorder("<"), copy=False).tobytes()
 
 
 def _canonical_floats(a: numpy.ndarray) -> numpy.ndarray:

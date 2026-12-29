@@ -13,6 +13,7 @@ from importlib import resources
 from typing import Any, Final
 
 import numpy
+from pydantic import Field
 from senselab_core.kernel.declare import BackendParams
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_worker.fake import injected, without_fault
@@ -49,9 +50,13 @@ STUB_LABELS = 4
 
 
 class TransformersParams(BackendParams):
-    """Backend params of `transformers`: `function_to_apply`, the activation over the model's logits."""
+    """Backend params of `transformers`."""
 
-    function_to_apply: Function = "softmax"
+    function_to_apply: Function = Field(
+        default="softmax",
+        description="How the model's numbers become scores: `softmax` (they sum to 1 over the labels), `sigmoid` (each "
+        "label on its own, 0 to 1), or `none` (as the model gives them).",
+    )
 
 
 @functools.cache

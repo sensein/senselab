@@ -60,15 +60,24 @@ not_for_children:
 - metrics.interval_detection
 - signal.group_embeddings
 - signal.mask_by_label
+- signal.select_rows
 - text.dialogue_acts
 - text.disfluencies
 - text.turn_markers
 - text.turns
 
+# The tasks tried on nothing, each with why.
+not_tried:
+  signal.detect_peaks: it reads an electrocardiogram or an accelerometer, and no recording here has either
+
 # The params of a backend, where those of its task's example do not fit it or the recordings.
 params:
   signal.activity:
-    numpy: {on_level: 0.1}
+    numpy: {on_level: -20.0}
+  signal.select_embeddings:
+    numpy: {labels: [spk0]}
+  signal.select_rows:
+    numpy: {labels: [SPEAKER_00]}
   signal.synchronize:
     numpy: {window_s: 1.0, max_offset_s: 0.1}
   video.standardize:
@@ -84,8 +93,13 @@ notes:
     syllable or a full stop. A refusal of such a transcript says nothing about speech. The aligners also refuse what is
     longer than they take at once.
   signal.activity: >-
-    It is given the sound itself, on a scale from -1 to 1, and looks for values of 0.1 or more. The level of its example
-    is for a track in dB.
+    It is given the level of each recording, and looks for -20 dB of full scale or more. The level of its example is for
+    a track read above its own floor.
+  signal.select_embeddings: >-
+    It is asked for the rows of the first label of a small made-up value, as no recording gives embeddings by row here.
+  signal.select_rows: >-
+    It is given the turns that the default model of audio.diarize finds, and asked for those of the first speaker, as
+    that model names them. Where nobody speaks no row is left, which is a proper result.
   signal.synchronize: >-
     It is given each recording twice, as its two series, in windows of 1 s, since the recordings are short. It refuses
     a sound that repeats, as a voice does within a window, because several lags fit it equally well; one with several
@@ -136,6 +150,7 @@ producers:
   filtered: {task: signal.filter, output: filtered}
   gaps: {task: signal.qc, output: gaps}
   measures: {task: signal.qc, output: measures}
+  level: {task: signal.envelope, output: envelope, params: {method: rms, smooth_s: 0.05, units: dbfs}}
   pitch_track: {task: audio.voice_features, output: tracks, params: {output: track, features: [f0_hz]}}
   sound: {task: multimodal.demux, output: audio}
   tiles: {task: video.tiles, output: tiles}
@@ -155,6 +170,7 @@ types:
   Transcript: transcript
   Intervals: turns
   Embedding: embedding
+  EmbeddingRows: made
   list[Embedded]: embedding + clean_embedding
   list[Embedding]: embedding + clean_embedding
   list[Intervals]: turns
@@ -184,6 +200,10 @@ ports:
   signal.changes.measures: made
   signal.synchronize.other: recording
   signal.impute.gaps: gaps
+  signal.select_embeddings.rows: made
+  signal.activity.series: level
+  signal.background_level.series: level
+  signal.above_background.series: level
   signal.above_background.within: windows
   signal.track_movement.track: pitch_track
   signal.track_movement.spans: windows
@@ -196,7 +216,9 @@ ports:
   metrics.resample_error.hypothesis: filtered
   metrics.eer.trials: made
   video.localize_events.audio: sound
+  video.face_boxes.tiles: tiles
   video.face_landmarks.tiles: tiles
   video.facial_affect.tiles: tiles
   video.face_embeddings.tiles: tiles
   video.gaze.faces: faces
+  video.track.boxes: faces

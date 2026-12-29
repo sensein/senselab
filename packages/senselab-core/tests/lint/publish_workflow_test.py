@@ -53,11 +53,10 @@ def test_every_upload_waits_for_the_tests_the_build_and_the_switch(workflow: dic
 
 
 @pytest.mark.logic
-def test_uploading_runs_wait_in_one_queue_and_none_is_canceled(workflow: dict[str, Any]) -> None:
-    """A number is free until its tag is set, so runs take turns; switched off, no run waits for another."""
+def test_one_uploading_run_is_finished_and_only_the_newest_other_waits(workflow: dict[str, Any]) -> None:
+    """GitHub's defaults: a newer run replaces a waiting one, not a running one; switched off, no run waits."""
     assert workflow["concurrency"] == {
         "group": "test-builds-${{ vars.PUBLISH_TEST_BUILDS == 'true' && 'queue' || github.sha }}",
-        "queue": "max",
     }
 
 

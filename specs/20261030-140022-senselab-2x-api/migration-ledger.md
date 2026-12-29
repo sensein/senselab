@@ -105,7 +105,7 @@ Unported in Task 9b, at `36aa9615:src/senselab/utils/vllm_server.py`: `ensure_vl
 
 Unported from that package, at `156acfc2`: `utils.py` `calculate_wer`, `calculate_mer`, `calculate_wil`, `calculate_wip` and `calculate_cer` (C-39; `metrics.wer` has the word error rate only). `exclude_fillers=False` is `filler_words: []`. Also unported: `predict_wer`, `load_calibration`, `calibration_path` and the fitted map, which holds only for the recognisers it was fitted on, while the task cannot read which call produced a transcript. Restoring them needs #850, #849 and #832. The mark of `src/senselab/audio/tasks/` above does not move: only this module was reconciled.
 
-Unported from `turn_taking_projection`, at `156acfc2`: the source separators, `separate_dyad(method="mossformer2")` and `"pyannote"` with `separate_mix`, `separate_windows`, `assign_sources` and `stitch_windows` (C-42 `audio.separate`), and `num_workers`, which the worker now takes from its CPUs. `find_peaks` stays an open member of C-26: `signal.detect_peaks` band-passes its input and needs a fitted prominence. No commit on `alpha` has touched the module since.
+Unported from `turn_taking_projection`, at `156acfc2`: the source separators, `separate_dyad(method="mossformer2")` and `"pyannote"` with `separate_mix`, `separate_windows`, `assign_sources` and `stitch_windows` (C-42 `audio.separate`), and `num_workers`, which the worker now takes from its CPUs. `find_peaks` stays an open member of C-26: `signal.detect_peaks` band-passes its input. No commit on `alpha` has touched the module since.
 
 ## Open 1.x work (2026-11-28, at Phase 4 planning)
 
@@ -121,7 +121,7 @@ Phase 4 Task 1 updates this list at each reconciliation; a merge sets the area's
 | #641 | `utils/` venv lock (ppgs) | left on 1.x; Phase 5 |
 | #646, #625 | `video/tasks/` | left on 1.x; Phase 5 |
 | #636 | `video/tasks/event_localization/` | the model call and the windows are `video.localize_events`, `signal.windows` and `signal.merge_windows`; its measures are `metrics.interval_detection`, `metrics.event_detection` and `evaluation.detection_report` (#910); the score of a merged event is `score="agreement"` of `signal.merge_windows` (#1152), not rounded; `rasterize` is not ported |
-| #645 | `utils/evaluation/`, `utils/data_structures/events*` | in part: `senselab.evaluation` carries its `Table`, split check and `classification_report` (#898) and its group bootstrap, used by `compare` (#912); intervals in the report, tests between models, making splits and the probe follow (#898, #907, #908); its CLI and export are dropped; events superseded by kernel `Events`/`Intervals` |
+| #645 | `utils/evaluation/`, `utils/data_structures/events*` | in part: `senselab.evaluation` carries its `Table`, split check and `classification_report` (#898) and its group bootstrap, used by `compare` (#912), the report and `compare_classifiers` (#908); Holm and DeLong (#908), making splits and the probe follow (#898, #907); its CLI and export are dropped; events superseded by kernel `Events`/`Intervals` |
 | #643, #640, #622, #623 | `.github/`, `CLAUDE.md`, 1.x lock | not ported |
 
 ## Moving a use case
@@ -154,7 +154,7 @@ Modules under `src/senselab/audio/workflows/triage/`:
 |---|---|---|
 | `__init__.py` | pipeline | package entry of the graph |
 | `b2ai_hints.py` | pipeline | reads a Bridge2AI recording's declared task from its BIDS sidecars: a dataset adapter |
-| `background_model.py` | task | stationary floor, mains hum and impulses per recording: measurements. Impulses: `signal.above_background`, `signal.activity`, and `signal.spans`, without the rule on the rise (`above-background.md`) |
+| `background_model.py` | task | stationary floor, mains hum and impulses per recording: measurements. Impulses: `signal.above_background`, `signal.activity`, `signal.select_rows`, and `signal.spans` (`above-background.md`) |
 | `background_speech.py` | task | another voice read off the enhancement residual with YAMNet |
 | `breath_pattern.py` | task | breath-band envelope and pattern over the narrowband spectrogram |
 | `classifier_ontology.py` | task | maps HeAR labels onto AudioSet nodes; a classifier's label data |
@@ -339,6 +339,9 @@ within. A stored transcript output is recomputed; a hand-built timed transcript 
 and `events@2` carry `time_step_ns`, the step of the model grid their times lie on, which a frame tolerance reads. A
 stored output is recomputed; a hand-built value states the resolution its times were written at (1 ns for times
 rounded from seconds), and a timed transcript gains a step as it gained an extent.
+
+`audio@3` is retired likewise (#1108): a stored sound of `audio@5` is rounded to 24 bits below its peak. A stored output
+is recomputed. In an entry its samples are `flac-samples@1.0`, a FLAC file; an entry with an array is still read.
 
 - `pii-review-vllm` lock (1.x `redaction_review_vllm`): not ported; superseded by `Env.server("vllm-server")` (Task 17b).
 

@@ -221,8 +221,8 @@ class Result:
 
     `reused` is the policy that admitted a stored result, or None when the call executed. `store` is the root of the
     result store that holds it, `lineage_digest` its entry's lineage digest and `given` what the call read of the
-    values it was given. `language` is how the language of its item came about, None when the call named it or none
-    matters.
+    values it was given. `language` is what is known of how the language of its item came about, empty when the call
+    named it or none matters.
     """
 
     outputs: dict[str, object]
@@ -234,7 +234,7 @@ class Result:
     store: Path = field(repr=False, compare=False)
     lineage_digest: str = field(repr=False, compare=False)
     given: "tuple[ReadRecord, ...]" = field(repr=False, compare=False)
-    language: "LanguageNote | None" = field(default=None, compare=False)
+    language: "tuple[LanguageNote, ...]" = field(default=(), compare=False)
 
     @property
     def checksum(self) -> str:

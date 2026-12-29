@@ -1,5 +1,6 @@
 """Sound samples as whole numbers of 16 or 24 bits: how many bits they need, the range they fit, and the rounding."""
 
+import io
 import logging
 from collections.abc import Iterator
 from typing import Final, Literal, NamedTuple, get_args
@@ -27,6 +28,18 @@ class Measured(NamedTuple):
     peak: float
     out_of_range_fraction: float
     bits: Bits
+
+
+class Held(NamedTuple):
+    """A sound as a store holds it: frozen float32 samples, the exponent of their numbers, and the most a sample moved.
+
+    `changed` is False when each sample is the one given, to the bit; -0 becomes 0, which moves no sample.
+    """
+
+    samples: numpy.ndarray
+    exponent: int
+    moved: float
+    changed: bool
 
 
 def blocks(samples: numpy.ndarray) -> Iterator[numpy.ndarray]:
@@ -114,12 +127,30 @@ def rounded(samples: numpy.ndarray, bits: int, gain: float = 1.0, exponent: int 
     """
     wanted = samples.astype(numpy.float64) * gain
     whole = _whole(wanted, bits, exponent)
-    moved = numpy.abs(numpy.ldexp(whole, exponent - (bits - 1)) - wanted).max(initial=0.0)
+    moved = numpy.abs(whole * 2.0 ** (exponent - (bits - 1)) - wanted).max(initial=0.0)
     return whole.astype(numpy.int32), float(moved)
 
 
+def held(samples: numpy.ndarray) -> Held:
+    """Return finite `(channels, frames)` float32 `samples` as a store holds them, rounded at their fitted exponent."""
+    exponent, moved, changed = fitted_exponent(samples), 0.0, False
+    kept = io.BytesIO()
+    if samples.size:  # take the room for all of it at once
+        kept.seek(samples.size * _FLOAT32.dtype.itemsize - 1)
+        kept.write(b"\0")
+        kept.seek(0)
+    for block in (b for i in range(len(samples)) for b in blocks(samples[i : i + 1])):
+        whole, by = rounded(block, LONG, exponent=exponent)
+        out = (whole * 2.0 ** (exponent - (LONG - 1))).astype(numpy.float32)
+        kept.write(out.tobytes())
+        moved = max(moved, by)
+        changed = changed or not numpy.array_equal(out.view(numpy.int32), block.view(numpy.int32))
+    frozen = numpy.frombuffer(kept.getvalue(), numpy.float32).reshape(samples.shape)
+    return Held(frozen, exponent, moved, changed)
+
+
 def _nearest(samples: numpy.ndarray | float, bits: int, exponent: int) -> numpy.ndarray:
-    return numpy.asarray(numpy.rint(numpy.ldexp(samples, bits - 1 - exponent)))
+    return numpy.asarray(numpy.rint(samples * 2.0 ** (bits - 1 - exponent)))
 
 
 def _whole(samples: numpy.ndarray, bits: int, exponent: int = 0) -> numpy.ndarray:

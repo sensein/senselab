@@ -180,7 +180,8 @@ def _array_differences(
     """
     from senselab_core.runtime.compare import RunConfigFile, compare  # noqa: PLC0415
     from senselab_core.runtime.execution.portable import open_store, read_outputs  # noqa: PLC0415
-    from senselab_core.runtime.execution.run import RESULTS_DIR  # noqa: PLC0415
+    from senselab_core.runtime.execution.run import results_root  # noqa: PLC0415
+    from senselab_core.runtime.revision import cache_root  # noqa: PLC0415
 
     lines = [f"step: {laptop['step']} != {run['step']}"] if laptop["step"] != run["step"] else []
     lines += [f"hash: {laptop['hash']} != {run['hash']}"] if laptop["hash"] != run["hash"] else []
@@ -195,7 +196,8 @@ def _array_differences(
     thresholds = RunConfigFile.load().thresholds
     roots = (laptop_cache, cache)
     entries = [_stored_entries(root, side["hash"]) for root, side in zip(roots, (laptop, run), strict=True)]
-    stores = tuple(open_store(root / RESULTS_DIR, root / "2x" / "work") for root in roots)
+    kept = results_root().relative_to(cache_root())
+    stores = tuple(open_store(root / kept, root / "2x" / "work") for root in roots)
     agreed = 0
     for record in differing:
         named = [found.get(record) for found in entries]

@@ -558,9 +558,30 @@ def test_a_transcript_without_a_language_keeps_its_format_and_its_identity() -> 
 
 
 @pytest.mark.logic
-@pytest.mark.parametrize("language", ["", "FR", "french", "fr-CA"])
+@pytest.mark.parametrize("language", ["", "f", "klingon", "fr1"])
 def test_a_transcripts_language_is_an_iso_639_code(language: str) -> None:
-    """Two or three lower-case letters; `und` is one of them."""
-    with pytest.raises(ValueError, match="language"):
+    """Two or three letters; `und` is one of them. Another word is refused with what to give."""
+    with pytest.raises(ValueError, match="give its ISO 639 code, such as 'en'"):
         Transcript(segments=(), language=language)
     assert Transcript(segments=(), language="und").language == "und"
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("given", "held"),
+    [("FR", "fr"), ("French", "fr"), ("fr-CA", "fr"), ("fr_CA", "fr"), ("FRA-ca", "fr"), ("zh-Hant-TW", "zh")]
+    + [
+        (" yue ", "yue"),
+        ("Haitian Creole", "ht"),
+        ("M\u0101ori", "mi"),
+        ("jw", "jv"),
+        ("zh-yue", "yue"),
+        ("zh_yue_HK", "yue"),
+        ("cmn-Hans-CN", "zh"),
+        ("Filipino", "fil"),
+    ],
+)
+def test_a_language_is_held_by_one_code_however_it_is_given(given: str, held: str) -> None:
+    """Case, a region, a name in English, and a former code make no other language, and no other key."""
+    named, plain = (Transcript(segments=(), language=code) for code in (given, held))
+    assert named.language == held and named == plain

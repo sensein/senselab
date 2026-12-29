@@ -1,11 +1,13 @@
 """Content identity: the canonical form of a value under a hasher, the type invariants and the source rule."""
 
 import shutil
+import tracemalloc
 from pathlib import Path
 
 import numpy
 import pytest
 import soundfile
+from senselab_core.kernel._base import value_digest
 from senselab_core.kernel.content import (
     canonical_form,
     content_identity,
@@ -13,7 +15,7 @@ from senselab_core.kernel.content import (
     input_identity,
     source_identity,
 )
-from senselab_core.kernel.identity import EXACT, EXACT_SLICE, Grid, IdentityPolicy, TypeHasher
+from senselab_core.kernel.identity import BLOCK, EXACT, EXACT_SLICE, Grid, IdentityPolicy, TypeHasher, quantised
 from senselab_core.kernel.results import Annotation, Embedding
 from senselab_core.kernel.signals import (
     Audio,
@@ -23,7 +25,9 @@ from senselab_core.kernel.signals import (
     RegularGroup,
 )
 from senselab_core.kernel.time import Span, TimeAnchor
+from senselab_core.kernel.wire import wire_form
 from senselab_core.runtime.audio_io import READER, open_audio
+from senselab_core.runtime.store import output_identity
 
 pytestmark = pytest.mark.logic
 
@@ -200,7 +204,7 @@ def test_content_identity_hashes_each_kernel_value_by_its_own_type() -> None:
     """Each kernel value takes its own type's hasher wherever it is held; every other leaf is exact."""
     samples = _centres()
     near = samples + 1e-9
-    policy = IdentityPolicy(name="p", types={"audio@3": AUDIO_HASHER})
+    policy = IdentityPolicy(name="p", types={"audio@5": AUDIO_HASHER})
     one, two = content_identity(_audio(samples), policy), content_identity(_audio(near), policy)
     assert (
         one.identity == two.identity != content_identity(_audio(samples), IdentityPolicy(name="b", types={})).identity
@@ -221,3 +225,29 @@ def test_a_raw_number_beside_a_kernel_value_stays_exact() -> None:
     emb = Embedding(vector=numpy.array([0.25]), space="s")
     assert content_identity([emb, 0.1], policy).identity != content_identity([emb, 0.4], policy).identity
     assert content_identity(emb, policy) == content_identity(Embedding(vector=numpy.array([0.5]), space="s"), policy)
+
+
+@pytest.mark.parametrize("frames", [1, BLOCK - 1, BLOCK, BLOCK + 1, 2 * BLOCK + 7])
+@pytest.mark.parametrize("grid", [SAMPLES, Grid(step=1e-6, relative=1e-3), Grid(step=1e-9, relative=0.0)])
+def test_a_quantised_array_of_any_length_is_digested_as_its_buckets(frames: int, grid: Grid) -> None:
+    """Also where the last value alone is one the grid does not resolve, which keeps all of them exact."""
+    values = numpy.random.default_rng(frames).uniform(-1, 1, (3, frames)).astype(numpy.float32)
+    values[-1, -1] = 1e7
+    hasher = TypeHasher(canonical="quantised", precision={"x": grid})
+    form = {"hasher": hasher.model_dump(), "form": {"x": quantised(values, grid)}}
+    assert input_identity({"x": values}, hasher) == "content:" + value_digest("identity-form", form)
+
+
+def test_what_an_identity_holds_at_once_does_not_grow_with_the_sound() -> None:
+    """Exact, in buckets, and as an output of a job: the most memory held at a time is that of some blocks."""
+    held, samples = [], numpy.full((2, 64 * BLOCK), 0.25, dtype=numpy.float32)
+    for hasher in (EXACT, AUDIO_HASHER, None):
+        audio = _audio(samples)
+        form = wire_form(audio)
+        tracemalloc.start()
+        try:
+            _ = output_identity({"audio": form}) if hasher is None else input_identity(audio, hasher)
+            held.append(tracemalloc.get_traced_memory()[1])
+        finally:
+            tracemalloc.stop()
+    assert max(held) < 16 * BLOCK * numpy.dtype(numpy.float64).itemsize < samples.nbytes, held

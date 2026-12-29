@@ -135,7 +135,7 @@ def test_use_identity_policy_puts_the_policy_in_the_run_config() -> None:
     try:
         sl.register_identity_policy("facade-mine", document)
         with pytest.raises(ValueError, match="already registered"):
-            sl.register_identity_policy("facade-mine", {"audio@3": {"canonical": "quantised"}})
+            sl.register_identity_policy("facade-mine", {"audio@5": {"canonical": "quantised"}})
         with sl.use(identity_policy="close") as packaged_close:
             assert packaged_close.config is not None and packaged_close.config.identity_policy.name == "close"
         with sl.use(identity_policy="facade-mine") as mine:
@@ -334,9 +334,11 @@ def test_a_pipeline_needing_settings_is_listed_from_its_example(
     package.mkdir()
     (package / "__init__.py").write_text("")
     (package / "resampling.py").write_text(
-        "import senselab as sl\n\nEXAMPLE = {'pipelines': {'resampling': {'rate': 8000}}}\n\n\n"
-        "def build(config=None):\n    if config is None:\n        raise ValueError('give the rate')\n"
-        "    rate = config.document['pipelines']['resampling']['rate']\n    p = sl.Pipeline('resampled')\n"
+        "import senselab as sl\nfrom senselab.pipelines import run_config_section\n\n"
+        "EXAMPLE = {'pipelines': {'resampling': {'rate': 8000}}}\n\n\n"
+        "def build(config=None):\n"
+        "    rate = run_config_section(config, 'resampling', ('rate',), ('rate',))['rate']\n"
+        "    p = sl.Pipeline('resampled')\n"
         "    r = p.add(sl.signal.Resample(target_rate=rate), series=p.input('series', 'RegularSeries'))\n"
         "    p.output(series=r.out.series)\n    return p\n"
     )
@@ -402,19 +404,19 @@ def test_calls_in_a_loop_say_once_that_english_was_assumed(caplog: pytest.LogCap
     languages._SAID.clear()
     spoken = Transcript(segments=(TranscriptNode(text="yes we did"),))
     results = [sl.metrics.Wer()(reference=spoken, hypothesis=spoken) for _ in range(3)]
-    assert [r.language.language_from for r in results if r.language is not None] == ["assumed"] * 3
+    assert [note.language_from for r in results for note in r.language] == ["assumed"] * 3
     [said] = _said(caplog)
     assert "a call of metrics.wer" in said
 
 
 @pytest.mark.logic
 def test_a_task_that_takes_no_language_does_not_warn(caplog: pytest.LogCaptureFixture) -> None:
-    """Nothing the caller gives `audio.turn_taking` could name one, so only its result says English was assumed."""
+    """Nothing the caller gives `audio.embeddings` could name one, so a note on its result is not logged."""
     languages._SAID.clear()
-    note = LanguageNote(backend="maai", language_from="assumed", languages=("en",))
-    languages.warn_of_call("audio.turn_taking", note)
+    note = LanguageNote(backend="b", language_from="assumed", languages=("en",))
+    languages.warn_of_call("audio.embeddings", (note,))
     assert _said(caplog) == []
-    languages.warn_of_call("audio.align", note)
+    languages.warn_of_call("audio.align", (note,))
     assert len(_said(caplog)) == 1
 
 

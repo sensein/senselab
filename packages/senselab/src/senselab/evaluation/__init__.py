@@ -1,7 +1,15 @@
 """Evaluate tools on your own data: compare and check them, check a split, score classifiers, choose a band."""
 
 from senselab.evaluation.bands import BandChoice, KnownPerson, ToCheck, choose_band
-from senselab.evaluation.classification import ClassificationReport, LabelScore, Score, classification_report
+from senselab.evaluation.classification import (
+    ClassificationReport,
+    ClassifierComparison,
+    Difference,
+    LabelScore,
+    Score,
+    classification_report,
+    compare_classifiers,
+)
 from senselab.evaluation.comparison import ONE_RECORDING_EACH, CompareSettings, compare
 from senselab.evaluation.conditions import Condition, PictureRecipe, SoundRecipe, conditions
 from senselab.evaluation.detection import (
@@ -23,12 +31,14 @@ __all__ = [
     "BandChoice",
     "CheckSettings",
     "ClassificationReport",
+    "ClassifierComparison",
     "CompareSettings",
     "Comparison",
     "Condition",
     "DetectionReport",
     "DetectionScore",
     "DetectionSettings",
+    "Difference",
     "LabelScore",
     "KnownPerson",
     "PictureRecipe",
@@ -46,6 +56,7 @@ __all__ = [
     "choose_band",
     "classification_report",
     "compare",
+    "compare_classifiers",
     "conditions",
     "detection_report",
 ]

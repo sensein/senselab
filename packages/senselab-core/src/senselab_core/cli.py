@@ -27,8 +27,8 @@ from senselab_core.runtime.execution.run import (
     Run,
     latest_placement,
     load_plan,
+    next_store,
     read_placement,
-    results_root,
     stored_policy,
 )
 from senselab_core.runtime.explain import absent_line, node_line
@@ -366,7 +366,7 @@ def run_plan(run_dir: Path, profile: ExecutionProfile) -> Plan:
     if stored.placement.profile_digest != profile.identity_digest():
         raise OtherProfile(stored.hash, "name the one it was")
     config = RunConfig(reuse=ReusePolicy(stored.logical.reuse), licenses=stored_policy(run_dir))
-    folder, store = Path(run_dir).absolute(), results_root(run.manifest().get("store"))
+    folder, store = Path(run_dir).absolute(), next_store(run)
     root = next((above for above in folder.parents if run_dir_of(stored.hash, above) == folder), None)
     return replace(stored, execution=profile, config=config, store=store, run_root=root)
 

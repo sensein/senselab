@@ -3,7 +3,7 @@
 import numpy
 import pytest
 from senselab.evaluation import resampling
-from senselab.evaluation.resampling import Resampling, differing, group_draws, interval, worst_coverage
+from senselab.evaluation.resampling import Resampling, bounds, differing, group_draws, interval, worst_coverage
 
 pytestmark = pytest.mark.logic
 
@@ -89,3 +89,19 @@ def test_an_interval_is_withheld_when_too_many_draws_have_no_value(undefined: in
 def test_the_groups_that_differ_are_those_without_the_most_common_value(values: list[float], count: int) -> None:
     """Whether less or more is better, the groups that make an interval wide are counted."""
     assert differing(numpy.array(values, dtype=float)) == count
+
+
+@pytest.mark.parametrize(
+    ("drawn", "p"),
+    [([1.0] * 99, 0.02), ([-1.0] * 4 + [1.0] * 95, 0.1), ([0.0] * 99, 1.0), ([1e-17, -1e-17, 0.0], 1.0)],
+    ids=["none_across_0", "four_across_0", "no_difference", "rounding"],
+)
+def test_the_p_value_is_twice_the_smaller_side_and_never_0(drawn: list[float], p: float) -> None:
+    """One is added to the draws at or across 0 and to all draws; rounding does not put a 0 on one side."""
+    assert bounds(numpy.array(drawn), Resampling()).p_value == pytest.approx(p)
+
+
+def test_without_an_interval_there_is_no_p_value() -> None:
+    """The reason of the interval stands for both."""
+    found = interval(numpy.arange(4), lambda drawn: drawn.mean(axis=1), Resampling(min_groups=5))
+    assert found.p_value is None and found.reason

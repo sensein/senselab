@@ -1,12 +1,14 @@
 """`tasks`, `describe`, `models`, `validate`, `packaged_pipelines`: discovery and graph checks over declarations."""
 
 import importlib
+import inspect
 import pkgutil
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel
+from pydantic_core import to_jsonable_python
 from senselab_core.kernel._base import FrozenJsonSchema, closest
 from senselab_core.kernel.companions import Companion
 from senselab_core.kernel.declare import REGISTRY, Registry, TaskSpec, kernel_types, list_item
@@ -17,11 +19,11 @@ from senselab_core.kernel.graph_form import read_graph
 from senselab_core.kernel.identity import TEXT_IDENTITY_FORMS, text_identity_fields
 from senselab_core.kernel.pipeline import Pipeline
 from senselab_core.kernel.schemas import json_schema
-from senselab_core.runtime.call import env_license, input_binding, input_model, packaged, takes
+from senselab_core.runtime.call import RunConfig, env_license, input_binding, input_model, packaged, takes
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry, UnknownModel
-from senselab_core.runtime.layers import load_profile
 
 from senselab._api.call import ApiError, callable_names, task_spec
+from senselab._api.facade import use
 
 
 class _KernelSchema(FrozenJsonSchema):
@@ -107,20 +109,23 @@ def _text_identity_schema(prop: dict[str, Any]) -> dict[str, Any]:
 
 
 def _params_note(params: dict[str, Any]) -> str:
-    """Return how a call gives `params`: omittable when every param has a default, else naming those it must give."""
+    """Return how a call gives `params`: omittable when every param has a default, else naming those it must give.
+
+    Params of which one set or another must be given have the sets under `anyOf`, each as `{"required": [...]}`.
+    """
     if required := sorted(params.get("required", ())):
         return f"the `params` schema; {required} must be given, any other param takes its default"
+    if either := " or ".join(str(way["required"]) for way in params.get("anyOf", ())):
+        return f"the `params` schema; {either} must be given, any other param takes its default"
     return "the `params` schema; every param has a default, so `params` may be omitted or {}"
 
 
 def _example(spec: TaskSpec, params: dict[str, Any], default_model: str | None) -> dict[str, Any]:
-    """Return a call of `spec` with a placeholder per input and an example per required param."""
+    """Return a call of `spec` with a placeholder per input and an example per param of the first way to give them."""
     placeholders = {"path": "<path>", "text": "<text>", "value": "<object>"}
-    required = {
-        n: p.get("examples", ["<example>"])[0]
-        for n, p in params["properties"].items()
-        if n in params.get("required", ())
-    }
+    ways: list[dict[str, Any]] = [params] if params.get("required") else params.get("anyOf", [{}])
+    names = ways[0].get("required", ())
+    required = {n: p.get("examples", ["<example>"])[0] for n, p in params["properties"].items() if n in names}
     return {
         "task": spec.name,
         "inputs": {port: placeholders[input_binding(t)] for port, t in spec.inputs.items()},
@@ -156,6 +161,35 @@ def _envelope(
         },
         "example": _example(spec, schema["params"], default_model),
     }
+
+
+def task_text(name: str, registry: Registry = REGISTRY) -> str:
+    """Return the docstring of the class that declares task `name`; empty when no module of `registry` does."""
+    spec, module = task_spec(name, registry), registry.module(name)
+    held = vars(importlib.import_module(module)).values() if module else ()
+    return next((inspect.getdoc(c) or "" for c in held if inspect.isclass(c) and getattr(c, "spec", None) is spec), "")
+
+
+def _say(ports: dict[str, Any], texts: Mapping[str, str], lead: str) -> dict[str, Any]:
+    """Return `ports` with each port's text of `texts` first, then `lead` and what its description already says."""
+    said = {}
+    for port, prop in ports["properties"].items():
+        form, text = prop.get("description"), texts.get(port)
+        both = f"{text} {lead} {form}." if text and form else text or form
+        said[port] = {**prop, "description": both} if both else prop
+    return {**ports, "properties": said}
+
+
+def _with_defaults(schema: dict[str, Any], model: type[BaseModel]) -> dict[str, Any]:
+    """Return a params `schema` with the default of each optional field, also of one that a factory makes."""
+    fields = model.model_fields
+    said = {
+        name: prop
+        if name in schema.get("required", ()) or "default" in prop
+        else {**prop, "default": to_jsonable_python(fields[name].get_default(call_default_factory=True))}
+        for name, prop in schema.get("properties", {}).items()
+    }
+    return {**schema, "properties": said}
 
 
 def tasks(accepts: str | None = None, registry: Registry = REGISTRY) -> list[dict[str, Any]]:
@@ -225,15 +259,19 @@ def models(task: str | None = None, catalogue: Catalogue | None = None) -> list[
 def describe(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | None = None) -> dict[str, Any]:
     """Return the JSON Schema of task `name` with its backends, stacks, devices and models.
 
-    The result holds `task`, `version`, `kind`, `call` (the call envelope), the schemas `inputs`, `params`,
-    `backend_params` and `outputs` (each port says how a call gives it and, of a kernel type, links to that type's
-    format schema in its `$defs`), `backends` as `{name, version, stack, devices, license, companions}` (`license` the
-    code license of the backend's env from its lock's license records, `env_license`; None when no records are packaged;
-    `companions` the models it loads that a call does not name, each with its license), the sorted `stacks` and
-    `devices` they cover, `callable`, the generated `{class, function}` names, `models` (as `models(name)` gives them,
-    licenses included) and `constraints` (the relations between inputs or between params that a call must satisfy, as
-    data) and `default_model`, the catalogue default as `id@revision` (None for a task with none). `catalogue` is the
-    packaged one when None.
+    `description` says what the task does and `limits` where it fails; each port's description says what it holds, in
+    which units and at which resolution, and each setting has its text, default and range. They are the texts of the
+    task's page. `limits` is empty for a task of your own.
+
+    The result holds `task`, `version`, `kind`, `description`, `limits`, `call` (the call envelope), the schemas
+    `inputs`, `params`, `backend_params` and `outputs` (each input says how a call gives it, and a port of a kernel type
+    links to that type's format schema in its `$defs`), `backends` as `{name, version, stack, devices, license,
+    companions}` (`license` the code license of the backend's env from its lock's license records, `env_license`; None
+    when no records are packaged; `companions` the models it loads that a call does not name, each with its license),
+    the sorted `stacks` and `devices` they cover, `callable`, the generated `{class, function}` names, `models` (as
+    `models(name)` gives them, licenses included) and `constraints` (the relations between inputs or between params that
+    a call must satisfy, as data) and `default_model`, the catalogue default as `id@revision` (None for a task with
+    none). `catalogue` is the packaged one when None.
 
     The function and the class run the task on the inputs, given as positional data in the form each port's
     description states (an object, a file path or the text itself; a port that is not a kernel type takes a JSON
@@ -244,7 +282,9 @@ def describe(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | No
     Raises:
         ApiError: `unknown_task`, with the closest declared names.
     """
-    spec = task_spec(name, registry)
+    from senselab._api.information import ABOUT  # noqa: PLC0415 - importing senselab does not need the texts
+
+    spec, about = task_spec(name, registry), ABOUT.get(name)
     schema = json_schema(spec, registry)
     backends = registry.backends(name)
     model_list = models(name, catalogue)
@@ -254,10 +294,24 @@ def describe(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | No
         "task": spec.name,
         "version": spec.version,
         "kind": spec.kind,
+        "description": task_text(name, registry),
+        "limits": [] if about is None else list(about.limits),
         "call": _envelope(spec, schema, backends, [f"{m['id']}@{m['revision']}" for m in model_list], default),
         **schema,
-        "inputs": _link_ports(schema["inputs"], spec.inputs, given=True),
-        "outputs": _link_ports(schema["outputs"], spec.outputs, given=False),
+        "params": _with_defaults(schema["params"], spec.params),
+        "backend_params": {
+            b.name: _with_defaults(schema["backend_params"][b.name], b.params)
+            for b in backends
+            if b.name in schema["backend_params"]
+        },
+        "inputs": _say(
+            _link_ports(schema["inputs"], spec.inputs, given=True), {} if about is None else about.inputs, "Give"
+        ),
+        "outputs": _say(
+            _link_ports(schema["outputs"], spec.outputs, given=False),
+            {} if about is None else {port: output.text for port, output in about.outputs.items()},
+            "Type:",
+        ),
         "constraints": [c.model_dump(mode="json") for c in spec.constraints],
         "backends": [
             {
@@ -310,8 +364,8 @@ def validate(
 def packaged_pipelines(package: str = "senselab.pipelines") -> list[dict[str, Any]]:
     """Return the pipelines the modules of `package` build, by module name, as `{name, inputs, outputs, listing}`.
 
-    Each module's `build()` is called with no config, or with the run config of its `EXAMPLE` overrides when it
-    declares one (a pipeline whose settings have no default); `listing` is the pipeline's `listing()`, nothing runs.
+    Each module's `build()` is called under an empty run config, or one with its `EXAMPLE` settings when it
+    declares some (a pipeline whose settings have no default); `listing` is the pipeline's `listing()`, nothing runs.
 
     Raises:
         PipelineError: a module's pipeline is not valid.
@@ -321,7 +375,8 @@ def packaged_pipelines(package: str = "senselab.pipelines") -> list[dict[str, An
     for module in sorted(pkgutil.iter_modules(root.__path__), key=lambda m: m.name):
         found_module = importlib.import_module(f"{package}.{module.name}")
         example = getattr(found_module, "EXAMPLE", None)
-        built = found_module.build(None if example is None else load_profile("run", "default", overrides=example))
+        with use(config=RunConfig(settings=example or {})):
+            built = found_module.build()
         graph = built.graph()
         found.append(
             {

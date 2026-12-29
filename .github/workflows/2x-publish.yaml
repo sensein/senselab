@@ -3,7 +3,8 @@ name: 2x-publish
 # Uploads a merge into the phase branch to PyPI as a test build, 2.0.0.dev1, 2.0.0.dev2, ..., once that commit has passed
 # the tests, the build and the install check. The label skip-release on its pull request keeps a merge off PyPI until the
 # next merge without the label, even one that changes only documents. A merge is also not uploaded when the packages did
-# not change since the last upload. The repository variable PUBLISH_TEST_BUILDS turns it on: unless it is `true`,
+# not change since the last upload. A newer merge replaces one that waits, and uploads its change too. If the newer one has
+# the label, both changes stay off PyPI until the next merge without it. The repository variable PUBLISH_TEST_BUILDS turns it on: unless it is `true`,
 # everything runs and nothing is tagged or uploaded. PyPI knows the upload jobs by this file's name and their environments
 # (trusted publishing), so no secret is used.
 
@@ -14,11 +15,10 @@ on:
 permissions:
   contents: read
 
-# Runs that upload take turns, because a number is free until its tag is set. Up to 100 can wait: by default GitHub
-# would cancel a waiting run for a newer one. Switched off, no run waits.
+# Runs that upload take turns, because a number is free until its tag is set. One runs to its end and one waits: GitHub
+# cancels a waiting run for a newer one, so not every merge is tested, but the newest is. Switched off, no run waits.
 concurrency:
   group: test-builds-${{ vars.PUBLISH_TEST_BUILDS == 'true' && 'queue' || github.sha }}
-  queue: max
 
 jobs:
   tests:

@@ -20,8 +20,8 @@ pytestmark = pytest.mark.logic
 
 THRESHOLDS = RunConfigFile.load().thresholds
 POLICIES = packaged_policies(THRESHOLDS)
-NOT_HELD = {"audio@3": {"groups.*.timestamps_ns"}}
-"""The patterns a type shares with a wider one and holds no field of: every group of an `Audio` is regular."""
+NOT_HELD = {tag: {"groups.*.timestamps_ns"} for tag in ("audio@5", "regular-recording@1")}
+"""The patterns a type shares with a wider one and holds no field of: every group of these types is regular."""
 
 
 def _values(tag: str) -> Iterator[Frozen]:

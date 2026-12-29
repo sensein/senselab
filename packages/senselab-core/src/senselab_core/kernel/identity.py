@@ -407,10 +407,11 @@ class ExecutionContext(Frozen):
     reached (a `ModelSource`, or None for a call without a model); `env_license` is the code license of the env, derived
     from its lock's license records (None when no records were handed to the runtime). `companions` are the companion
     models the call ran, by role, each as its reference's text, or None in a record that does not say. `host` is the
-    writer's `host_token()`, never a name. None of these, nor `host` and `accepted_licenses`, is fingerprinted; whether
-    `env_license` is recorded is. `accepted_licenses` are the models and tools the run's license policy refuses by
-    default and was set to accept, by model id or backend name, each with the entry that accepts it; None in a record
-    that does not say.
+    writer's `host_token()`, never a name. None of these, nor `host`, `accepted_licenses` and `cpu`, is fingerprinted;
+    whether `env_license` is recorded is. `accepted_licenses` are the models and tools the run's license policy refuses
+    by default and was set to accept, by model id or backend name, each with the entry that accepts it; None in a record
+    that does not say. `cpu` is the `vendor` and `model` of the computer's processor, each `unknown` when it could not
+    be read; None in a record that does not say.
     """
 
     env_lock: NonEmptyStr
@@ -425,13 +426,14 @@ class ExecutionContext(Frozen):
     env_license: License | None
     companions: StrMap | None = None
     accepted_licenses: StrMap | None = None
+    cpu: StrMap | None = None
 
     def fingerprint(self) -> str:
-        """Return `identity_digest("context@5", fields)`: every field but the six not fingerprinted, and `licensed`.
+        """Return `identity_digest("context@5", fields)`: every field but the seven not fingerprinted, and `licensed`.
 
         `licensed` is whether `env_license` is recorded.
         """
-        told = {"host", "protocol", "model_source", "env_license", "companions", "accepted_licenses"}
+        told = {"host", "protocol", "model_source", "env_license", "companions", "accepted_licenses", "cpu"}
         fields = self.model_dump(exclude=told)
         return identity_digest("context@5", {**fields, "licensed": self.env_license is not None})
 
@@ -607,8 +609,9 @@ def resolves(values: object, grid: Grid) -> bool:
     a = numpy.asarray(values)
     if grid.relative >= RELATIVE_FLOOR or _integer_rule(a, grid):
         return True
-    magnitude = numpy.abs(a.astype(numpy.float64))
-    return bool((~numpy.isfinite(magnitude) | (magnitude <= grid.step / RELATIVE_FLOOR)).all())
+    seam, flat = grid.step / RELATIVE_FLOOR, a.reshape(-1)
+    magnitudes = (numpy.abs(flat[i : i + BLOCK].astype(numpy.float64)) for i in range(0, flat.size, BLOCK))
+    return all(bool((~numpy.isfinite(m) | (m <= seam)).all()) for m in magnitudes)
 
 
 def quantised(values: object, grid: Grid) -> object:

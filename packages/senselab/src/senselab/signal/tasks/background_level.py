@@ -14,8 +14,8 @@ from senselab_core.kernel.signals import RegularSeries
 from senselab_worker.faults import UnsupportedInput
 
 from senselab.signal.tasks import series
+from senselab.signal.tasks.columns import LEVEL_UNITS
 from senselab.signal.tasks.floor import unmeasured
-from senselab.signal.tasks.summarize import LEVEL_UNITS
 from senselab.signal.tasks.window_sums import window_sums
 
 WORKER_MODULE = "senselab.signal.tasks.background_level"
@@ -34,7 +34,7 @@ class BackgroundLevelParams(TaskParams):
     )
 
 
-@task(name="signal.background_level", version="1", kind="transform")
+@task(name="signal.background_level", version="2", kind="transform")
 class BackgroundLevel:
     """How loud a recording is when nothing happens: the quietest stretch of `window_s` in each channel of its level.
 
@@ -47,6 +47,7 @@ class BackgroundLevel:
     track digital silence reads 0.0 and does count as background. A channel without a stretch, as in digital silence or
     a track shorter than `window_s`, has a `level` of NaN, a `measured_s` of 0 and the whole track as its row. Channels
     in several units are refused.
+    The sound itself (`Audio`) is refused: `signal.envelope` gives its level.
 
     To measure outside some spans, such as speech, cut the level at the pauses with `signal.crop`, measure each clip,
     and put the rows back with `signal.place`: the result is the background of each pause.
@@ -57,7 +58,7 @@ class BackgroundLevel:
     Params = BackgroundLevelParams
 
 
-@series.host_backend("signal.background_level", WORKER_MODULE, requirements=("numpy",))
+@series.host_backend("signal.background_level", WORKER_MODULE, requirements=("numpy",), version="2")
 class Numpy:
     """The quietest stretch in numpy."""
 
@@ -82,7 +83,7 @@ def load(init: dict[str, Any]) -> None:
 
 
 def _work(inputs: Mapping[str, Any], params: BackgroundLevelParams) -> dict[str, Any]:
-    source = series.series_of(inputs["series"])
+    source = series.track_of(inputs["series"])
     units = sorted({channel.units for channel in source.channels})
     if len(units) != 1:
         raise UnsupportedInput(f"the channels are in {units}; give one unit, or one channel with signal.channels")

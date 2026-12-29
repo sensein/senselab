@@ -138,6 +138,13 @@ def _array_token(a: numpy.ndarray, recurse: Recurse, path: str) -> object:
     return {ARRAY_TOKEN: held_npy_digest(a)}
 
 
+@dataclass(frozen=True)
+class HashedArray:
+    """An array of which only the `digest` (`npy_digest`) is held; it is digested as the array is."""
+
+    digest: str
+
+
 def _value_family(v: object) -> tuple[str | None, object] | None:
     if isinstance(v, Frozen):
         return "$value", {"type": _type_name(type(v)), "fields": _fields(v)}
@@ -145,6 +152,8 @@ def _value_family(v: object) -> tuple[str | None, object] | None:
         return "$type", _type_name(v)
     if isinstance(v, Mapping):
         return None, dict(v)
+    if isinstance(v, HashedArray):
+        return ARRAY_TOKEN, v.digest
     return None
 
 
