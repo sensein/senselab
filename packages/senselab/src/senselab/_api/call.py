@@ -2,9 +2,9 @@
 
 import functools
 import inspect
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from os import PathLike
-from typing import Any, ClassVar, NoReturn, ParamSpec, Self
+from typing import Any, ClassVar, NoReturn, ParamSpec, Self, TypeVar
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 from senselab_core.kernel._base import FrozenMapping, NonEmptyStr, closest
@@ -166,23 +166,47 @@ def reraise(error: Exception) -> NoReturn:
 
 
 Given = ParamSpec("Given")
+Returned = TypeVar("Returned")
 
 
-def with_example(task: str) -> Callable[[Callable[Given, Result]], Callable[Given, Result]]:
-    """Return a decorator of `task`'s function: its `TypeError` for arguments that do not fit ends with an example.
+def bound(
+    name: str, signature: inspect.Signature, args: Sequence[Any], kwargs: Mapping[str, Any]
+) -> inspect.BoundArguments:
+    """Return the arguments of a call of `name` by parameter name.
 
-    The example is the one of the task's `About`.
+    Raises:
+        ApiError: `unknown_param` for a name `signature` does not have, `wrong_inputs` for any other misfit. It ends
+            with the example of the `About` of task `name`, if it has one.
     """
+    try:
+        return signature.bind(*args, **kwargs)
+    except TypeError as error:
+        from senselab._api.information import ABOUT  # noqa: PLC0415 - only an error needs the texts
 
-    def decorate(function: Callable[Given, Result]) -> Callable[Given, Result]:
+        example = ABOUT[name].example if name in ABOUT else ""
+        known = [p for p in signature.parameters if p != "self"]
+        unknown = next((k for k in kwargs if k not in known), None)
+        missing = next((p for p in known if f"argument: {p!r}" in str(error)), None)
+        why = str(error) if unknown is None else f"got an unexpected keyword argument {unknown!r}"
+        shown = f". For example:\n\n{example}" if example else ""
+        raise ApiError(
+            "wrong_inputs" if unknown is None else "unknown_param",
+            f"{name}(): {why}{shown}",
+            f"it takes {known}",
+            field=unknown or missing,
+            suggestions=() if unknown is None else closest(unknown, known),
+        ) from None
+
+
+def checked(task: str) -> Callable[[Callable[Given, Returned]], Callable[Given, Returned]]:
+    """Return a decorator of a callable of `task`: arguments that do not fit it are an `ApiError` (`bound`)."""
+
+    def decorate(function: Callable[Given, Returned]) -> Callable[Given, Returned]:
+        signature = inspect.signature(function)
+
         @functools.wraps(function)
-        def call(*args: Given.args, **kwargs: Given.kwargs) -> Result:
-            try:
-                inspect.signature(function).bind(*args, **kwargs)
-            except TypeError as error:
-                from senselab._api.information import ABOUT  # noqa: PLC0415 - only an error needs the texts
-
-                raise TypeError(f"{task}(): {error}. For example:\n\n{ABOUT[task].example}") from None
+        def call(*args: Given.args, **kwargs: Given.kwargs) -> Returned:
+            bound(task, signature, args, kwargs)
             return function(*args, **kwargs)
 
         return call
@@ -242,6 +266,12 @@ class ConfiguredTask:
     _given: dict[str, Any]
     _model: ModelRef | None
     _params: TaskParams
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:  # noqa: ANN401 - passed on
+        """Check the arguments of the class's own methods (`checked`)."""
+        super().__init_subclass__(**kwargs)
+        for method in {"__init__", "with_params", "call", "__call__", "map"} & set(vars(cls)):
+            setattr(cls, method, checked(cls.name)(vars(cls)[method]))
 
     def __init__(
         self,
