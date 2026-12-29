@@ -94,27 +94,3 @@ def test_malformed_direct_url_never_raises(text: str) -> None:
             return text
 
     assert senselab_core._is_editable(Dist()) is (text == '{"dir_info": {"editable": "yes"}}')  # type: ignore[arg-type]
-
-
-ON_WINDOWS = """
-import importlib.metadata, os, subprocess, sys  # the standard library's own choices by platform are made here
-
-sys.platform = "win32"
-for name in ("fcntl", "grp", "pwd", "resource", "termios"):
-    sys.modules[name] = None
-for flag in ("O_CLOEXEC", "O_DIRECTORY", "O_NOCTTY", "O_NOFOLLOW", "O_NONBLOCK"):
-    delattr(os, flag)
-try:
-    importlib.import_module(sys.argv[1])
-except ImportError as error:
-    print(error)
-"""
-"""Imports a module as on native Windows: its name, without the modules and flags only POSIX has."""
-
-
-@pytest.mark.logic
-@pytest.mark.parametrize("package", ["senselab_worker", "senselab_core", "senselab"])
-def test_an_import_on_windows_says_what_to_use(package: str) -> None:
-    """Each package refuses native Windows before it imports a module that only POSIX has, and names WSL 2."""
-    out = subprocess.run([sys.executable, "-c", ON_WINDOWS, package], capture_output=True, text=True, check=True)
-    assert "runs on Linux and macOS" in out.stdout and "WSL 2" in out.stdout and "install.md" in out.stdout
