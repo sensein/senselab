@@ -3,17 +3,20 @@
 import platform
 import wave
 from collections.abc import Iterator, Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 from senselab._api.call import ApiError, ConfiguredTask
-from senselab.evaluation import CompareSettings, Comparison, Resampling, Tool, compare
+from senselab.evaluation import CompareSettings, Comparison, Resampling, Tool, check_robustness, compare
 from senselab_core.kernel.declare import REGISTRY, BackendSpec, Env, Registry, TaskParams, TaskSpec
 from senselab_core.kernel.results import Events, Intervals, Transcript, TranscriptNode
 from senselab_core.runtime.call import Packaged, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.envs import EnvHandle
+from senselab_core.runtime.execution.executor import QueueHeld
+from senselab_core.runtime.execution.run import start as start_run
 from senselab_core.runtime.execution.warm import PoolSession
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.interpreter import source_tree_python
@@ -202,6 +205,32 @@ def test_a_tool_that_an_offline_computer_lacks_is_refused_and_the_others_go_on()
     far, near = result.scores
     assert (far.refused, far.own.value, near.scored) == (3, None, 3)
     assert "environment 'far' for cpu" in (result.tools[0].refusal or "") and "senselab fetch" in str(result)
+
+
+def test_a_tool_whose_interpreter_is_gone_says_so_wherever_it_is_run(tmp_path: Path) -> None:
+    """The run, its record, `compare` and `check_robustness` each hold the error, the tool and the env."""
+
+    def gone(backend: BackendSpec, profile: ExecutionProfile, device: str) -> EnvHandle:
+        handle = _this_interpreter(backend, profile, device)
+        return replace(handle, python=str(tmp_path / "python")) if backend.task == FAR_TALK.name else handle
+
+    use_packaged(Packaged(Catalogue(entries=()), gone, TOYS, mit_lock_records))
+    run = start_run(sl.plan(FarTalk(), _recordings()))
+    with pytest.raises(QueueHeld) as held:
+        run.wait()
+    compared = compare({"far": FarTalk()}, _recordings(), metric=sl.metrics.Wer(), references=TEXTS, settings=FEW)
+    checked = check_robustness({"far": FarTalk()}, _recordings())
+    said = [
+        str(held.value),
+        run.status().held,
+        *(i.message for i in compared.items),
+        *(i.reason for i in checked.items),
+    ]
+    assert len(said) == 2 + 2 * len(TEXTS)
+    for text in said:
+        assert text is not None and "FileNotFoundError" in text and str(tmp_path) not in text
+        assert "backend 'talk-cpu-one' of 'comparison_test.far_talk' in env 'far'" in text
+    assert {i.status for i in checked.items} == {"blocked"}
 
 
 def test_times_given_on_another_clock_are_read_on_the_recordings() -> None:
