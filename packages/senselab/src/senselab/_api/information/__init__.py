@@ -1,8 +1,8 @@
-"""What each task and packaged pipeline tells you about a recording, declared beside the API and read by the docs.
+"""What each task and packaged pipeline tells you about a recording: the one text of the docs, `describe` and `help`.
 
 `QUESTIONS` are the questions the docs are organized by. `ABOUT` maps each declared task to its `About` and
-`PIPELINES` each packaged pipeline to its `PipelineAbout`. The docs site, `tasks.json` and `llms.txt` are generated
-from them; a contract test checks that they cover every declared task, output port and backend.
+`PIPELINES` each packaged pipeline to its `PipelineAbout`. The docs site, `tasks.json`, `llms.txt` and the docstrings of
+the generated functions are made from them; a contract test checks that they cover each declared task, port and backend.
 """
 
 from senselab._api.information import audio, conversation, other, signal

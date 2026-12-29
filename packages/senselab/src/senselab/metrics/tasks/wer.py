@@ -8,6 +8,7 @@ word of the other side (`white paper`, `whitepaper`) costs nothing. The value is
 from collections.abc import Callable, Mapping
 from typing import Any, Literal
 
+from pydantic import Field
 from senselab_core.kernel.declare import TaskParams, backend, task
 from senselab_core.kernel.results import Metric, Transcript
 from senselab_worker.faults import ContentFault
@@ -22,13 +23,16 @@ _NORMALISER: Callable[[str], str] = EnglishTextNormalizer()  # type: ignore[no-u
 
 
 class WerParams(TaskParams):
-    """Params of `metrics.wer`: `normalise` is `open_asr` (the leaderboard's English normalizer) or `none`.
+    """Params of `metrics.wer`.
 
     With `open_asr` a reference in another language is refused. One that names no language is read as English, which the
     run says unless the hypothesis is in English.
     """
 
-    normalise: Literal["open_asr", "none"] = "open_asr"
+    normalise: Literal["open_asr", "none"] = Field(
+        default="open_asr",
+        description="How both texts are made alike first: `open_asr` (the leaderboard's English normalizer) or `none`.",
+    )
 
 
 @task(name="metrics.wer", version="1", kind="transform", replaces=("wer",), data_sources=(TABLES_FILE,))

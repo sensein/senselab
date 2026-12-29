@@ -30,9 +30,11 @@ _WORKER_SOURCES = {
 
 
 class QwenAsrParams(BackendParams):
-    """Backend params of `qwen-asr`: `max_new_tokens`, the generated tokens an item may take before it is cut off."""
+    """Backend params of `qwen-asr`."""
 
-    max_new_tokens: int = Field(default=MAX_NEW_TOKENS, ge=1)
+    max_new_tokens: int = Field(
+        default=MAX_NEW_TOKENS, ge=1, description="The most tokens generated for a recording; a longer text is cut off."
+    )
 
 
 @backend(

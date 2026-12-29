@@ -32,15 +32,21 @@ _WORKER_SOURCES = {
 
 
 class CrisperWhisperParams(BackendParams):
-    """Backend params of `crisperwhisper`: its engine, tokens per window, the confidence pass, a language's bar.
+    """Backend params of `crisperwhisper`."""
 
-    `confidence` defaults to true; false skips the confidence pass and leaves every confidence none.
-    """
-
-    engine: Engine = DEFAULT_ENGINE
-    max_new_tokens: int = Field(default=MAX_NEW_TOKENS, ge=1, le=MOST_NEW_TOKENS)
+    engine: Engine = Field(
+        default=DEFAULT_ENGINE, description="What runs the model: `transformers`, or `ct2` (CTranslate2)."
+    )
+    max_new_tokens: int = Field(
+        default=MAX_NEW_TOKENS,
+        ge=1,
+        le=MOST_NEW_TOKENS,
+        description="The most tokens generated for a window of 30 s.",
+    )
     accept_cut_off: AcceptCutOff = False
-    confidence: bool = True
+    confidence: bool = Field(
+        default=True, description="Give each word a confidence. False saves a pass of the model and gives none."
+    )
     min_language_probability: LanguageProbability = SETTINGS["min_language_probability"]
 
 
