@@ -718,7 +718,9 @@ ABOUT: dict[str, About] = {
 PIPELINES: dict[str, PipelineAbout] = {
     "speech_pii": PipelineAbout(
         questions=("private-information", "what-was-said"),
-        need="Share video or audio recordings of speech with the identifying words removed.",
+        need="Do not rely on this for long recordings yet: a name can stay audible "
+        "([#1182](https://github.com/sensein/senselab/issues/1182)). "
+        "It is for sharing video or audio recordings of speech with the identifying words removed.",
         outputs={
             "audio": Output(
                 measures="The soundtrack with identifying words masked.",

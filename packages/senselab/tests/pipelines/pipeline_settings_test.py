@@ -5,9 +5,12 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
+import soundfile
 from senselab.pipelines import localize_events, speech_pii, sweep_events, voice_activity
-from senselab_core.kernel.graph import TaskNode
+from senselab_core.kernel.graph import Graph, TaskNode
+from senselab_core.kernel.graph_form import read_graph
 from senselab_core.kernel.pipeline import Pipeline, PipelineError
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
 from senselab_core.runtime.layers import load_profile
@@ -62,34 +65,116 @@ def test_a_wrong_setting_of_the_session_is_refused() -> None:
     """An unknown key in the session's run config is refused by `build`, as in a config given to it."""
     with sl.use(config=_run_config("speech_pii", pad=1.0)), pytest.raises(PipelineError, match="unknown.*pad"):
         speech_pii.build()
+    profile: Any = load_profile("run", "default")
     with pytest.raises(TypeError, match="RunConfig"):
-        sl.use(config=load_profile("run", "default"))
+        sl.use(config=profile)
 
 
 GPU = GpuInfo(name="a100", memory_bytes=80 * 10**9, driver="570.0", compute_capability="8.0")
 HOST = HardwareInfo(cpu_count=64, memory_bytes=10**12, gpus=(GPU,), apple_silicon=False, platform="linux-x86_64")
 
 
-def _planned(target: Pipeline, folder: Path, **given: Any) -> None:  # noqa: ANN401
-    (folder / "a.mp4").write_bytes(b"")
-    dataset = sl.Dataset.from_records([{"id": "a", "inputs": {"video": str(folder / "a.mp4")}}])
-    sl.plan(target, dataset, store=folder / "store", hardware=HOST, **given)
+def _planned(target: Pipeline | Graph, folder: Path, **given: Any) -> list[TaskNode]:  # noqa: ANN401
+    """Plan `target` over one video and return the task nodes of the plan."""
+    video = folder / "a.mp4"
+    video.write_bytes(b"")
+    dataset = sl.Dataset.from_records([{"id": "a", "inputs": {"video": str(video)}}])
+    made = sl.plan(target, dataset, store=folder / "store", hardware=HOST, **given)
+    return [leaf.node for leaf in made.graph.nodes]
+
+
+def _nested(built: Pipeline, node: str) -> Pipeline:
+    outer = sl.Pipeline("over_files")
+    found = outer.add(built, id=node, video=outer.map(outer.input("video", "list[Video]")))
+    outer.output(audio=found.out.audio)
+    return outer
+
+
+SET = {"pad_s": 1.0}
 
 
 @pytest.mark.logic
-def test_settings_that_no_build_took_are_refused_or_named(tmp_path: Path) -> None:
-    """Settings that come after `build` are refused, also in an outer pipeline; a wrong name gets a warning."""
-    built = speech_pii.build()
-    late = _run_config("speech_pii", pad_s=1.25)
-    outer = sl.Pipeline("over_files")
-    found = outer.add(built, video=outer.map(outer.input("video", "list[Video]")))
-    outer.output(audio=found.out.audio)
-    for target in (built, outer):
-        with pytest.raises(PipelineError, match=r"pipelines\.speech_pii .*build\(\) after sl.use"):
-            _planned(target, tmp_path, config=late)
-    with sl.use(config=_run_config("speech_pi", pad_s=1.0)), pytest.warns(UserWarning, match=r"pipelines\.speech_pi "):
+@pytest.mark.parametrize("form", ["pipeline", "nested", "nested-graph"])
+@pytest.mark.parametrize(
+    ("built", "ran", "accepted"),
+    [
+        (SET, SET, True),
+        (SET, {**SET, "expand_to_neighbors": True}, True),
+        ({}, SET, False),
+        ({"pad_s": 1.2}, {"pad_s": 1.3}, False),
+        (SET, {}, False),
+        ({}, None, True),
+        (SET, None, True),
+    ],
+    ids=["same", "same-with-a-default", "built-without", "other-value", "run-with-the-defaults", "none", "only-built"],
+)
+def test_a_run_takes_a_pipeline_only_with_the_settings_of_its_run_config(
+    tmp_path: Path, form: str, built: dict[str, Any], ran: dict[str, Any] | None, accepted: bool
+) -> None:
+    """Every form of the pipeline is compared by what it was built with, whatever else was built before."""
+    speech_pii.build(_run_config("speech_pii", **(ran or {})))
+    pipeline = speech_pii.build(_run_config("speech_pii", **built))
+    target: Pipeline | Graph = _nested(pipeline, "mask") if form.startswith("nested") else pipeline
+    given = {} if ran is None else {"config": _run_config("speech_pii", **ran)}
+    if form == "nested-graph":
+        assert isinstance(target, Pipeline)
+        target = target.graph()
+    if accepted:
+        [pad_s] = [n.params["pad_s"] for n in _planned(target, tmp_path, **given) if n.task == "audio.redact"]
+        assert pad_s == built.get("pad_s", 0.3)
+    else:
+        with pytest.raises(PipelineError, match=r"speech_pii was built with other settings"):
+            _planned(target, tmp_path, **given)
+
+
+@pytest.mark.logic
+def test_two_pipelines_that_disagree_are_refused_and_so_is_a_graph_of_unknown_settings(tmp_path: Path) -> None:
+    """One of two agrees with the run config: refused. A graph read from JSON says nothing of its settings: refused."""
+    outer = sl.Pipeline("twice")
+    video = outer.map(outer.input("video", "list[Video]"))
+    first = outer.add(speech_pii.build(_run_config("speech_pii", **SET)), id="a", video=video)
+    outer.add(speech_pii.build(), id="b", video=video)
+    outer.output(audio=first.out.audio)
+    with pytest.raises(PipelineError, match="other settings"):
+        _planned(outer, tmp_path, config=_run_config("speech_pii", **SET))
+    read = read_graph(speech_pii.build().graph().model_dump_json())
+    for target in (read, Pipeline.from_graph("read", read)):
+        with pytest.raises(PipelineError, match="give the pipeline itself"):
+            _planned(target, tmp_path, config=_run_config("speech_pii", **SET))
+
+
+@pytest.mark.logic
+def test_only_a_name_no_pipeline_has_gives_a_warning(tmp_path: Path) -> None:
+    """Settings of another packaged pipeline may stay in the session; a wrong name is named."""
+    with sl.use(config=_run_config("speech_pi", **SET)), pytest.warns(UserWarning, match="speech_pi of .*no pipeline"):
         _planned(speech_pii.build(), tmp_path)
-    with sl.use(config=late), warnings.catch_warnings(record=True) as heard:
+    with sl.use(config=_run_config("voice_activity", model="a/b")), warnings.catch_warnings(record=True) as heard:
         warnings.simplefilter("always")
         _planned(speech_pii.build(), tmp_path)
     assert not [w for w in heard if "pipelines." in str(w.message)]
+
+
+@pytest.mark.logic
+def test_a_pipeline_of_ones_own_that_reads_no_settings_is_refused_them(tmp_path: Path) -> None:
+    """Settings under the name of a pipeline that reads none would change nothing."""
+    own = sl.Pipeline("own")
+    sound = own.add(sl.multimodal.Demux(), video=own.input("video", "Video"))
+    own.output(audio=sound.out.audio)
+    with pytest.raises(PipelineError, match="own was built with other settings .* or reads none"):
+        _planned(own, tmp_path, config=_run_config("own", **SET))
+
+
+@pytest.mark.logic
+def test_a_setting_of_none_is_the_default(tmp_path: Path) -> None:
+    """A pipeline is accepted with the run config it was built with, also when that sets nothing."""
+    config = _run_config("voice_activity", model=None)
+    soundfile.write(tmp_path / "a.flac", np.zeros((16_000, 1), np.float32), 16_000)
+    dataset = sl.Dataset.from_records([{"id": "a", "inputs": {"audio": str(tmp_path / "a.flac")}}])
+    assert sl.plan(voice_activity.build(config), dataset, store=tmp_path / "store", hardware=HOST, config=config)
+
+
+@pytest.mark.logic
+def test_a_setting_that_is_no_data_is_refused() -> None:
+    """A value that no run config file could hold is named."""
+    with pytest.raises(PipelineError, match=r"localize_events.*instruction"):
+        localize_events.build(_run_config("localize_events", **{**EVENTS, "instruction": Path("list.txt")}))

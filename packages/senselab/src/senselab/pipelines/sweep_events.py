@@ -35,15 +35,18 @@ EXAMPLE = {"pipelines": {NAME: BASELINE_EXAMPLE["pipelines"][BASELINE]}}
 """Run-config overrides `packaged_pipelines` builds the listing from: the settings have no default."""
 
 
+def defaults() -> dict[str, Any]:
+    """Return the packaged sweep, and no shortest duration."""
+    return {**glimmer_settings().sweep.model_dump(), "min_duration_s": 0.0}
+
+
 def settings(config: Config) -> dict[str, Any]:
     """Return `pipelines.sweep_events` of the run config `config`, the packaged sweep filled in.
 
     Raises:
         PipelineError: as `run_config_section`.
     """
-    sweep = glimmer_settings().sweep
-    defaults = {**sweep.model_dump(), "min_duration_s": 0.0}
-    return {**defaults, **run_config_section(config, NAME, REQUIRED, SETTINGS)}
+    return {**defaults(), **run_config_section(config, NAME, REQUIRED, SETTINGS)}
 
 
 def build(config: Config = None) -> Pipeline:
@@ -55,7 +58,7 @@ def build(config: Config = None) -> Pipeline:
     given = settings(config)
     task = {k: given[k] for k in ("instruction", "labels", "point_labels", "fps", "backend_params") if k in given}
     model = f"{MUSE_GLIMMER}@{CATALOGUE.entry(MUSE_GLIMMER).revision}"
-    pipeline = Pipeline(NAME)
+    pipeline = Pipeline(NAME, settings=given, defaults=defaults())
     video = pipeline.input("video", "Video")
     sound = pipeline.add(sl.multimodal.Demux(), video=video)
     windows = pipeline.add(sl.signal.Windows(length_s=given["length_s"], hop_s=given["hop_s"]), series=video)

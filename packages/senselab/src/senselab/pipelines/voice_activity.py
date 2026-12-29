@@ -43,10 +43,11 @@ def build(config: Config = None) -> Pipeline:
     Raises:
         PipelineError: as `_model` reads `config`.
     """
-    pipeline = Pipeline(NAME)
+    model = _model(config)
+    pipeline = Pipeline(NAME, settings={"model": model}, defaults={"model": None})
     mono = pipeline.add(sl.signal.Channels(op="mean"), id="mono", series=pipeline.input("audio", "Audio"))
     resampled = pipeline.add(sl.signal.Resample(target_rate=_rate()), id="rate", series=mono.out.channels)
-    turns = pipeline.add(sl.audio.Diarize(_model(config)), audio=resampled.out.series)
+    turns = pipeline.add(sl.audio.Diarize(model), audio=resampled.out.series)
     union = pipeline.add(sl.signal.Spans(op="union", label=LABEL), spans=[turns.out.turns])
     pipeline.output(voice=union.out.spans)
     return pipeline

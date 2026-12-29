@@ -22,8 +22,9 @@ results = sl.run(speech_pii.build(), sl.Dataset.files("videos", kind="video"))
 ```
 
 `build` reads the settings, so call it after `sl.use`, or give it the run config: `speech_pii.build(config)`. A setting
-the pipeline does not have is refused, and so is a run whose pipeline was built before its settings were given. The
-lineage of a result has the values that were used.
+the pipeline does not have is refused, and so is a run whose run config gives a pipeline in it other settings than it
+was built with. A run config without settings of the pipeline leaves it as it was built. The lineage of a result has the
+values that were used.
 
 ## Building your own
 

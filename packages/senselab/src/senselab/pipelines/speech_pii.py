@@ -123,7 +123,7 @@ def build(config: Config = None) -> Pipeline:
         )
     except ApiError as err:
         raise PipelineError(f"pipelines.{NAME}: {err}") from err
-    pipeline = Pipeline(NAME)
+    pipeline = Pipeline(NAME, settings=given, defaults=packaged_settings())
     sound = pipeline.add(sl.multimodal.Demux(), id="demux", video=pipeline.input("video", "Video"))
     mono = pipeline.add(sl.signal.Channels(op="mean"), id="mono", series=sound.out.audio)
     resampled = pipeline.add(sl.signal.Resample(target_rate=rate), id="rate", series=mono.out.channels)

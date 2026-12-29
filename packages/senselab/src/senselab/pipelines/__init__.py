@@ -7,7 +7,7 @@ from senselab_core.kernel.pipeline import PipelineError
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.layers import LoadedProfile
 
-from senselab._api.facade import PIPELINES, pipeline_sections, section_read, session
+from senselab._api.facade import PIPELINES, pipeline_sections, session
 
 Config = LoadedProfile | RunConfig | None
 """What a packaged pipeline is built with: a run config, or None for the session's."""
@@ -25,7 +25,6 @@ def run_config_section(
         PipelineError: `config` is no run config, the section is missing or no mapping, it lacks a required key, or it
             has a key outside `settings`.
     """
-    section_read(name)
     given = session().config if config is None else config
     if isinstance(given, LoadedProfile):
         if given.kind != "run":

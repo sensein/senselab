@@ -1,8 +1,8 @@
 """The facade over the runtime: `plan`, `fetch`, `run`, `resume`, `use`, `Dataset` and a configured task's `.map`."""
 
 import contextvars
-import json
 import logging
+import pkgutil
 import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
@@ -13,7 +13,7 @@ from typing import Any, TypedDict, Unpack
 from senselab_core.kernel._base import thawed
 from senselab_core.kernel.dataset import Dataset as DatasetProtocol
 from senselab_core.kernel.dataset_profile import DatasetProfile
-from senselab_core.kernel.graph import Graph, PipelineNode
+from senselab_core.kernel.graph import Graph, branches, walk
 from senselab_core.kernel.pipeline import Pipeline, PipelineError
 from senselab_core.runtime.call import RunConfig, TaskCall, naming
 from senselab_core.runtime.compare import RunConfigFile
@@ -81,8 +81,6 @@ def session() -> Session:
 
 PIPELINES = "pipelines"
 """The key of `RunConfig.settings` under which a packaged pipeline's settings are, by the pipeline's name."""
-_READ: set[tuple[str, str]] = set()
-"""The name and the settings, as JSON, of each section of `PIPELINES` that a packaged pipeline was built with."""
 
 
 def pipeline_sections(config: RunConfig | None) -> dict[str, Any]:
@@ -97,35 +95,39 @@ def pipeline_sections(config: RunConfig | None) -> dict[str, Any]:
     return found
 
 
-def _as_read(name: str, section: Any) -> tuple[str, str]:  # noqa: ANN401 - whatever a user gave
-    return name, json.dumps(section, sort_keys=True, default=str)
+def _check_built(target: Graph | TaskCall | ConfiguredTask | Pipeline, config: RunConfig | None) -> None:
+    """Refuse a `target` that holds a pipeline built with other settings than `config` gives it, or an unknown one.
 
-
-def section_read(name: str) -> None:
-    """Note that pipeline `name` was built after the session's settings of it were seen."""
-    if (section := pipeline_sections(session().config).get(name)) is not None:
-        _READ.add(_as_read(name, section))
-
-
-def _check_sections_read(target: Graph | TaskCall | ConfiguredTask | Pipeline, config: RunConfig | None) -> None:
-    """Refuse pipeline settings of `config` that `target` was built without; warn of others that no `build` saw."""
-    if not isinstance(target, Pipeline):
+    It warns of settings for a name that no pipeline has.
+    """
+    sections = pipeline_sections(config)
+    if not sections or not isinstance(target, (Graph, Pipeline)):
         return
-    for name, section in pipeline_sections(config).items():
-        if _as_read(name, section) in _READ:
-            continue
-        said = f"{PIPELINES}.{name} of the run config was read by no pipeline"
-        if target.name == name or _holds(target.graph(validate=False), name):
+    graph = target if isinstance(target, Graph) else target.graph(validate=False)
+    graphs = [graph, *(inner for _, node in walk(graph) for inner in branches(node))]
+    built = [g.built for g in graphs if g.built is not None]
+    if len(built) < len(graphs):
+        raise PipelineError(
+            f"the run config has settings of the pipelines {sorted(sections)}, and a graph that was read from a file "
+            "or copied does not say what it was built with: give the pipeline itself"
+        )
+    for name, section in sections.items():
+        if not isinstance(section, Mapping):
+            raise PipelineError(f"{PIPELINES}.{name} of the run config is a mapping, not {type(section).__name__}")
+        of_name = [b for b in built if b.name == name]
+        if not all(b.agrees(section) for b in of_name):
             raise PipelineError(
-                f"{said}, and this one has other settings: call senselab.pipelines.{name}.build() after sl.use, or "
-                "give it the run config, build(config)"
+                f"the pipeline {name} was built with other settings than {PIPELINES}.{name} of the run config, or "
+                f"reads none: build a packaged one after sl.use, senselab.pipelines.{name}.build(), or by build(config)"
             )
-        warnings.warn(f"{said}: is the name right?", UserWarning, stacklevel=4)
+        if not of_name and name not in _packaged_names():
+            warnings.warn(f"{PIPELINES}.{name} of the run config: no pipeline has this name", UserWarning, stacklevel=3)
 
 
-def _holds(graph: Graph, name: str) -> bool:
-    inner = [n for n in graph.nodes if isinstance(n, PipelineNode)]
-    return any(n.id == name or _holds(n.graph, name) for n in inner)
+def _packaged_names() -> set[str]:
+    from senselab import pipelines  # noqa: PLC0415 - it reads the session here
+
+    return {m.name for m in pkgutil.iter_modules(pipelines.__path__)}
 
 
 _IDENTITY_POLICIES: dict[str, dict[str, Any]] = {}
@@ -290,8 +292,13 @@ def plan(
     and run root the plan's storage is checked on. It warns of the models and tools the run config's license policy
     refuses (`Plan.refusals`): running the plan raises `LicenseRefused`. When the plan will run offline, it also warns
     of the models and environments that are not on this computer (`Plan.missing_text`), which `fetch` gets.
+
+    Raises:
+        PipelineError: the run config gives a pipeline in `target` other settings than it was built with.
     """
-    planned = plan_on(session(), target, dataset, **plan_kwargs)
+    current = session()
+    _check_built(target, plan_kwargs.get("config", current.config))
+    planned = plan_on(current, target, dataset, **plan_kwargs)
     if planned.refusals:
         text = f"running this plan will be refused by its license policy:\n{planned.refusal_text}"
         warnings.warn(text, UserWarning, stacklevel=2)
@@ -323,14 +330,9 @@ def plan_on(
     dataset: DatasetProtocol | None = None,
     **plan_kwargs: Unpack[PlanKwargs],
 ) -> Plan:
-    """Return `plan` with `current` as the session's defaults.
-
-    Raises:
-        PipelineError: the run config has settings of a packaged pipeline in `target`, which was built without them.
-    """
+    """Return `plan` with `current` as the session's defaults."""
     plan_kwargs.setdefault("execution", current.execution)
     plan_kwargs.setdefault("config", current.config)
-    _check_sections_read(target, plan_kwargs["config"])
     plan_kwargs.setdefault("store", current.store)
 
     def planned(of: Graph | TaskCall) -> Plan:
@@ -376,10 +378,12 @@ def run(
     """Plan `target` over `dataset` (`plan`), run it on the session's pool, wait and return its results.
 
     Raises:
+        PipelineError: as `plan`.
         LicenseRefused: the run config's license policy refuses a model or tool, before anything runs.
         NotOnThisComputer: the run is offline and lacks a model or environment (`fetch`), before anything runs.
     """
     current = session()
+    _check_built(target, plan_kwargs.get("config", current.config))
     return results_on(current, plan_on(current, target, dataset, **plan_kwargs))
 
 

@@ -47,6 +47,17 @@ EXAMPLE = {
 """Run-config overrides `packaged_pipelines` builds the listing from: the settings have no default."""
 
 
+def defaults() -> dict[str, Any]:
+    """Return the packaged windows and gap, and no shortest duration."""
+    packaged = packaged_settings()
+    return {
+        "length_s": packaged.window.length_s,
+        "hop_s": packaged.window.hop_s,
+        "gap_s": packaged.gap_s,
+        "min_duration_s": 0.0,
+    }
+
+
 def settings(config: Config) -> dict[str, Any]:
     """Return `pipelines.localize_events` of the run config `config`, the packaged windows and gap filled in.
 
@@ -54,15 +65,7 @@ def settings(config: Config) -> dict[str, Any]:
         PipelineError: `config` is no run config, the section is missing or no mapping, it lacks `instruction` or
             `labels`, or it has another key.
     """
-    found = run_config_section(config, NAME, REQUIRED, SETTINGS)
-    packaged = packaged_settings()
-    defaults = {
-        "length_s": packaged.window.length_s,
-        "hop_s": packaged.window.hop_s,
-        "gap_s": packaged.gap_s,
-        "min_duration_s": 0.0,
-    }
-    return {**defaults, **found}
+    return {**defaults(), **run_config_section(config, NAME, REQUIRED, SETTINGS)}
 
 
 def joined(pipeline: Pipeline, found: NodeRef, clips: NodeRef, given: Mapping[str, Any]) -> tuple[Port, Port, Port]:
@@ -98,7 +101,7 @@ def build(config: Config = None) -> Pipeline:
     """
     given = settings(config)
     task = {k: given[k] for k in ("instruction", "labels", "point_labels", "fps") if k in given}
-    pipeline = Pipeline(NAME)
+    pipeline = Pipeline(NAME, settings=given, defaults=defaults())
     standard = pipeline.add(sl.video.Standardize(profile="transient"), video=pipeline.input("video", "Video"))
     sound = pipeline.add(sl.multimodal.Demux(), video=standard.out.video)
     mono = pipeline.add(sl.signal.Channels(op="mean"), id="mono", series=sound.out.audio)
