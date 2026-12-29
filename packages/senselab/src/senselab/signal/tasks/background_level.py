@@ -14,8 +14,8 @@ from senselab_core.kernel.signals import RegularSeries
 from senselab_worker.faults import UnsupportedInput
 
 from senselab.signal.tasks import series
+from senselab.signal.tasks.columns import LEVEL_UNITS
 from senselab.signal.tasks.floor import unmeasured
-from senselab.signal.tasks.summarize import LEVEL_UNITS
 from senselab.signal.tasks.window_sums import window_sums
 
 WORKER_MODULE = "senselab.signal.tasks.background_level"

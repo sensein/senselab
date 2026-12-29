@@ -17,3 +17,26 @@ import senselab as sl
 
 transcript = sl.audio.speech_to_text("interview.wav").outputs["transcript"]
 ```
+
+## Faces in a video
+
+In 1.x `extract_facial_affect` kept one face of each tile and frame, the largest, and `extract_face_geometry` one that
+the model followed. In 2.x `video.facial_affect`, `video.face_landmarks`, and `video.face_embeddings` return every face,
+each as a row with its box in pixels of the video. To keep the largest as 1.x did, choose it by the longer side of its
+box:
+
+```python
+import numpy
+
+import senselab as sl
+
+tiles = sl.video.tiles("call.mp4").outputs["tiles"]
+faces = sl.video.facial_affect("call.mp4", tiles).outputs["affect"]
+
+side = faces.values[:, [faces.value_names.index(n) for n in ("face_width", "face_height")]].max(axis=1)
+largest = {(faces.label[k], faces.start_ns[k]): k for k in numpy.argsort(side)}  # the last one stays: the largest
+values = faces.values[sorted(largest.values())]  # a row per tile and frame, in their order
+```
+
+The largest face can be another person from one frame to the next. With `backend_params={"settings": {"num_faces": 1}}`
+the model of `video.face_landmarks` follows one face, as in 1.x.

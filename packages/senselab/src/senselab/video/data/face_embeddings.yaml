@@ -1,10 +1,9 @@
-format: face-embeddings-settings@1.0
+format: face-embeddings-settings@2.0
 # What each key means is said by its field in video/tasks/face_embeddings/settings.py.
 max_fps: 2.0
 tile_width: 960
 score_threshold: 0.6
 face_overlap: 0.3
-max_candidates: 50
 close_height: 480
 close_reduction: 3
 close_share: 0.5

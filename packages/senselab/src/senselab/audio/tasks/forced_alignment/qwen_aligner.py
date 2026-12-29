@@ -63,8 +63,8 @@ class StubModel:
 
     step_ns = STEP_NS
 
-    def align(self, samples: numpy.ndarray, text: str, language: str) -> list[tuple[str, float, float]]:  # noqa: ARG002
-        """Return the words of `text` spread evenly over the voiced part of `samples`.
+    def align(self, samples: numpy.ndarray, text: str, language: str) -> list[tuple[str, float, float, bool]]:  # noqa: ARG002
+        """Return the words of `text` spread evenly over the voiced part of `samples`, their times the model's own.
 
         The voiced part runs from the first 20 ms frame with a sample above `STUB_VOICED` to the end of the last, or is
         all the samples when no frame has one; there is no word for no word or no sample.
@@ -78,7 +78,8 @@ class StubModel:
         first, last = (frames[0], min(samples.size, frames[-1] + STUB_FRAME)) if frames else (0, samples.size)
         share = (last - first) / EXPECTED_RATE / len(words)
         return [
-            (w, first / EXPECTED_RATE + i * share, first / EXPECTED_RATE + (i + 1) * share) for i, w in enumerate(words)
+            (w, first / EXPECTED_RATE + i * share, first / EXPECTED_RATE + (i + 1) * share, True)
+            for i, w in enumerate(words)
         ]
 
 
@@ -97,11 +98,27 @@ class Library:
         self.aligner.model = self.aligner.model.to(device).eval()
         check_module(self.aligner.model, dtype, str(model["id"]))
         self.step_ns = round(self.aligner.timestamp_segment_time * 1_000_000)
+        self._own: list[bool] = []
+        self._repair = self.aligner.aligner_processor.fix_timestamp
+        self.aligner.aligner_processor.fix_timestamp = self._repaired
 
-    def align(self, samples: numpy.ndarray, text: str, language: str) -> list[tuple[str, float, float]]:
-        """Return `(word, start_s, end_s)` of the words the aligner places of `text` in `samples`."""
+    def _repaired(self, given: numpy.ndarray) -> list[int]:
+        """Return the times the library makes of the model's `given` ones, and keep which it left as they were."""
+        times: list[int] = self._repair(given)
+        self._own = [a == b for a, b in zip(given.tolist(), times, strict=True)]
+        return times
+
+    def align(self, samples: numpy.ndarray, text: str, language: str) -> list[tuple[str, float, float, bool]]:
+        """Return `(word, start_s, end_s, own)` of the words the aligner places of `text` in `samples`.
+
+        `own` is False where the library changed a time of the word, so that no time is before the one before it.
+        """
+        self._own = []
         [result] = self.aligner.align((samples, EXPECTED_RATE), text, language)
-        return [(i.text, float(i.start_time), float(i.end_time)) for i in result]
+        return [
+            (i.text, float(i.start_time), float(i.end_time), start and end)
+            for i, start, end in zip(result, self._own[::2], self._own[1::2], strict=True)
+        ]
 
 
 def load(init: dict[str, Any]) -> State:
@@ -157,9 +174,10 @@ def _place(model: Any, samples: numpy.ndarray, region: Region, language: str) ->
     found = model.align(around.samples, region.text, language)
     if not found:
         raise ContentFault("the aligner placed no word of a segment")
-    size = around.samples.size
+    size, whole = around.samples.size, around.samples.size / EXPECTED_RATE
     return [
-        shifted(Word(text, _clamped(start, size), _clamped(end, size)), around.origin) for text, start, end in found
+        shifted(Word(text, _clamped(start, size), _clamped(end, size), own=own and end <= whole), around.origin)
+        for text, start, end, own in found
     ]
 
 

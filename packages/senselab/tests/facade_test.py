@@ -334,9 +334,11 @@ def test_a_pipeline_needing_settings_is_listed_from_its_example(
     package.mkdir()
     (package / "__init__.py").write_text("")
     (package / "resampling.py").write_text(
-        "import senselab as sl\n\nEXAMPLE = {'pipelines': {'resampling': {'rate': 8000}}}\n\n\n"
-        "def build(config=None):\n    if config is None:\n        raise ValueError('give the rate')\n"
-        "    rate = config.document['pipelines']['resampling']['rate']\n    p = sl.Pipeline('resampled')\n"
+        "import senselab as sl\nfrom senselab.pipelines import run_config_section\n\n"
+        "EXAMPLE = {'pipelines': {'resampling': {'rate': 8000}}}\n\n\n"
+        "def build(config=None):\n"
+        "    rate = run_config_section(config, 'resampling', ('rate',), ('rate',))['rate']\n"
+        "    p = sl.Pipeline('resampled')\n"
         "    r = p.add(sl.signal.Resample(target_rate=rate), series=p.input('series', 'RegularSeries'))\n"
         "    p.output(series=r.out.series)\n    return p\n"
     )

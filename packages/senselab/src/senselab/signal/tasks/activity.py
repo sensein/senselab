@@ -15,9 +15,9 @@ from senselab_core.kernel.signals import RegularSeries
 from senselab_worker.faults import ContentFault, UnsupportedInput
 
 from senselab.signal.tasks import series
+from senselab.signal.tasks.columns import LEVEL_UNITS
 from senselab.signal.tasks.envelope import DBFS_UNITS
 from senselab.signal.tasks.floor import FLOOR_DBFS, unmeasured
-from senselab.signal.tasks.summarize import LEVEL_UNITS
 
 WORKER_MODULE = "senselab.signal.tasks.activity"
 RELATIVE_UNITS = "dB"

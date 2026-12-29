@@ -577,8 +577,7 @@ def _pipeline_example(pipeline: Mapping[str, Any]) -> str:
     """
     name = pipeline["name"]
     example = getattr(importlib.import_module(f"senselab.pipelines.{name}"), "EXAMPLE", None)
-    imports = "" if example is None else "from senselab_core.runtime.layers import load_profile\n"
-    config = "" if example is None else f'load_profile("run", "default", overrides={example!r})'
+    config = "" if example is None else f"sl.RunConfig(settings={example!r})"
     ((port, kind),) = pipeline["inputs"].items()
     folder, suffix = ("videos", "mp4") if kind == "Video" else ("recordings", "wav")
     mapped = f'batch.map(batch.input("{port}", "list[{kind}]"))'
@@ -595,7 +594,6 @@ def _pipeline_example(pipeline: Mapping[str, Any]) -> str:
     outputs = ", ".join(f"{out}=found.out.{out}" for out in pipeline["outputs"])
     first = next(iter(pipeline["outputs"]))
     return Template(CODE_EXAMPLES["packaged_pipeline"]).substitute(
-        imports=imports,
         name=name,
         converted=converted,
         config=config,

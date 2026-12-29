@@ -17,7 +17,6 @@ from senselab_worker.precision import check_precision
 
 from senselab.item_faults import init_companion, init_model, per_item
 from senselab.multimodal.frames import PyAvFrames, StubFrames
-from senselab.video.faces import ALL, LARGEST, several
 from senselab.video.tile_frames import Rows, Sample, Sampling, each
 from senselab.video.tile_rows import Box, in_video, lengths_in_video
 
@@ -35,15 +34,14 @@ _POINTS = ("right_eye", "left_eye", "nose", "mouth_right", "mouth_left")
 SEEN = "face_height_read"
 """The column with the height of the face in the picture it was found in, in pixels of that picture."""
 COLUMNS = {
-    **dict.fromkeys(("face_present", "n_faces", "face", "face_score"), "1"),
+    **dict.fromkeys(("face_present", "n_faces", "face_score"), "1"),
     **dict.fromkeys((*_BOX, SEEN, *(f"{point}_{axis}" for point in _POINTS for axis in "xy")), "px"),
 }
 """The columns of `faces` and their units."""
 OUTPUTS = ("faces", "embeddings")
 NO_FACE, TOO_SMALL, INVALID = "no-face", "too-small", "invalid-vector"
 """Why a row has no embedding."""
-OUTSCORED = "frames_where_another_face_scored_higher"
-"""The name of the note's count: the frames in which, in some tile, the largest face had a lower score than another."""
+EVERY = 0  # invariant: the `top_k` with which OpenCV joins every box the detector gives into faces
 _INIT_KEYS = frozenset({"stub", "model", "companions", "device", "dtype", "array_dir"})
 
 
@@ -116,7 +114,7 @@ class YunetSface:
     def detect(self, pixels: numpy.ndarray, settings: Mapping[str, Any]) -> list[Face]:
         """Return the faces of `pixels`, by a detector made for its size."""
         size = (pixels.shape[1], pixels.shape[0])
-        options = (settings["score_threshold"], settings["face_overlap"], settings["max_candidates"])
+        options = (settings["score_threshold"], settings["face_overlap"], EVERY)
         finder = self._library.FaceDetectorYN.create(self._finder_path, "", size, *options)
         _, found = finder.detect(self._bgr(pixels))
         return [] if found is None else [Face(row[:-1], float(row[-1])) for row in found]
@@ -195,29 +193,23 @@ def _cause(face: Face) -> str:
     return TOO_SMALL if (numpy.ptp(points, axis=0) < one_pixel).all() else INVALID
 
 
-def rows_of(
-    faces: Sequence[Face], shape: Sequence[int], region: Box, face: str
-) -> tuple[list[list[float]], list[Face]]:
-    """Return the rows of `COLUMNS` of a tile in which `faces` were found, and their faces.
+def rows_of(faces: Sequence[Face], shape: Sequence[int], region: Box) -> list[list[float]]:
+    """Return the rows of `COLUMNS` of a tile in which `faces` were found, in their order.
 
-    `shape` (height, width) is the tile's as it was read, `region` its part of the video's frame.
-
-    `face` is `ALL`, the largest first, or `LARGEST`, by the area of the box; of two as large the first found is first.
-    With no face, the one row has no measures and no face.
+    `shape` (height, width) is the tile's as it was read, `region` its part of the video's frame. With no face, the one
+    row has no measures.
     """
     if not faces:
-        return [[0.0, 0.0] + [numpy.nan] * (len(COLUMNS) - 2)], []
-    ordered = sorted(faces, key=lambda f: -float(f.placed[2]) * float(f.placed[3]))
-    taken = ordered if face == ALL else ordered[:1]
+        return [[0.0, 0.0] + [numpy.nan] * (len(COLUMNS) - 2)]
     size = (shape[1], shape[0])
     rows = []
-    for rank, found in enumerate(taken):
+    for found in faces:
         corner, sides, *points = found.placed.astype(numpy.float64).reshape(-1, 2)
         corner, *points = in_video(numpy.array([corner, *points]), size, region)
         box = [*corner, *lengths_in_video(sides, size, region), found.placed[3] / found.reduction]
-        measured = [1.0, len(faces), rank, found.score, *box, *numpy.ravel(points)]
+        measured = [1.0, len(faces), found.score, *box, *numpy.ravel(points)]
         rows.append([float(value) for value in measured])
-    return rows, taken
+    return rows
 
 
 @dataclass(frozen=True)
@@ -248,21 +240,16 @@ def load(init: dict[str, Any]) -> State:
 class _Found:
     """The rows of one item's faces and, in the same order, their embeddings."""
 
-    def __init__(self, model: Model, settings: Mapping[str, Any], face: str) -> None:
-        self._model, self._settings, self._face = model, settings, face
+    def __init__(self, model: Model, settings: Mapping[str, Any]) -> None:
+        self._model, self._settings = model, settings
         self._vectors = array("f")
         self._missing: list[str | None] = []
         self.rows = Rows()
-        self.outscored: set[int] = set()
-        """The times of the frames in which the one face taken of a tile had a lower score than one left out."""
 
     def visit(self, sample: Sample, pixels: numpy.ndarray) -> None:
         """Find and embed the faces of one tile in one frame."""
-        every = find(self._model, pixels, self._settings)
-        rows, faces = rows_of(every, pixels.shape, sample.region, self._face)
-        if every and max(f.score for f in every) > max(f.score for f in faces):
-            self.outscored.add(sample.start_ns)
-        self.rows.add(*rows)
+        faces = find(self._model, pixels, self._settings)
+        self.rows.add(*rows_of(faces, pixels.shape, sample.region))
         if not faces:
             self._add(None, NO_FACE)
         for face in faces:
@@ -280,28 +267,15 @@ class _Found:
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return the wire forms of `faces` and `embeddings` under `"outputs"` per item, or its typed fault.
-
-    With `params["face"]` `LARGEST`, an item with several faces in a tile has the note `several`, which also
-    counts `OUTSCORED` when there is such a frame.
-    """
+    """Return the wire forms of `faces` and `embeddings` under `"outputs"` per item, or its typed fault."""
     settings = params["backend_params"]["settings"]
     sampling = Sampling(params["fps"], settings["max_fps"], settings["tile_width"])
 
-    outscored: dict[str, int] = {}
-
     def measure(item: dict[str, Any]) -> dict[str, Any]:
         video = item["inputs"]["video"]
-        found = _Found(state.model, settings, params["face"])
+        found = _Found(state.model, settings)
         analyzed = each(state.frames, video, item["inputs"]["tiles"], sampling, found.visit)
-        outscored[item["id"]] = len(found.outscored)
         faces = analyzed.wire(COLUMNS, found.rows, video["anchor"]["clock_id"])
         return {"faces": faces, "embeddings": found.embeddings(state.space)}
 
-    results = per_item(items, injected(params), measure, OUTPUTS)
-    for item, result in zip(items, results, strict=True):
-        if params["face"] == LARGEST and "outputs" in result and (note := several(BACKEND, result["outputs"]["faces"])):
-            if frames := outscored.get(item["id"]):
-                note[0]["counts"][OUTSCORED] = frames
-            result["notes"] = note
-    return results
+    return per_item(items, injected(params), measure, OUTPUTS)
