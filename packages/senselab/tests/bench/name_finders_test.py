@@ -9,6 +9,7 @@ import pytest
 from senselab._api.call import ApiError
 from senselab.text.tasks.pii_spans.clairic import REVIEWED_COMMITS
 from senselab_core.kernel.identity import ModelRef
+from senselab_core.runtime.execution.executor import NoProgress, QueueHeld
 
 pytestmark = pytest.mark.logic
 
@@ -90,3 +91,18 @@ def test_a_refused_call_stops_the_run_and_saves_no_row(tmp_path: Path, monkeypat
     with pytest.raises(ApiError, match="explicit revision"):
         bench.run("clairic", [bench.Document("ami", "d", "u", "text", [])], tmp_path, None)
     assert not bench.saved_rows(tmp_path / "clairic.jsonl")
+
+
+def test_a_pool_that_stopped_stops_the_run_and_a_failed_text_is_a_row() -> None:
+    """A held or stalled pool fails every later text alike; an error of one text is its result."""
+
+    def stalled() -> None:
+        raise NoProgress(1.0, ("gpu",))
+
+    def broke() -> None:
+        raise ValueError("one text")
+
+    with pytest.raises(NoProgress):
+        bench.answered("d", stalled)
+    assert QueueHeld in bench.STOPS
+    assert bench.answered("d", broke)["error"] == "ValueError: one text"

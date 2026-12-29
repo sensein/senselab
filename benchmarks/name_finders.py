@@ -46,12 +46,15 @@ from senselab.evaluation import compare
 from senselab.text.tasks.pii_spans.clairic import FLASH_MODEL_ID, MODEL_ID, REVIEWED_COMMITS
 from senselab_core.kernel.results import Metric
 from senselab_core.kernel.signals import PlainText
+from senselab_core.runtime.execution.executor import NoProgress, QueueHeld
 from senselab_core.runtime.fetch import DataManifest, default_cache_root, fetch
 from senselab_core.runtime.profiles import ExecutionProfile
 
 import senselab as sl
 
 HERE = Path(__file__).resolve().parent
+STOPS = (ApiError, QueueHeld, NoProgress)
+"""The errors that end a run."""
 FINDERS: dict[str, str | None] = {
     "gemma": None,
     "clairic": f"{MODEL_ID}@{min(REVIEWED_COMMITS[MODEL_ID])}",
@@ -300,6 +303,25 @@ def documents(files: Mapping[str, Path]) -> list[Document]:
     return found
 
 
+def answered(document: str, find: Callable[[], Any]) -> dict[str, Any]:
+    """Return the row of `document`: the spans `find` returns, or the error it raises.
+
+    Raises:
+        ApiError, QueueHeld, NoProgress: the call or the pool is at fault, so every later document would fail alike.
+    """
+    row: dict[str, Any] = {"id": document, "spans": []}
+    start = time.monotonic()
+    try:
+        made = find()
+        row["spans"] = [[int(a), int(b), str(c)] for a, b, c in zip(made.start, made.end, made.label, strict=True)]
+    except STOPS:
+        raise
+    except Exception as error:  # noqa: BLE001 - a failed document is a result of the comparison
+        row["error"] = f"{type(error).__name__}: {error}"[:300]
+    row["seconds"] = round(time.monotonic() - start, 2)
+    return row
+
+
 def run(finder: str, found: Sequence[Document], out: Path, profile: ExecutionProfile | None) -> None:
     """Append to `out/finder.jsonl` the spans `finder` marks in each document that has none there yet."""
     out.mkdir(parents=True, exist_ok=True)
@@ -308,18 +330,8 @@ def run(finder: str, found: Sequence[Document], out: Path, profile: ExecutionPro
     model = FINDERS[finder]
     with path.open("a", encoding="utf-8") as lines, sl.use(execution=profile):
         for number, document in enumerate(d for d in found if d.id not in done):
-            row: dict[str, Any] = {"id": document.id, "spans": []}
-            start = time.monotonic()
-            try:
-                made = sl.text.pii_spans(PlainText(content=document.text), model=model).outputs["spans"]
-                row["spans"] = [
-                    [int(a), int(b), str(c)] for a, b, c in zip(made.start, made.end, made.label, strict=True)
-                ]
-            except ApiError:
-                raise  # the call itself is wrong: every document would fail alike
-            except Exception as error:  # noqa: BLE001 - a failed document is a result of the comparison
-                row["error"] = f"{type(error).__name__}: {error}"[:300]
-            row["seconds"] = round(time.monotonic() - start, 2)
+            text = PlainText(content=document.text)
+            row = answered(document.id, lambda: sl.text.pii_spans(text, model=model).outputs["spans"])
             print(json.dumps(row), file=lines, flush=True)
             if number % 25 == 0:
                 print(finder, number, document.id, row["seconds"], row.get("error", ""), flush=True)
