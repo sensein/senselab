@@ -47,12 +47,12 @@
         "senselab.audio.tasks.speech_to_text.crisperwhisper": "51bfe975b90388e4489b5811c595a17d701f29fb179b5fcc3b6d8c34c28ce9e4",
         "senselab.audio.tasks.speech_to_text.crisperwhisper_backend": "015dbdd74357fa8cb91c136c34ee02488944273912228face9acbbe367c296dd",
         "senselab.audio.tasks.speech_to_text.heard_language": "5d8d71d5a6b8866f0d843216f5767503be893980f56b0f638ffc5b001e019f0a",
-        "senselab.audio.tasks.speech_to_text.huggingface": "469fd7537b1a1759e2c20c6990de840bc297c029c1435e61d6e6675f27a59cf4",
+        "senselab.audio.tasks.speech_to_text.huggingface": "1ba93f77d377ef63a1fb7f24bda07fec95a874dec9b6f4fb6cbe9a01224dac7d",
         "senselab.audio.tasks.speech_to_text.pieces": "e670b048193f730b2f1d0171db660910ccd3b4fec0138d18b488dbd97cbdd8ce",
         "senselab.audio.tasks.speech_to_text.qwen_asr": "ad0c18c88685bd24eba9a9ae1d6fcbaa1a3c347b16aa7d42570cf24f293a0e65",
         "senselab.audio.tasks.speech_to_text.qwen_asr_backend": "3cecc7df45db130ebb18ff894211cddf9d9db567708504fdee72f72f0bbff6ec",
         "senselab.audio.tasks.speech_to_text.settings": "743b8f39640d18f088761b50951b2b89d107016161ca58df2eead5e0851513d4",
-        "senselab.audio.tasks.speech_to_text.token_confidence": "253533e583366322f71767e5277de7cc3cc939fb5ba5f1c941da574d0ea76d42",
+        "senselab.audio.tasks.speech_to_text.token_confidence": "0f97081b433b6694b998006f9c449a2a897615d1e9d7fbe21cd253952f93d6ef",
         "senselab.audio.tasks.speech_to_text.transcript_wire": "25aae895251c7fb440ada796d0e2567762d67579c03f511e5fa2287fda52f136",
         "senselab.audio.tasks.speech_to_text.whisper_frontend": "bd1364ae56d038382ab8a3422ae90ca929c65a3b3a14b2a188e9e65c2190532f",
         "senselab.audio.tasks.speech_to_text.window_confidence": "742c831baa7444b7034eda041ada04eab8f4b81aab4f15f784846eb20a6d734a",
@@ -998,7 +998,7 @@
             ]
         },
         "audio.speech_to_text/transformers": {
-            "version": "11",
+            "version": "12",
             "sources": [
                 "senselab._api.declarations",
                 "senselab.audio.tasks.item_audio",

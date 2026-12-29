@@ -4769,6 +4769,16 @@ The times are of one run each on a shared node with an H100, 24 pieces at once, 
 recording was not taken: it cannot hear recordings of different length in one batch, it names one language, from the first
 30 s, and it wrote French after English in English.
 
+Another kind of recording: four HCRC Map Task dialogues (two people, one task; q1ec1, q2ec1, q3ec1, and q4ec1; the mixed channel;
+1,389 s, 3,413 words), the same model, before and after (job 35158985):
+
+| | outside, > 1 s | > 3 s | > 10 s | word error rate |
+|---|---|---|---|---|
+| windows with overlap (before) | 28.3 % | 26.1 % | 21.7 % | 18.1 % |
+| **pieces, `cut_within_s` 5** | 0.1 % | 0.0 % | 0.0 % | 15.4 % |
+
+Before, three of the four had 7.6 %, 43.7 %, and 61.7 % of their words more than 1 s outside, and the fourth 0.1 %.
+
 ### cut_within_s
 
 5.0: chosen; 10 and 15 were measured beside it and are no better. More gives shorter pieces, so less context and more
