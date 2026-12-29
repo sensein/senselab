@@ -2807,8 +2807,8 @@ is between 6 and 4.
 The owner chose this model as the default on 2026-12-29: it needs no permission, and from 64 pixels on it finds about as
 many faces as YuNet does for the same number of wrong boxes. YuNet stays for small and distant faces.
 
-Compared with YuNet on 2026-12-29 by `benchmarks/compare_face_detectors.py`, on the CPU, on pictures of Open Images V7 (validation and test; the annotations are
-CC BY 4.0, the pictures listed as CC BY 2.0): 1,490 with faces of children, 1,486 with faces of adults alone, and 1,493
+Compared with YuNet on 2026-12-29 by `benchmarks/compare_face_detectors.py`, on the CPU, on pictures of Open Images V7
+(validation and test; the annotations are CC BY 4.0, the pictures listed as CC BY 2.0): 1,490 with faces of children, 1,486 with faces of adults alone, and 1,493
 that people checked to have no face, drawn at random (4,469 of 4,500 could be read). They have 4,812 labeled faces, 1,347
 of them of children; pictures with a box for a group, and faces that are drawings, are left out. A face is found when a box
 shares at least 0.3 of the area that both cover together. A wrong box touches no labeled face; some are faces that nobody
@@ -2829,6 +2829,17 @@ Children's faces: full-range in 2 x 2 parts 14, 57, 79, 90, and 87; YuNet at 0.6
 pixels high that the border cuts (282): full-range in parts 35, YuNet 61 at 0.6 and 51 at 0.8. The pictures have no labels
 of pose. On the repository's own pictures with 1, 3, and 7 faces the short-range model found none, the full-range one in
 parts 1, 3, and 5, and YuNet 1, 3, and 5.
+
+Followed by `video.track` (`margin` 0.5) at every frame of the 25 validation videos of DanceTrack (20 a second, CC BY
+4.0 labels of bodies, no labels of faces), a face counts for the one body it lies in:
+
+| Detector | boxes on people | swaps | breaks | IDF1 |
+|---|---|---|---|---|
+| full-range, 2 x 2 parts, 0.5 | 40,488 | 403 | 9,039 | 12.0 |
+| YuNet, 0.8 | 50,127 | 175 | 3,978 | 23.5 |
+| YuNet, 0.6 | 91,633 | 367 | 8,486 | 19.6 |
+
+The faces are small and often turned away. No set with labeled faces of children in videos was tried.
 
 ### max_fps
 

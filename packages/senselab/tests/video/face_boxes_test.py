@@ -17,6 +17,7 @@ from senselab.video.tile_rows import BOX, rows_wire
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.wire import from_wire_form, wire_form
+from senselab_core.runtime.call import packaged
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
@@ -73,8 +74,11 @@ def test_the_model_is_refused_until_its_terms_are_accepted(tmp_path: Path) -> No
     """The refusal names it and the backend that runs without, and not the model of the embeddings."""
     video = synth_video(tmp_path / "one.avi", frames=2)
     whole = Intervals(start_ns=[0], end_ns=[STEP], label=["camera"], clock_id=video.anchor.clock_id, time_step_ns=1)
+    [spec] = [b for b in REGISTRY.backends(TASK) if b.name == "yunet"]
+    yunet = packaged().catalogue.backend_entry(spec)
+    assert yunet is not None
     with sl.use(config=sl.RunConfig()), pytest.raises(ApiError) as refused:
-        sl.video.face_boxes(video, whole, backend="yunet")
+        sl.video.face_boxes(video, whole, model=f"{yunet.id}@{yunet.revision}")
     assert refused.value.envelope.code == "license_refused"
     assert "Allowed for video.face_boxes: litert-community/MediaPipe-FaceDetector-BlazeFace-Full-Range (mediapipe)" in (
         str(refused.value)

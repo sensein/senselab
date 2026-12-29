@@ -149,7 +149,7 @@ def detect(folder: Path, name: str, profile: str) -> None:
     [spec] = [b for b in REGISTRY.backends(TASK) if b.name == backend]
     settings = {**spec.params().model_dump(mode="json")["settings"], **given}
     entry = packaged().catalogue.backend_entry(spec)
-    model = {"id": entry.id, "identity": entry.revision}
+    model = {"source": "hf", "id": entry.id, "identity": entry.revision}
     python = packaged().open_env(spec, ExecutionProfile.load(profile), "cpu").python
     asked = json.dumps({"worker": spec.worker, "model": model, "settings": settings, "path": sys.path})
     subprocess.run([str(python), __file__, str(folder), "--inside", name, "--asked", asked], check=True)
