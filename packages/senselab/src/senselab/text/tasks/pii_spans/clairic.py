@@ -118,6 +118,8 @@ class State:
     """A loaded backend: the model, a stub or the extractor."""
 
     model: Any  # noqa: ANN401 - a _StubExtractor or an Extractor
+    reads_forwards: bool = False
+    """The worker reads no forward: the model's decoder refuses to run with a hook on a module."""
 
 
 def _fields(profile: Mapping[str, Any], family: str | None) -> dict[str, Any]:

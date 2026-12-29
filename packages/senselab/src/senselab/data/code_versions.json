@@ -147,7 +147,7 @@
         "senselab.text.tasks.conversation.settings": "f567e87a41b695d5ab5aec8d15137d4921430156a7234d06c1447683507e6f89",
         "senselab.text.tasks.conversation.turn_markers": "c5e3ba356fd0c71a237b198d7d78286bef8ecb495e2ab414def7f06868feffd5",
         "senselab.text.tasks.conversation.turns": "0bff8c79be3c136866d1db594cdf8ea5d935c0c461fb74c09f716c25ab03416f",
-        "senselab.text.tasks.pii_spans.clairic": "862928cbb42c6926d7625cbb2ca10e7f6c36f28c782d57a2b8d5751dd88591c1",
+        "senselab.text.tasks.pii_spans.clairic": "3016a1e38ecb100010044339f42128437836f2993f4d359e942926b39504c678",
         "senselab.text.tasks.pii_spans.clairic_backend": "a0184b570bbdf5d7cb690d4eb436a0c1f718b172ce8f0a78118a9ca87d5c46fb",
         "senselab.text.tasks.pii_spans.engine": "863f4110f8168526f20279c5c963361a78efd5e59b2ce4ed9258e39d2eb6762a",
         "senselab.text.tasks.pii_spans.loaded": "4800f829a1d3631d641a9820255500095ac83a769f101dbd18c8b1e707d6559e",

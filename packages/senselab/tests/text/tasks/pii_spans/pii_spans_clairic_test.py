@@ -158,6 +158,7 @@ def test_the_stub_worker_marks_digit_runs() -> None:
     """The fake stack of the backends answers as the other backends' does."""
     text = "call 555 0142 now"
     state = worker.load({"stub": True, "device": "cpu"})
+    assert state.reads_forwards is False, "the model's code refuses to run with a hook on its modules"
     item = {"id": "a", "inputs": {"text": PlainText(content=text).model_dump()}}
     result = worker.handle(state, [item], {"profile": PROFILE, "family": None, "backend_params": {}})[0]
     assert _found(result, text) == [("555", "ID", 0.5), ("0142", "ID", 0.5)]
