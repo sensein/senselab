@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 from elements_fixture import BOTH, COUNTED_BESIDE, FRAGILE, GATE, JOIN, LISTED, TAG, TITLE, packaged_here
+from loops_fixture import BODY
 from routes_fixture import branch, edge, task
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.graph import Graph
@@ -71,6 +72,11 @@ ROUTED = {
     ],
 }
 """`PLACED`, whose list step reads a route's merged value."""
+LOOPED = {
+    "nodes": [{"id": "l", "kind": "loop", "body": BODY, "until": "done", "carry": {"step": "value"}}, *NODES[1:]],
+    "edges": [*EDGES, edge("input.name", "l.step", "map"), edge("l.value", "cut.beside")],
+}
+"""`PLACED`, whose list step reads a loop's output."""
 LISTS = {
     "nodes": [*NODES, task("first", JOIN), task("second", JOIN), task("tag", TAG), task("tagged", JOIN)],
     "edges": [
@@ -123,7 +129,11 @@ def _run(shape: dict[str, Any], rows: Sequence[tuple[str, str]], root: Path) -> 
 
 
 @pytest.mark.contract
-@pytest.mark.parametrize("shape", [PLACED, READ_AGAIN, ROUTED, LISTS], ids=["placed", "read-again", "routed", "lists"])
+@pytest.mark.parametrize(
+    "shape",
+    [PLACED, READ_AGAIN, ROUTED, LOOPED, LISTS],
+    ids=["placed", "read-again", "routed", "looped", "lists"],
+)
 @pytest.mark.parametrize(
     "letters",
     [
@@ -139,7 +149,8 @@ def test_a_failed_item_ends_only_its_own_record(
     shape: dict[str, Any], letters: tuple[str, ...], tmp_path: Path
 ) -> None:
     """Every other record gives its joined result, and the failed ones are blocked at the join by their own item."""
-    found, ended = _run(shape, [(s, "yes" if i else "no") for i, s in enumerate(letters)], tmp_path)
+    names = [f"{i}|u2" if shape is LOOPED else "yes" if i else "no" for i in range(len(letters))]
+    found, ended = _run(shape, list(zip(letters, names, strict=True)), tmp_path)
     bad = {i for i, s in enumerate(letters) if s == BAD}
     assert found["listed"] == {(i,): GOOD[s] for i, s in enumerate(letters) if i not in bad}
     assert {e for k, n, e in ended if (k, n) == ("failed", "frag")} == {(i, 1) for i in bad}

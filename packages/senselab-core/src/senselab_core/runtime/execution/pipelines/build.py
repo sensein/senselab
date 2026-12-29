@@ -2,7 +2,7 @@
 
 import contextvars
 import typing
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
@@ -24,6 +24,7 @@ from senselab_core.runtime.execution.pipelines.values import (
 from senselab_core.vendor.pydra.compose import python
 from senselab_core.vendor.pydra.compose.select import select
 from senselab_core.vendor.pydra.engine.lazy import LazyInField
+from senselab_core.vendor.pydra.engine.state import State
 from senselab_core.vendor.pydra.engine.workflow import Workflow
 from senselab_core.vendor.pydra.utils.typing import TypeParser
 
@@ -68,7 +69,7 @@ class Build:
     """The pipeline being written: what its pydra workflow does not hold of its steps, routes and plain values.
 
     `sources`, `splits` and `lists` are by pydra node: what it stands for, the field of the `each` whose items it runs
-    for, and the node and field of that list. `static` are those pydra pairs itself, as the compiler has them.
+    for, and the node and field of that list.
     """
 
     prefix: str = ""
@@ -80,7 +81,6 @@ class Build:
     sources: dict[str, Source] = field(default_factory=dict)
     splits: dict[str, str | None] = field(default_factory=dict)
     lists: dict[str, tuple[str, str]] = field(default_factory=dict)
-    static: set[str] = field(default_factory=lambda: {RECORDS})
 
     def named(self, name: str) -> str:
         """Return `name` where the pipeline is being written, numbered when it is taken."""
@@ -102,7 +102,7 @@ class Build:
             raise PipelineError(f"{use} takes what a step gave, not {said}")
         return typing.cast(StepValue, value).lazy, self.steps[source.node]
 
-    def split_of(self, read: list[str]) -> str | None:
+    def split_of(self, read: Iterable[str]) -> str | None:
         """Return the field of the `each` that one of the pydra nodes `read` runs for the items of, if any does."""
         return next((s for n in read if (s := self.splits.get(n)) is not None), None)
 
@@ -122,9 +122,10 @@ def _typed(lazy: Any, state: Any, kind: Any) -> Any:  # noqa: ANN401 - a pydra l
     return lazy
 
 
-def _split_nodes(lazies: list[Any]) -> list[str]:
-    """Return the pydra nodes `lazies` are read from that run for more than one job, in order."""
-    return sorted({v._node.name for v in lazies if v._node.state and v._node.state.depth()})
+def _split_nodes(lazies: list[Any]) -> dict[str, State]:
+    """Return the pydra state of each node `lazies` are read from that runs for more than one job, in order."""
+    found = {v._node.name: v._node.state for v in lazies if v._node.state and v._node.state.depth()}
+    return dict(sorted(found.items()))
 
 
 def _items(build: Build, value: object) -> Any:  # noqa: ANN401 - a pydra lazy value
@@ -282,7 +283,7 @@ def _maker(build: Build, spec: TaskSpec, own: str, wiring: _Wiring) -> Callable[
         task = cls(**wiring.values)
         if wiring.items:
             return task.split((*names, *wiring.items) if names else next(iter(wiring.items)), **wiring.items)
-        return paired(own, task, upstream, build.static)
+        return paired(task, upstream)
 
     return make
 
@@ -399,6 +400,6 @@ def _merged(build: Build, path: str, port: str, gate: Any, cases: list[Any]) -> 
     slots = {"when_0": gate, "value_0": cases[0]} | ({"when_1": True, "value_1": cases[1]} if len(cases) > 1 else {})
     split = _split_nodes([gate, *cases])
     name, workflow = merged_name(path, port), Workflow.under_construction()
-    out = workflow.add(paired(name, select(len(cases))(**slots), split, build.static), name=name).out
+    out = workflow.add(paired(select(len(cases))(**slots), split), name=name).out
     build.sources[name], build.splits[name] = Source(path, "plain", port), build.split_of(split)
     return StepValue(_typed(out, workflow[name].state, item_type(cases[0])), f"{path}.{port}")

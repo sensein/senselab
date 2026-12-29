@@ -5,6 +5,7 @@
 """
 
 import functools
+import itertools
 import logging
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -227,6 +228,16 @@ class ResultSet:
             held = held()
             self._entries[index] = (record, held)
         return record, held
+
+    def unkept(self) -> Iterator[tuple["Record | Group | None", Given]]:
+        """Yield what each record gave, then each group, then each output made once (None): one at a time, not kept.
+
+        What was read before is given as it is; the rest is read again each time, so a pass holds one of them.
+        """
+        groups = (item for held in self._groups.values() for item in held)
+        once = ((None, held) for held in self._shared.values())
+        for of, held in itertools.chain[tuple[Record | Group | None, Any]](self._entries, groups, once):
+            yield of, held() if callable(held) else held
 
     @property
     def shared(self) -> Mapping[str, Given]:
@@ -714,10 +725,12 @@ class JobReader:
         return from_wire_form(held) if isinstance(held, Mapping) else held
 
     def _stored(self, entry: EntryAddress, output: str) -> Mapping[str, object] | None:
-        """Return the stored outputs of `entry`, read once."""
-        if (entry, output) not in self.held:
-            self.held[entry, output] = self.read(entry, output)
-        return self.held[entry, output]
+        """Return the stored outputs of `entry`; only the last ones read are kept, as those of a run may be large."""
+        found = self.held.get((entry, output))
+        if found is None:
+            self.held.clear()
+            found = self.held[entry, output] = self.read(entry, output)
+        return found
 
     def _failure(self, node: str, pattern: Pattern) -> tuple[tuple[int, ...], FaultRecord] | None:
         """Return the first failed job of `node`, by element, that `pattern` matches."""

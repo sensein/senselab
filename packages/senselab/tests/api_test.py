@@ -520,6 +520,8 @@ def test_facade_exposes_discovery_and_the_generated_names() -> None:
         "unregister_identity_policy",
         "use",
         "validate",
+        "write_audio",
+        "write_audios",
     ]
     assert senselab.__all__ == sorted([*facade, *generated.__all__])
     assert all(isinstance(getattr(senselab, n), ModuleType) for n in generated.__all__)

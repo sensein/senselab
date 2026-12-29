@@ -910,6 +910,16 @@ class StorageDir:
         return made.st_mtime
 
 
+def caller_name(name: str) -> str:
+    """Return `name` if `write_atomically` and `publish` can write a caller's file of that name.
+
+    Raises:
+        ValueError: it is no path component, holds a line break, or leaves no room for the temporary file's name.
+    """
+    _owned(temporary_name(_owned(name, _CALLER_FILE)), TEMPORARY_NAME)
+    return name
+
+
 def write_atomically(target: Path, data: bytes, *, mode: int | None = None) -> None:
     """Replace the caller's file `target` with `data` as `StorageDir.write_atomically` does, beside it.
 
@@ -1058,6 +1068,7 @@ __all__ = [
     "FileOps",
     "StorageDir",
     "WrongKindError",
+    "caller_name",
     "owner_remedy",
     "path_component",
     "private_dir",

@@ -63,6 +63,7 @@ from senselab_core.runtime.execution.nodes import (
 from senselab_core.runtime.planner import Plan, check_runnable
 from senselab_core.vendor.pydra.compose import workflow
 from senselab_core.vendor.pydra.compose.select import select
+from senselab_core.vendor.pydra.engine.state import State
 from senselab_core.vendor.pydra.utils.general import get_fields
 from senselab_core.vendor.pydra.utils.resources import ComputeResources
 
@@ -174,18 +175,22 @@ def compile_plan(placed: Plan, refs: InputRefs) -> Any:  # noqa: ANN401 - a pydr
     )
 
 
-def paired(name: str, task: Any, upstream: Collection[str], static: set[str]) -> Any:  # noqa: ANN401 - a pydra task
-    """Return the `task` of the pydra node `name` paired by state key over its stateful `upstream` nodes.
+def paired(task: Any, upstream: Mapping[str, State]) -> Any:  # noqa: ANN401 - a pydra task
+    """Return `task` paired by state key over its stateful `upstream` nodes, given as the pydra state of each.
 
-    `static` are the nodes split over the records alone, and `name` is added when it is one. The splitter names one of
-    these, and pydra reads the others at its elements, on one record axis. A splitter of them all, or none for a list
-    of them, holds that axis once per upstream, and pydra expands no reader of such a node per element.
+    When all are split over the records alone, the splitter names one of them, and pydra reads the others at its
+    elements, on one record axis. A splitter of them all, or none for a list of them, holds that axis once per
+    upstream, and pydra expands no reader of such a node per element.
     """
     names = tuple(f"_{u}" for u in sorted(upstream))
-    if static.issuperset(upstream):
-        static.add(name)
-        return task.split(names[0]) if len(names) > 1 else task
-    return task.split(names) if len(names) > 1 else task
+    of_records = all(map(_of_records, upstream.values()))
+    return task.split(names[0] if of_records else names) if len(names) > 1 else task
+
+
+def _of_records(state: State) -> bool:
+    """Return whether `state` is a split over the records alone, with no gather or grouping in it or before it."""
+    alone = state.splitter_rpn == [f"{RECORDS}.{RECORD_FIELD}"] and not state.combiner
+    return alone and all(_of_records(before) for before, _ in state.other_states.values())
 
 
 def _positions(groups: Sequence[Sequence[int]]) -> list[int]:
@@ -423,7 +428,6 @@ class _Level:
     inputs: Mapping[str, Any] | None
     reads: Mapping[tuple[str, str], Any] = field(default_factory=dict)
     added: dict[str, Any] = field(default_factory=dict)
-    static: set[str] = field(default_factory=lambda: {RECORDS})
 
     def build(self) -> None:
         """Add every node of the level, a combined copy of each node a `gather` edge reads, and each route's selects.
@@ -641,7 +645,7 @@ class _Level:
         if items:
             names = tuple(f"_{u}" for u in sorted(upstream))
             return task.split((*names, *items) if names else next(iter(items)), **items)
-        return paired(node_name(node), task, upstream, self.static)
+        return paired(task, self._states(upstream))
 
     def _read(self, feed: Feed, key: str | None) -> tuple[Any, str | None]:
         """Return the lazy source of `feed`, not a node's element split, and the stateful upstream it reads, if any.
@@ -737,7 +741,7 @@ class _Level:
                 if self.axes[source]:
                     upstream.add(node_name(source))
             name = merged_name(route.id, port)
-            task = paired(name, select(len(inputs) // 2)(**inputs), upstream, self.static)
+            task = paired(select(len(inputs) // 2)(**inputs), self._states(upstream))
             self.added[name] = workflow.add(task, name=name)
 
     def _stopped(self, loop: LoopNode) -> None:
@@ -751,6 +755,10 @@ class _Level:
             value = getattr(added, f"{PORT}{port}")
             settled = select(2)(when_0=added.converged, value_0=value, when_1=True, value_1=value)
             self.added[merged_name(loop.id, port)] = workflow.add(settled, name=merged_name(loop.id, port))
+
+    def _states(self, upstream: Collection[str]) -> dict[str, State]:
+        """Return the pydra state of each of the added nodes `upstream`."""
+        return {name: self.added[name]._node.state for name in upstream}
 
     def _hoisted_reads(self, node: str) -> tuple[dict[str, Any], set[str]]:
         """Return the `HOISTED_READ` inputs of pipeline `node` at the root, and the split nodes they read."""
