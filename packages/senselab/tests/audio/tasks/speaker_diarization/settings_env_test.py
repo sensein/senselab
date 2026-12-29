@@ -4,7 +4,6 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-import pyarrow.parquet
 import pytest
 import soundfile
 from senselab.audio.tasks.speaker_diarization import (
@@ -37,8 +36,9 @@ VALUES = {
 @pytest.mark.parametrize("backend", list(VALUES))
 def test_each_setting_changes_the_turns(real_worker: RealWorkers, backend: str) -> None:
     """No setting is lost on its way to the model."""
+    parquet = pytest.importorskip("pyarrow.parquet")
     path = fetch(DataManifest.load(MANIFEST), cache_root=default_cache_root())[SHARD]
-    rows = pyarrow.parquet.ParquetFile(path).iter_batches(batch_size=1, columns=["audio"])
+    rows = parquet.ParquetFile(path).iter_batches(batch_size=1, columns=["audio"])
     sounds = (row["audio"] for batch in rows for row in batch.to_pylist())
     samples, rate = soundfile.read(BytesIO(next(s["bytes"] for s in sounds if s["path"] == RECORDING)), dtype="float32")
     item = {"id": "a", "inputs": {"audio": wire_form(Audio.from_array(samples[None], rate))}}
