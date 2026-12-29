@@ -609,8 +609,9 @@ def resolves(values: object, grid: Grid) -> bool:
     a = numpy.asarray(values)
     if grid.relative >= RELATIVE_FLOOR or _integer_rule(a, grid):
         return True
-    magnitude = numpy.abs(a.astype(numpy.float64))
-    return bool((~numpy.isfinite(magnitude) | (magnitude <= grid.step / RELATIVE_FLOOR)).all())
+    seam, flat = grid.step / RELATIVE_FLOOR, a.reshape(-1)
+    magnitudes = (numpy.abs(flat[i : i + BLOCK].astype(numpy.float64)) for i in range(0, flat.size, BLOCK))
+    return all(bool((~numpy.isfinite(m) | (m <= seam)).all()) for m in magnitudes)
 
 
 def quantised(values: object, grid: Grid) -> object:
