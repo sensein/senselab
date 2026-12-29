@@ -548,9 +548,9 @@ class audio:
               (`window_voices_not_grouped`).
             - Sortformer tells at most four speakers apart. The record has `at_speaker_limit` when it found
               four, as there may be more.
-            - How many speakers there are depends on settings of the backends, such as
-              `clustering_threshold` of pyannote and `onset` of Sortformer. Their effect on children,
-              disordered voices, recordings at home, and languages other than English was not measured.
+            - How many speakers there are depends on settings of the backends, such as `speaker_penalty` of
+              pyannote and `onset` of Sortformer. Their effect on children, disordered voices, recordings at
+              home, and languages other than English was not measured.
 
         Args:
             audio: The speech of one or more people, one channel.

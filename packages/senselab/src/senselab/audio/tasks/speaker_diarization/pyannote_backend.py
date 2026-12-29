@@ -31,8 +31,9 @@ class PyannoteParams(BackendParams):
         default=GROUPING["clustering_threshold"],
         ge=0,
         allow_inf_nan=False,
-        description="How far apart two voices may be and still start as one speaker, 0 to 2 between voice prints. "
-        "Raising it gives fewer speakers. pyannote calls it `threshold`.",
+        description="How far apart two voice prints may be, from 0 to 2, and still start as one speaker. "
+        "`evidence_weight` and `speaker_penalty` then correct this start, so a change of it often does nothing; far "
+        "above the default, people are merged. pyannote calls it `threshold`.",
     )
     evidence_weight: float = Field(
         default=GROUPING["evidence_weight"],

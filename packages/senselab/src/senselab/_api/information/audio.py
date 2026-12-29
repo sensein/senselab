@@ -214,7 +214,7 @@ ABOUT: dict[str, About] = {
             "(`window_voices`) and those too short to count as a speaker (`window_voices_not_grouped`).",
             "Sortformer tells at most four speakers apart. The record has `at_speaker_limit` when it found four, as "
             "there may be more.",
-            "How many speakers there are depends on settings of the backends, such as `clustering_threshold` of "
+            "How many speakers there are depends on settings of the backends, such as `speaker_penalty` of "
             "pyannote and `onset` of Sortformer. Their effect on children, disordered voices, recordings at home, and "
             "languages other than English was not measured.",
         ),
