@@ -251,14 +251,19 @@ which PyPI refuses. A tag whose upload was never finished is a gap in the number
 last and pins its parts. After a tag such as `v2.0.0a1`, `2.0.0.devN` would sort before the release, so the run stops
 until the rule is changed.
 
-Runs that upload wait for each other, up to 100 of them (`queue: max`); GitHub cancels one beyond that. With GitHub's default a newer run cancels a waiting one.
-That would mostly be harmless, as the newer build holds the older change, but not when the newer merge has the label
-`skip-release` or fails its tests. For the same reason the packages are compared with those of the last tag, and not with
-the commit before the push: a change whose run failed, or whose pull request had the label, goes up with the next merge
-that has no label, as on `alpha`.
+Runs that upload wait for each other, and a newer run cancels a waiting one (GitHub's default). With `queue: max`, 12 runs
+of 30 minutes waited on 2026-12-29: a merge would have reached PyPI six hours later, and the runs took the machines of the
+pull requests. The newer build holds the change of the merge it replaced. The packages are compared with those of the last
+tag, and not with the commit before the push, so a change whose run was replaced or failed, or whose pull request had the
+label, goes up with the next merge that has no label, as on `alpha`.
+
+If the newer merge has the label `skip-release`, the change it replaced waits as well. The plan could look at all merges
+since the last tag and upload if one has no label, but it can only upload the newest commit, which holds the labeled
+change too. The label would then no longer keep a change off PyPI. A replaced run never set a tag, so no number is lost or
+given twice. A rerun of an old run counts as a new one: it replaces a waiting merge, and stops if a later build has its tag.
 
 GitHub refuses a tag from a workflow's token when the commit holds a workflow file that is on no branch. The branch holds
-the files of its last commit, so this can stop only a run that waited while a later merge changed a workflow file; then
+the files of its last commit, so this can stop only a run during which a later merge changed a workflow file; then
 nothing is uploaded, and the later run takes the number. GitHub starts no workflow for a tag that a workflow's token set.
 
 No person approves an upload, by the owner's choice: whoever can merge into the branch can cause one. PyPI's trusted
