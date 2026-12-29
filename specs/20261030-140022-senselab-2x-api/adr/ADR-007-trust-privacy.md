@@ -170,3 +170,13 @@ Every kind of failure was run with planted names. These can hold a name, a text 
   kept in `private/<attempt>.job`. The jobs of a pool's own workers are not in the summary.
 - The log says that the text of a fault was rendered, and no longer gives the text. This replaces "the operator's text goes
   to the log" for faults.
+
+## Amendment 2026-12-29: the output of a worker that does not start (#977)
+
+- The message of a `WorkerLoadFailed` names the backend and its env and ends with the last lines the worker printed. The
+  lines of a worker lost in a call stay out of the pool's record: they can hold words of a recording, and a load's error is
+  given to every run of the pool.
+- A worker inherits the Hub's token and the proxies, so a stored message also has `<secret>` for the login in a web address,
+  for what is assigned to a name in capitals that ends as a secret's does (`HF_TOKEN=`), and for the values of such variables
+  here. The message is rendered before it is cut, as the rest of a cut path is not known for one.
+- `sl.safe_summary` is still the one form to send on, and reads none of this.

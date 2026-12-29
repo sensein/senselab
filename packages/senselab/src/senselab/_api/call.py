@@ -148,7 +148,7 @@ _FAULT_FIX = {
 def api_error(error: Exception) -> ApiError | None:
     """Return the `ApiError` for an error `calls.call` documents, or None when it documents none such.
 
-    A `WorkerLoadFailed` is `worker_load_failed` with its cause's type and message, or the envelope of its cause
+    A `WorkerLoadFailed` is `worker_load_failed` with its message, or the envelope of its cause
     when that is a server that did not start (`server_start_failed`) or attests another model (`attestation_mismatch`).
     The message is one line, but for `license_refused` and `not_on_this_computer`, which hold a line to copy.
     """
@@ -156,8 +156,7 @@ def api_error(error: Exception) -> ApiError | None:
         cause = error.__cause__
         if isinstance(cause, (VllmStartError, AttestationMismatch)):
             return api_error(cause)
-        detail = f"{type(cause).__name__}: {cause}" if cause is not None else str(error)
-        return ApiError("worker_load_failed", " ".join(detail.split()), _LOAD_FIX)
+        return ApiError("worker_load_failed", " ".join(str(error).split()), _LOAD_FIX)
     if isinstance(error, CallFailed):
         fault = error.failure.fault_class
         return ApiError(f"{fault.value}_fault", str(error), _FAULT_FIX[fault])

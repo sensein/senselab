@@ -44,8 +44,22 @@ from senselab_core.kernel.time import ClockFrame
 
 logger = logging.getLogger("senselab")
 
-_PATH = re.compile(r"(?<![\w.:/~-])(?:~|/)[^\s'\"`,;)\]}>]*")
+_PATH = re.compile(r"(?:file://|(?<![\w.:/~-])(?:~|/)|(?<=:)/(?!/))[^\s'\"`,;)\]}>]*")
 _OWNER = re.compile(r"owned by \S+ \(uid (\d+)\); as \S+,")
+_SECRET_NAME = r"\w*(?:TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|KEY)S?"
+_SECRET = re.compile(rf"\b({_SECRET_NAME}['\"]?\s*[=:]\s*)(?:'[^'\n]*'|\"[^\"\n]*\"|[^\s'\",;)\]}}]+)")
+_USERINFO = re.compile(r"(?<=://)[^\s/@'\"]+@")
+_SWITCH_CHARS = 5
+"""The longest value of a switch, `false`: what a variable named for a secret holds when it holds none."""
+
+
+def _without_secrets(message: str) -> str:
+    """Return `message` less the login of a web address, the value given to a variable named for a secret, and ours."""
+    shown = _SECRET.sub(r"\1<secret>", _USERINFO.sub("<secret>@", message))
+    ours = {v for n, v in os.environ.items() if re.fullmatch(_SECRET_NAME, n) and len(v) > _SWITCH_CHARS}
+    for value in sorted(ours, key=len, reverse=True):
+        shown = shown.replace(value, "<secret>")
+    return shown
 
 
 def _token(name: str) -> re.Pattern[str]:
@@ -53,18 +67,18 @@ def _token(name: str) -> re.Pattern[str]:
 
 
 def stored_message(message: str) -> str:
-    """Return `message` for a record other users read: paths, account and host names rendered to labels.
+    """Return `message` for a record other users read: secrets, paths, account and host names rendered to labels.
 
     The log says that a text was changed and not which. An account is the running user's or the owner `owner_remedy`
     names; a host is this one's name or its first label; a path is any absolute one. A name is matched as a whole token.
     """
-    kept = _OWNER.sub(r"owned by uid \1; as its owner,", message)
+    kept = _OWNER.sub(r"owned by uid \1; as its owner,", _without_secrets(message))
     shown = _token(pwd.getpwuid(os.getuid()).pw_name).sub("<account>", _PATH.sub("<path>", kept))
     host = socket.gethostname()
     for name in sorted({host, host.split(".")[0]} - {""}, key=len, reverse=True):
         shown = _token(name).sub("<host>", shown)
     if shown != message:
-        logger.info("a path, account or host name in a fault message is a label in its record")
+        logger.info("a secret, path, account or host name in a fault message is a label in its record")
     return shown
 
 
@@ -849,6 +863,7 @@ class QueueHeld(RuntimeError, Refused):
 
     def __init__(self, resource_class: str, jobs: int, reason: str, *, own: bool = True) -> None:
         """Name the class, how many jobs were held, the pool's reason and whether its latest error was the run's own."""
+        reason = stored_message(reason)
         latest = _LATEST.search(reason)
         self.of_call = latest is not None and latest[1] == "call"
         self.own = own or (latest[1] != "call" if latest else _BROKEN.match(reason) is not None)
