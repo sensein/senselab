@@ -103,6 +103,14 @@ def test_the_aligner_placing_nothing_is_a_content_fault() -> None:
     assert isinstance(result["error"], ContentFault) and "placed no word" in str(result["error"])
 
 
+def _counted(result: dict[str, Any]) -> dict[str, Any]:
+    """Return the spans of the one note of counts, whose counts they are."""
+    [note] = [n for n in result["notes"] if "counts" in n]
+    assert note["backend"] == "qwen-aligner" and note["counts"] == {k: len(v) for k, v in note["spans_ns"].items()}
+    spans: dict[str, Any] = note["spans_ns"]
+    return spans
+
+
 @pytest.mark.logic
 def test_times_the_model_returns_past_the_segment_are_clamped_to_it() -> None:
     """A word ending after the segment ends with it, so no span leaves the audio, and the note counts it."""
@@ -114,14 +122,11 @@ def test_times_the_model_returns_past_the_segment_are_clamped_to_it() -> None:
     [result] = qa.handle(State(Over()), [fx.item("a", fx.tone(2.0))], fx.PARAMS)
     [word] = fx.read(result).segments[0].children
     assert word.span is not None and word.span.end_ns == 2 * fx.NS
-    [note] = [n for n in result["notes"] if "segment" in n]
-    assert (
-        note["segment"] == 0 and "1 word(s) have a changed time" in note["message"] and note["message"].endswith(": x")
-    )
+    assert _counted(result) == {"changed_times": [[500_000_000, 2 * fx.NS]]}
 
 
 @pytest.mark.logic
-def test_words_with_a_time_the_library_changed_keep_it_and_are_counted_in_the_segments_note() -> None:
+def test_words_with_a_time_the_library_changed_keep_it_and_are_counted_in_a_note() -> None:
     """`b` keeps its changed time; `c` has no length and no span, and only the first is counted as changed."""
 
     class Repaired(qa.StubModel):
@@ -130,9 +135,9 @@ def test_words_with_a_time_the_library_changed_keep_it_and_are_counted_in_the_se
 
     [result] = qa.handle(State(Repaired()), [fx.item("a", fx.tone(2.0))], fx.PARAMS)
     assert [w.span is None for w in fx.read(result).segments[0].children] == [False, False, True, False]
-    [note] = [n for n in result["notes"] if "segment" in n]
-    assert "1 word(s) left without a span" in note["message"] and "1 word(s) have a changed time" in note["message"]
-    assert note["message"].endswith(": b")
+    assert _counted(result) == {"changed_times": [[410_000_000, 480_000_000]]}
+    [segment] = [n for n in result["notes"] if "segment" in n]
+    assert segment["message"].startswith("1 word(s) left without a span") and segment["message"].endswith(": c")
 
 
 @pytest.mark.logic

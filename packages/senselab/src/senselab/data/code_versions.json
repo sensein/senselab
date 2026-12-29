@@ -19,7 +19,7 @@
         "senselab.audio.tasks.enhancement.data.sepformer_memory": "417e8a63c6dc66a869f47b8597ec7c4dc10e9bc3f95ec6e7df2d42dd772eb54a",
         "senselab.audio.tasks.enhancement.speechbrain": "93cbcce00ab530456c59cc6ac149ea90f0447fd1390535215dc52b5b5baead6f",
         "senselab.audio.tasks.enhancement.speechbrain_backend": "ccdd3b40381993bc53eb43b6bc07b6454f0a49bb0f3282f0c4c6a1ccc7cc7e20",
-        "senselab.audio.tasks.forced_alignment.common": "93683df624bd6806b87fa5159aee474d5009a500348cf026e429d864d85d20d3",
+        "senselab.audio.tasks.forced_alignment.common": "5243673ef5927576638abdc10f2eaa52b3b85f970f2b21ff9dcb94c29ee381e9",
         "senselab.audio.tasks.forced_alignment.ctc": "8d9583bad57726de9c2f8e24a5867a5aea3a393854f6c68043f242fb3ec595fc",
         "senselab.audio.tasks.forced_alignment.mms": "dd53cf4f4fb972ebbc24ad20a21631fa303148eda7639dda0b0b948f3d0d5c15",
         "senselab.audio.tasks.forced_alignment.mms_backend": "47f3b353535af344d11bda6f75955bded96415ba6ce1a25824f1fd66430d696a",

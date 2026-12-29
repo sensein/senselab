@@ -141,9 +141,11 @@ ABOUT: dict[str, About] = {
             "gives an empty transcript, whatever its language, and a note that says so.",
             "`qwen-aligner` can give words times that are out of order. Those are changed to fit the words around them "
             "and can be wrong: in meetings at a table microphone 4 % of the words had such a time, and 15 % of these "
-            "were wholly outside it by more than 0.3 seconds. The run's note of a segment counts and names them. A "
-            "word that this leaves with no length has no time (34 % of the words of those meetings, 2 % in read "
-            "English).",
+            "were wholly outside it by more than 0.3 seconds. A note of the run, `changed_times`, counts them and says "
+            "where they are. Another 14 % of the words were left with no length and so have no time "
+            "(0.2 % in read English).",
+            "`qwen-aligner` gave no time to 34 % of the words of those meetings, and to 2 % of read English: those of "
+            "no length, some words beside them, and those across the edge of their segment.",
             "`pasketti-phonetic` listens inside segments: with no segment at all it hears nothing, even when there is "
             "speech.",
             "Words of `mms` start late and end early. In read English the start is 60 ms late at the median and more "
