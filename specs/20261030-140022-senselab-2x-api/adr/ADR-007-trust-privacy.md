@@ -159,9 +159,9 @@ Every kind of failure was run with planted names. These can hold a name, a text 
 - The names of a user's tools, modules, functions and classes can name a study or a person, so only what senselab and its
   locked packages ship is named. Where code raises, its distribution is the one whose `RECORD` lists its file. Where the
   summary is made, a name is compared with what is installed here or in an env of senselab: the file must be of the
-  sha256 in `RECORD`, of a distribution from an index or from a URL an env lock names, and hold each name as a word. One
-  that is installed in neither is named without its module. senselab's own modules are those of `data/modules.txt`, as a
-  checkout has no `RECORD`; there an edited file counts as senselab's.
+  sha256 in `RECORD`, of a distribution from an index or from a URL an env lock names, and hold each name as a word. A
+  package of which there is no copy is named without its module, and so is senselab in a checkout or a local build,
+  which has no such `RECORD` and can hold modules of its user.
 - The number of a record is drawn at random for the run, as the order of a run is that of the sorted ids, which others can
   have. `private/record_numbers.json` has the record of each. The counts still tell the size of the study, and a fault in
   a run of one known recording is about that recording; the page says both.

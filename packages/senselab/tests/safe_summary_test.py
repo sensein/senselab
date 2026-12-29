@@ -14,6 +14,7 @@ from api_test import TOY_CATALOGUE, _this_interpreter, generator
 from pydantic import BaseModel, TypeAdapter, ValidationError
 from senselab._api import safe_summary as module
 from senselab._api.safe_summary import SafeFault, SafeStep, SafeSummary
+from senselab._api.shipped_code import shipped
 from senselab_core.kernel.declare import REGISTRY as SHIPPED
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec
 from senselab_core.runtime.call import Packaged, use_packaged
@@ -138,6 +139,13 @@ def _clean(summary: SafeSummary) -> str:
     return str(summary)
 
 
+def _shown(name: str) -> str:
+    """Return how a summary gives `name`, code of senselab: in full for a release, `senselab` for a checkout."""
+    found = shipped(name)
+    assert found in (name, "senselab")
+    return found
+
+
 def _raised(call: Callable[[], object]) -> BaseException:
     try:
         call()
@@ -160,12 +168,12 @@ def test_the_failures_of_items_are_told_by_number(data: Path) -> None:
     assert sorted(how) == list(range(1, len(OF_ITEMS) + 1)) and sorted(how.values()) == sorted(OF_ITEMS)
     kinds = {how[f.record or 0]: (f.fault, f.kind) for f in summary.faults}
     assert kinds == {
-        "refused": ("content", "senselab/senselab_worker.faults.ContentFault"),
+        "refused": ("content", _shown("senselab/senselab_worker.faults.ContentFault")),
         "own class": ("content", "own code"),
         "bug": ("content", "python/builtins.KeyError"),
         "library": ("content", "python/json.decoder.JSONDecodeError"),
         "memory": ("resource", "python/builtins.MemoryError"),
-        "crash": ("content", "senselab/JobCrashedWorker"),
+        "crash": ("content", _shown("senselab/JobCrashedWorker")),
         "shape": ("content", "python/builtins.KeyError"),
     }
     [library] = [f for f in summary.faults if how[f.record or 0] == "library"]
@@ -193,7 +201,7 @@ def test_a_held_run_and_its_error_state_the_class_and_the_place(data: Path, how:
             fault.kind
             == {
                 "missing file": "python/builtins.FileNotFoundError",
-                "server": "senselab/senselab_worker.faults.InfrastructureFault",
+                "server": _shown("senselab/senselab_worker.faults.InfrastructureFault"),
                 "made class": "own code",
             }[how]
         )
@@ -238,7 +246,7 @@ def test_an_exception_before_a_run_is_told_without_its_message(data: Path) -> No
         assert any(mark in str(error).lower() for mark in MARKS), error
         summary = sl.safe_summary(error)
         _clean(summary)
-        assert summary.state == "refused" and summary.faults[0].kind.startswith(("senselab/", "python/"))
+        assert summary.state == "refused" and summary.faults[0].kind.startswith(("senselab", "python/"))
     assert summary.faults[0].kind == "python/builtins.KeyError"
 
 

@@ -14,7 +14,7 @@ import re
 import sys
 import sysconfig
 from collections.abc import Iterable, Iterator, Sequence
-from importlib import metadata, resources, util
+from importlib import metadata, resources
 from pathlib import Path, PurePosixPath
 
 from senselab_core.runtime.env_builds import prefix_of
@@ -48,35 +48,13 @@ def packages() -> frozenset[str]:
     return frozenset({"python", "senselab"} | pins | names)
 
 
-def source_modules() -> list[str]:
-    """Return the modules of senselab's packages by the files they are in here, sorted."""
-    found = []
-    for top in SENSELAB:
-        for path in _root(top).rglob("*.py"):
-            found.append(_module(PurePosixPath(path.relative_to(_root(top).parent).as_posix())))
-    return sorted(found)
-
-
-def _module(path: PurePosixPath) -> str:
-    return ".".join(path.with_suffix("").parts).removesuffix(".__init__")
-
-
-@functools.cache
-def _listed() -> frozenset[str]:
-    return frozenset(_DATA.joinpath("modules.txt").read_text("utf-8").split())
-
-
-def _root(top: str) -> Path:
-    spec = util.find_spec(top)
-    assert spec is not None and spec.submodule_search_locations
-    return Path(next(iter(spec.submodule_search_locations)))
-
-
 @functools.cache
 def shipped(name: str) -> str | None:
-    """Return `name`, or its distribution alone where that is not installed here to compare it with, or None.
+    """Return `name`, or its distribution alone where no released copy is there to compare it with, or None.
 
-    None is for a name that is not shipped. Installed is in this interpreter or in an env senselab built.
+    None is for a name that is not shipped. A copy is looked for in this interpreter and in the envs senselab built. The
+    distribution stands alone when there is no copy of any kind, and for senselab when it is a checkout or a local
+    build. Of another package, what is only in a copy its user built is None, whether or not a released one is there.
     """
     distribution, _, code = name.partition("/")
     if distribution not in packages():
@@ -88,7 +66,8 @@ def shipped(name: str) -> str | None:
     else:
         names, splits = [], list(range(len(parts) - 1, 0, -1))
     if distribution == "senselab" and not place and len(parts) == 1:
-        return name if _names(_senselab(FAULTS), parts) else None
+        names, parts = parts, FAULTS.split(".")
+        splits = [len(parts)]
     for n in splits:
         of_module = ".".join(parts[:n])
         for files in _files(distribution, of_module):
@@ -96,7 +75,9 @@ def shipped(name: str) -> str | None:
                 return name
         if distribution == "python" and of_module == "builtins" and hasattr(builtins, parts[-1]):
             return name
-    return None if distribution in ("python", "senselab") or any(_sites_of(distribution)) else distribution
+    if distribution == "senselab":
+        return None if any(_sites_of(SENSELAB.get(parts[0], distribution))) else distribution
+    return None if distribution == "python" or any(_copies(distribution)) else distribution
 
 
 def _names(files: Iterable[bytes], names: Sequence[str]) -> bool:
@@ -107,14 +88,12 @@ def _names(files: Iterable[bytes], names: Sequence[str]) -> bool:
 
 def _files(distribution: str, module: str) -> Iterator[Iterator[bytes]]:
     """Yield the files of `module`, its own first, for each place `distribution` is installed that has it."""
-    if distribution == "senselab":
-        if module in _listed():
-            yield _senselab(module)
-    elif distribution == "python":
+    if distribution == "python":
         if module.partition(".")[0] in sys.stdlib_module_names:
             yield from _of_python(module)
             yield from _of_python(f"_{module}")  # the part in C, such as `_socket`
     else:
+        distribution = SENSELAB.get(module.partition(".")[0], distribution)
         for site in _sites_of(distribution):
             hashes = _released(site, distribution)
             if found := _of_module(module, hashes):
@@ -128,17 +107,6 @@ def _of_python(module: str) -> Iterator[Iterator[bytes]]:
             yield ((root / f).read_bytes() for f in found)
     if module in sys.builtin_module_names:
         yield iter(["\n".join(dir(importlib.import_module(module))).encode()])
-
-
-def _senselab(module: str) -> Iterator[bytes]:
-    """Yield the files of `module` of senselab: those of its wheel, unchanged, or those of the checkout."""
-    root = _root(module.partition(".")[0]).parent
-    hashes = _released(str(root), SENSELAB[module.partition(".")[0]])
-    listed = (f for f in _beside(root, module) if _module(PurePosixPath(f)) in _listed())
-    for f in _of_module(module, hashes or listed):
-        text = _unchanged(root / f, hashes[f]) if hashes else (root / f).read_bytes()
-        if text is not None:
-            yield text
 
 
 def _beside(root: Path, module: str) -> list[str]:
@@ -183,14 +151,20 @@ def _released(site: str, distribution: str) -> dict[str, str]:
     return found
 
 
-def _sites_of(distribution: str) -> Iterator[str]:
-    """Yield a folder of packages for each version of `distribution` released there, this interpreter's first."""
-    versions = set[str]()
+def _copies(distribution: str) -> Iterator[tuple[str, str]]:
+    """Yield the folder of packages and the version of each copy of `distribution`, this interpreter's first."""
     for site in [*filter(None, sys.path), *_env_sites()]:
         for dist in metadata.distributions(name=distribution, path=[site]):
-            if dist.version not in versions and _released(site, distribution):
-                versions.add(dist.version)
-                yield site
+            yield site, dist.version
+
+
+def _sites_of(distribution: str) -> Iterator[str]:
+    """Yield a folder of packages for each version of `distribution` released there."""
+    versions = set[str]()
+    for site, version in _copies(distribution):
+        if version not in versions and _released(site, distribution):
+            versions.add(version)
+            yield site
 
 
 def _env_sites() -> Iterator[str]:

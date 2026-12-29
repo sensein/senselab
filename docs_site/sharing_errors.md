@@ -28,7 +28,7 @@ content fault in step 1, own tool 1: python/json.decoder.JSONDecodeError at pyth
 place in the code that raised it, and the number of the Slurm job. It names only what is published: the tasks of
 senselab, and the code of senselab, of the packages it installs, and of Python, each compared with the installed files.
 Your own tools read `own tool 1`, and your own functions, modules, and error classes read `own code`. If you work in a
-checkout of senselab, what you change in its files counts as senselab.
+checkout of senselab, its own code reads `senselab` without the place, as it can hold changes of yours.
 
 The number of a record is drawn at random for the run. Which record each number stands for is in
 `private/record_numbers.json` in the run's folder, so you can look up which recording failed. Keep that file.
