@@ -222,6 +222,20 @@ def test_nothing_identifying_gives_no_spans() -> None:
 
 
 @pytest.mark.logic
+@pytest.mark.parametrize("content", ["", "   "])
+def test_an_empty_text_gives_no_spans_without_asking_the_model(content: str) -> None:
+    """A text with no word has no identifying span, and the model is not asked."""
+
+    class Exploding:
+        def generate(self, prompt: str) -> str:  # noqa: ARG002
+            raise AssertionError("generated")
+
+    [result] = worker.handle(engine.State(Exploding()), [_item("a", content)], PARAMS)
+    out = _spans(result)
+    assert len(out.start) == 0 and out.length == len(content)
+
+
+@pytest.mark.logic
 def test_stub_marks_digit_runs_and_ignores_batch_mates() -> None:
     """The stub answers each item from its own text, alone or in a batch, as typed `TextSpans`."""
     a, b = _item("a", "Dial 555 then 0100."), _item("b", "No digits here.")

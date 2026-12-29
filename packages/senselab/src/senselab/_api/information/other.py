@@ -695,10 +695,16 @@ PIPELINES: dict[str, PipelineAbout] = {
         steps="Takes the soundtrack of each video, transcribes it, places every word in time, finds the words "
         "that identify a person, and silences them. Needs a GPU for the identifier model.",
         limits=(
-            "A recording whose language could not be told is refused. The language is a setting of the whole run, "
-            "`pipelines.speech_pii.language` in the run config: run the refused recordings alone, with that set. About "
-            "one in four single short sentences of children was refused when this was measured; set it from the start "
-            "when all recordings are in one language you know.",
+            "When the recognizer hears nothing, nothing is searched or masked, and the sound comes back as it was: a "
+            "recognizer that misses speech leaves it unmasked. The run then has an `unplaced` event of the alignment "
+            "step: `no word to place`.",
+            "An `align_model` that listens instead of placing words, `pasketti-phonetic`, puts the IPA phones it hears "
+            "in place of the recognizer's words, so the search reads those, and where it hears none the words are "
+            "gone and nothing is masked there (`no word heard in the segment`). Do not mask with it.",
+            "A recording with words whose language could not be told is refused. The language is a setting of the "
+            "whole run, `pipelines.speech_pii.language` in the run config: run the refused recordings alone, with that "
+            "set. About one in four single short sentences of children was refused when this was measured; set it from "
+            "the start when all recordings are in one language you know.",
             "A recording whose transcript was cut off at the model's limit is refused, as words in the missing part "
             "would not be masked. No setting accepts it: shorten the audio.",
             "Words are masked at their own times, widened by `pad_s`, so a part of a name can stay audible. To mask "

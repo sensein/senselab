@@ -21,6 +21,7 @@ import senselab.signal.tasks.windows
 import senselab.signal.tasks.windows_pyav_backend
 import senselab.signal.tasks.spectrum
 import senselab.signal.tasks.activity
+import senselab.signal.tasks.background_level
 import senselab.signal.tasks.spans
 import senselab.signal.tasks.qc
 import senselab.signal.tasks.summarize
@@ -3929,7 +3930,7 @@ class signal:
         )(elements, windows)
 
     class Envelope(ConfiguredTask):
-        """The configured, immutable task signal.envelope v2 (transform): series -> envelope."""
+        """The configured, immutable task signal.envelope v3 (transform): series -> envelope."""
 
         name = "signal.envelope"
 
@@ -4255,7 +4256,7 @@ class signal:
         )(series, spans)
 
     class Activity(ConfiguredTask):
-        """The configured, immutable task signal.activity v1 (transform): series -> spans."""
+        """The configured, immutable task signal.activity v2 (transform): series -> spans."""
 
         name = "signal.activity"
 
@@ -4368,6 +4369,95 @@ class signal:
             floor_percentile=floor_percentile,
             min_duration_s=min_duration_s,
             min_gap_s=min_gap_s,
+            backend_params=backend_params,
+        )(series)
+
+    class BackgroundLevel(ConfiguredTask):
+        """The configured, immutable task signal.background_level v1 (transform): series -> background."""
+
+        name = "signal.background_level"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            window_s: float,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "window_s": window_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            window_s: float = UNSET,
+        ) -> "signal.BackgroundLevel":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "window_s": window_s,
+                },
+            )
+
+        def call(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                },
+            )
+
+        @with_example("signal.background_level")
+        def __call__(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @with_example("signal.background_level")
+    def background_level(
+        series: RegularSeries | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        window_s: float,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `signal.BackgroundLevel` on the inputs: exactly `signal.BackgroundLevel(model, **params)(...)`.
+
+        How loud a recording is when nothing happens: the quietest stretch of `window_s` in each channel of its level.
+        """
+        return _signal_BackgroundLevel(
+            model,
+            window_s=window_s,
             backend_params=backend_params,
         )(series)
 
@@ -7117,6 +7207,7 @@ _metrics_SpanF1 = metrics.SpanF1
 _metrics_Wer = metrics.Wer
 _multimodal_Demux = multimodal.Demux
 _signal_Activity = signal.Activity
+_signal_BackgroundLevel = signal.BackgroundLevel
 _signal_Changes = signal.Changes
 _signal_Channels = signal.Channels
 _signal_Crop = signal.Crop
