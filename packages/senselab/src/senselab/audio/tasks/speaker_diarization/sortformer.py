@@ -13,6 +13,7 @@ from typing import Any
 
 import numpy
 from senselab_worker.fake import injected
+from senselab_worker.notes import validation
 from senselab_worker.precision import check_module
 from senselab_worker.units import NS_PER_S
 
@@ -34,6 +35,12 @@ MIN_INPUT_NS = MIN_MEL_FRAMES * MEL_HOP_SAMPLES * NS_PER_S // EXPECTED_RATE
 """The shortest audio, in ns, with `MIN_MEL_FRAMES` feature frames: the model counts `samples // MEL_HOP_SAMPLES`."""
 _INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 _HINTS = ("num_speakers", "min_speakers", "max_speakers")
+THRESHOLDS = {"onset": 0.5, "offset": 0.5}
+"""The settings of a turn's start and end, and NeMo's own values for them."""
+MAX_SPEAKERS = 4
+"""The most speakers the model can tell apart."""
+AT_SPEAKER_LIMIT = "at_speaker_limit"
+"""The count, 1, of a recording in which the model found `MAX_SPEAKERS`, so there may be more."""
 _STUB_SPEAKERS = 2
 
 
@@ -64,7 +71,7 @@ class StubModel:
 
     time_step_ns = FRAME_STEP_NS
 
-    def diarize(self, samples: numpy.ndarray) -> Turns:
+    def diarize(self, samples: numpy.ndarray, thresholds: Mapping[str, float]) -> Turns:  # noqa: ARG002 - it has none
         """Return one turn per speaker over equal shares of `samples`, none for empty audio."""
         seconds = samples.size / EXPECTED_RATE
         offset = hashlib.sha256(samples.astype(numpy.float32).tobytes()).digest()[0] % _STUB_SPEAKERS
@@ -102,11 +109,17 @@ class Model:
         self.model = loaded
         self.time_step_ns = step
 
-    def diarize(self, samples: numpy.ndarray) -> Turns:
+    def diarize(self, samples: numpy.ndarray, thresholds: Mapping[str, float]) -> Turns:
         """Return the turns of `samples`: each speaker's activity, overlapping where speakers do."""
-        [lines] = self.model.diarize(
-            audio=[samples], sample_rate=EXPECTED_RATE, batch_size=1, num_workers=0, verbose=False
+        from nemo.collections.asr.parts.mixins.diarization import DiarizeConfig  # noqa: PLC0415 - loads with the model
+        from nemo.collections.asr.parts.utils.vad_utils import load_postprocessing_from_yaml  # noqa: PLC0415 - as above
+
+        steps = load_postprocessing_from_yaml(None)
+        steps.onset, steps.offset = thresholds["onset"], thresholds["offset"]
+        config = DiarizeConfig(
+            sample_rate=EXPECTED_RATE, batch_size=1, num_workers=0, verbose=False, postprocessing_params=steps
         )
+        [lines] = self.model.diarize(audio=[samples], override_config=config)
         return turns_from_lines(lines)
 
 
@@ -135,11 +148,16 @@ def load(init: dict[str, Any]) -> State:
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"turns": <intervals@3.0 wire form>}}` per item, or its typed fault.
 
+    `params` holds `backend_params`, those of `THRESHOLDS`. A result with `MAX_SPEAKERS` has a note with the count
+    `AT_SPEAKER_LIMIT`.
+
     Raises:
-        ValueError: on a backend param, or a speaker hint: the model takes neither.
+        ValueError: on an unknown backend param, or a speaker hint: the model takes none.
     """
-    if params.get("backend_params"):
-        raise ValueError(f"unknown backend params {sorted(params['backend_params'])}; sortformer has none")
+    unknown = sorted(set(params.get("backend_params", {})) - set(THRESHOLDS))
+    if unknown:
+        raise ValueError(f"unknown backend params {unknown}; known: {list(THRESHOLDS)}")
+    thresholds = {name: float(v) for name, v in {**THRESHOLDS, **params.get("backend_params", {})}.items()}
     given = [name for name in _HINTS if params.get(name) is not None]
     if given:
         raise ValueError(f"sortformer takes no speaker count, got {given[0]}")
@@ -148,9 +166,14 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     for item in items:
         try:
             samples, clock_id = mono_samples(item, faults, EXPECTED_RATE, "sortformer", MIN_INPUT_NS)
-            turns = state.model.diarize(samples)
+            turns = state.model.diarize(samples, thresholds)
             duration_ns = round(samples.size / EXPECTED_RATE * NS_PER_S)
-            results.append({"outputs": {"turns": intervals(turns, clock_id, duration_ns, state.model.time_step_ns)}})
+            result: dict[str, Any] = {
+                "outputs": {"turns": intervals(turns, clock_id, duration_ns, state.model.time_step_ns)}
+            }
+            if len({label for label, _, _ in turns}) >= MAX_SPEAKERS:
+                result["notes"] = [validation("sortformer", {AT_SPEAKER_LIMIT: 1})]
+            results.append(result)
         except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's typed fault
             results.append({"error": exc})
     return results

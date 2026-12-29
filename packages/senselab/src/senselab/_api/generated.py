@@ -300,7 +300,9 @@ class audio:
 
         Outputs:
             transcript: What was said: the text, divided into segments and, by default, words, each with its
-                start and end time. Some backends add a per-word confidence.
+                start and end time. `transformers` and `crisperwhisper` add a confidence to the words, the
+                probability that the model gave the text. It is missing where a word cannot be matched to
+                it; with `transformers` the result counts those.
 
         `senselab.describe("audio.speech_to_text")` has every setting, with its default and range.
 
@@ -570,8 +572,18 @@ class audio:
             - Similar voices can be merged into one speaker; one voice can be split in noisy or long
               recordings.
             - Giving the number of speakers, when you know it, usually helps.
-            - By default one speaker per instant; `backend_params={"pyannote": {"exclusive": False}}` keeps
-              overlaps.
+            - pyannote gives one speaker per instant by default, so overlapping speech has one of its
+              speakers; `backend_params={"pyannote": {"exclusive": False}}` keeps overlaps.
+            - pyannote gives a voice that never speaks alone for 2 of 10 seconds to the most similar
+              speaker. The result's record, under `senselab:validation`, has two counts over all windows of
+              10 seconds: `window_voices`, and those too short to help find the speakers
+              (`window_voices_not_grouped`). They count voices per window, not people: one person is counted
+              again in each window, and windows overlap.
+            - Sortformer tells at most four speakers apart. The record has `at_speaker_limit` when it found
+              four, as there may be more.
+            - How many speakers there are depends on settings of the backends, such as `speaker_penalty` of
+              pyannote and `onset` of Sortformer. Their effect on children, disordered voices, recordings at
+              home, and languages other than English was not measured.
 
         Args:
             audio: The speech of one or more people, one channel.
