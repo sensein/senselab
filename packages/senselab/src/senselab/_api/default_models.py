@@ -28,9 +28,10 @@ class DefaultModel:
     @property
     def exceptions(self) -> tuple[str, ...]:
         """What keeps some people from using it, one phrase each."""
+        named = " and ".join(f"`{name}`" for name in self.refused)
         parts = {
             "it needs a sign-up on Hugging Face": self.sign_up,
-            f"a run refuses {' and '.join(f'`{name}`' for name in self.refused)} until you accept the terms": self.refused,
+            f"a run refuses {named} until you accept the terms": self.refused,
             "it needs an NVIDIA GPU": self.needs_gpu,
         }
         return tuple(text for text, holds in parts.items() if holds)

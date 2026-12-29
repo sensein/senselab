@@ -4,13 +4,13 @@ import re
 from pathlib import Path
 
 import pytest
+from senselab._api.default_models import NOT_COMPARED, RULE, default_model
+from senselab.reference import _render, _site
+from senselab.reference._catalog import catalogue
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.runtime.call import packaged
 
 import senselab as sl
-from senselab._api.default_models import NOT_COMPARED, RULE, default_model
-from senselab.reference import _render, _site
-from senselab.reference._catalog import catalogue
 
 ENTRIES = packaged().catalogue.entries
 DEFAULTS = sorted(task for entry in ENTRIES for task in entry.default_for)

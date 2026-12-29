@@ -195,7 +195,8 @@ class CatalogueEntry(Frozen):
     of the weights; that of the others is the sha256 of the file. `unclear` says why the terms of a model are unclear
     although its license is known. `unused` holds the patterns (`fnmatch`) of the files of a hub id's revision that no
     backend reads, which a fetch leaves out. `languages` holds the ISO 639 codes of the languages a model was made for;
-    one that states none takes those of its backend. `why_default` says for a task of `default_for` why it is the default.
+    one that states none takes those of its backend. `why_default` says why it is the default of a
+    task of `default_for`.
     """
 
     id: NonEmptyStr
