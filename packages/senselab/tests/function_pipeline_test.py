@@ -16,7 +16,6 @@ from senselab_core.kernel.signals import Audio, RegularSeries
 from senselab_core.runtime.call import InputMismatch, Result
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.lineage import InputRead
-from senselab_core.runtime.execution.pipelines import PipelineResult
 from senselab_core.runtime.execution.results import NotRun, Output
 
 import senselab as sl
@@ -98,10 +97,44 @@ def test_each_output_has_the_origin_of_its_own_step(tmp_path: Path) -> None:
     assert isinstance(given, InputRead) and given.port == "audio"
     assert _read(result) == _read(sl.signal.Channels(op="mean")(series=path))
     said = str(result.lineage("turns"))
-    assert said.startswith("1. audio.diarize") and "signal.channels" in said and "input 'audio' of record" in said
+    assert said.startswith("1. audio.diarize") and "signal.channels" in said
+    assert "series: a value given to the call (" in said
     assert str(result.lineage("series")).startswith("1. signal.resample")
     with pytest.raises(LookupError, match="name the output"):
         result.lineage()
+
+
+def test_a_lineage_names_which_input_a_value_was(tmp_path: Path) -> None:
+    """A pipeline that takes several says which, as its steps may name them otherwise."""
+
+    @sl.pipeline
+    def cut(sound: Audio, where: Intervals) -> Any:  # noqa: ANN401
+        return {"clips": sl.signal.Crop()(series=sound, spans=where).extents}
+
+    path = recording(tmp_path / "talk.wav")
+    said = str(cut(path, sl.audio.Diarize()(audio=path).turns).lineage())
+    assert "series: a value given to the call as 'sound'" in said
+    assert "spans: a value given to the call as 'where'" in said
+
+
+def test_describe_gives_the_settings_and_the_steps(tmp_path: Path) -> None:
+    """A setting has its type and value, one of a type with no JSON Schema is described, and each step has its tool."""
+
+    @sl.pipeline
+    def heard(audio: Audio, *, model: str | None = None, seen: range = range(2), rate: int) -> Any:  # noqa: ANN401, ARG001
+        return {"turns": sl.audio.diarize(prepared(audio, rate=rate).series, model=model).turns}
+
+    said = sl.describe(heard.with_params(rate=16_000))
+    settings = said["params"]["properties"]
+    assert (said["task"], said["kind"], settings["rate"]["default"]) == ("heard", "pipeline", 16_000)
+    assert settings["model"]["anyOf"] == [{"type": "string"}, {"type": "null"}] and "description" in settings["seen"]
+    assert {n: s["task"] for n, s in said["steps"].items()} == {
+        "prepared__mono": "signal.channels",
+        "prepared__rate": "signal.resample",
+        "diarize": "audio.diarize",
+    }
+    with pytest.raises(ApiError, match=r"heard\(\): missing a required argument: 'rate'"):
+        heard(tmp_path / "a.wav")
 
 
 def test_an_absent_output_has_no_origin(tmp_path: Path) -> None:
@@ -122,13 +155,13 @@ def test_an_absent_output_has_no_origin(tmp_path: Path) -> None:
 def test_a_call_refuses_wrong_inputs_as_a_tool_does(tmp_path: Path) -> None:
     """A missing input, a result in place of its value, a list for one recording, and an unknown setting."""
     path = recording(tmp_path / "talk.wav")
-    with pytest.raises(ApiError, match="who: missing a required argument: 'audio'") as missing:
+    with pytest.raises(ApiError, match=r"who\(\): missing a required argument: 'audio'") as missing:
         who()
     assert "['audio']" in missing.value.envelope.fix
-    for wrong, said in ((who(path), "PipelineResult"), ([path], "list")):
+    for wrong, said in ((who(path), "Result"), ([path], "list")):
         with pytest.raises(ApiError, match=f"'audio'.*{said}"):
             who(wrong)
-    with pytest.raises(ApiError, match="prepared has no setting 'speed'; it has \\['rate'\\]"):
+    with pytest.raises(ApiError, match="unexpected keyword argument 'speed'"):
         prepared.with_params(speed=2)
     with pytest.raises(ApiError, match="unexpected keyword argument 'speed'"):
         prepared(path, speed=2)
@@ -170,7 +203,7 @@ def test_settings_are_changed_by_with_params_and_in_the_call(tmp_path: Path) -> 
     """Both give the same result, and the pipeline they were set on is as before."""
     path = recording(tmp_path / "talk.wav")
     slower = prepared.with_params(rate=8_000)
-    assert (prepared.defaults, slower.defaults) == ({"rate": 16_000}, {"rate": 8_000})
+    assert (dict(prepared.params), dict(slower.params)) == ({"rate": 16_000}, {"rate": 8_000})
     assert slower(path).checksum == prepared(path, rate=8_000).checksum != prepared(path).checksum
 
 
@@ -748,6 +781,6 @@ def test_a_step_name_that_cannot_be_used_is_refused_at_once(name: str) -> None:
 def test_a_result_shows_its_outputs_and_compares(tmp_path: Path) -> None:
     """Its text names the step of each output, and two calls on one file are equal."""
     path = recording(tmp_path / "talk.wav")
-    result = who(path)
-    assert isinstance(result, PipelineResult) and "steps={'turns': 'turns'}" in repr(result)
-    assert result.entry == who(path).entry
+    first, result = who(path), who(path)
+    assert "origins={'turns': Origin(step='turns'" in repr(result)
+    assert (first.entry, result) == (result.entry, who(path))

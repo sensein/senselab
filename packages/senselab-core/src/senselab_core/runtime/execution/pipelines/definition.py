@@ -8,7 +8,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field, fields, replace
 from types import SimpleNamespace
-from typing import Any, NamedTuple, Self
+from typing import Any, NamedTuple, Self, cast
 
 from senselab_core.kernel.declare import PORT_NAME
 from senselab_core.kernel.graph import (
@@ -84,7 +84,12 @@ class Pipeline:
 
     def __repr__(self) -> str:
         """Return the call of the pipeline, with the settings it has."""
-        return f"{self.name}{inspect.signature(self)}"
+        return f"{self.name}{self.signature}"
+
+    @property
+    def signature(self) -> inspect.Signature:
+        """The function's signature, the settings that were changed as their defaults."""
+        return cast("inspect.Signature", self.__dict__["__signature__"])
 
     @property
     def name(self) -> str:
@@ -114,7 +119,7 @@ class Pipeline:
     @property
     def params(self) -> Settings:
         """The value of each setting that has one: the one that was set, else the function's default."""
-        held = inspect.signature(self).parameters
+        held = self.signature.parameters
         return Settings(**{n: held[n].default for n in self.setting_names if held[n].default is not held[n].empty})
 
     def with_params(self, **settings: Any) -> Self:  # noqa: ANN401

@@ -7,13 +7,15 @@ from pathlib import Path
 from typing import Any, Self
 
 import senselab_core
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Dataset as DatasetProtocol
 from senselab_core.kernel.pipeline import PipelineError
-from senselab_core.runtime.execution.pipelines import BUILD, PipelineResult, StepValueError, Written
+from senselab_core.runtime.call import Result
+from senselab_core.runtime.execution.pipelines import BUILD, StepValueError, Written
 from senselab_core.runtime.execution.pipelines import Pipeline as CorePipeline
 from senselab_core.runtime.execution.results import ResultSet
 
-from senselab._api.call import ApiError, reraise
+from senselab._api.call import ApiError, bound, check_inputs, checked, reraise
 
 _CORE, _SENSELAB = Path(senselab_core.__file__).parent, Path(__file__).parents[1]
 
@@ -39,8 +41,7 @@ class Pipeline(CorePipeline):
 
     It is called as a tool is: on a file or a value, and it gives a result with each output by its name; on a dataset
     with `.map(data)`; with other settings in the call, or kept by `with_params`. Call it inside another pipeline, and
-    its steps become steps of that one. `inputs` has the type of each input, `defaults` the value of each setting that
-    has one, and `setting_names` all settings.
+    its steps become steps of that one. `inputs` has the type of each input, and `params` the value of each setting.
     """
 
     def with_params(self, **settings: Any) -> Self:  # noqa: ANN401 - settings by keyword
@@ -49,10 +50,10 @@ class Pipeline(CorePipeline):
         Raises:
             ApiError: it has no such setting.
         """
-        try:
-            return super().with_params(**settings)
-        except PipelineError as error:
-            raise ApiError("unknown_param", str(error), f"use one of the settings: {self.setting_names}") from None
+        held = self.signature.parameters
+        optional = [held[name].replace(default=None) for name in self.setting_names]
+        bound(self.name, inspect.Signature(optional), (), settings)
+        return super().with_params(**settings)
 
     def write(self) -> Written:
         """Run the function once and return its graph, as it is planned.
@@ -76,20 +77,16 @@ class Pipeline(CorePipeline):
         Raises:
             ApiError: an input is missing or wrong, or a step failed; the message names it.
         """
-        if given := {name: kwargs.pop(name) for name in self.setting_names if name in kwargs}:
-            return self.with_params(**given)(*args, **kwargs)
-        signature = inspect.signature(self.function)
-        of_inputs = [signature.parameters[name] for name in self.inputs]
-        try:
-            inputs = signature.replace(parameters=of_inputs).bind(*args, **kwargs).arguments
-        except TypeError as error:
-            fix = f"give the inputs {sorted(self.inputs)}, and settings by keyword from {self.setting_names}"
-            raise ApiError("wrong_inputs", f"{self.name}: {error}", fix) from None
+        given = bound(self.name, self.signature, args, kwargs).arguments
+        if settings := {name: given.pop(name) for name in self.setting_names if name in given}:
+            return self.with_params(**settings)(**given)
+        check_inputs(self.name, self.inputs, {p: v for p, v in given.items() if not isinstance(v, Absent)})
         build = BUILD.get()
         if build is not None:
-            return self.add_to(build, inputs)
-        return self._run(inputs)
+            return self.add_to(build, given)
+        return self._run(given)
 
+    @checked()
     def map(self, dataset: DatasetProtocol, *, bind: Mapping[str, str] | None = None) -> ResultSet:
         """Run the pipeline on every record of the dataset and return its `ResultSet`, as a tool's `map` does.
 
@@ -99,7 +96,7 @@ class Pipeline(CorePipeline):
 
         return map_over(self, dataset, bind)
 
-    def _run(self, inputs: dict[str, Any]) -> PipelineResult:
+    def _run(self, inputs: dict[str, Any]) -> Result:
         """Run the pipeline on one record that has `inputs`."""
         from senselab._api.facade import run_once  # noqa: PLC0415 - the facade imports this module
 
