@@ -20,6 +20,7 @@ FRAME = 40_000_000
 AREA = 10_000.0
 NOSE, WRIST = 0.026, 0.062
 """COCO's constants of the two points used here."""
+BOX = ("x", "y", "width", "height")
 Pose = dict[str, tuple[float, float]]
 
 
@@ -30,9 +31,10 @@ def off(constant: float, likeness: float) -> float:
 
 def poses(*rows: tuple[int, Pose], extra: dict[str, list[float]] | None = None, **changed: Any) -> Intervals:  # noqa: ANN401
     """Return a row for each frame number and pose of `rows`, a point it lacks being NaN, with the columns `extra`."""
-    given = {"unit": "px", "tile": "frame", "points": ("nose", "left_wrist")} | changed
+    given = {"unit": "px", "tile": "frame", "points": ("nose", "left_wrist"), "box_unit": "px"} | changed
     extra = extra or {}
     start = numpy.array([frame * FRAME for frame, _ in rows], dtype=numpy.int64)
+    area = {"1": "1"}.get(given["unit"], given["unit"] + "^2")
     values = [
         [v for point in given["points"] for v in pose.get(point, (NAN, NAN))] + [extra[name][i] for name in extra]
         for i, (_, pose) in enumerate(rows)
@@ -45,14 +47,17 @@ def poses(*rows: tuple[int, Pose], extra: dict[str, list[float]] | None = None, 
         clock_id="recording",
         time_step_ns=1,
         value_names=names,
-        value_units=(*(given["unit"],) * (2 * len(given["points"])), *("1",) * len(extra)),
+        value_units=(
+            *(given["unit"],) * (2 * len(given["points"])),
+            *(area if name == "area" else given["box_unit"] if name in BOX else "1" for name in extra),
+        ),
         values=numpy.array(values, dtype=float).reshape(-1, len(names)),
     )
 
 
-def labeled(*rows: tuple[int, Pose], **extra: list[float]) -> Intervals:
+def labeled(*rows: tuple[int, Pose], unit: str = "px", **extra: list[float]) -> Intervals:
     """Return the labeled poses `rows`, each of a person of `AREA`; one without a point is of nobody."""
-    return poses(*rows, extra={"area": [AREA if pose else NAN for _, pose in rows], **extra})
+    return poses(*rows, extra={"area": [AREA if pose else NAN for _, pose in rows], **extra}, unit=unit)
 
 
 def run(reference: Intervals, hypothesis: Intervals, **params: Any) -> dict[str, Any]:  # noqa: ANN401
@@ -165,6 +170,42 @@ def test_frames_the_tool_did_not_look_at_are_left_out_or_missed() -> None:
         "frames_without_a_label": 1,
         "people_without_a_labeled_point": 1,
     }
+
+
+@pytest.mark.logic
+def test_a_pose_of_somebody_else_does_not_hide_a_person_without_one() -> None:
+    """One is missed, and somebody without a label far off is found, or somebody beside, who is a little alike."""
+    far: Pose = {"nose": (3100, 100), "left_wrist": (3150, 200)}
+    beside: Pose = {"nose": (400, 100), "left_wrist": (150 + off(WRIST, 0.18), 200)}
+    for other in (far, beside):
+        assert parts(labeled((0, HERE)), poses((0, other)), "without_pose") == (1, 1)
+        assert parts(labeled((0, HERE)), poses((0, other)), "oks") == (0, 1)
+    assert parts(labeled((0, HERE)), poses((0, beside)), "without_pose", same_person=0.05) == (0, 1)
+
+
+@pytest.mark.logic
+def test_the_record_names_the_labeled_points_that_the_tool_never_gives() -> None:
+    """A column that is not there and one that is always empty; not where the tool found nobody at all."""
+    reference = labeled((0, HERE), (0, THERE), (1, {"nose": (1, 1)}))
+    for found in (poses((0, HERE), points=("nose",)), poses((0, {"nose": (100, 100)}))):
+        [note] = run(reference, found, measure="oks")["notes"]
+        assert note["counts"]["people_with_absent_left_wrist"] == 2
+        assert "people_with_absent_nose" not in note["counts"]
+    [note] = run(reference, poses((0, {})), measure="oks")["notes"]
+    assert not [name for name in note["counts"] if "absent" in name]
+
+
+@pytest.mark.logic
+def test_an_area_or_a_box_in_another_unit_than_the_points_is_refused() -> None:
+    """With points as shares of the picture and an area in pixels every pose would be fully alike."""
+    shares = labeled((0, HERE), unit="1")
+    assert parts(shares, poses((0, HERE), unit="1"), "oks") == (1, 1)
+    units = tuple("px^2" if name == "area" else unit for name, unit in zip(shares.value_names, shares.value_units))
+    error = run(shares.model_copy(update={"value_units": units}), poses((0, HERE), unit="1"), measure="oks")["error"]
+    assert isinstance(error, UnsupportedInput) and "'px^2'" in str(error)
+    box = {"x": [50.0], "y": [50.0], "width": [100.0], "height": [200.0]}
+    error = run(poses((0, HERE), extra=box, box_unit="1"), poses((0, HERE)), measure="oks", box_share=0.5)["error"]
+    assert isinstance(error, UnsupportedInput) and "box" in str(error)
 
 
 @pytest.mark.logic
