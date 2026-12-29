@@ -20,10 +20,8 @@ import senselab as sl
 
 
 @contextmanager
-def silent_recording(
-    built: Pipeline, ports: tuple[str, ...], folder: Path, worker: str, canned: Mapping[str, dict[str, Any]]
-) -> Iterator[tuple[Pipeline, Dataset]]:
-    """Give `built` over records, with its outputs `ports`, and a record `a` of a silent video of two seconds.
+def canned_steps(built: Pipeline, folder: Path, worker: str, canned: Mapping[str, dict[str, Any]]) -> Iterator[None]:
+    """Run the steps of `built` in the block with a store in `folder`.
 
     `worker` is the module that does the steps `canned`, each with what its backend declares; the others keep theirs.
     """
@@ -37,17 +35,29 @@ def silent_recording(
             backends = [BackendSpec(**{**fixed, **canned[task]})]
         for backend in backends:
             registry.add_backend(backend)
+    previous = use_packaged(Packaged(CATALOGUE, _this_interpreter, registry, mit_lock_records))
+    try:
+        with sl.use(execution=ExecutionProfile.load("laptop", {"devices": ["cpu"]}), store=folder / "store"):
+            yield
+    finally:
+        use_packaged(previous)
+
+
+@contextmanager
+def silent_recording(
+    built: Pipeline, ports: tuple[str, ...], folder: Path, worker: str, canned: Mapping[str, dict[str, Any]]
+) -> Iterator[tuple[Pipeline, Dataset]]:
+    """Give `built` over records, with its outputs `ports`, and a record `a` of a silent video of two seconds.
+
+    Its steps run as in `canned_steps`.
+    """
     video = synth_video(folder / "recording.avi", frames=2 * AVI_FPS)
     pipeline = sl.Pipeline("recordings")
     found = pipeline.add(built, video=pipeline.map(pipeline.input("video", "list[Video]")))
     pipeline.output(**{port: getattr(found.out, port) for port in ports})
     records = sl.Dataset.from_records([{"id": "a", "inputs": {"video": str(video.source)}}])
-    previous = use_packaged(Packaged(CATALOGUE, _this_interpreter, registry, mit_lock_records))
-    try:
-        with sl.use(execution=ExecutionProfile.load("laptop", {"devices": ["cpu"]}), store=folder / "store"):
-            yield pipeline, records
-    finally:
-        use_packaged(previous)
+    with canned_steps(built, folder, worker, canned):
+        yield pipeline, records
 
 
 def run_silent(

@@ -311,7 +311,7 @@ def test_cli_items_records_the_task_default_model(tmp_path: Path) -> None:
     assert document["backend_params"] == {
         "max_new_tokens": 444,
         "accept_cut_off": False,
-        "chunk_length_s": 30,
+        "cut_within_s": 5.0,
         "batch_size": None,
         "min_language_probability": 0.8,
     }
