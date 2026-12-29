@@ -27,6 +27,7 @@ from senselab_core.kernel.formats import (
     later_minor,
 )
 from senselab_core.kernel.identity import ModelRef, ModelSource, ResolvedModel
+from senselab_core.kernel.languages import LanguageCode
 from senselab_core.kernel.license import License
 from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.config import load_yaml
@@ -50,6 +51,8 @@ UNCLEAR_FORMAT = "catalogue@2.4"
 """The catalogue format that added an entry's `unclear`."""
 UNUSED_FORMAT = "catalogue@2.5"
 """The catalogue format that added an entry's `unused`."""
+LANGUAGES_FORMAT = "catalogue@2.6"
+"""The catalogue format that added an entry's `languages`."""
 
 
 class UnknownModel(KeyError):
@@ -174,7 +177,8 @@ class CatalogueEntry(Frozen):
     The `id` is a hub id, a URL or a file of a package (`ModelRef`). The `revision` of a hub id is a commit or a digest
     of the weights; that of the others is the sha256 of the file. `unclear` says why the terms of a model are unclear
     although its license is known. `unused` holds the patterns (`fnmatch`) of the files of a hub id's revision that no
-    backend reads, which a fetch leaves out.
+    backend reads, which a fetch leaves out. `languages` holds the ISO 639 codes of the languages a model was made for;
+    one that states none takes those of its backend.
     """
 
     id: NonEmptyStr
@@ -189,6 +193,7 @@ class CatalogueEntry(Frozen):
     precision: ModelPrecision | None = None
     unclear: NonEmptyStr | None = None
     unused: tuple[NonEmptyStr, ...] = ()
+    languages: tuple[LanguageCode, ...] = ()
     files: Annotated[Mapping[NonEmptyStr, str], AfterValidator(_digests)] = FrozenMapping({})
 
     @model_validator(mode="before")
@@ -266,6 +271,8 @@ class Catalogue(Formatted):
             raise ValueError(f"an entry's unclear is a {UNCLEAR_FORMAT} field; declare that format")
         if any(e.unused for e in self.entries) and later_minor(self.format, UNUSED_FORMAT):
             raise ValueError(f"an entry's unused is a {UNUSED_FORMAT} field; declare that format")
+        if any(e.languages for e in self.entries) and later_minor(self.format, LANGUAGES_FORMAT):
+            raise ValueError(f"an entry's languages is a {LANGUAGES_FORMAT} field; declare that format")
         return self
 
     def batch_evidence(  # noqa: PLR0913 - every field of the configuration a run measured

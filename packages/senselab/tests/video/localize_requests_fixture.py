@@ -71,7 +71,7 @@ def sent(
     end = line.on_source()[1][1]
     audio_value: dict[str, Any] = (
         {
-            "format": "audio@3.0",
+            "format": "audio@5.0",
             "groups": {
                 "audio": {
                     "sampling_rate": float(engine.audio_rate),

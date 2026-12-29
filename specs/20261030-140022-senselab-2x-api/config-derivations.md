@@ -251,14 +251,19 @@ which PyPI refuses. A tag whose upload was never finished is a gap in the number
 last and pins its parts. After a tag such as `v2.0.0a1`, `2.0.0.devN` would sort before the release, so the run stops
 until the rule is changed.
 
-Runs that upload wait for each other, up to 100 of them (`queue: max`); GitHub cancels one beyond that. With GitHub's default a newer run cancels a waiting one.
-That would mostly be harmless, as the newer build holds the older change, but not when the newer merge has the label
-`skip-release` or fails its tests. For the same reason the packages are compared with those of the last tag, and not with
-the commit before the push: a change whose run failed, or whose pull request had the label, goes up with the next merge
-that has no label, as on `alpha`.
+Runs that upload wait for each other, and a newer run cancels a waiting one (GitHub's default). With `queue: max`, 12 runs
+of 30 minutes waited on 2026-12-29: a merge would have reached PyPI six hours later, and the runs took the machines of the
+pull requests. The newer build holds the change of the merge it replaced. The packages are compared with those of the last
+tag, and not with the commit before the push, so a change whose run was replaced or failed, or whose pull request had the
+label, goes up with the next merge that has no label, as on `alpha`.
+
+If the newer merge has the label `skip-release`, the change it replaced waits as well. The plan could look at all merges
+since the last tag and upload if one has no label, but it can only upload the newest commit, which holds the labeled
+change too. The label would then no longer keep a change off PyPI. A replaced run never set a tag, so no number is lost or
+given twice. A rerun of an old run counts as a new one: it replaces a waiting merge, and stops if a later build has its tag.
 
 GitHub refuses a tag from a workflow's token when the commit holds a workflow file that is on no branch. The branch holds
-the files of its last commit, so this can stop only a run that waited while a later merge changed a workflow file; then
+the files of its last commit, so this can stop only a run during which a later merge changed a workflow file; then
 nothing is uploaded, and the later run takes the number. GitHub starts no workflow for a tag that a workflow's token set.
 
 No person approves an upload, by the owner's choice: whoever can merge into the branch can cause one. PyPI's trusted
@@ -504,7 +509,7 @@ value: Any other number a kernel type holds: a metric or annotation value, an un
 
 ### policies
 
-`bytes` hashes every type exact and `close` quantises each type that comparison.yaml gives a `close` field, at the thresholds of the run config: a field's `atol` is the grid's `step` and its `rtol` the grid's `relative`, so a policy never states a tolerance the comparison does not. A field whose `atol` is 0 is kept exact: a grid needs a step, and keeping the field exact costs a miss and never a wrong hit. `absent@1` has no `close` field and is exact in both. `embedding@1`, `embedding-rows@1`, `embedding-groups@2`, `layer-embeddings@1`, `trials@1`, `recording@3`, `regular-group@3`, `accelerometry@1` and `metric@2` are not listed under `close` and are exact: their values are in units the policy does not know, so one absolute step can be larger than a value it buckets (an MEG recording in tesla is about 1e-13, below the `samples` step of 1e-6, so every such recording would share one identity). The cost is a miss for a value recomputed on other hardware. `audio@3` stays quantised at the `samples` step: its full scale is 1 and a 16-bit step is 3.1e-5, thirty times the bucket. No type is listed `exact` under `close` for being bytewise stable across hardware: none has measured evidence of it yet, and a type is listed so when an ORCD run shows identical bytes on two platforms.
+`bytes` hashes every type exact and `close` quantises each type that comparison.yaml gives a `close` field, at the thresholds of the run config: a field's `atol` is the grid's `step` and its `rtol` the grid's `relative`, so a policy never states a tolerance the comparison does not. A field whose `atol` is 0 is kept exact: a grid needs a step, and keeping the field exact costs a miss and never a wrong hit. `absent@1` has no `close` field and is exact in both. `embedding@1`, `embedding-rows@1`, `embedding-groups@2`, `layer-embeddings@1`, `trials@1`, `recording@3`, `regular-recording@1`, `regular-group@3`, `accelerometry@1` and `metric@2` are not listed under `close` and are exact: their values are in units the policy does not know, so one absolute step can be larger than a value it buckets (an MEG recording in tesla is about 1e-13, below the `samples` step of 1e-6, so every such recording would share one identity). The cost is a miss for a value recomputed on other hardware. `audio@5` stays quantised at the `samples` step: its full scale is 1 and a 16-bit step is 3.1e-5, thirty times the bucket. No type is listed `exact` under `close` for being bytewise stable across hardware: none has measured evidence of it yet, and a type is listed so when an ORCD run shows identical bytes on two platforms.
 
 What a type is not made of is left out under every policy and is declared by the type (`Frozen.identity_ignore`), not by a policy: a recording's `identity` is a digest of its own bytes, so under `close` it would make equal samples differ by their rounding, and `anchor.*` is where the recording sits on a clock, which is no part of the samples (P-14). A policy cannot omit or change it. A grid with `relative` 0 is linear to 2**40 steps and relative above, so past 2**40 times `atol` (about 1.1e6 for the samples threshold) a bucket is wider than `atol`; no full-scale recording reaches it.
 
@@ -750,7 +755,7 @@ One entry per channel type; `signal.qc` refuses a type with none. Every value is
 
 ## packages/senselab/src/senselab/signal/data/peak_profiles/ecg_rpeak.yaml
 
-One profile of `signal.detect_peaks`, the R wave of an electrocardiogram. A `null` is a value the dataset fits (`dataset.fitted.peaks.ecg_rpeak.<key>`): a node whose dataset has none is `Absent` (`unfitted`) at plan time. Every other value is a convention, not a fit to any recording.
+One profile of `signal.detect_peaks`, the R wave of an electrocardiogram. Every value is a convention, not a fit to any recording, and a param of the task can replace it. The prominence is not here: it is in the units of the recording (mV, a count, a gain) and depends on the sensor and the person, so no packaged number holds, and the task requires it as a param (#959).
 
 ### channel_type
 
@@ -770,15 +775,11 @@ One profile of `signal.detect_peaks`, the R wave of an electrocardiogram. A `nul
 
 ### max_rate_hz
 
-200 beats a minute, 10/3 Hz: the highest sustained heart rate of all but the youngest healthy adults (about 220 less the age in years). A series with more peaks a second on average keeps the most prominent, so a noisy stretch cannot read as a tachycardia; a recording of a younger subject or a bird sets it in its dataset profile.
-
-### prominence
-
-`null`, fitted: a prominence is in the units of the recording (mV, a count, a gain), so no packaged number holds across sensors.
+200 beats a minute, 10/3 Hz: the highest sustained heart rate of all but the youngest healthy adults (about 220 less the age in years). A series with more peaks a second on average keeps the most prominent, so a noisy stretch cannot read as a tachycardia; for a recording of a younger subject or a bird, give `max_rate_hz`.
 
 ## packages/senselab/src/senselab/signal/data/peak_profiles/accel_step.yaml
 
-One profile of `signal.detect_peaks`, the steps of walking and running in the magnitude of a body-worn accelerometer. `null` and the other values are as for `ecg_rpeak.yaml`.
+One profile of `signal.detect_peaks`, the steps of walking and running in the magnitude of a body-worn accelerometer. The values are as for `ecg_rpeak.yaml`.
 
 ### channel_type
 
@@ -799,10 +800,6 @@ One profile of `signal.detect_peaks`, the steps of walking and running in the ma
 ### max_rate_hz
 
 3.5 steps a second, 210 a minute: above the cadence of a fast run (about 3 steps a second) and below the point where a stride is no longer a step; a design choice, not a fit.
-
-### prominence
-
-`null`, fitted: as for `ecg_rpeak.yaml`, in the sensor's units and the wearer's gait.
 
 ## packages/senselab/src/senselab/signal/data/units.yaml
 
@@ -2631,6 +2628,165 @@ another, as the middle's column shows. Two views of one head do not test real lo
 
 0, as `target_pitch_deg`.
 
+## The detector of video.face_boxes
+
+YuNet, with the settings of `video.face_embeddings`, so that both give the same faces. Faces counted on four files of
+the repository, by eye 1, 3, 0, and 7 (a call filmed from a laptop, so tilted), the frames taken every 15; the first
+number is that of the frame read 960 pixels wide, or as it is when narrower, the second that at 1920:
+
+| File | By eye | Haar cascade, as `count_faces` in 1.x | MediaPipe's detector | YuNet |
+| --- | --- | --- | --- | --- |
+| single_person.jpg, 408 x 544 | 1 | 3, 3 | 0, 0 | 1, 1 |
+| three_people.jpg, 720 x 479 | 3 | 3, 3 | 0, 0 | 3, 3 |
+| no_people.jpeg, 4608 x 3456 | 0 | 0, 0 (1 at 640) | 0, 0 | 0, 0 |
+| video_48khz_stereo_16bits.mp4, 9 frames | 7 in the first | 0 to 4, 1 to 6 | 0, 0 to 1 | 5 to 7, 6 to 7 |
+
+Two of the three Haar boxes on the first file are parts of a coat; those of the video were not looked at one by one.
+The seven of YuNet in the video's first frame at 1920 are the seven faces. MediaPipe's is the model for near faces inside
+the Face Landmarker: `n_faces` of `video.face_landmarks` has its count. YuNet's own license is MIT, but its training data
+has non-commercial terms, so it is refused until allowed: a refusal is seen, a count of 0 for three people is not.
+
+## packages/senselab/src/senselab/video/data/track.yaml
+
+The tracker is our own, on one more rule than the known ones have: where the next best match is nearly as good as the
+best, both tracks end. All numbers rest on made boxes with known people, of five sets of rules in
+`packages/senselab/tests/video/track_cases_fixture.py`; no real video was tried. The settings were fitted by hand on the
+first two sets, all but the two of the turn. The third, `home`, was written before that fit, read once after it, and
+used for `usual_rate_hz` alone; its camera only shakes. The other two, `turning` and `seated`, are of a row of people: see `turn_cost`. (The second was meant
+for that: there the first version had 137 swaps at 25 frames a second, against 10 of SORT, as it took wrong boxes far off for
+someone it had just lost. So `reach` came to grow with time, lost people came to be remembered, and a third set was made.)
+
+Swaps, breaks, and boxes without a track in the third set, 100 clips of 30 s for each rate. A swap is a track that goes over to
+another person, or to a wrong box and back; a break is a person who gets a new track. The known trackers are those of
+`trackers` 2.7.1 (Apache-2.0), and Norfair 2.3.0 (BSD-3-Clause), told to give a track from the first box they can, and to
+wait 1 s for a person. They had the boxes alone, each with a score of 1, and so no pictures, which BoT-SORT needs to take out
+the camera. SORT starts a track from a score of 0.1, and Norfair takes boxes that overlap by 0.3 or more; all else is their
+default. Nobody tuned them on these clips, and ours was tuned by hand, which favors ours. To count again:
+`benchmarks/compare_trackers.py`, with `cases`, `crowd`, `home`, `turning`, or `seated`.
+
+| Tracker | 30 fps | 12 | 6 | 4 | 2 | 1 |
+|---|---|---|---|---|---|---|
+| Boxes | 126738 | 49091 | 26630 | 16925 | 7675 | 3884 |
+| SORT | 64/1123/1642 | 107/1956/4897 | 45/1997/6699 | 57/1605/5958 | 9/618/3658 | 3/354/2383 |
+| ByteTrack | 95/938/1367 | 120/1183/2261 | 97/1494/4091 | 124/1407/4504 | 32/778/3214 | 15/383/2231 |
+| OC-SORT | 88/1010/1533 | 127/1517/4427 | 58/1628/6117 | 71/1468/5715 | 11/606/3609 | 7/342/2358 |
+| BoT-SORT, boxes only | 86/1052/1294 | 138/1791/3681 | 90/1926/5365 | 88/1638/5064 | 21/788/3229 | 8/448/2073 |
+| C-BIoU | 93/905/1098 | 126/1140/1659 | 107/1469/3017 | 123/1447/3516 | 37/894/2776 | 17/506/1952 |
+| Norfair | 88/1883/0 | 145/7023/0 | 83/7099/0 | 107/5748/0 | 37/3143/0 | 24/1772/0 |
+| `margin` 0 | 60/930/0 | 91/1560/0 | 82/2030/0 | 151/2194/0 | 77/2188/0 | 40/1690/0 |
+| `margin` 0.25 | 51/1087/0 | 63/1727/0 | 54/2210/0 | 101/2355/0 | 69/2227/0 | 35/1702/0 |
+| `margin` 0.5 | 67/1207/0 | 61/1895/0 | 50/2331/0 | 90/2450/0 | 60/2267/0 | 32/1712/0 |
+| `margin` 0.5, no turn looked for | 63/1173/0 | 65/1864/0 | 56/2297/0 | 103/2432/0 | 63/2261/0 | 35/1709/0 |
+
+So at 12 a second it swaps least, at 30 a little more than SORT, and from 6 on less than every tracker that gives nearly all
+boxes a track; SORT and OC-SORT swap about as little at 6, and leave a quarter of the boxes out. At 4 and less it is not better
+than they are. In the first set, of people who cross, meet, turn back, hide each other, and leave, at 10 a second:
+14 swaps and 543 breaks; `margin` 0 83 and 168; the known ones 96 to 119 and 169 to 304.
+
+### lost_s
+
+1 s. In the first set, with the first version, 2 s had 18 swaps and 459 breaks at 10 a second where 1 s had 2 and 577: someone
+who sits down in the place of another is taken for them. 0.5 s bridges no missed box at 2 a second.
+
+### margin
+
+0.5 of the size of a box. In the third set 0.25 is about as good; it swaps more where people meet and turn back (first
+set at 2 to 3 a second, 24 against 11).
+
+### remembered_s
+
+5 s. Someone missed beside a person who was lost before got that person's new boxes: 7 swaps in the first set at 10 a second and 14 at 5,
+against 2 and 6 with 3 s or 5 s.
+
+### reach_at_once
+
+0.5 of the size of a box. The three `reach` settings were fitted together. A fixed 2 took wrong boxes and neighbors for
+someone missed for one frame: 42 swaps in 40 clips of the second set at 25 a second, against 8.
+
+### reach_per_s
+
+3 sizes of a box for each second without one; 2 lost more people who walk at 3 a second, 4 swapped a little more.
+
+### reach
+
+1.5, the most, whatever the time; 2 swapped more in the second set (16 against 8 at 25 a second).
+
+### turn_cost
+
+0.7 for each size of a box. A camera that turns moves all boxes by one shift, and at 38 degrees a second and 10 frames that
+is about the distance between neighbors: each track went over to the next person. So each shift that brings a track to a box is
+tried. It was fitted on clips of a row of people made for that, not kept, with other seeds of the sets, and with the number of
+tracks below. With 0.35 a still row in which boxes were missed had 213 breaks in 25 clips at 10 frames a second, with 0.5 it had
+27, and with 0.7 none; a row before a camera that turns at 4 degrees a second had 1388, 796, and 381. More costs swaps in a fast
+turn: at 60 degrees 135, 316, and 875, and 2181 with 1.
+
+In a row where a box is missed at one end as someone enters at the other, a shift by one place gives every track a box, and
+no shift all but one. So where the boxes fit without a shift as well, but for a track that has none, the tracks end. Without
+that rule the still row had 6 swaps with 0.35, and the slow turn 103. To end them whatever the boxes fit without a shift had as
+few swaps, and in a turn of 38 degrees 6497 breaks instead of 4762.
+
+Swaps, breaks, and boxes without a track, seeds 200 to 239, read once after the fit, at 10 frames a second. In `turning` three to
+five people stand in a loose row and the camera turns back and forth; in `seated` a box in twelve is missed, and where the camera
+turns, it turns one way along a long row, so that people leave and enter:
+
+`turning`:
+
+| Degrees a second | 10 | 20 | 30 | 40 | 50 | 60 |
+|---|---|---|---|---|---|---|
+| Boxes | 18882 | 20946 | 19246 | 19280 | 19135 | 18594 |
+| SORT | 8/398/694 | 186/1544/5746 | 371/1848/6232 | 357/1782/5727 | 247/1538/5489 | 211/1433/4718 |
+| ByteTrack | 9/188/373 | 88/813/1570 | 329/964/4894 | 687/1106/5475 | 561/1076/5290 | 550/1054/4424 |
+| OC-SORT | 6/351/647 | 293/1324/5397 | 573/1729/6004 | 503/1705/5553 | 345/1491/5370 | 288/1390/4610 |
+| BoT-SORT, boxes only | 15/355/442 | 313/1501/3734 | 668/1965/5106 | 697/1944/4749 | 481/1715/4652 | 437/1529/3994 |
+| C-BIoU | 7/179/228 | 111/677/812 | 505/1334/2348 | 1065/1770/3325 | 1033/1809/3243 | 952/1602/2829 |
+| `margin` 0.5, no turn looked for | 6/157/0 | 45/856/0 | 822/4299/0 | 1976/4216/0 | 2074/3847/0 | 1714/3392/0 |
+| `margin` 0 | 4/150/0 | 31/564/0 | 374/3637/0 | 1116/4773/0 | 1238/4534/0 | 1257/3725/0 |
+| `margin` 0.5 | 6/157/0 | 14/662/0 | 69/3926/0 | 94/5766/0 | 154/5718/0 | 188/4927/0 |
+
+`seated`:
+
+| Degrees a second | 0 | 4 | 40 |
+|---|---|---|---|
+| Boxes | 31445 | 72381 | 71442 |
+| SORT | 0/0/171 | 0/0/899 | 65815/1918/2878 |
+| ByteTrack | 0/0/172 | 0/0/905 | 65418/1956/2582 |
+| OC-SORT | 0/0/171 | 0/0/899 | 67101/1406/2212 |
+| BoT-SORT, boxes only | 0/0/12 | 0/0/546 | 67645/1424/1715 |
+| C-BIoU | 0/0/12 | 0/0/546 | 58064/1816/2242 |
+| `margin` 0.5, no turn looked for | 0/0/0 | 0/1/0 | 56066/8329/0 |
+| `margin` 0 | 0/0/0 | 1/105/0 | 16577/27852/0 |
+| `margin` 0.5 | 0/24/0 | 0/723/0 | 12397/34077/0 |
+
+At 6 frames a second the swaps in `turning` are 0, 24, 83, 157, 251, and 418, against 0, 233, 1339, 1409, 1171, and 1085 where no
+turn is looked for; at 60 degrees that is 418 in 11,057 boxes. A separate check on clips of its own counted 657 in 10,507 in a fast
+turn at 6. So a turn costs fewer swaps, and from 30 or 40 degrees on more breaks. Of the known ones none breaks a track in
+`seated` up to 4 degrees. At 40 degrees there no tracker is of use: each person stands where a neighbor was, and boxes alone do
+not show it ([#1206](https://github.com/sensein/senselab/issues/1206)).
+
+A still camera loses little: see the third set, and 100 new clips had 21/1722 in `home` at 12 a second against 23/1670 where no
+turn is looked for, and 14/658 in `crowd` at 10 against 13/630.
+
+Every shift is tried in each frame, so the time grows fast with the people in one tile: for an hour at 10 frames a second on a
+laptop about 20 s with 5 people, 1 min with 10, and 19 min with 30.
+
+### turn_tracks
+
+3, fitted with a `turn_cost` of 0.35. With two people, one shift explains one of the boxes always, so it says little. Following it for two had more swaps with a
+camera that only shakes, 39 against 29 in 80 clips at 12 a second and 79 against 53 at 2, and no fewer with one that turns.
+
+### motion_s
+
+0.5 s; 0.3 s changed the counts little.
+
+### motion_boxes
+
+3; with 2, the first set had 8 swaps instead of 11 at 3 a second and 3 instead of 2 at 2, and more breaks.
+
+### usual_rate_hz
+
+6. Swaps in 1,000 boxes of the third set: 0.5 at 30 a second, 1.2 at 12, 1.9 at 6, 5.3 at 4, 7.8 at 2, and 8.2 at 1. The step
+is between 6 and 4.
+
 ## packages/senselab/src/senselab/video/data/face_embeddings.yaml
 
 Inherited from 1.x's face identity pass and unfitted.
@@ -2705,6 +2861,12 @@ When the face comes closer (heights of 400 to 560 in steps of 8 in the square pi
 tile to the copy is the largest: from one height to the next the cosine is 0.923 across it and at least 0.955 elsewhere,
 and the height of the box moves by 3.7 % of the drawn one against at most 3.1 %.
 
+### unseen_height
+
+400. The copy finds faces lower than `close_height` that the tile no longer shows: boxes of 448 and 468 pixels for faces
+drawn 536 and 552 high. At 400 the tile still finds a face with a score of 0.94 (tables above), so a lower one that only the
+copy shows is an error: with no lower limit, 3 of 294 pictures of two faces got a third one 74 pixels high, in the hair.
+
 ### close_reduction
 
 3: a face at `close_height` is then 160 pixels high, where the score was 0.94, and one that fills an upright tile of
@@ -2730,6 +2892,13 @@ A box of the tile that matches a face of the copy that is not close, by `face_ov
 a face in front, 490 high in the tile and 470 in the copy, would else be lost behind a closer one. A wrong box can match a
 face in front too, when that is higher than about 0.55 of it; the detector then leaves only one of the two in the tile, by
 the same `face_overlap`, so the number of faces is right and the box can be the wrong one.
+
+A face of the copy that is not close, but higher than `unseen_height`, is added when no face that stays is the same. Before, it was left out, on the
+ground that the tile shows it too, and a lone face of 500 or 510 pixels could be lost: the tile no longer showed it, and
+its box in the copy was not over `close_height`. In the review's 279 drawings of one face the lost ones went from 12 to 0.
+In 384 other pictures (one photograph and two drawn faces, 440 to 560 pixels high in 960 x 1280, plain, dark, pale,
+blurred, narrow, and turned by 15, 25, and 35 degrees) they went from 2 to 0. No face was there twice in either. Here the
+smaller of the two boxes is asked for its share, as either search can cut a box short.
 
 ## packages/senselab/src/senselab/video/data/facial_affect.yaml
 
@@ -3207,6 +3376,21 @@ share of intervals that hold the true value:
 The rule, written before the run: the smallest number of groups from which on, in every cell, the coverage less 1.645 standard
 errors is at least .90. 40 misses it (.890) and 60 meets it (.911). Nothing in a small sample tells people who are alike from
 people who are not, so the worst case sets the minimum.
+
+### min_label_groups
+
+40, from `benchmarks/evaluation_few_of_a_label.py`: 3000 simulated datasets of 1000 draws per cell. Each has 60 or 200 people with 1 or 5
+rows each, one label per person, and normal scores whose true AUROC is .75, .90, or .97. The intervals are of balanced accuracy, macro-F1,
+MCC, accuracy, F1, AUROC, and PR-AUC, of one classifier, of the difference between two equally good ones, and of that from one with an
+AUROC of .75. The rule is that of `min_groups`: the smallest number of people of the rarer label from which on, in every cell, the share
+of intervals that miss the true value, plus 1.645 standard errors, is at most .10. 30 misses it (.125, one AUROC of .97) and 40 meets
+it (.089). With one number per metric only F1 of the positive label would be lower. The differences alone would need 25; one number is simpler and errs
+on the safe side. The interval of an AUROC near 1 stays the worst one: #1204 has what could be better.
+
+### few_of_a_label
+
+For the table of the reference page: the metric with the most misses in that run, by the people of the rarer label and the true AUROC. The
+column of the difference has the larger share of the equally and the unequally good pair.
 
 ### min_differing
 
@@ -4061,9 +4245,14 @@ The card of the children's recordings asks every user not to try to find out who
 
 The other tasks tried on sound: those that tell speakers apart, take or give an embedding of a voice, or read the turns of a diarizer. It decides nothing. It is there so that a test fails for a new task until somebody has put it in one of the lists.
 
+### not_tried
+
+`signal.detect_peaks` reads channels of type `ecg` or `accel`. Every recording here is sound, video, or text, so it would
+refuse each one, which says nothing about it.
+
 ### params
 
-The `on_level` of `signal.activity` in the example of the task, 12, is in dB over a floor; the sound given here is between -1 and 1, so with 12 no recording could give a span. 0.1 is 20 dB below the largest value, above the noise of most recordings and below a voice.
+The `on_level` of `signal.activity` in the example of the task, 12, is in dB over a floor; the level given here is in dB of full scale, at most 0, so with 12 no recording could give a span. -20 is 20 dB below the largest value, above the noise of most recordings and below a voice.
 
 nvenc encodes only the smaller copy that is thrown away after use, `transient`; the example of the task asks for `archival`. The windows of `signal.synchronize` are 30 s in the example and it needs two in a recording; the generated recordings last 5 s, so they are 1 s, with a lag of a tenth of that.
 
@@ -4083,7 +4272,7 @@ Beside the generated ones, one real recording for each condition that a recipe i
 
 ### producers
 
-The default backend and model of a task makes the inputs of the others, as it would in a pipeline; a video is cut into windows by a backend of its own. A metric compares two outputs, so the second is of another model, of another output of the same tool or, for a series, of the series filtered. One embedding, of `clean`, is the second of a pair, so that recordings are compared with a proper one; a tool that takes a list of embeddings gets both.
+The default backend and model of a task makes the inputs of the others, as it would in a pipeline; a video is cut into windows by a backend of its own. A metric compares two outputs, so the second is of another model, of another output of the same tool or, for a series, of the series filtered. One embedding, of `clean`, is the second of a pair, so that recordings are compared with a proper one; a tool that takes a list of embeddings gets both. The tools that read a measured track refuse sound, so they get its `level`, with the settings of the example of `signal.background_level`.
 
 ### types
 
@@ -4564,3 +4753,29 @@ The whole hour takes as long and as much memory as before.
 200 points. The percentile of a window is taken over so many of its samples, as sorting every sample of a window at every
 sample would take hours for an hour of sound. `above-background.md` has the error for 50, 100, 200, and 400 points. Time
 grows with the square of the number: an hour at 16 kHz with a window of 0.5 s takes 8 s of processor time with 200.
+
+## packages/senselab/src/senselab/signal/data/activity.yaml
+
+### rise_below_peak_db
+
+1 dB. On a steady sound the highest value can be anywhere, so the time to it says little. The rise of a tone of 60 ms at
+-17 dBFS, in ms, over the rates 8, 16, 44.1, and 48 kHz, tones of 1500 and 3000 Hz, and four draws of noise, on the
+level that the knock example of `signal.above_background` measures (`off_level` 6 dB over the background):
+
+| White noise, dBFS | To the highest value | Within 0.5 dB | Within 1 dB |
+| --- | --- | --- | --- |
+| -60 | 2.4 to 60.2 | 2.0 to 2.6 | 1.9 to 2.6 |
+| -40 | 2.1 to 59.8 | 1.6 to 2.8 | 1.5 to 1.9 |
+
+At one frequency and in one level of noise, 1 dB differs by at most 0.25 ms between the rates and the draws, which is two
+samples at 8 kHz; 0.5 dB differs by 1.1 ms. A burst of noise still reads 2 to 23 ms with 1 dB, as its level is not
+steady.
+The spans that the knock example keeps with a limit of 10 ms:
+
+| Sound | To the highest value | Within 0.5 dB | Within 1 dB |
+| --- | --- | --- | --- |
+| conversation, 21 s, without a knock | 6 | 7 | 9 |
+| knocking on wood, 6 s | 7 | 7 | 7 |
+| Apollo 8 liftoff, 132 s | 241 | 248 | 257 |
+
+A track in other units keeps the highest value, as a decibel is no step of theirs.

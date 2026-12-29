@@ -10,7 +10,7 @@ from senselab.signal.tasks import above_background, activity, envelope, track_mo
 from senselab.signal.tasks.floor import FLOOR_DBFS
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
-from senselab_core.kernel.signals import Audio, ChannelInfo, RegularGroup
+from senselab_core.kernel.signals import Audio, ChannelInfo, RegularGroup, RegularRecording
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.signal_samples import Refused, Run
@@ -22,14 +22,14 @@ RATE = 10.0
 RNG = numpy.random.default_rng(20261229)
 
 
-def _track(*channels: Any, units: str = "dBFS", rate: float = RATE) -> Audio:  # noqa: ANN401
+def _track(*channels: Any, units: str = "dBFS", rate: float = RATE) -> RegularRecording:  # noqa: ANN401
     """Return the track of `channels` at `rate`, as `signal.envelope` gives one."""
     named = tuple(ChannelInfo(name=f"ch{i}", type="audio", units=units) for i in range(len(channels)))
     data = numpy.asarray(channels, dtype=numpy.float32)
-    return Audio.from_group(RegularGroup(channels=named, sampling_rate=rate, data=data))
+    return RegularRecording.from_group(RegularGroup(channels=named, sampling_rate=rate, data=data))
 
 
-def _spans(track: Audio, *seconds: tuple[float, float]) -> Intervals:
+def _spans(track: RegularRecording, *seconds: tuple[float, float]) -> Intervals:
     """Return the spans of `seconds`, each a start and an end, on the clock of `track`."""
     return Intervals(
         start_ns=numpy.array([round(a * NS) for a, _ in seconds], dtype=numpy.int64),
@@ -40,17 +40,17 @@ def _spans(track: Audio, *seconds: tuple[float, float]) -> Intervals:
     )
 
 
-def _whole(track: Audio) -> Intervals:
+def _whole(track: RegularRecording) -> Intervals:
     return _spans(track, (0.0, track.group.frames / track.group.sampling_rate))
 
 
 def _above(
-    run: Run, track: Audio, window_s: float, percentile: float = 50.0, within: Intervals | None = None
+    run: Run, track: RegularRecording, window_s: float, percentile: float = 50.0, within: Intervals | None = None
 ) -> numpy.ndarray:
     """Return the samples of `above`, the background read `within` or in the whole track."""
     given = {"series": track, "within": within or _whole(track)}
     out = run(above_background, {"window_s": window_s, "percentile": percentile}, **given)["above"]
-    assert isinstance(out, Audio) and out.anchor.clock_id == track.anchor.clock_id
+    assert type(out) is RegularRecording and out.anchor.clock_id == track.anchor.clock_id
     return numpy.asarray(out.group.data)
 
 

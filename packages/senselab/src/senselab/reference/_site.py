@@ -45,7 +45,18 @@ FROM_1X_STATUSES = ("same", "renamed or merged", "partial", "planned", "not plan
 """The statuses a row of `FROM_1X` may have."""
 _FROM_1X_KEYS = frozenset({"area", "1x", "tasks", "in_2x", "status", "note"})
 
-HAND_WRITTEN = ("index", "install", "quickstart", "concepts", "pipelines", "tasks", "runs_on", "network", "from_1x")
+HAND_WRITTEN = (
+    "index",
+    "install",
+    "quickstart",
+    "concepts",
+    "pipelines",
+    "tasks",
+    "runs_on",
+    "network",
+    "sharing_errors",
+    "from_1x",
+)
 """The hand-written pages, by file stem, in navigation order."""
 
 _INCLUDE = re.compile(r"<!-- generated: ([a-z_0-9]+) -->")

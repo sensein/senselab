@@ -33,6 +33,7 @@ from senselab.audio.tasks.speech_to_text.heard_language import (
     Window,
     detections,
     heard,
+    whisper_code,
     window_starts,
 )
 from senselab.audio.tasks.speech_to_text.transcript_wire import doc, node
@@ -156,7 +157,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         try:
             samples, clock_id = mono_samples(item, faults, EXPECTED_RATE, "crisperwhisper", MIN_INPUT_NS)
             found = engine.detect(samples, tuning["min_language_probability"]) if language is None else None
-            decode_in = language if found is None else found.likeliest
+            decode_in = whisper_code(language) if found is None else found.likeliest
             decoded = engine.transcribe(samples, decode_in, tuning["max_new_tokens"], tuning["confidence"])
             if decoded.cut_off and not tuning["accept_cut_off"]:
                 raise ContentFault(cut_off_message(tuning["max_new_tokens"], MOST_NEW_TOKENS))

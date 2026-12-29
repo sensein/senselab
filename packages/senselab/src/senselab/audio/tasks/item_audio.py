@@ -12,7 +12,7 @@ def mono_item_samples(
 ) -> tuple[numpy.ndarray, str]:
     """Return the mono float32 samples of `item["inputs"]["audio"]` and its clock id, or raise its fault.
 
-    The audio is an `audio@3.0` wire form or a recording read with the runtime's reader. The fault is the injected
+    The audio is an `audio@5.0` wire form or a recording read with the runtime's reader. The fault is the injected
     one for the item, or `mono_check`'s for stereo, a rate other than `rate` or fewer than `min_input_ns` of audio;
     `who` names the backend in it.
     """

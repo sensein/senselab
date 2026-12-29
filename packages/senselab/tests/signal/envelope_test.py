@@ -12,10 +12,14 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from pydantic import ValidationError
 from senselab.signal.tasks import channels as ch
+from senselab.signal.tasks import crop
 from senselab.signal.tasks import envelope as env
 from senselab.signal.tasks.floor import FLOOR_DBFS
+from senselab.signal.tasks.series import clock_of
 from senselab_core.kernel.declare import REGISTRY
-from senselab_core.kernel.signals import Accelerometry, Audio, ChannelInfo, RegularGroup
+from senselab_core.kernel.graph import _accepts
+from senselab_core.kernel.results import Intervals
+from senselab_core.kernel.signals import Audio, ChannelInfo, RegularGroup, RegularRecording
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.consolidation import load_inventory
 from senselab_core.testing.contracts import contract_cases
@@ -73,9 +77,9 @@ def test_the_rms_envelope_of_a_tone_is_its_amplitude_over_root_two(run: Run) -> 
 
 @pytest.mark.logic
 def test_dbfs_is_twenty_log10_of_the_linear_envelope(run: Run) -> None:
-    """A 0.8 amplitude reads 20 log10(0.8) dBFS, the units say so, and the class is kept."""
+    """A 0.8 amplitude reads 20 log10(0.8) dBFS, and the units say so."""
     out = _call(run, _stepped_tone(), method="hilbert", units="dbfs")
-    assert isinstance(out, Audio) and {c.units for c in out.channels} == {"dBFS"}
+    assert type(out) is RegularRecording and {c.units for c in out.channels} == {"dBFS"}
     numpy.testing.assert_allclose(out.read()[0][1200:1800], 20 * math.log10(0.8), atol=0.1)
 
 
@@ -130,17 +134,53 @@ def test_each_channel_has_its_own_envelope_and_keeps_its_name(run: Run) -> None:
     """Channels are not averaged: two channels give two envelopes, named as they were, on the input's anchor."""
     series = Audio.from_array(_noise(), RATE)
     out = _call(run, series, units="linear")
-    assert isinstance(out, Audio) and out.anchor == series.anchor and out.read().shape == (2, 400)
+    assert type(out) is RegularRecording and out.anchor == series.anchor and out.read().shape == (2, 400)
     assert [(c.name, c.type, c.units) for c in out.channels] == [("ch0", "audio", "FS"), ("ch1", "audio", "FS")]
     one = _call(run, Audio.from_array(_noise()[1:], RATE), units="linear")
     numpy.testing.assert_array_equal(out.read()[1], one.read()[0])
 
 
 @pytest.mark.logic
-def test_accelerometry_keeps_its_class_and_units_in_linear(run: Run) -> None:
-    """A linear envelope is in the units of its samples, so accelerometry stays accelerometry."""
-    out = _call(run, accelerometry(2.0, 50.0), method="hilbert", units="linear")
-    assert isinstance(out, Accelerometry) and {c.units for c in out.channels} == {"g"} and out.read().shape[0] == 3
+def test_an_envelope_of_accelerometry_is_in_its_units_on_its_clock(run: Run) -> None:
+    """A linear envelope is in the units of its samples, and is not itself accelerometry."""
+    source = accelerometry(2.0, 50.0)
+    out = _call(run, source, method="hilbert", units="linear")
+    assert type(out) is RegularRecording and out.anchor == source.anchor
+    assert {c.units for c in out.channels} == {"g"} and out.read().shape[0] == 3
+
+
+@pytest.mark.logic
+def test_an_envelope_of_a_bare_group_is_on_the_groups_clock(run: Run) -> None:
+    """Spans found on the group, which name its clock, cut its envelope."""
+    source = accelerometry(2.0, 50.0).group
+    out = _call(run, source, method="hilbert", units="linear")
+    assert type(out) is RegularRecording and out.anchor.clock_id == clock_of(source)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("units", ["linear", "dbfs"])
+def test_spans_found_on_a_sound_cut_its_envelope(run: Run, units: str) -> None:
+    """The clips of an envelope are plain regular series too, not sounds."""
+    source = _stepped_tone()
+    spans = Intervals(
+        start_ns=numpy.array([500_000_000]),
+        end_ns=numpy.array([1_000_000_000]),
+        label=numpy.array(["s"]),
+        clock_id=source.anchor.clock_id,
+        time_step_ns=1,
+    )
+    [clip] = run(crop, {"pad_s": 0.0}, series=_call(run, source, units=units), spans=spans)["clips"]
+    assert type(clip) is RegularRecording and clip.frames == RATE / 2
+
+
+@pytest.mark.logic
+def test_an_envelope_is_refused_where_a_sound_is_needed() -> None:
+    """A pipeline that wires an envelope into a task for sound is refused when it is checked; `signal.crop` takes it."""
+    ports = {task.name: task for task in REGISTRY.tasks()}
+    made = ports["signal.envelope"].outputs["envelope"]
+    assert not _accepts(made, "Audio")
+    assert _accepts(made, ports["signal.crop"].inputs["series"])
+    assert _accepts(made, ports["signal.track_movement"].inputs["track"])
 
 
 @pytest.mark.logic

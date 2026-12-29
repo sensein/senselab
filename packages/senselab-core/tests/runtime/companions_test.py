@@ -12,7 +12,7 @@ import senselab_core.runtime.fake_backend as fake
 from senselab_core.kernel.companions import Companion
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec
 from senselab_core.kernel.identity import CallIdentity, ExecutionContext, ModelRef, ResolvedModel
-from senselab_core.runtime.call import Packaged, RunConfig, TaskCall, use_packaged
+from senselab_core.runtime.call import Packaged, RunConfig, TaskCall, host_hardware, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.datasets import from_records
 from senselab_core.runtime.envs import EnvHandle
@@ -21,7 +21,7 @@ from senselab_core.runtime.execution.calls import call
 from senselab_core.runtime.execution.executor import EntryAddress, Stored
 from senselab_core.runtime.execution.job import job_context, licenses_of
 from senselab_core.runtime.execution.workers import worker_init
-from senselab_core.runtime.hardware import HardwareInfo
+from senselab_core.runtime.hardware import HardwareInfo, cpu_record
 from senselab_core.runtime.keys import Call, Placement
 from senselab_core.runtime.licenses import LicensePolicy, LicenseRefused, license_record
 from senselab_core.runtime.planner import CALL_NODE, Plan, plan
@@ -256,6 +256,18 @@ def test_a_result_records_the_companions_its_call_ran() -> None:
     assert context_record(timed)["companions"] == {**OTHERS, "aligner": ALIGNER}
     stored = {k: v for k, v in timed.model_dump(mode="json").items() if k != "companions"}
     assert ExecutionContext.model_validate(stored).companions is None
+
+
+def test_a_result_records_the_processor_it_was_computed_on() -> None:
+    """The context of a job that runs here has it; one made where a job is submitted, or an older record, has None."""
+
+    def context(declared: bool) -> ExecutionContext:
+        return job_context(PLACED, ENV, None, ExecutionProfile.load(), _call(), None, None, declared=declared)
+
+    here = context(declared=False)
+    assert context_record(here)["cpu"] == cpu_record(host_hardware().cpu) and context(declared=True).cpu is None
+    stored = {k: v for k, v in here.model_dump(mode="json").items() if k != "cpu"}
+    assert ExecutionContext.model_validate(stored).cpu is None
 
 
 def test_a_lineage_names_the_companions_of_each_result() -> None:

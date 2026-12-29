@@ -10,15 +10,15 @@ from collections.abc import Mapping
 from typing import cast
 
 import numpy
-from senselab_worker import _raw_digest
-from senselab_worker.canonical import ARRAY_TOKEN, Walk, canonical_npy_bytes, canonical_scalar
+from senselab_worker.canonical import ARRAY_TOKEN, Walk, canonical_scalar
 from senselab_worker.digest import identity_digest
 
 from senselab_core.kernel import prov as kprov
+from senselab_core.kernel._base import held_npy_digest
 from senselab_core.kernel.identity import ExecutionContext, ModelIdentity, OutputIdentity
 from senselab_core.runtime.vocabulary import core_vocabulary
 
-CONTEXT_FORMAT = "execution-context@4.2"
+CONTEXT_FORMAT = "execution-context@4.3"
 """The format of an execution context as a record holds it."""
 ARRAY_TAG = ARRAY_TOKEN
 """The reserved key of an encoded array: `{"$array": <sha256 of its canonical .npy>}`."""
@@ -27,7 +27,7 @@ ARRAY_TAG = ARRAY_TOKEN
 def _encode(value: object, walk: Walk) -> object:
     if type(value) is numpy.ndarray:
         a = value
-        return walk.enter(a, lambda: {ARRAY_TAG: _raw_digest.bytes_digest("npy@1", canonical_npy_bytes(a))})
+        return walk.enter(a, lambda: {ARRAY_TAG: held_npy_digest(a)})
     if type(value) is dict:
         d = cast("dict[str, object]", value)
         if ARRAY_TAG in d:
@@ -45,13 +45,13 @@ def output_identity(outputs: Mapping[str, object]) -> OutputIdentity:
     Raises:
         TypeError: on a value that is neither a canonical JSON value nor a plain numpy array.
         ValueError: on a container that contains itself, a reserved `$array` key, a value `jcs_dumps`
-            refuses, or an array dtype `canonical_npy_bytes` refuses.
+            refuses, or an array dtype `npy_digest` refuses.
     """
     return "output:" + identity_digest("output@3", _encode(dict(outputs), Walk()))
 
 
 def context_record(context: ExecutionContext) -> dict[str, object]:
-    """Return `context` as an `execution-context@4.2` record: its format tag and its fields."""
+    """Return `context` as an `execution-context@4.3` record: its format tag and its fields."""
     return {"format": CONTEXT_FORMAT, **context.model_dump(mode="json")}
 
 

@@ -32,6 +32,7 @@ def language(
     """Return the note of how the language of an item came about when its call named none.
 
     `backend` detected `languages` (`language_from` is `detected`) or assumed the one they hold (`assumed`).
+    It is `not-stated` when the languages of the model that read the item, which is in the one they hold, are not known.
     `probabilities` holds the greatest one of each detected language, when the model gives it.
     """
     note: dict[str, Any] = {

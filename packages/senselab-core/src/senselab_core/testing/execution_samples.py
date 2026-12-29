@@ -24,7 +24,9 @@ from senselab_core.runtime.execution.executor import (
     PlanFragment,
     PortRef,
     Producer,
+    Raised,
     ResultRef,
+    Rounding,
     Unplaced,
     UpstreamRef,
     Validation,
@@ -113,6 +115,14 @@ def register_execution_samples(register: Register) -> None:
             {"fault": "resource", "charged": True},
             {"type": ""},
         ],
+    )
+    register(
+        Raised,
+        lambda: [
+            Raised(error="own"),
+            Raised(error="python/builtins.KeyError", at=("numpy/numpy.linalg._linalg:inv:3", "own")),
+        ],
+        invalid_updates=[{"error": "KeyError"}, {"error": "a b"}, {"at": ("numpy/numpy.linalg",)}],
     )
     register(
         PlanFragment,
@@ -519,12 +529,21 @@ def register_ending_samples(register: Register) -> None:
         invalid_updates=[{"segment": -1}, {"backend": ""}, {"fault": "other"}],
     )
     register(
+        Rounding,
+        lambda: [
+            Rounding(port="audio", exponents=(0,), moved=0.0),
+            Rounding(port="clips", exponents=(1, -15), moved=3e-8),
+        ],
+        invalid_updates=[{"port": ""}, {"exponents": ()}, {"moved": -1.0}, {"moved": float("inf")}],
+    )
+    register(
         LanguageNote,
         lambda: [
             LanguageNote(
                 backend="transformers", language_from="detected", languages=("fr", "en"), probabilities=(0.97, 0.91)
             ),
             LanguageNote(backend="mms", language_from="assumed", languages=("en",)),
+            LanguageNote(backend="transformers", language_from="not-stated", languages=("und",)),
         ],
         invalid_updates=[
             {"backend": ""},

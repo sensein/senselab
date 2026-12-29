@@ -41,18 +41,7 @@ PEOPLE = ("p01", "p02", "p03")
 GIVE = "stand_in.give"
 """A task that gives its one member: what a pipeline gathers or collects into a list input."""
 
-NO_PROFILE = pytest.mark.xfail(
-    raises=ApiError, strict=True, reason="a direct call and .map take no dataset profile, whose slice the task reads"
-)
-by_task = pytest.mark.parametrize(
-    "task",
-    [
-        pytest.param(
-            t, id=t.name, marks=[NO_PROFILE] if any(s.startswith("dataset.") for s in t.profile_slices) else []
-        )
-        for t in TASKS
-    ],
-)
+by_task = pytest.mark.parametrize("task", TASKS, ids=lambda t: t.name)
 by_listed_task = pytest.mark.parametrize("task", LISTED, ids=lambda t: t.name)
 
 

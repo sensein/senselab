@@ -26,6 +26,7 @@ from senselab_core.kernel.declare import (
 )
 from senselab_core.kernel.identity import ModelRef
 from senselab_core.kernel.license import LicenseConflict
+from senselab_core.kernel.signals import RegularSeries
 from senselab_core.kernel.time import AmbiguousClock
 from senselab_core.kernel.wire import WireFormatRetired
 from senselab_core.runtime.call import Result, TaskCall
@@ -46,6 +47,7 @@ from senselab_core.runtime.vllm_server import AttestationMismatch, VllmStartErro
 from senselab_core.runtime.worker_client import WorkerFatal, WorkerLost
 from senselab_worker.faults import FaultClass, ProtocolError
 
+from senselab._api import slow_tiles
 from senselab._api.languages import warn_of_call
 
 
@@ -294,8 +296,9 @@ def check_inputs(
         if not _is_data(value, types.get(declared[port])):
             raise ApiError(
                 "wrong_input_type",
-                f"input {port!r} of {name!r} is a {declared[port]}, got {type(value).__name__}",
-                f"pass a {declared[port]}, a path or a URI",
+                f"input {port!r} of {name!r} is of type {declared[port]}, got {type(value).__name__}",
+                f"pass {declared[port]}, a path or a URI"
+                + ("; the `signal` tasks take any series" if isinstance(value, RegularSeries) else ""),
                 field=port,
             )
 
@@ -419,6 +422,7 @@ class ConfiguredTask:
         except Exception as error:
             reraise(error)
         warn_of_call(self.name, result.language)
+        slow_tiles.warn_of_call(self.name, result)
         return result
 
     def _map(self, dataset: Dataset, bind: Mapping[str, str] | None) -> ResultSet:

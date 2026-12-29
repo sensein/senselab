@@ -42,7 +42,7 @@ from senselab_core.kernel.declare import (
 from senselab_core.kernel.graph import Graph
 from senselab_core.kernel.identity import TEXT_IDENTITY_FORMS
 from senselab_core.kernel.results import TextSpans, Transcript
-from senselab_core.kernel.signals import Audio, PlainText
+from senselab_core.kernel.signals import Audio, PlainText, RegularRecording
 from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.call import (
     Packaged,
@@ -63,8 +63,9 @@ from senselab_core.runtime.licenses import backend_license, packaged_lock_record
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.vllm_server import AttestationMismatch, VllmStartError
 from senselab_core.runtime.worker_client import ProtocolMismatch, WorkerOOMKilled, WorkerTimeout
-from senselab_core.testing.contracts import WIRE_INPUTS, probe_params
+from senselab_core.testing.contracts import probe_params
 from senselab_core.testing.interpreter import source_tree_python
+from senselab_core.testing.wire_inputs import WIRE_INPUTS
 from senselab_core.testing.workers import mit_lock_records
 
 import senselab
@@ -273,16 +274,6 @@ def test_namespace_packages_list_their_tasks_and_hold_no_module_of_a_task_name()
         assert not submodules & set(expected), (root, sorted(submodules & set(expected)))
 
 
-@pytest.mark.contract
-def test_help_of_a_task_function_gives_the_tasks_summary() -> None:
-    """What a task says first, a warning too, is in the docstring of its function."""
-    from senselab.reference._catalog import catalogue  # noqa: PLC0415
-
-    for task in catalogue()["tasks"]:
-        function = operator.attrgetter(task["function"].removeprefix("senselab."))(senselab)
-        assert task["summary"] in (inspect.getdoc(function) or ""), task["name"]
-
-
 @pytest.mark.logic
 def test_a_port_named_like_its_namespace_does_not_shadow_the_class() -> None:
     """`audio.listen(audio)` calls `audio.Listen`, though its port `audio` hides the namespace inside the function."""
@@ -445,6 +436,7 @@ def test_describe_is_valid_schema() -> None:
     """Each schema of `describe` is valid 2020-12; a kernel-typed port links to its type's format schema."""
     document = describe("speech.embed", _registry())
     assert (document["task"], document["version"], document["kind"]) == ("speech.embed", "2", "transform")
+    assert (document["description"], document["limits"]) == ("", [])  # no module declares it, and no page tells of it
     schemas = [document[k] for k in ("inputs", "params", "outputs")] + list(document["backend_params"].values())
     for schema in schemas:
         jsonschema.Draft202012Validator.check_schema(schema)
@@ -531,6 +523,7 @@ def test_facade_exposes_discovery_and_the_generated_names() -> None:
         "plan",
         "resume",
         "run",
+        "safe_summary",
         "tasks",
     ]
     facade += [
@@ -592,7 +585,8 @@ def test_describe_of_every_task_is_enough_to_write_a_call() -> None:
             form = document["inputs"]["properties"][port]["description"]
             expected = PORT_FORMS[input_binding(port_type)].format(type=takes(port_type))
             other = JSON_FORM if (item := list_item(port_type)) is None else LIST_FORM.format(item=takes(item))
-            assert form == (expected if port_type in kernel_types() else other)
+            stated = expected if port_type in kernel_types() else other
+            assert form == stated or form.endswith(f" Give {stated}.")
             if input_binding(port_type) == "path":
                 assert "a path to a local file" in form
             if port_type in kernel_types():
@@ -1023,7 +1017,7 @@ def test_boxes_from_a_detector_are_given_as_an_array() -> None:
 
 
 @pytest.mark.logic
-@pytest.mark.parametrize("name", ["face_embeddings", "face_landmarks", "facial_affect"])
+@pytest.mark.parametrize("name", ["face_boxes", "face_embeddings", "face_landmarks", "facial_affect"])
 def test_a_call_without_tiles_is_refused_with_an_example_of_both_ways(name: str) -> None:
     """The example runs on a video of one camera first, and on a call by its tiles second."""
     with pytest.raises(ApiError, match="missing a required argument: 'tiles'") as refused:
@@ -1034,3 +1028,14 @@ def test_a_call_without_tiles_is_refused_with_an_example_of_both_ways(name: str)
         configured("a.mp4")
     assert str(also.value) == said
     assert 0 < said.index("clock_id=video.anchor.clock_id") < said.index("sl.video.tiles(")
+
+
+@pytest.mark.logic
+def test_a_series_given_as_sound_is_told_where_it_goes() -> None:
+    """An envelope given to a task for sound is refused with the tasks that take it."""
+    level = RegularRecording.from_group(Audio.from_array(numpy.zeros(8, dtype=numpy.float32), 8000).group)
+    with pytest.raises(ApiError) as refused:
+        senselab.audio.Enhance().call(cast(Any, level))
+    envelope = refused.value.envelope
+    assert envelope.message.endswith("is of type Audio, got RegularRecording")
+    assert envelope.fix is not None and envelope.fix.endswith("the `signal` tasks take any series")

@@ -29,6 +29,11 @@ class FaceEmbeddingsSettings(SampledSettings):
         description="The height in pixels above which a face counts as close: it is looked for once more in a smaller "
         "copy of its tile. A tile that is not higher is read once.",
     )
+    unseen_height: int = Field(
+        ge=1,
+        description="The height in pixels above which a face that only the copy shows is added though it is not close. "
+        "A lower one would be seen in the tile too, so it is taken for no face.",
+    )
     close_reduction: int = Field(ge=2, description="How many times smaller that copy is, each way.")
     close_share: float = Field(
         ge=0,

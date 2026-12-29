@@ -61,7 +61,7 @@ class TrackMovementParams(TaskParams):
 
 @task(
     name="signal.track_movement",
-    version="1",
+    version="2",
     kind="transform",
     constraints=(InputsAgree(ports=("track", "spans"), property="clock_id"),),
 )
@@ -79,6 +79,8 @@ class TrackMovement:
     add up, so `rise` and `fall` can be more than `highest` less `lowest`. `readings` says what they rest on:
     `measured`, the share of the track's times in the span that have a reading (NaN when it holds no time), and with
     `max_step` also `jumps`, the steps over it.
+
+    The sound itself (`Audio`) is refused: `signal.envelope` gives its level, and `audio.voice_features` its pitch.
     """
 
     inputs = {"track": Recording, "spans": Intervals}
@@ -86,7 +88,7 @@ class TrackMovement:
     Params = TrackMovementParams
 
 
-@series.host_backend("signal.track_movement", WORKER_MODULE, requirements=("numpy",))
+@series.host_backend("signal.track_movement", WORKER_MODULE, requirements=("numpy",), version="2")
 class Numpy:
     """The movements in numpy."""
 
@@ -170,7 +172,8 @@ def _on(spans: Intervals, columns: Mapping[str, str], rows: list[list[float]]) -
 
 
 def _work(inputs: Mapping[str, Any], params: TrackMovementParams) -> dict[str, Any]:
-    track, spans = series.series_of(inputs["track"]), series.series_of(inputs["spans"])
+    track = series.track_of(inputs["track"], ", or its pitch, from audio.voice_features with output='track'")
+    spans = series.series_of(inputs["spans"])
     if spans.clock_id != track.anchor.clock_id:
         raise ContentFault(f"the spans are on clock {spans.clock_id!r}, the track on {track.anchor.clock_id!r}")
     times, values, units = _channel(track, params.channel)

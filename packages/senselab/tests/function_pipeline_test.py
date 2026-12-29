@@ -11,10 +11,9 @@ from senselab._api.call import ApiError
 from senselab.evaluation import check_robustness
 from senselab.pipelines.draft.voice_activity import voice_activity
 from senselab_core.kernel.absent import Absent
-from senselab_core.kernel.dataset_profile import DatasetProfile
 from senselab_core.kernel.pipeline import PipelineError
 from senselab_core.kernel.results import Intervals
-from senselab_core.kernel.signals import Audio, RegularSeries
+from senselab_core.kernel.signals import Audio
 from senselab_core.runtime.call import InputMismatch, Result
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.lineage import InputRead
@@ -334,23 +333,8 @@ def test_a_wrong_plain_value_is_refused_as_outside() -> None:
     def wrong(audio: Audio) -> Any:  # noqa: ANN401, ARG001
         return {"turns": sl.audio.Diarize()(audio=cast("Audio", 3)).turns}
 
-    with pytest.raises(ApiError, match="input 'audio' of 'audio.diarize' is a Audio, got int"):
+    with pytest.raises(ApiError, match="input 'audio' of 'audio.diarize' is of type Audio, got int"):
         _planned(wrong)
-
-
-def test_a_value_fitted_to_the_dataset_is_read_when_planned(tmp_path: Path) -> None:
-    """`signal.detect_peaks` reads one of the dataset's profile: the step is planned with it, as the tool alone is."""
-
-    @sl.pipeline
-    def beats(series: RegularSeries) -> Any:  # noqa: ANN401
-        mono = sl.signal.Channels(op="mean").named("mono")(series=series)
-        return {"beats": sl.signal.DetectPeaks(profile="accel_step").named("peaks")(series=mono.channels).peaks}
-
-    fitted = {"prominence": 0.3}
-    profile = DatasetProfile(name="walk", fitted={"peaks": {"accel_step": fitted}})
-    data = sl.Dataset.from_mapping({"a": {"series": recording(tmp_path / "a.wav")}})
-    planned = sl.plan(beats, data, dataset_profile=profile)
-    assert dict(planned.slice_values["peaks"]) == {"dataset.fitted.peaks.accel_step": fitted}
 
 
 def test_an_absent_recording_is_refused_before_the_run(tmp_path: Path) -> None:

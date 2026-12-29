@@ -37,4 +37,4 @@ def test_the_example_keeps_the_loud_sound(tmp_path: Path, monkeypatch: pytest.Mo
     sounds, loud = (from_wire_form(results.outputs(name)["rec"]) for name in ("sounds", "loud"))
     assert isinstance(sounds, Intervals) and isinstance(loud, Intervals)
     assert sounds.start_ns / 1e9 == pytest.approx([1.0, 4.0], abs=0.1)
-    assert loud.start_ns.tolist() == sounds.start_ns.tolist()[1:] and loud.value_names == ("peak",)
+    assert loud.start_ns.tolist() == sounds.start_ns.tolist()[1:] and loud.value_names == ("peak", "rise_s")

@@ -26,6 +26,9 @@ _IDENTIFYING = (
 ABOUT: dict[str, About] = {
     "audio.speech_to_text": About(
         questions=("what-was-said", "speech-rate-and-pauses"),
+        inputs={
+            "audio": "The speech to transcribe, one channel.",
+        },
         outputs={
             "transcript": Output(
                 measures="What was said: the text, divided into segments and, by default, words, each with its start "
@@ -64,12 +67,15 @@ ABOUT: dict[str, About] = {
             "crisperwhisper": "Verbatim transcription that keeps fillers (um, uh) and repetitions, with word "
             "times; its model is not for commercial use.",
             "qwen-asr": "Qwen3-ASR, multilingual, with word times from the Qwen3 aligner; also serves a child-speech "
-            "fine-tune.",
+            "fine-tune for English.",
             "canary-qwen": "NVIDIA Canary-Qwen 2.5B: English only, inputs up to 40 s, text without word times.",
         },
     ),
     "audio.word_consensus": About(
         questions=("what-was-said", "evaluating-models"),
+        inputs={
+            "transcripts": "The transcripts of one recording by several recognizers.",
+        },
         outputs={
             "transcript": Output(
                 measures="One transcript of the recording, with every word that any recognizer read. Where they read "
@@ -121,6 +127,11 @@ ABOUT: dict[str, About] = {
     ),
     "audio.align": About(
         questions=("what-was-said", "speech-rate-and-pauses"),
+        inputs={
+            "audio": "The recording in which the words are spoken, one channel.",
+            "transcript": "The words to place, on the clock of the audio. Times of its segments, when it has them, "
+            "say where to look.",
+        },
         outputs={
             "transcript": Output(
                 measures="The same words, each placed where it is spoken in the audio.",
@@ -177,6 +188,9 @@ ABOUT: dict[str, About] = {
     ),
     "audio.diarize": About(
         questions=("who-is-speaking-and-when",),
+        inputs={
+            "audio": "The speech of one or more people, one channel.",
+        },
         outputs={
             "turns": Output(
                 measures="Who speaks when: one interval per speaker turn, labeled by an anonymous speaker label. "
@@ -203,6 +217,9 @@ ABOUT: dict[str, About] = {
     ),
     "audio.embeddings": About(
         questions=("who-is-speaking-and-when", "how-the-voice-sounds"),
+        inputs={
+            "audio": "The speech to embed, one channel, best of one speaker.",
+        },
         outputs={
             "embedding": _EMBEDDING,
             "layer_embeddings": Output(
@@ -229,6 +246,9 @@ ABOUT: dict[str, About] = {
     ),
     "audio.classify": About(
         questions=("emotion-and-affect", "recording-quality", "events-in-video"),
+        inputs={
+            "audio": "The recording to score, one channel.",
+        },
         outputs={
             "scores": Output(
                 measures="A score per label of the model, window by window: sound events for AudioSet models, "
@@ -247,7 +267,7 @@ ABOUT: dict[str, About] = {
         "categorical speech emotion scores as an exploratory measure.",
         limits=(
             "Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and `signal.resample`.",
-            "Emotion models are trained on acted speech in a few categories; their scores are not validated as "
+            "The emotion model is trained on acted English speech in a few categories; its scores are not validated as "
             "measures of a person's mood or of any clinical state.",
             "Scores are model outputs, not calibrated probabilities across models.",
             "The AudioSet model takes at most about 10 s per window.",
@@ -260,6 +280,9 @@ ABOUT: dict[str, About] = {
     ),
     "audio.speaker_enrollment": About(
         questions=("who-is-speaking-and-when",),
+        inputs={
+            "embeddings": "Embeddings of recordings of one speaker, all of one model.",
+        },
         outputs={"embedding": _vector("One reference vector for a speaker, pooled from their recordings.")},
         use="Building one reference voice per participant from several recordings. " + _ONE_EMBEDDING,
         limits=(
@@ -273,6 +296,10 @@ ABOUT: dict[str, About] = {
     ),
     "audio.speaker_similarity": About(
         questions=("who-is-speaking-and-when",),
+        inputs={
+            "left": "The embedding of one voice.",
+            "right": "The embedding of the voice to compare it with, of the same model.",
+        },
         outputs={
             "similarity": Output(
                 measures="How alike two voice embeddings are.",
@@ -290,6 +317,9 @@ ABOUT: dict[str, About] = {
     ),
     "audio.embedding_mean": About(
         questions=("who-is-speaking-and-when",),
+        inputs={
+            "embeddings": "The embeddings to average, at least two, all of one model.",
+        },
         outputs={"mean": _vector("The mean of a set of embeddings.")},
         use="The center of a set of embeddings, for example of a whole cohort, to subtract with "
         "`audio.embedding_centre`.",
@@ -302,6 +332,10 @@ ABOUT: dict[str, About] = {
     ),
     "audio.embedding_centre": About(
         questions=("who-is-speaking-and-when",),
+        inputs={
+            "embedding": "The embedding to center.",
+            "centre": "The embedding to subtract, of the same model, such as the mean of many speakers.",
+        },
         outputs={"centred": _vector("The embedding with the center subtracted.")},
         use="Removing what all recordings share (microphone, room, model bias) before comparing voices.",
         limits=(
@@ -314,6 +348,9 @@ ABOUT: dict[str, About] = {
     ),
     "audio.enhance": About(
         questions=("recording-quality",),
+        inputs={
+            "audio": "The noisy speech, one channel.",
+        },
         outputs={
             "enhanced": Output(
                 measures="The recording with background noise suppressed.",
@@ -332,6 +369,9 @@ ABOUT: dict[str, About] = {
     ),
     "audio.scene_quality": About(
         questions=("recording-quality",),
+        inputs={
+            "audio": "The recording to judge, one channel.",
+        },
         outputs={
             "frames": Output(
                 measures="Frame by frame: the probability that speech is present, the signal-to-noise ratio and the "
@@ -351,6 +391,9 @@ ABOUT: dict[str, About] = {
     ),
     "audio.voice_features": About(
         questions=("how-the-voice-sounds", "speech-rate-and-pauses"),
+        inputs={
+            "audio": "The speech to measure, one channel, best of one speaker.",
+        },
         outputs={
             "features": Output(
                 measures="Acoustic voice measures over the whole recording: pitch (f0), intensity, jitter, shimmer, "
@@ -391,6 +434,12 @@ ABOUT: dict[str, About] = {
     ),
     "audio.redact": About(
         questions=("private-information",),
+        inputs={
+            "audio": "The recording to mask.",
+            "spans": "The parts of the text to mask, as `text.pii_spans` gives them: positions in the transcript's "
+            "text, its segments joined by one space.",
+            "transcript": "The transcript of the recording, with the times of its words or segments.",
+        },
         outputs={
             "audio": Output(
                 measures="The recording with the identifying words silenced or replaced by a tone.",
@@ -434,6 +483,9 @@ ABOUT: dict[str, About] = {
     ),
     "audio.turn_taking": About(
         questions=("who-is-speaking-and-when",),
+        inputs={
+            "audio": "A conversation of two people, each on a channel of their own.",
+        },
         outputs={
             "frames": Output(
                 measures="For each of two speakers, who is projected to hold the floor 0 to 0.6 s and 0.6 to 2 s "
@@ -446,8 +498,8 @@ ABOUT: dict[str, About] = {
         },
         use="Studying how the two people in a conversation coordinate turns.",
         limits=(
-            "The models were trained on English conversations; audio in another language is projected all the same. "
-            "The result records that English was assumed.",
+            "The models were trained on English conversations. Give `language` when you know it: another one is "
+            "refused, and with none given the result records that English was assumed.",
             "Needs two channels at 16 kHz, one speaker on each; `signal.resample` changes the rate.",
             "The whole recording is read into memory, so memory grows with its length.",
             "For now no faster on a GPU than on 8 CPU cores ([#874](https://github.com/sensein/senselab/issues/874)).",
@@ -456,6 +508,10 @@ ABOUT: dict[str, About] = {
     ),
     "audio.backchannels": About(
         questions=("who-is-speaking-and-when",),
+        inputs={
+            "ipus": "Stretches of one speaker's speech between pauses, labeled by speaker.",
+            "turns": "The speaker turns, labeled by speaker.",
+        },
         outputs={
             "backchannels": Output(
                 measures="Short stretches of one speaker's speech whose midpoint lies inside another speaker's turn.",
@@ -472,6 +528,12 @@ ABOUT: dict[str, About] = {
     ),
     "audio.turn_taking_events": About(
         questions=("who-is-speaking-and-when", "speech-rate-and-pauses"),
+        inputs={
+            "frames": "The frames of `audio.turn_taking`.",
+            "turns": "The speaker turns, labeled as the frames' columns name the speakers.",
+            "ipus": "Stretches of one speaker's speech between pauses, labeled the same way.",
+            "backchannels": "The backchannels, labeled the same way, as `audio.backchannels` gives them.",
+        },
         outputs={
             name: Output(
                 measures=measures,

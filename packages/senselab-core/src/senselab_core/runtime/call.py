@@ -221,7 +221,8 @@ class Origin:
 
     `step` is the step's name in a pipeline, and of a tool's own call the last part of the tool's name. `reused` is the
     policy that admitted a stored result, or None when the step executed. `lineage_digest` is its entry's lineage
-    digest. `language` is how the language of its item came about, None when the call named it or none matters.
+    digest. `language` is what is known of how the language of its item came about, empty when the call named it or none
+    matters.
     """
 
     step: str
@@ -231,7 +232,7 @@ class Origin:
     placement: Placement
     reused: ReusePolicy | None
     lineage_digest: str = field(repr=False, compare=False)
-    language: "LanguageNote | None" = field(default=None, compare=False)
+    language: "tuple[LanguageNote, ...]" = field(default=(), compare=False)
 
 
 @dataclass(frozen=True)
@@ -295,9 +296,9 @@ class Result:
         return cast("str", self._of_one_step("lineage_digest"))
 
     @property
-    def language(self) -> "LanguageNote | None":
-        """How the language of the item came about, None when the call named it or none matters."""
-        return cast("LanguageNote | None", self._of_one_step("language"))
+    def language(self) -> "tuple[LanguageNote, ...]":
+        """What is known of how the language of the item came about, empty when the call named it or none matters."""
+        return cast("tuple[LanguageNote, ...]", self._of_one_step("language"))
 
     @property
     def checksum(self) -> str:

@@ -5,6 +5,7 @@ The backend `numpy` and its worker (`load`, `handle`) are this module; `active_r
 
 import math
 from collections.abc import Mapping
+from importlib import resources
 from typing import Any
 
 import numpy
@@ -12,15 +13,22 @@ from pydantic import Field, model_validator
 from senselab_core.kernel.declare import TaskParams, task
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import RegularSeries
+from senselab_core.runtime.config import load_yaml
 from senselab_worker.faults import ContentFault, UnsupportedInput
 
 from senselab.signal.tasks import series
-from senselab.signal.tasks.columns import LEVEL_UNITS
+from senselab.signal.tasks.columns import LEVEL_UNITS, RELATIVE_UNITS
 from senselab.signal.tasks.envelope import DBFS_UNITS
 from senselab.signal.tasks.floor import FLOOR_DBFS, unmeasured
 
 WORKER_MODULE = "senselab.signal.tasks.activity"
-RELATIVE_UNITS = "dB"
+RISE, SECONDS = "rise_s", "s"
+"""The column with the time a span takes to its peak, and its unit."""
+_SETTINGS_FILE = "signal/data/activity.yaml"
+RISE_BELOW_PEAK_DB: float = load_yaml(resources.files("senselab").joinpath(_SETTINGS_FILE), "activity.yaml")[
+    "rise_below_peak_db"
+]
+"""How far below its peak a level may be where its rise ends."""
 
 
 class ActivityParams(TaskParams):
@@ -76,17 +84,20 @@ class ActivityParams(TaskParams):
         return self
 
 
-@task(name="signal.activity", version="3", kind="transform")
+@task(name="signal.activity", version="5", kind="transform", data_sources=(_SETTINGS_FILE,))
 class Activity:
     """The spans where a one-channel regularly sampled track is up, with hysteresis.
 
     A span is a maximal run of samples at or above `off_level` that holds one at or above `on_level`; spans apart by at
     most `min_gap_s` merge, and spans shorter than `min_duration_s` are dropped. With `relative` the levels are
     offsets above the track's `floor_percentile`. Times are integer nanoseconds from the series' first sample, a span
-    ending at the first sample after its run. The result is one `Intervals` with a value column `peak`, the track's
-    largest value in the span (dB above the floor for a `dBFS` track read `relative`). A `dB` or `dBFS` sample at
-    `FLOOR_DBFS` is unmeasured: it is outside every span and out of the floor, and a track with none measurable is
-    refused. A track of several channels is refused; take their mean with `signal.channels` first.
+    ending at the first sample after its run. The result is one `Intervals` with two value columns: `peak`, the
+    track's largest value in the span (dB above the floor for a `dBFS` track read `relative`), and `rise_s`, the
+    seconds from the span's start to its first sample within `RISE_BELOW_PEAK_DB` of the peak on a `dB` or `dBFS`
+    track, and at the peak on any other. It is NaN for a span that begins with the track, whose start is not known. A
+    `dB` or `dBFS` sample at `FLOOR_DBFS` is unmeasured: it is outside every span and out of the floor, and a track with
+    none measurable is refused. A track of several channels is refused; take their mean with `signal.channels` first.
+    The sound itself (`Audio`) is refused: `signal.envelope` gives its level.
     """
 
     inputs = {"series": RegularSeries}
@@ -94,7 +105,9 @@ class Activity:
     Params = ActivityParams
 
 
-@series.host_backend("signal.activity", WORKER_MODULE, requirements=("numpy", "scipy"), version="3")
+@series.host_backend(
+    "signal.activity", WORKER_MODULE, requirements=("numpy", "scipy"), version="5", data_sources=(_SETTINGS_FILE,)
+)
 class Numpy:
     """The hysteresis detector in numpy."""
 
@@ -120,6 +133,14 @@ def active_runs(
     peaks = numpy.maximum.reduceat(peaks, heads)
     long_enough = stops - firsts >= math.ceil(series.samples_in(params.min_duration_s, rate))
     return firsts[long_enough], stops[long_enough], peaks[long_enough]
+
+
+def _rises(
+    level: numpy.ndarray, firsts: numpy.ndarray, stops: numpy.ndarray, peaks: numpy.ndarray, below: float
+) -> numpy.ndarray:
+    """Return the samples from each span's first to its first within `below` of its peak, NaN from sample 0."""
+    samples = [(level[a:b] >= peak - below).argmax() for a, b, peak in zip(firsts, stops, peaks, strict=True)]
+    return numpy.where(firsts == 0, numpy.nan, numpy.array(samples, dtype=numpy.float64))
 
 
 def load(init: dict[str, Any]) -> None:
@@ -150,7 +171,7 @@ def _levels(x: numpy.ndarray, units: str, params: ActivityParams) -> numpy.ndarr
 
 
 def _work(inputs: Mapping[str, Any], params: ActivityParams) -> dict[str, Any]:
-    source = series.series_of(inputs["series"])
+    source = series.track_of(inputs["series"])
     if len(source.channels) != 1:
         raise UnsupportedInput(
             f"signal.activity reads one channel, the series has {len(source.channels)}; "
@@ -160,9 +181,14 @@ def _work(inputs: Mapping[str, Any], params: ActivityParams) -> dict[str, Any]:
     level = _levels(series.samples_of(source)[0], unit, params)
     firsts, stops, peaks = active_runs(level, source.sampling_rate, params)
     peak_unit = RELATIVE_UNITS if params.relative and unit == DBFS_UNITS else unit
+    rises = _rises(level, firsts, stops, peaks, RISE_BELOW_PEAK_DB if unit in LEVEL_UNITS else 0.0)
     return {
         "spans": series.intervals_of(
-            source, firsts.tolist(), stops.tolist(), columns=[("peak", peak_unit)], values=peaks.reshape(-1, 1)
+            source,
+            firsts.tolist(),
+            stops.tolist(),
+            columns=[("peak", peak_unit), (RISE, SECONDS)],
+            values=numpy.column_stack([peaks, rises / source.sampling_rate]),
         )
     }
 
