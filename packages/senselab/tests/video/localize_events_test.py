@@ -15,7 +15,9 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from pydantic import ValidationError
 from senselab._api.packaged import CATALOGUE
+from senselab.evaluation import detection_report
 from senselab.multimodal import frames, vllm_engine, vllm_settings
+from senselab.signal.tasks import merge_windows
 from senselab.video.tasks.localize_events import reply, vllm_backend
 from senselab.video.tasks.localize_events import vllm as worker
 from senselab.video.tasks.localize_events.api import LocalizeEventsParams, packaged_settings
@@ -679,6 +681,51 @@ def _clip(video: Video, first: int, stop: int) -> Video:
     clip = from_wire_form(clip_wire(wire_form(video), span, str(root), None))
     assert isinstance(clip, Video)
     return clip.model_copy(update={"stamp": video_io.stamp(clip.source)})
+
+
+@logic
+def test_the_agreement_of_the_clips_gives_the_events_an_average_precision() -> None:
+    """The square both clips see ranks above the one only the first sees; without scores there is no ranking."""
+
+    class Canned(worker.StubEngine):
+        answers = iter(
+            (
+                '[{"label": "square", "start_s": 0.2, "end_s": 0.4}, '
+                '{"label": "square", "start_s": 0.8, "end_s": 1.2}]',
+                '[{"label": "square", "start_s": 0.6, "end_s": 1.0}]',
+            )
+        )
+
+        def answer(self, window: worker.Window) -> str:
+            return next(self.answers)
+
+    state, params = worker.load({"stub": True, "device": "cpu"}), _params(fps="5")
+    state.engine, state.settings = Canned(), params["backend_params"]["settings"]
+    video, spans = _video(45), [(0, 40), (5, 45)]
+    clips = [_item(_clip(video, *span), name=str(i)) for i, span in enumerate(spans)]
+    elements = [_outputs(result)[0] for result in worker.handle(state, clips, params)]
+    windows = Intervals(
+        start_ns=numpy.array([a for a, _ in spans]) * STEP,
+        end_ns=numpy.array([b for _, b in spans]) * STEP,
+        label=numpy.array(["", ""]),
+        clock_id="video",
+        time_step_ns=STEP,
+    )
+    true = windows.model_copy(
+        update={
+            "start_ns": numpy.array([8 * NS // 10]),
+            "end_ns": numpy.array([12 * NS // 10]),
+            "label": numpy.array(["square"]),
+        }
+    )
+    precision, scores = {}, {}
+    for score in (None, "agreement"):
+        merged = merge_windows.merge(elements, windows, NS // 10, 0, score)
+        assert isinstance(merged, Intervals) and merged.start_ns.tolist() == [2 * NS // 10, 8 * NS // 10]
+        precision[score] = detection_report({"a": merged}, {"a": true}).metrics["map"].value
+        scores[score] = None if merged.values is None else merged.values[:, 0].tolist()
+    assert scores == {None: None, "agreement": [0.5, 1.0]}
+    assert precision == {None: None, "agreement": 1.0}
 
 
 def _counting(seconds: float) -> dict[str, Any]:
