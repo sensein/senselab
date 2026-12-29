@@ -138,6 +138,8 @@ class DisagreementRow:
     expected: int
 
 
+NOTHING = "the recordings have nothing to count"
+"""Why a ratio over a denominator of 0 has no value."""
 ESTIMATE = tuple(f.name for f in fields(Estimate))
 """The fields of an `Estimate`."""
 
@@ -219,7 +221,8 @@ class Comparison:
         """Return the tables a reader needs first, as text; no output and no error message is in it."""
         groups = f", {len({i.group for i in self.items})} groups" if self.settings.get("group") else ""
         better = f" ({self.better} is better)" if self.better else ""
-        parts = [f"{self.metric}{better} on {len({i.item for i in self.items})} recordings{groups}"]
+        title = f"{self.metric}{_measured(self.metric_params)}{better}"
+        parts = [f"{title} on {len({i.item for i in self.items})} recordings{groups}"]
         scores = _scores_text(self) if self.scores else _outcomes_text(self.items)
         differences = _differences_text(self.differences) if self.differences else ""
         parts.extend([scores, differences] if _same_recordings(self.scores) else [differences, scores])
@@ -230,6 +233,14 @@ class Comparison:
         parts.append(bullets("No interval", _without_interval(self)))
         parts.append(bullets("Notes", self.notes))
         return "\n\n".join(part for part in parts if part)
+
+
+def _measured(params: Mapping[str, object]) -> str:
+    """Return the measure and label of a metric that is not its F1 over every label."""
+    measure, label = params.get("measure", "f1"), params.get("label")
+    if measure == "f1" and label is None:
+        return ""
+    return f", {measure}" + ("" if label is None else f" of {label}")
 
 
 def _same_recordings(rows: Sequence[ScoreRow]) -> bool:
@@ -288,7 +299,8 @@ def _scores_text(result: Comparison) -> str:
 
 def _different_recordings(rows: Sequence[ScoreRow], items: Sequence[ItemRow]) -> str:
     """Return how to read the scores of tools that scored different recordings, and which tools scored the fewest."""
-    scored = {r.tool: {i.item for i in items if i.tool == r.tool and i.outcome == "scored"} for r in rows if r.scored}
+    valued = {r.tool: {i.item for i in items if i.tool == r.tool and i.value is not None} for r in rows}
+    scored = {tool: held for tool, held in valued.items() if held}
     together, weak = len(set.intersection(*scored.values())), _weak({tool: len(held) for tool, held in scored.items()})
     without = len(set.intersection(*(held for tool, held in scored.items() if tool not in weak)))
     named = f"; without {' and '.join(weak)} it would be {without}" if without > together else ""
@@ -308,7 +320,8 @@ def _weak(scored: Mapping[str, int]) -> list[str]:
 
 def _estimate_cells(row: Estimate, *, shares: bool) -> list[str]:
     share = "-" if row.largest_share is None else f"{row.largest_share:.0%}"
-    return [_number(row.value), _bounds(row), *([share] if shares else [])]
+    value = "nothing to count" if row.reason == NOTHING else _number(row.value)
+    return [value, _bounds(row), *([share] if shares else [])]
 
 
 def _outcomes_text(items: Sequence[ItemRow]) -> str:

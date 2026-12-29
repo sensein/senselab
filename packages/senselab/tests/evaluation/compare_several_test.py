@@ -135,3 +135,46 @@ def test_span_f1_gives_each_measure_for_one_label_or_all(
     params = span_f1.SpanF1Params(measure=measure, label=label)
     metric = span_f1.score({"reference": reference, "hypothesis": found}, params)
     assert (metric.numerator, metric.denominator) == parts
+
+
+def test_a_score_of_nothing_says_so_and_is_not_a_perfect_one() -> None:
+    """A label nobody has, and the precision of a tool that finds nothing, have no value."""
+    text = "Dana met Lee"
+    spans = TextSpans.over(PlainText(content=text), start=numpy.array([0]), end=numpy.array([4]), label=["PERSON"])
+    none = TextSpans.over(
+        PlainText(content=text), start=numpy.array([], dtype=int), end=numpy.array([], dtype=int), label=[]
+    )
+    rows = sl.Dataset.from_records([{"id": "d", "inputs": {"text": text}}])
+    for metric, given in (
+        (sl.metrics.SpanF1(measure="recall", label="PERSO"), spans),
+        (sl.metrics.SpanF1(measure="precision"), none),
+    ):
+        result = compare({"a": {"d": given}}, rows, metric, {"d": spans})
+        assert result.scores[0].own.value is None and "nothing to count" in str(result).split("No interval")[0]
+
+
+def test_tools_with_different_faults_counted_as_nothing_found_print() -> None:
+    """One tool has only its own faults, another has a fault of the machine too."""
+    down = FaultRecord(fault="infrastructure", type="NodeFailed", message="down", gap=False, charged=False)
+    broke = FaultRecord(fault="content", type="Broke", message="broke", gap=False, charged=True)
+    tools: dict[str, Any] = {"all": dict.fromkeys(TEXTS, broke), "some": {**TEXTS, "r0": broke, "r1": down}}
+    counted = FEW.model_copy(update={"failed": "nothing_found"})
+    printed = str(compare(tools, RECORDINGS, _found, TEXTS, "speaker", counted))
+    assert "All tools together scored 2 of 3 recordings" in printed
+
+
+def test_each_metric_reads_the_values_as_it_does_by_itself() -> None:
+    """A function beside a task gets the text, not the transcript the task takes."""
+    tools: dict[str, Any] = {"short": {i: t[:1] for i, t in TEXTS.items()}}
+    both = compare(tools, RECORDINGS, {"wer": sl.metrics.Wer(), "length": _length}, TEXTS, "speaker", FEW)
+    for name, metric in (("wer", sl.metrics.Wer()), ("length", _length)):
+        assert both.by_metric[name].digest == compare(tools, RECORDINGS, metric, TEXTS, "speaker", FEW).digest
+
+
+def test_a_measure_other_than_f1_and_a_label_are_printed() -> None:
+    """The title says which share of which label it is."""
+    text = "Dana met Lee"
+    spans = TextSpans.over(PlainText(content=text), start=numpy.array([0]), end=numpy.array([4]), label=["PERSON"])
+    rows = sl.Dataset.from_records([{"id": "d", "inputs": {"text": text}}])
+    result = compare({"a": {"d": spans}}, rows, sl.metrics.SpanF1(measure="recall", label="PERSON"), {"d": spans})
+    assert str(result).startswith("metrics.span_f1@1, recall of PERSON")

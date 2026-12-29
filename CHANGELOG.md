@@ -8,6 +8,7 @@
 
 #### 🚀 Enhancement
 
+- `sl.evaluation.compare` (2.x) takes several metrics by name and runs the tools once; the result is `Comparisons`, and its intervals are not adjusted for the number of metrics. Scores give the counts they are ratios of. With `failed="nothing_found"`, a recording a tool failed on by its own fault counts as nothing found; left out, as before, the table says how many each score leaves out. `metrics.span_f1` also gives precision or recall, over one label or all. A ratio with nothing to count now says so instead of 1 ([#912](https://github.com/sensein/senselab/issues/912)).
 - `signal.activity` (2.x, version 4) also says how long each span takes to its highest value, in the column `rise_s` ([#1123](https://github.com/sensein/senselab/issues/1123)).
 - `signal.select_rows` (2.x) keeps the rows of a result by label or by the value of a column, with a rule you write in the pipeline, and `signal.select_embeddings` keeps the embeddings of the same rows with them. `signal.summarize` (version 4) also groups by the value of a column with `over_column`, such as the number of each person's track ([#885](https://github.com/sensein/senselab/issues/885)).
 - `signal.above_background` (2.x) says how far a track, such as a level, is above the background around it, where the noise changes on the way: the percentile you name in the window you name, read in the spans you give. Its example measures how far each sound stands out, and finds short knocks and clicks in quiet recordings without speech ([#1123](https://github.com/sensein/senselab/issues/1123)).

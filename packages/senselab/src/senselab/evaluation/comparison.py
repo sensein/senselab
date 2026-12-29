@@ -3,8 +3,8 @@
 import enum
 import itertools
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from importlib.metadata import version
 from typing import Annotated, Literal, overload
 
@@ -21,6 +21,7 @@ from senselab.evaluation._codes import group_codes
 from senselab.evaluation.pooling import MixedRatios, declared_empty, parts, ratio
 from senselab.evaluation.resampling import DEFAULTS, Interval, Resampling, interval, rare_failures, worst_coverage
 from senselab.evaluation.results import (
+    NOTHING,
     OUTCOMES,
     Comparison,
     Comparisons,
@@ -30,7 +31,7 @@ from senselab.evaluation.results import (
     PairRow,
     ScoreRow,
 )
-from senselab.evaluation.scoring import AnyMetric, Scorer, better, on_clock
+from senselab.evaluation.scoring import AnyMetric, Scorer, better, kernel_value, on_clock
 from senselab.evaluation.splits import _likeness
 from senselab.evaluation.tools import Answer, AnyTool, Reading, Tool, ToolRow, prepare, refuse_unbound
 
@@ -157,17 +158,18 @@ def compare(  # noqa: PLR0913 - the tools, the data, the metric, the references,
     records = tuple(recordings.records())
     _check(tools, settings, records, judged=judged, between=between)
     people = _people(records, group, settings.intervals)
-    known = _references(references, records, reader)
+    mixed, read = _how_read(reader, scorers)
+    known = _references(references, records, read)
     counted = settings.failed == "nothing_found"
     if counted:
         if not known:
             raise ValueError("failed='nothing_found' changes a score, and there is none without references")
         _nothing(next(iter(known.values())))
-    reading = Reading(records, recordings, settings.bind, settings.port, reader.accepts, reader.read)
+    reading = Reading(records, recordings, settings.bind, settings.port, reader.accepts, read)
     prepared = [prepare(name, tool, reading) for name, tool in tools.items()]
     if known:
         for scorer in scorers.values():
-            scorer.check(next(iter(known.values())))
+            scorer.check(_taken(scorer, next(iter(known.values()))) if mixed else next(iter(known.values())))
     ran = [run() for run in prepared]
     rows, answers = [row for row, _ in ran], {row.tool: given for row, given in ran}
     values, known = _on_one_clock(rows, answers, known)
@@ -175,10 +177,12 @@ def compare(  # noqa: PLR0913 - the tools, the data, the metric, the references,
 
     def judge(name: str) -> Comparison:
         scorer = scorers[name]
-        scores = scorer.score(_pairs(values, known, between=between) | empty)
-        items = _items(rows, answers, known, scores, people)
+        given = (values, known, answers, empty)
+        held, expected, gave, unfound = _taken_by(scorer, *given) if mixed and scorer.kind is not None else given
+        scores = scorer.score(_pairs(held, expected, between=between) | unfound)
+        items = _items(rows, gave, expected, scores, people)
         names, pairs = list(tools), list(itertools.combinations(tools, 2))
-        disagreements, ordered = _disagreements(names, values, scores, scorer, people) if between else ((), True)
+        disagreements, ordered = _disagreements(names, held, scores, scorer, people) if between else ((), True)
         estimated = _scores(names, items, scores, people) if judged else ()
         differences = tuple(_difference(p, scores, people) for p in pairs) if judged else ()
         agreement = tuple(_agreement(p, scores, people) for p in pairs) if between else ()
@@ -197,7 +201,7 @@ def compare(  # noqa: PLR0913 - the tools, the data, the metric, the references,
             disagreements=disagreements,
             items=tuple(items),
             tools=tuple(rows),
-            outputs={tool: {i: a.value for i, a in given.items() if a.none is None} for tool, given in answers.items()},
+            outputs={tool: {i: a.value for i, a in found.items() if a.none is None} for tool, found in gave.items()},
             settings=made | {"group": group.value if isinstance(group, Grouping) else group},
             versions={name: version(name) for name in ("senselab", "senselab-core", "senselab-worker")},
             notes=(*notes, *_nothing_note(empty)) if counted else notes,
@@ -223,6 +227,24 @@ def _reader(scorers: Mapping[str, Scorer]) -> Scorer:
         kinds = ", ".join(sorted({f"{s.name} takes {s.kind.__name__}" for s in typed if s.kind}))
         raise ValueError(f"the metrics of one comparison take values of one type: {kinds}; compare them apart")
     return typed[0] if typed else next(iter(scorers.values()))
+
+
+def _how_read(reader: Scorer, scorers: Mapping[str, Scorer]) -> tuple[bool, Callable[[object], object]]:
+    """Return whether a task and a function are among `scorers`, and how values are then read.
+
+    With both, a value is refused as `reader` refuses it, else kept as it was given.
+    """
+    mixed = reader.kind is not None and any(s.kind is None for s in scorers.values())
+
+    def read(value: object) -> object:
+        reader.read(value)
+        return kernel_value(value)
+
+    return mixed, read if mixed else reader.read
+
+
+def _taken(scorer: Scorer, value: object) -> object:
+    return value if scorer.kind is None else scorer.read(value)
 
 
 def _nothing(reference: object) -> object:
@@ -320,11 +342,11 @@ def _people(records: Sequence[Record], group: str | Grouping | None, how: Resamp
 
 
 def _references(
-    references: Mapping[str, object] | None, records: Sequence[Record], scorer: Scorer
+    references: Mapping[str, object] | None, records: Sequence[Record], read: Callable[[object], object]
 ) -> dict[str, object]:
     if references is None:
         return {}
-    known = {r.id: scorer.read(references[r.id]) for r in records if references.get(r.id) is not None}
+    known = {r.id: read(references[r.id]) for r in records if references.get(r.id) is not None}
     if not known:
         raise ValueError("none of the references is of a recording; they are given by record id")
     return known
@@ -332,6 +354,26 @@ def _references(
 
 Values = dict[str, dict[str, object]]
 """By item, the value of each tool that gave one."""
+
+
+def _taken_by(
+    scorer: Scorer,
+    values: Values,
+    known: Mapping[str, object],
+    answers: Mapping[str, Mapping[str, Answer]],
+    empty: Mapping[_Pair, tuple[object, object]],
+) -> tuple[Values, dict[str, object], dict[str, dict[str, Answer]], dict[_Pair, tuple[object, object]]]:
+    """Return everything read for `scorer`, a task among functions, as it reads it by itself."""
+
+    def read(answer: Answer) -> Answer:
+        return answer if answer.none is not None or answer.unread else replace(answer, value=scorer.read(answer.value))
+
+    return (
+        {i: {t: scorer.read(v) for t, v in found.items()} for i, found in values.items()},
+        {i: scorer.read(v) for i, v in known.items()},
+        {t: {i: read(a) for i, a in found.items()} for t, found in answers.items()},
+        {pair: (scorer.read(a), scorer.read(b)) for pair, (a, b) in empty.items()},
+    )
 
 
 def _on_one_clock(
@@ -420,13 +462,16 @@ def _estimate(columns: Sequence[Mapping[str, Sequence[Metric]]], people: _People
         sums.append(numpy.zeros((groups, 2)))
         numpy.add.at(sums[-1], numpy.repeat(codes, [len(column[i]) for i in items]), own)
 
+    if any(not held_by[:, 1].sum() for held_by in sums):
+        return Estimate(None, None, None, NOTHING, groups, len(items), None), None
+
     def pooled(tools: Sequence[numpy.ndarray]) -> numpy.ndarray:
         values = [ratio(tool, declared_empty(metrics)) for tool, metrics in zip(tools, flat, strict=True)]
         return numpy.asarray(values[0] if len(values) == 1 else values[0] - values[1])
 
     value = float(pooled([s.sum(axis=0) for s in sums]))
     if numpy.isnan(value):
-        return Estimate(None, None, None, "the recordings have nothing to count", groups, len(items), None), None
+        return Estimate(None, None, None, NOTHING, groups, len(items), None), None
     bounds = (
         interval(pooled(sums), lambda drawn: pooled([s[drawn].sum(axis=1) for s in sums]), people.how)
         if people.known
