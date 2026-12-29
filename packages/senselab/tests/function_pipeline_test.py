@@ -14,9 +14,10 @@ from senselab_core.kernel.dataset_profile import DatasetProfile
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio, RegularSeries
 from senselab_core.runtime.call import InputMismatch, Result
+from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.lineage import InputRead
 from senselab_core.runtime.execution.pipelines import PipelineResult
-from senselab_core.runtime.execution.results import Output
+from senselab_core.runtime.execution.results import NotRun, Output
 
 import senselab as sl
 
@@ -128,7 +129,7 @@ def test_a_call_refuses_wrong_inputs_as_a_tool_does(tmp_path: Path) -> None:
         with pytest.raises(ApiError, match=f"'audio'.*{said}"):
             who(wrong)
     with pytest.raises(ApiError, match="prepared has no setting 'speed'; it has \\['rate'\\]"):
-        prepared.set(speed=2)
+        prepared.with_params(speed=2)
     with pytest.raises(ApiError, match="unexpected keyword argument 'speed'"):
         prepared(path, speed=2)
 
@@ -165,15 +166,62 @@ def test_a_failed_call_names_the_step(tmp_path: Path) -> None:
     assert str(inside.value) == f"heard: {alone.value}" and inside.value.envelope.code == alone.value.envelope.code
 
 
-def test_settings_are_changed_by_set_and_in_the_call(tmp_path: Path) -> None:
+def test_settings_are_changed_by_with_params_and_in_the_call(tmp_path: Path) -> None:
     """Both give the same result, and the pipeline they were set on is as before."""
     path = recording(tmp_path / "talk.wav")
-    slower = prepared.set(rate=8_000)
+    slower = prepared.with_params(rate=8_000)
     assert (prepared.defaults, slower.defaults) == ({"rate": 16_000}, {"rate": 8_000})
     assert slower(path).checksum == prepared(path, rate=8_000).checksum != prepared(path).checksum
 
 
+@sl.pipeline
+def in_short(audio: Audio, *, label: str = "voice") -> Any:  # noqa: ANN401
+    """Every way to give a step's output to the next, in the form `sl.audio.diarize(audio)`."""
+    mono = sl.signal.channels(audio, op="mean")
+    cut = sl.signal.crop(mono.channels, who(mono.channels).turns)
+    heard = sl.audio.diarize(sl.each(cut.clips))
+    placed = sl.signal.place(sl.gather(heard.turns), cut.extents)
+    found = sl.route(LongEnough()(audio).ok, then=sl.audio.diarize, audio=mono.channels)
+    routed = sl.signal.crop(mono.channels, found.turns)
+    return {"voice": sl.signal.spans([placed.placed, routed.extents], op="union", label=label).spans}
+
+
+@sl.pipeline
+def in_long(audio: Audio, *, label: str = "voice") -> Any:  # noqa: ANN401
+    """`in_short` in the form `sl.audio.Diarize()(audio=audio)`."""
+    mono = sl.signal.Channels(op="mean")(series=audio)
+    cut = sl.signal.Crop()(series=mono.channels, spans=who(audio=mono.channels).turns)
+    heard = sl.audio.Diarize()(audio=sl.each(cut.clips))
+    placed = sl.signal.Place()(elements=sl.gather(heard.turns), spans=cut.extents)
+    found = sl.route(LongEnough()(audio).ok, then=sl.audio.Diarize(), audio=mono.channels)
+    routed = sl.signal.Crop()(series=mono.channels, spans=found.turns)
+    joined = sl.signal.Spans(op="union", label=label)(spans=[placed.placed, routed.extents])
+    return {"voice": joined.spans}
+
+
+def test_both_forms_of_a_call_are_one_pipeline(tmp_path: Path) -> None:
+    """They give the same graph, step names, and keys, so the second run computes nothing."""
+    assert in_short.write() == in_long.write()
+    data = sl.Dataset.files(recording(tmp_path / "r" / "a.wav", seconds=3).parent)
+    short, long = in_short.map(data), in_long.map(data)
+    assert not short.failures and keys(short) == keys(long)
+    assert set(ended(long).values()) == {"cache_hit"}
+
+
 # --- a dataset ---------------------------------------------------------------------------------------------------
+
+
+def test_a_pipeline_maps_as_a_tool_does(tmp_path: Path) -> None:
+    """`map` gives what `sl.run` gives, reads the records' input that `bind` names, and refuses what is no dataset."""
+    path = recording(tmp_path / "r" / "a.wav")
+    mapped, run = prepared.map(sl.Dataset.files(path.parent)), sl.run(prepared, sl.Dataset.files(path.parent))
+    assert keys(mapped) == keys(run)
+    both = sl.Dataset.from_mapping({"a": {"left": path, "right": path}})
+    for tool in (prepared, sl.audio.Diarize()):
+        assert not tool.map(both, bind={"audio": "left"}).failures
+        with pytest.raises(ApiError, match=r"\.map takes a Dataset, got PosixPath") as refused:
+            tool.map(cast("Any", path))
+        assert refused.value.envelope.code == "wrong_input_type"
 
 
 def test_the_function_runs_once_for_a_plan_a_run_and_a_call(tmp_path: Path) -> None:
@@ -301,27 +349,97 @@ def test_a_pipeline_runs_on_each_item_of_a_list(tmp_path: Path) -> None:
     assert {element for node, element in keys(results) if node == "who__prepared__mono"} == clips
 
 
-def test_joins_beside_those_that_are_refused_run(tmp_path: Path) -> None:
-    """Lists, a route, and rounds of `each` and `gather` that pydra pairs give each recording its output."""
+def _crop(audio: Any) -> Any:  # noqa: ANN401
+    return sl.signal.Crop()(series=audio, spans=_a_step(audio))
+
+
+def _joined_twice(audio: Any) -> dict[str, Any]:  # noqa: ANN401
+    cut = _crop(audio)
+    heard = _a_step(sl.each(cut.clips))
+    return {"elements": sl.gather(heard), "spans": sl.gather(cut.extents, by="participant")}
+
+
+def _paired(audio: Any) -> Any:  # noqa: ANN401
+    clips = sl.each(_crop(audio).clips)
+    return sl.signal.Crop()(series=sl.signal.Channels(op="mean")(series=clips).channels, spans=_a_step(clips))
+
+
+def _routed(audio: Any) -> Any:  # noqa: ANN401
+    return sl.route(LongEnough()(audio).ok, then=sl.audio.Diarize(), audio=audio).turns
+
+
+def _at(audio: Any, spans: Any) -> Any:  # noqa: ANN401
+    return sl.signal.Crop()(series=audio, spans=spans)
+
+
+def _placed(cut: Any, spans: Any) -> Any:  # noqa: ANN401
+    """Run a step on each of the clips `cut`, and put what it gives on `spans`."""
+    return sl.signal.Place()(elements=sl.gather(_a_step(sl.each(cut.clips))), spans=spans).placed
+
+
+def _union(*spans: Any) -> Any:  # noqa: ANN401
+    return sl.signal.Spans(op="union")(spans=list(spans)).spans
+
+
+def _around(audio: Any) -> Any:  # noqa: ANN401
+    """Each clip placed on its turn, where the turns were first joined of two lists."""
+    cut = _at(audio, _union(_a_step(audio), _a_step(audio)))
+    return _placed(cut, cut.extents)
+
+
+def _twice(audio: Any) -> Any:  # noqa: ANN401
+    first = _crop(audio)
+    second = _at(audio, _placed(first, first.extents))
+    return _placed(second, second.extents)
+
+
+JOINS: dict[str, Callable[[Any], Any]] = {
+    "rounds beside each other": lambda a: _union(_around(a), _around(a), _a_step(a)),
+    "a list in a list": lambda a: _union(_union(_around(a), _a_step(a)), _around(a)),
+    "a list of one": lambda a: _union(_union(_around(a)), _a_step(a)),
+    "a list after a route": lambda a: _union(_at(a, _routed(a)).extents, _a_step(a)),
+    "a list after a list": lambda a: _union(_at(a, _union(_a_step(a), _a_step(a))).extents, _a_step(a)),
+    "a gather beside a route": lambda a: _placed(_crop(a), _routed(a)),
+    "a gather beside its list": _around,
+    "a second round": _twice,
+    "a step after a round": lambda a: _at(a, _placed(_crop(a), _crop(a).extents)).extents,
+}
+"""Steps that read lists, routes, and rounds of `each` and `gather` beside each other."""
+
+
+@pytest.mark.parametrize("failed", [(), (0,), (1,), (2,), (0, 2)], ids=["none", "first", "middle", "last", "two"])
+def test_every_join_gives_each_good_recording_its_output(failed: tuple[int, ...], tmp_path: Path) -> None:
+    """The recordings give lists of other lengths, and one whose turns are not found ends no other's steps."""
 
     @sl.pipeline
     def joined(audio: Audio) -> Any:  # noqa: ANN401
-        first, second = _crop(audio), _crop(audio)
-        placed = _placed(first, first.extents)
-        return {
-            "rounds": _union(placed, _placed(second, second.extents), _a_step(audio)),
-            "alone": _union(_union(placed), _a_step(audio)),
-            "routed": _placed(first, _routed(audio)),
-            "again": _placed(_at(audio, placed), placed),
-            "after": _at(
-                sl.signal.Channels(op="mean")(series=audio).channels, _at(audio, _routed(audio)).extents
-            ).extents,
-        }
+        return {name.replace(" ", "_"): join(audio) for name, join in JOINS.items()}
 
-    for name, seconds in (("a", 2), ("b", 3)):
-        recording(tmp_path / "r" / f"{name}.wav", seconds=seconds)
+    for i, seconds in enumerate((3, 4, 6)):
+        recording(tmp_path / "r" / f"{i}.wav", channels=2 if i in failed else 1, seconds=seconds)
     results = sl.run(joined, sl.Dataset.files(tmp_path / "r"))
-    assert not results.failures and set(results.outputs("again")) == {"a.wav", "b.wav"}
+    assert {getattr(record, "id", None) for record, _ in results.failures} == {f"{i}.wav" for i in failed}
+    for name in joined.write().graph.outputs:
+        found = results.outputs(name)
+        assert {r for r, v in found.items() if not isinstance(v, FaultRecord | NotRun | Absent)} == {
+            f"{i}.wav" for i in {0, 1, 2} - set(failed)
+        }, name
+
+
+def test_a_clip_that_fails_ends_only_its_own_recording(tmp_path: Path) -> None:
+    """A step that fails on a clip (`each`) is what the recording's failure says; the others give their output."""
+
+    @sl.pipeline
+    def twice(audio: Audio) -> Any:  # noqa: ANN401
+        first = _at(audio, _a_step(sl.signal.Channels(op="mean")(series=audio).channels))
+        second = _at(audio, _placed(first, first.extents))
+        return {"placed": _placed(second, second.extents)}
+
+    for name, channels in (("a", 1), ("b", 2), ("c", 1)):
+        recording(tmp_path / "r" / f"{name}.wav", channels=channels)
+    results = sl.run(twice, sl.Dataset.files(tmp_path / "r"))
+    [(record, failure)] = results.failures
+    assert getattr(record, "id", None) == "b.wav" and "empty" not in str(failure) and "channel" in str(failure)
 
 
 def test_a_step_that_reads_a_list_of_one_runs_on_each_item(tmp_path: Path) -> None:
@@ -424,9 +542,7 @@ VALUES: list[Callable[[Any], object]] = [
     lambda v: v[0],
     lambda v: 1 in v,
     float,
-    str,
     lambda v: f"{v}",
-    lambda v: "%s" % v,
 ]
 
 
@@ -448,6 +564,19 @@ def test_python_that_needs_a_value_is_refused(python: Callable[[Any], object], o
     assert "function_pipeline_test.py, line " in str(refused.value)
 
 
+def test_a_value_is_printed_as_what_it_is(capsys: pytest.CaptureFixture[str]) -> None:
+    """`print` on an input, a step's output, and all its outputs shows the name, and no value."""
+
+    def shown(audio: Audio) -> Any:  # noqa: ANN401
+        found = sl.audio.diarize(audio)
+        print(audio, found.turns, found, sep="\n")
+        return {"turns": found.turns}
+
+    sl.pipeline(shown).write()
+    said = capsys.readouterr().out.splitlines()
+    assert said == ["the input 'audio'", "a step's output (diarize.turns)", "all that diarize gave (.turns)"]
+
+
 def test_a_property_of_a_value_is_refused_with_what_to_use() -> None:
     """It is known only when the pipeline runs."""
 
@@ -459,57 +588,9 @@ def test_a_property_of_a_value_is_refused_with_what_to_use() -> None:
     assert refused.value.envelope.code == "step_value"
 
 
-def _crop(audio: Any) -> Any:  # noqa: ANN401
-    return sl.signal.Crop()(series=audio, spans=_a_step(audio))
-
-
-def _joined_twice(audio: Any) -> dict[str, Any]:  # noqa: ANN401
-    cut = _crop(audio)
-    heard = _a_step(sl.each(cut.clips))
-    return {"elements": sl.gather(heard), "spans": sl.gather(cut.extents, by="participant")}
-
-
-def _paired(audio: Any) -> Any:  # noqa: ANN401
-    clips = sl.each(_crop(audio).clips)
-    return sl.signal.Crop()(series=sl.signal.Channels(op="mean")(series=clips).channels, spans=_a_step(clips))
-
-
-def _routed(audio: Any) -> Any:  # noqa: ANN401
-    return sl.route(LongEnough()(audio).ok, then=sl.audio.Diarize(), audio=audio).turns
-
-
-def _at(audio: Any, spans: Any) -> Any:  # noqa: ANN401
-    return sl.signal.Crop()(series=audio, spans=spans)
-
-
-def _placed(cut: Any, spans: Any) -> Any:  # noqa: ANN401
-    """Run a step on each of the clips `cut`, and put what it gives on `spans`."""
-    return sl.signal.Place()(elements=sl.gather(_a_step(sl.each(cut.clips))), spans=spans).placed
-
-
-def _union(*spans: Any) -> Any:  # noqa: ANN401
-    return sl.signal.Spans(op="union")(spans=list(spans)).spans
-
-
-def _around(audio: Any) -> Any:  # noqa: ANN401
-    """Each clip placed on its turn, where the turns were first joined of two lists."""
-    cut = _at(audio, _union(_a_step(audio), _a_step(audio)))
-    return _placed(cut, cut.extents)
-
-
-def _twice(audio: Any) -> Any:  # noqa: ANN401
-    first = _crop(audio)
-    second = _at(audio, _placed(first, first.extents))
-    return _placed(second, second.extents)
-
-
 def _of_two_lists(audio: Any) -> Any:  # noqa: ANN401
     first, second = _crop(audio), _crop(audio)
     return _at(sl.each(first.clips), _a_step(sl.each(second.clips))).extents
-
-
-JOINED = "comes after a route, a list, or a gather; this is not run yet"
-"""What is said of a step that pydra would refuse once the pipeline runs."""
 
 
 def _united(audio: Any) -> Any:  # noqa: ANN401
@@ -530,17 +611,6 @@ MISTAKES: dict[str, tuple[Callable[[Any], Any], str]] = {
     "no output": (lambda a: {"x": sl.audio.Diarize()(audio=a).turn}, "diarize has no output 'turn'; .*mean 'turns'"),
     "each of an item": (lambda a: {"x": _a_step(sl.each(_a_step(a)))}, "takes a list, and .* is a Intervals"),
     "each of an input": (lambda a: {"x": _a_step(sl.each(a))}, "of the input 'audio' is not run yet"),
-    "list after a route": (lambda a: {"x": _union(_at(a, _routed(a)).extents, _a_step(a))}, JOINED),
-    "list after a list": (
-        lambda a: {"x": _union(_at(a, _union(_a_step(a), _a_step(a))).extents, _a_step(a))},
-        JOINED,
-    ),
-    "gather beside its list": (lambda a: {"x": _around(a)}, JOINED),
-    "second round": (lambda a: {"x": _twice(a)}, JOINED),
-    "each beside a route": (
-        lambda a: {"x": _at(sl.each(_crop(a).clips), _at(a, _routed(a)).extents).extents},
-        JOINED,
-    ),
     "items of two lists": (lambda a: {"x": _of_two_lists(a)}, "reads the items of two lists"),
     "each of an item's list": (
         lambda a: {"x": _a_step(sl.each(_at(sl.each(_crop(a).clips), _a_step(a)).clips))},
@@ -557,6 +627,7 @@ MISTAKES: dict[str, tuple[Callable[[Any], Any], str]] = {
         r"joined in different ways, by \['None', 'participant'\]",
     ),
     "map": (lambda a: {"x": sl.audio.Diarize().map(a)}, "map runs over a dataset"),
+    "map of a pipeline": (lambda a: {"x": prepared.map(a)}, "prepared: .map runs over a dataset"),
     "nothing": (_a_step, "return its outputs by name"),
     "empty": (lambda a: {}, "return its outputs by name"),
     "outputs": (lambda a: sl.audio.Diarize()(audio=a), "return its outputs by name"),

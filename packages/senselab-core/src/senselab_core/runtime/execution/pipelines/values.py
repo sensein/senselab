@@ -71,6 +71,10 @@ class Unknown:
 
     __hash__ = object.__hash__
 
+    def __str__(self) -> str:
+        """Return what the value is, so that `print` shows it."""
+        return repr(self)
+
     def __getattr__(self, name: str) -> Any:  # noqa: ANN401 - it never returns
         """Refuse a property of the value."""
         if name.startswith("_"):
@@ -84,7 +88,6 @@ class Unknown:
 for _name in (
     *(
         "bool",
-        "str",
         "format",
         "len",
         "iter",

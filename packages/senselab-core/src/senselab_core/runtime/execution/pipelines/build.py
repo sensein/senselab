@@ -10,7 +10,7 @@ from senselab_core.kernel.declare import TaskSpec, list_item
 from senselab_core.kernel.graph import OTHERWISE, PATH_SEPARATOR, EdgeKind
 from senselab_core.kernel.pipeline import CASE_THEN, Composable, PipelineError
 from senselab_core.runtime.execution import nodes
-from senselab_core.runtime.execution.compiler import GATHERED, GROUPED, HOISTED, merged_name, node_name
+from senselab_core.runtime.execution.compiler import GATHERED, GROUPED, HOISTED, merged_name, node_name, paired
 from senselab_core.runtime.execution.nodes import ELEMENTS, PORT, RECORD_FIELD, RECORDS, SCALAR, port_input
 from senselab_core.runtime.execution.pipelines.values import (
     Marked,
@@ -68,8 +68,7 @@ class Build:
     """The pipeline being written: what its pydra workflow does not hold of its steps, routes and plain values.
 
     `sources`, `splits` and `lists` are by pydra node: what it stands for, the field of the `each` whose items it runs
-    for, and the node and field of that list. `beside` are the nodes after a gather read beside another step, and
-    `joined` those after a route or a join, which pydra does not pair with every other (`_check_joins`).
+    for, and the node and field of that list. `static` are those pydra pairs itself, as the compiler has them.
     """
 
     prefix: str = ""
@@ -81,8 +80,7 @@ class Build:
     sources: dict[str, Source] = field(default_factory=dict)
     splits: dict[str, str | None] = field(default_factory=dict)
     lists: dict[str, tuple[str, str]] = field(default_factory=dict)
-    beside: set[str] = field(default_factory=set)
-    joined: set[str] = field(default_factory=set)
+    static: set[str] = field(default_factory=lambda: {RECORDS})
 
     def named(self, name: str) -> str:
         """Return `name` where the pipeline is being written, numbered when it is taken."""
@@ -243,35 +241,23 @@ def _wired(build: Build, spec: TaskSpec, path: str, inputs: Mapping[str, object]
     return found
 
 
-def _check_joins(build: Build, spec: TaskSpec, own: str, wiring: _Wiring) -> None:
-    """Refuse a step whose upstream nodes pydra pairs only once it runs, and note what step `own` comes after.
+def _check_lists(build: Build, spec: TaskSpec, own: str, wiring: _Wiring) -> None:
+    """Note the list whose items step `own` runs for or reads.
 
     Raises:
-        PipelineError: it reads items of two lists, or a list, items or a gather beside a step after a join.
+        PipelineError: it reads items of two lists.
     """
-    upstream = _split_nodes(wiring.read())
     own_list = next(((v._node.name, v._field) for v in wiring.items.values()), None)
-    held = [build.lists[n] for n in upstream if n in build.lists and build.splits.get(n) is not None]
+    read = _split_nodes(wiring.read())
+    held = [build.lists[n] for n in read if n in build.lists and build.splits.get(n) is not None]
     if own_list is not None and any(other != own_list for other in held):
         raise PipelineError(f"{spec.name} reads the items of two lists, which is not run yet; make one list of them")
-    listed = any(isinstance(v, list) for v in wiring.values.values()) and len(upstream) > 1
-    gathered = [n for n in upstream if len(upstream) > 1 and n != RECORDS and build.sources[n].kind == "gather"]
-    after = build.joined.intersection(upstream)
-    if after and (listed or own_list is not None or any(build.lists[n][0] in build.joined for n in gathered)):
-        raise PipelineError(
-            f"{spec.name} reads what {sorted(build.sources[n].node for n in after)} gave in a list, or beside each(...)"
-            " or gather(...), and that comes after a route, a list, or a gather; this is not run yet"
-        )
     if own_list is not None or held:
         build.lists[own] = own_list or held[0]
-    if gathered or build.beside.intersection(upstream):
-        build.beside.add(own)
-    if after or listed or (len(upstream) > 1 and build.beside.intersection(upstream)):
-        build.joined.add(own)
 
 
-def _maker(build: Build, spec: TaskSpec, wiring: _Wiring) -> Callable[[], Any]:
-    """Return what makes the pydra task of a step: its reads connected, and split as its sources are.
+def _maker(build: Build, spec: TaskSpec, own: str, wiring: _Wiring) -> Callable[[], Any]:
+    """Return what makes the pydra task of step `own`: its reads connected, and split as its sources are.
 
     The task stands for the step while the pipeline is written and is never run.
     """
@@ -291,17 +277,12 @@ def _maker(build: Build, spec: TaskSpec, wiring: _Wiring) -> Callable[[], Any]:
             "read one of them with each(...), or gather them first"
         )
     names = tuple(f"_{n}" for n in upstream)
-    # pydra pairs steps of one split itself, and an explicit pair of them stops a later gather
-    paired = bool(_split_nodes(gates)) or any(
-        n != RECORDS and (build.sources[n].kind != "plain" or build.sources[n].node not in build.steps)
-        for n in upstream
-    )
 
     def make() -> Any:  # noqa: ANN401 - a pydra task
         task = cls(**wiring.values)
         if wiring.items:
             return task.split((*names, *wiring.items) if names else next(iter(wiring.items)), **wiring.items)
-        return task.split(names) if len(names) > 1 and paired else task
+        return paired(own, task, upstream, build.static)
 
     return make
 
@@ -350,8 +331,8 @@ def add(tool: Composable, inputs: Mapping[str, object], name: str | None = None)
     path = build.named(name or spec.name.rsplit(".", 1)[-1])
     wiring = _wired(build, spec, path, inputs)
     own, workflow = node_name(path), Workflow.under_construction()
-    _check_joins(build, spec, own, wiring)
-    make = _maker(build, spec, wiring)
+    _check_lists(build, spec, own, wiring)
+    make = _maker(build, spec, own, wiring)
     workflow.add(make(), name=own, **build.gate)
     build.steps[path], build.sources[own] = Step(tool, wiring.over, make), Source(path)
     item = next((f"{own}.{f}" for f in wiring.items), None)
@@ -417,9 +398,7 @@ def _merged(build: Build, path: str, port: str, gate: Any, cases: list[Any]) -> 
     """Add pydra's choice between output `port` of the `cases` of route `path`, and return it."""
     slots = {"when_0": gate, "value_0": cases[0]} | ({"when_1": True, "value_1": cases[1]} if len(cases) > 1 else {})
     split = _split_nodes([gate, *cases])
-    names, name, workflow = tuple(f"_{n}" for n in split), merged_name(path, port), Workflow.under_construction()
-    task = select(len(cases))(**slots)
-    out = workflow.add(task.split(names) if len(names) > 1 else task, name=name).out
+    name, workflow = merged_name(path, port), Workflow.under_construction()
+    out = workflow.add(paired(name, select(len(cases))(**slots), split, build.static), name=name).out
     build.sources[name], build.splits[name] = Source(path, "plain", port), build.split_of(split)
-    build.joined.add(name)
     return StepValue(_typed(out, workflow[name].state, item_type(cases[0])), f"{path}.{port}")

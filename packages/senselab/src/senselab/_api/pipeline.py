@@ -2,14 +2,16 @@
 
 import inspect
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, Self
 
 import senselab_core
+from senselab_core.kernel.dataset import Dataset as DatasetProtocol
 from senselab_core.kernel.pipeline import PipelineError
 from senselab_core.runtime.execution.pipelines import BUILD, PipelineResult, StepValueError, Written
 from senselab_core.runtime.execution.pipelines import Pipeline as CorePipeline
+from senselab_core.runtime.execution.results import ResultSet
 
 from senselab._api.call import ApiError, reraise
 
@@ -35,19 +37,20 @@ def _error(error: Exception, name: str) -> ApiError:
 class Pipeline(CorePipeline):
     """DRAFT: a pipeline written as a function (`sl.pipeline`).
 
-    Call it on a file or a value, as a tool, and it gives a result with each output by its name. Run it over a dataset
-    with `sl.run(pipeline, data)`. Call it inside another pipeline, and its steps become steps of that one. `inputs`
-    has the type of each input, `defaults` the value of each setting that has one, and `setting_names` all settings.
+    It is called as a tool is: on a file or a value, and it gives a result with each output by its name; on a dataset
+    with `.map(data)`; with other settings in the call, or kept by `with_params`. Call it inside another pipeline, and
+    its steps become steps of that one. `inputs` has the type of each input, `defaults` the value of each setting that
+    has one, and `setting_names` all settings.
     """
 
-    def set(self, **settings: Any) -> Self:  # noqa: ANN401 - settings by keyword
-        """Return the same pipeline with other settings: `find.set(model="org/model")`.
+    def with_params(self, **settings: Any) -> Self:  # noqa: ANN401 - settings by keyword
+        """Return the same pipeline with other settings: `find.with_params(model="org/model")`.
 
         Raises:
             ApiError: it has no such setting.
         """
         try:
-            return super().set(**settings)
+            return super().with_params(**settings)
         except PipelineError as error:
             raise ApiError("unknown_param", str(error), f"use one of the settings: {self.setting_names}") from None
 
@@ -74,7 +77,7 @@ class Pipeline(CorePipeline):
             ApiError: an input is missing or wrong, or a step failed; the message names it.
         """
         if given := {name: kwargs.pop(name) for name in self.setting_names if name in kwargs}:
-            return self.set(**given)(*args, **kwargs)
+            return self.with_params(**given)(*args, **kwargs)
         signature = inspect.signature(self.function)
         of_inputs = [signature.parameters[name] for name in self.inputs]
         try:
@@ -86,6 +89,15 @@ class Pipeline(CorePipeline):
         if build is not None:
             return self.add_to(build, inputs)
         return self._run(inputs)
+
+    def map(self, dataset: DatasetProtocol, *, bind: Mapping[str, str] | None = None) -> ResultSet:
+        """Run the pipeline on every record of the dataset and return its `ResultSet`, as a tool's `map` does.
+
+        An input reads `bind[input]`, else the record input of its name.
+        """
+        from senselab._api.facade import map_over  # noqa: PLC0415 - the facade imports this module
+
+        return map_over(self, dataset, bind)
 
     def _run(self, inputs: dict[str, Any]) -> PipelineResult:
         """Run the pipeline on one record that has `inputs`."""
@@ -105,9 +117,11 @@ def pipeline(function: Callable[..., Any]) -> Pipeline:
 
         @sl.pipeline
         def voice(audio: Audio, *, model: str | None = None):
-            mono = sl.signal.Channels(op="mean")(series=audio)
-            return {"turns": sl.audio.Diarize(model)(audio=mono.channels).turns}
+            mono = sl.signal.channels(audio, op="mean")
+            return {"turns": sl.audio.diarize(mono.channels, model=model).turns}
 
+    A tool is called as outside, in either form: `sl.audio.diarize(audio, model=model)`, or `sl.audio.Diarize(model)`
+    to keep a tool with its settings, or to name its step (`.named("turns")`). `route` takes either.
     A step's output has no value while the function runs: choose on it with `sl.route`, and run a tool on each item of
     it with `sl.each`.
 

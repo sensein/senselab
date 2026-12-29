@@ -97,7 +97,7 @@ class Pipeline:
         given = {n: self.settings.get(n, held[n].default) for n in self.setting_names}
         return {n: value for n, value in given.items() if value is not inspect.Parameter.empty}
 
-    def set(self, **settings: Any) -> Self:  # noqa: ANN401
+    def with_params(self, **settings: Any) -> Self:  # noqa: ANN401
         """Return the same pipeline with other settings.
 
         Raises:

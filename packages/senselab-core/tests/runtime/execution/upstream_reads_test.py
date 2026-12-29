@@ -30,6 +30,7 @@ from senselab_core.runtime.execution.executor import EntryAddress, JobRef, Resul
 from senselab_core.runtime.execution.nodes import input_refs, port_input
 from senselab_core.runtime.execution.portable import read_outputs
 from senselab_core.runtime.execution.run import bind_sources
+from senselab_core.runtime.execution.unformed import EMPTY_LIST, NOT_FORMED, why_unformed
 from senselab_core.runtime.planner import NotRunYet, Plan, plan
 from senselab_core.testing.pools import POOL_PROFILE, served
 from senselab_core.vendor.pydra.engine.lazy import LazyOutField
@@ -335,12 +336,42 @@ def test_gather_of_an_element_split_that_reads_an_element_node(tmp_path: Path) -
 
 @pytest.mark.contract
 def test_gather_of_a_second_step_per_element_fails_for_an_empty_list(tmp_path: Path) -> None:
-    """Pydra forms no group for the record with no items: its job, and a reader of it, fail and say so."""
+    """Pydra forms no group for the record with no items: its job fails and says so, and blocks its reader."""
     outcome, values = _run(*_plan([*CHAINED_GATHER, ("join.value", "gtitle.title", "plain")], EMPTY), tmp_path)
     assert not outcome.done and set(values["join"]) == set(values["gtitle"]) == {(0,)}
     assert {n: held for n, held in outcome.blocked.items() if held} == {"join": ((1,),), "gtitle": ((1,),)}
     failed = {(e.job.node, e.failure.type) for e in read_events(tmp_path / "run") if e.job and e.failure}
-    assert failed == {("join", "EmptyList"), ("gtitle", "EmptyList")}
+    assert failed == {("join", "EmptyList")}
+
+
+@pytest.mark.contract
+def test_an_empty_list_and_a_failed_item_each_end_their_own_record(tmp_path: Path) -> None:
+    """Only the record with no items says its list is empty; the one whose item failed is blocked by that item."""
+    second = [
+        *SPLITS,
+        ("split.segments", "frag.fragile", "map"),
+        ("frag.value", "both.left", "plain"),
+        ("frag.value", "both.right", "plain"),
+        ("both.value", "join.values", "gather"),
+    ]
+    _, values = _run(*_plan(second, [("b,c", "x"), ("c,a", "y"), ("", "z")]), tmp_path)
+    ended = {(e.job.node, e.job.element): e for e in read_events(tmp_path / "run") if e.job and e.kind != "queued"}
+    assert set(values["join"]) == {(0,)}
+    assert (ended["join", (1,)].kind, ended["join", (1,)].failure) == ("blocked", None)
+    assert ended["join", (2,)].failure == EMPTY_LIST
+
+
+@pytest.mark.logic
+def test_a_job_that_nothing_stopped_says_it_was_never_formed() -> None:
+    """With every item given, the reason is no empty list; an item that failed, or was blocked, is the reason."""
+    placed, _ = _plan(CHAINED_GATHER)
+    given: dict[Any, Any] = {(r, i): SimpleNamespace(failure=None) for r, i in ITEMS}
+    failed = {**given, (1, 2): SimpleNamespace(failure=EMPTY_LIST)}
+    assert why_unformed(placed, "join", (1,), {"both": given}, {}) == NOT_FORMED
+    assert why_unformed(placed, "join", (1,), {"both": failed}, {}) == ("both",)
+    assert why_unformed(placed, "join", (0,), {"both": failed}, {}) == NOT_FORMED
+    assert why_unformed(placed, "join", (0,), {}, {"both": {(0, 1)}}) == ("both",)
+    assert why_unformed(placed, "join", (0,), {}, {}) == EMPTY_LIST
 
 
 @pytest.mark.contract

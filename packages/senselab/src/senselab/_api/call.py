@@ -355,8 +355,6 @@ class ConfiguredTask:
     def _map(self, dataset: Dataset, bind: Mapping[str, str] | None) -> ResultSet:
         from senselab._api.facade import map_over  # noqa: PLC0415 - the facade imports this module
 
-        if BUILD.get() is not None:
-            raise ApiError("invalid_pipeline", f"{self.name}: .map runs over a dataset", "in a pipeline, call the tool")
         return map_over(self, dataset, bind)
 
     def _task_call(self) -> TaskCall:

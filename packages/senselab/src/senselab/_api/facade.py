@@ -20,7 +20,7 @@ from senselab_core.runtime.datasets import from_frame, from_hf, from_mapping, fr
 from senselab_core.runtime.downloads import Fetched, uses_of
 from senselab_core.runtime.downloads import fetch as fetch_uses
 from senselab_core.runtime.execution.events import CHOSEN_STORE
-from senselab_core.runtime.execution.pipelines import PipelineResult, pipeline_result
+from senselab_core.runtime.execution.pipelines import BUILD, PipelineResult, pipeline_result
 from senselab_core.runtime.execution.results import ResultSet
 from senselab_core.runtime.execution.run import Run, bind_sources, start
 from senselab_core.runtime.explain import MISSING
@@ -375,25 +375,43 @@ def resume(
     return _ended(started)
 
 
-def plan_map(current: Session, task: ConfiguredTask, dataset: DatasetProtocol, bind: Mapping[str, str] | None) -> Plan:
-    """Return `task` over every record of `dataset`, planned with `current` as the session's defaults.
+def plan_map(
+    current: Session,
+    task: ConfiguredTask | FunctionPipeline,
+    dataset: DatasetProtocol,
+    bind: Mapping[str, str] | None,
+) -> Plan:
+    """Return the tool or pipeline `task` over every record of `dataset`, planned with `current`'s defaults.
 
     A port reads `bind[port]`, else the record input of its name; the one port with neither reads the records' single
     input when no other port reads it.
     """
+    named = f"{'task' if isinstance(task, ConfiguredTask) else 'pipeline'} {task.name!r}"
     if not isinstance(getattr(dataset, "ignored", None), Mapping):
         raise ApiError(
             "wrong_input_type",
-            f"task {task.name!r}: .map takes a Dataset, got {type(dataset).__name__}",
+            f"{named}: .map takes a Dataset, got {type(dataset).__name__}",
             "build one with Dataset.from_mapping({'<record>': {'<input>': <value>}})",
         )
-    graph = one_node_graph(task._task_call(), task.registry, every_port=True)  # noqa: SLF001
-    with naming(f"task {task.name!r}"):
-        return plan_on(current, graph, dataset, bind=dict(bind or {}))
+    target: ConfiguredTask | FunctionPipeline | Graph = task
+    if isinstance(task, ConfiguredTask):
+        target = one_node_graph(task._task_call(), task.registry, every_port=True)  # noqa: SLF001
+    with naming(named):
+        return plan_on(current, target, dataset, bind=dict(bind or {}))
 
 
-def map_over(task: ConfiguredTask, dataset: DatasetProtocol, bind: Mapping[str, str] | None) -> ResultSet:
-    """Run `task` on every record of `dataset`, its ports bound as in `plan_map`."""
+def map_over(
+    task: ConfiguredTask | FunctionPipeline, dataset: DatasetProtocol, bind: Mapping[str, str] | None
+) -> ResultSet:
+    """Run `task` on every record of `dataset`, its ports bound as in `plan_map`.
+
+    Raises:
+        ApiError: a pipeline is being written.
+    """
+    if BUILD.get() is not None:
+        raise ApiError(
+            "invalid_pipeline", f"{task.name}: .map runs over a dataset", "in a pipeline, call it on a value"
+        )
     current = session()
     try:
         return results_on(current, plan_map(current, task, dataset, bind))

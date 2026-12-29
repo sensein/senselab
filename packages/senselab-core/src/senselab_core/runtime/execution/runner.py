@@ -96,6 +96,7 @@ from senselab_core.runtime.execution.providers import Loader
 from senselab_core.runtime.execution.reads import Given, dropped_reads, failed_read, given_by, upstream_reads
 from senselab_core.runtime.execution.records import record_loop_end
 from senselab_core.runtime.execution.run import PYDRA_DIR
+from senselab_core.runtime.execution.unformed import why_unformed
 from senselab_core.runtime.execution.warm import PoolSession, fault_jobs, read_held
 from senselab_core.runtime.execution.workers import service_of
 from senselab_core.runtime.licenses import LicenseRefused
@@ -534,18 +535,17 @@ class _Driver:
                 f"pydra errored jobs no pool job failed:\n{listed}", [e.message for e in foreign], foreign
             )
 
-    def fail_unformed(self) -> None:
-        """Block and log failed each job per record that pydra never formed: a gather of no item, or a reader of one."""
+    def end_unformed(self) -> None:
+        """Log each job per record that pydra never formed: blocked by what it reads, else failed (`why_unformed`)."""
         for node, element in record_elements(self.placed):
             if any(element in held.get(node, ()) for held in (self.results, self.blocked, self.absent)):
                 continue
-            failure = FaultRecord.gap_of(
-                "EmptyList",
-                "a list it depends on is empty here, and joining what a second step gave for each item of an empty list"
-                " is not run yet",
-            )
+            why = why_unformed(self.placed, node, element, self.results, self.blocked)
             self.blocked.setdefault(node, set()).add(element)
-            self.log("failed", node, element, failure=failure)
+            if isinstance(why, FaultRecord):
+                self.log("failed", node, element, failure=why)
+            else:
+                self.log("blocked", node, element, upstream=why)
 
     def _release_holds(self) -> None:
         """Release the holds of the plan's resource classes, looking every `pool.poll_s` while one stays.
@@ -1159,7 +1159,7 @@ class PydraRunner:
             driver.log("queued", node, element, key=keys.get((node, element)))
         with driver.ruled_out:
             driver.drive(compile_plan(placed, driver.graph_inputs))
-        driver.fail_unformed()
+        driver.end_unformed()
         return _outcome(placed, driver)
 
 

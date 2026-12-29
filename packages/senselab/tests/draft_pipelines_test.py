@@ -29,7 +29,7 @@ def test_a_name_that_only_one_model_heard_is_masked(tmp_path: Path) -> None:
     """Each of two models hears another name; both are masked in each recording, over a dataset and in a call."""
     for name in ("a", "b"):
         recording(tmp_path / "r" / f"{name}.wav")
-    both = mask_all.set(pad_s=PAD_S, fill="silence")
+    both = mask_all.with_params(pad_s=PAD_S, fill="silence")
     results = sl.run(both, sl.Dataset.files(tmp_path / "r"))
     assert not results.failures
     expected = [(at - PAD_S, at + LASTS_S + PAD_S) for _, at in HEARD.values()]
@@ -46,7 +46,7 @@ def test_a_name_that_only_one_model_heard_is_masked(tmp_path: Path) -> None:
 def test_settings_reach_the_pipelines_inside(tmp_path: Path) -> None:
     """`masked_activity` runs on a video, and gives its settings to `speech_pii`."""
     video = synth_video(tmp_path / "v.avi", frames=4)
-    toned = masked_activity.set(pad_s=0.25, fill="bleep", bleep_hz=1000.0)
+    toned = masked_activity.with_params(pad_s=0.25, fill="bleep", bleep_hz=1000.0)
     [redact] = [n for n in toned.write().graph.nodes if isinstance(n, TaskNode) and n.id == "speech_pii__redact"]
     assert {"pad_s": 0.25, "fill": "bleep", "bleep_hz": 1000.0}.items() <= dict(redact.params).items()
     result = toned(video)
@@ -60,14 +60,14 @@ def test_settings_reach_the_pipelines_inside(tmp_path: Path) -> None:
 def test_an_unknown_recognizer_is_named_with_its_own_pipeline() -> None:
     """The error says which pipeline has the setting."""
     with pytest.raises(PipelineError, match=r"pipelines\.draft\.mask_all\.recognizers: "):
-        mask_all.set(pad_s=PAD_S, fill="silence", recognizers="nobody/model").write()
+        mask_all.with_params(pad_s=PAD_S, fill="silence", recognizers="nobody/model").write()
 
 
 def test_an_aligner_that_replaces_the_words_is_refused() -> None:
     """As by the packaged `speech_pii`: names would not be found, and would stay in the sound."""
     [replacing, *_] = [m for b in REGISTRY.backends("audio.align") if b.replaces_text for m in b.models]
     with pytest.raises(PipelineError, match="names would not be found"):
-        speech_pii.set(pad_s=PAD_S, fill="silence", align_model=replacing).write()
+        speech_pii.with_params(pad_s=PAD_S, fill="silence", align_model=replacing).write()
 
 
 def test_a_setting_without_a_default_must_be_given(tmp_path: Path) -> None:

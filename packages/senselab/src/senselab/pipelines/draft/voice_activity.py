@@ -13,5 +13,5 @@ def voice_activity(audio: Audio, *, model: str | None = None) -> Any:  # noqa: A
     """Return where a recording of any channels and rate holds a voice, by the diarization `model`."""
     mono = sl.signal.Channels(op="mean").named("mono")(series=audio)
     resampled = sl.signal.Resample(target_rate=_rate()).named("rate")(series=mono.channels)
-    turns = sl.audio.Diarize(model)(audio=resampled.series)
-    return {"voice": sl.signal.Spans(op="union", label=LABEL)(spans=[turns.turns]).spans}
+    turns = sl.audio.diarize(resampled.series, model=model)
+    return {"voice": sl.signal.spans([turns.turns], op="union", label=LABEL).spans}

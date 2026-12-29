@@ -28,15 +28,14 @@ def speech_pii(  # noqa: PLR0913 - its settings
     asr, asr_id = _model(asr_model, "asr_model")
     align, align_id = _model(align_model or packaged_settings()["align_model"], "align_model")
     _refuse_replacing(align_id)
-    sound = sl.multimodal.Demux()(video=video)
+    sound = sl.multimodal.demux(video)
     mono = sl.signal.Channels(op="mean").named("mono")(series=sound.audio)
     resampled = sl.signal.Resample(target_rate=_rate(asr_id, align_id)).named("rate")(series=mono.channels)
     transcribe = sl.audio.SpeechToText(asr, language=language, timestamps="segment").named("asr")
     heard = transcribe(audio=resampled.series)
-    placed = sl.audio.Align(align, language=language)(audio=resampled.series, transcript=heard.transcript)
+    placed = sl.audio.align(resampled.series, heard.transcript, model=align, language=language)
     found = sl.text.PiiSpans(family=family).named("pii")(text=placed.transcript)
-    redact = sl.audio.Redact(pad_s=pad_s, fill=fill, bleep_hz=bleep_hz)
-    masked = redact(audio=sound.audio, spans=found.spans, transcript=placed.transcript)
+    masked = sl.audio.redact(sound.audio, found.spans, placed.transcript, pad_s=pad_s, fill=fill, bleep_hz=bleep_hz)
     return {
         "audio": masked.audio,
         "masked": masked.masked,

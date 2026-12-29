@@ -22,8 +22,8 @@ def mask_all(
     masks = []
     for model in (recognizers,) if isinstance(recognizers, str) else recognizers:
         pinned, _ = _model(model, "recognizers", "draft.mask_all")
-        heard = sl.audio.SpeechToText(pinned, timestamps="segment").named("asr")(audio=audio)
-        found = sl.text.PiiSpans().named("pii")(text=heard.transcript)
-        redact = sl.audio.Redact(pad_s=pad_s, fill=fill, bleep_hz=bleep_hz)
-        masks.append(redact(audio=audio, spans=found.spans, transcript=heard.transcript).masked)
-    return {"masked": sl.signal.Spans(op="union")(spans=masks).spans}
+        heard = sl.audio.speech_to_text(audio, model=pinned, timestamps="segment")
+        found = sl.text.pii_spans(heard.transcript)
+        masked = sl.audio.redact(audio, found.spans, heard.transcript, pad_s=pad_s, fill=fill, bleep_hz=bleep_hz)
+        masks.append(masked.masked)
+    return {"masked": sl.signal.spans(masks, op="union").spans}

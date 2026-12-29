@@ -29,9 +29,9 @@ CONFIG = load_profile("run", "default", overrides={"pipelines": {"speech_pii": G
 def _clips_today() -> TodayPipeline:
     built: TodayPipeline = sl.Pipeline("clips")
     audio = built.map(built.input("audio", "list[Audio]"))
-    turns = built.add(sl.audio.Diarize(), id="turns", audio=audio)
+    turns = built.add(sl.audio.Diarize(), id="diarize", audio=audio)
     cut = built.add(sl.signal.Crop(), series=audio, spans=turns.out.turns)
-    heard = built.add(sl.audio.Diarize(), id="heard", audio=built.map(cut.out.clips))
+    heard = built.add(sl.audio.Diarize(), id="diarize_2", audio=built.map(cut.out.clips))
     placed = built.add(sl.signal.Place(), elements=built.gather(heard.out.turns), spans=cut.out.extents)
     built.output(placed=placed.out.placed)
     return built
@@ -91,8 +91,10 @@ def test_speech_pii_is_todays(tmp_path: Path) -> None:
     """All seven steps and four outputs, on two videos and on the session's pool; then called on one of them."""
     videos = {n: {"video": synth_video(tmp_path / f"{n}.avi", frames=4 + i, seed=i)} for i, n in enumerate("ab")}
     data = sl.Dataset.from_mapping(videos)
-    assert _said(speech_pii.set(**GIVEN).write().graph) == _said(_over_records(packaged_speech_pii.build(CONFIG)))
-    given, today = sl.run(speech_pii.set(**GIVEN), data), sl.run(packaged_speech_pii.build(CONFIG), data)
+    assert _said(speech_pii.with_params(**GIVEN).write().graph) == _said(
+        _over_records(packaged_speech_pii.build(CONFIG))
+    )
+    given, today = sl.run(speech_pii.with_params(**GIVEN), data), sl.run(packaged_speech_pii.build(CONFIG), data)
     assert not given.failures and _outcomes(given) == _outcomes(today) and keys(given) == keys(today)
     called = speech_pii(videos["a"]["video"], **GIVEN)
     checksums = {name: origin.entry.checksum for name, origin in called.origins.items()}
