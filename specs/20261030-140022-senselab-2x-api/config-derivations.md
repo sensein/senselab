@@ -4484,3 +4484,11 @@ Ten seconds of one hour of stereo at 48 kHz in MP4, each read twice in a process
 | FLAC | from 3590 s | 5.4 s, 4.1 GB | 0.02 s, 62 MB | 106 of 37,500 |
 
 The whole hour takes as long and as much memory as before.
+
+## packages/senselab/src/senselab/signal/data/above_background.yaml
+
+### window_points
+
+200 points. The percentile of a window is taken over so many of its samples, as sorting every sample of a window at every
+sample would take hours for an hour of sound. `above-background.md` has the error for 50, 100, 200, and 400 points. Time
+grows with the square of the number: an hour at 16 kHz with a window of 0.5 s takes 8 s of processor time with 200.
