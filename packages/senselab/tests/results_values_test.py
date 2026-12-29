@@ -10,15 +10,18 @@ import pytest
 import soundfile
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Record
+from senselab_core.kernel.declare import UnknownTask
 from senselab_core.kernel.embedding_groups import EmbeddingGroups
 from senselab_core.kernel.results import Embedding, Intervals, Transcript, TranscriptNode
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.time import Span
 from senselab_core.kernel.wire import from_wire_form, json_form, wire_form
+from senselab_core.runtime.call import packaged
 from senselab_core.runtime.execution.executor import EntryAddress, FaultRecord
 from senselab_core.runtime.execution.outputs import OutputTypeMismatch
 from senselab_core.runtime.execution.results import NotRun, Output, ResultSet, read_results
 from senselab_core.runtime.execution.run import Run
+from senselab_core.testing.undeclared import without_tasks
 
 import senselab as sl
 
@@ -127,6 +130,31 @@ def run(tmp_path: Path) -> Run:
     return made.run
 
 
+@pytest.mark.parametrize("renamed", [None, "signal.pad"])
+def test_results_are_read_where_a_task_is_not_declared(tmp_path: Path, renamed: str | None) -> None:
+    """A task of a colleague's, or one a later release renamed, keeps nothing of its run from being read."""
+    pipeline = sl.Pipeline("cut")
+    mono = pipeline.add(sl.signal.Channels(op="mean"), series=pipeline.map(pipeline.input("series", "list[Audio]"))).out
+    pipeline.output(
+        channels=mono.channels, windows=pipeline.add(sl.signal.Windows(length_s=0.01), series=mono.channels).out.windows
+    )
+    results = sl.run(
+        pipeline, sl.Dataset.from_records([{"id": p[-5], "inputs": {"series": p}} for p in _tones(tmp_path)])
+    )
+
+    def read() -> tuple[object, ...]:
+        given = _again(results)
+        forms = {port: dict(given.json_forms(port)) for port in ("channels", "windows")}
+        looped = [(r.id, isinstance(o, Output) and {k: type(v) for k, v in o.outputs.items()}) for r, o in given]
+        return forms, looped, given.table("windows"), given.failures, given.left_out
+
+    known = read()
+    with without_tasks("signal.channels", "signal.windows", renamed=renamed):
+        with pytest.raises(UnknownTask):
+            packaged().registry.spec("signal.windows")
+        assert read() == known
+
+
 def _reads(form: Callable[[], object]) -> tuple[list[EntryAddress], Callable[[EntryAddress, str], Any]]:
     """Return the entries read so far and a reader of the store that gives `form` as each output."""
     reads: list[EntryAddress] = []
@@ -138,17 +166,18 @@ def _reads(form: Callable[[], object]) -> tuple[list[EntryAddress], Callable[[En
     return reads, read
 
 
-def test_a_value_is_read_and_decoded_when_it_is_asked_for(run: Run) -> None:
-    """Asking for the output of a run reads nothing, and a form that is no sound is refused only where it is read."""
+@pytest.mark.parametrize(("form", "says"), [("audio@5.0", "groups"), ("mine@1.0", "no wire format reads 'mine@1.0'")])
+def test_a_value_is_read_and_decoded_when_it_is_asked_for(run: Run, form: str, says: str) -> None:
+    """Asking for the output of a run reads nothing, and a form that cannot be read is refused only where it is read."""
     sound = wire_form(Audio.from_array(numpy.zeros((1, 4), numpy.float32), 16_000))
-    forms = iter([sound, {"format": "audio@5.0"}, sound])
+    forms = iter([sound, {"format": form}, sound])
     reads, read = _reads(lambda: next(forms))
     results = read_results(run.plan, run.events(), read)
     sounds = results.outputs("channels")
     assert list(sounds) == ["a", "b", "c"] and repr(sounds) == "<output 'channels' of 3: 'a', 'b', 'c'>" and not reads
     assert sounds["a"] is sounds["a"] and len(reads) == 1
     assert all(isinstance(given, Output) for _, given in results) and len(reads) == len(sounds)
-    with pytest.raises(OutputTypeMismatch, match="'channels'"):
+    with pytest.raises(OutputTypeMismatch, match=f"(?s)'channels' of 'signal.channels' for record 'b' .*{says}"):
         sounds["b"]
     assert isinstance(sounds["c"], Audio)
     with pytest.raises(KeyError, match="'d'"):

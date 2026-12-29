@@ -276,22 +276,40 @@ def _live(value: object, frame: ClockFrame, items: Sequence[ClockFrame]) -> obje
 
 @dataclass(frozen=True)
 class StoredPort:
-    """The stored `form` of output `port` of `task`, `declared` as its type, with its frames in the run."""
+    """The stored `form` of output `port` of `task`, with its frames in the run and what it is `of`, such as a record.
+
+    The form names its own type, so the task need not be declared.
+    """
 
     task: str
     port: str
-    declared: str
     form: object
     frame: ClockFrame = ClockFrame()
     items: Sequence[ClockFrame] = ()
+    of: str = ""
 
     def served(self) -> object:
         """Return the value, as `served` gives it.
 
         Raises:
-            As `read_port`.
+            OutputTypeMismatch: no wire format this process has reads the form; the message says what it is of.
+            WireFormatRetired: the form is in a retired wire format; a note says what it is of.
         """
-        return _live(read_port(self.task, self.port, self.declared, self.form), self.frame, self.items)
+        name = f"output {self.port!r} of {self.task!r}{self.of and f' for {self.of}'}"
+        try:
+            return _live(_read_form(self.form), self.frame, self.items)
+        except WireFormatRetired as exc:
+            exc.add_note(f"It is {name}.")
+            raise
+        except ValueError as exc:
+            raise OutputTypeMismatch(f"{name} cannot be read: {exc}") from exc
+
+
+def _read_form(form: object) -> object:
+    """Return the value `form` is stored as: each wire form in it, alone or in a list, by the type it names."""
+    if isinstance(form, list):
+        return [_read_form(f) for f in form]
+    return from_wire_form(form) if isinstance(form, Mapping) and "format" in form else form
 
 
 def decoded(spec: TaskSpec, outputs: Mapping[str, object]) -> dict[str, object]:

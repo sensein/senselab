@@ -18,9 +18,9 @@ from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
 import numpy
 
 from senselab_core.kernel._base import Frozen
-from senselab_core.kernel.absent import Absent, AbsentClass, AbsentMode
+from senselab_core.kernel.absent import Absent, AbsentClass
 from senselab_core.kernel.dataset import Record, StoredInput
-from senselab_core.kernel.declare import TaskSpec, list_item
+from senselab_core.kernel.declare import TaskSpec, UnknownTask, list_item
 from senselab_core.kernel.graph import (
     INPUT,
     PATH_SEPARATOR,
@@ -763,7 +763,7 @@ class JobReader:
                     continue
                 value = event.absent or self._port(event, port)
                 absent = value if isinstance(value, Absent) else None
-                accepted = split(edge.target)[1] in joined_ports(self.graph, node)
+                accepted = self._declared(node) and split(edge.target)[1] in joined_ports(self.graph, node)
                 if absent is not None and accepted:
                     continue
                 made = f"{maker}{list(event.job.element)}.{port}"
@@ -777,12 +777,14 @@ class JobReader:
     def awaited(self, node: str, element: tuple[int, ...]) -> Iterator[LeftOut]:
         """Yield each absence of `_told` that the group's job `element` of `node` read, by port and record.
 
-        They are those on the ports that do not propagate an `Absent`.
+        They are those on the ports that do not propagate an `Absent`; every port of a task that is not declared here.
         """
-        key = group_key(self._splits(node))
+        key, spec = group_key(self._splits(node)), self._declared(node)
         for edge in [] if key is None else edges_into(self.graph, node):
             (source, port), into = split(edge.source), split(edge.target)[1]
-            if self._modes(node).get(into, "propagate") == "propagate" or self._splits(source)[:1] != (INPUT,):
+            if spec is not None and spec.absent.get(into, "propagate") == "propagate":
+                continue
+            if self._splits(source)[:1] != (INPUT,):
                 continue
             for row in self.groups[str(key)][element[0]]:
                 for event, given in self._of_record(source, port, row):
@@ -797,8 +799,8 @@ class JobReader:
         """Yield each record's input file that is `UNREADABLE`, as the events of the steps that read the inputs say.
 
         Such a step gives nothing but that absence, whose output identity its event holds, so nothing is read from the
-        store. The input is the only one of the step, or the only one that can be a `Video`, the one type whose file a
-        step is the first to decode; otherwise it is not named.
+        store, but for a task that is not declared here. The input is the only one of the step, or the only one that
+        can be a `Video`, the one type whose file a step is the first to decode; otherwise it is not named.
         """
         for node in order(self.graph):
             given = [e for e in edges_into(self.graph, node) if split(e.source)[0] == INPUT]
@@ -808,10 +810,10 @@ class JobReader:
             files = given if single else [e for e in given if self._may_be_video(split(e.source)[1])]
             read = (files if len(files) == 1 else given)[0]
             into, name = split(read.target)[1], split(read.source)[1] if len(files) == 1 else None
-            port, told = next(iter(self._spec(node).outputs)), _unreadable_outputs(self._spec(node))
+            unreadable = self._unreadable(node)
             for row, record in enumerate(self.ids):
                 for event in filter(None, self._ended(node, _Scope(row))):
-                    if event.job is not None and event.output == told:
+                    if event.job is not None and (port := unreadable(event)) is not None:
                         made = f"{event.job.node}{list(event.job.element)}.{port}"
                         yield LeftOut(record, into, made, "content", UNREADABLE, unread=True, input=name)
 
@@ -820,13 +822,28 @@ class JobReader:
         declared = self.graph.inputs[name]
         return _accepts("Video", list_item(declared) or declared)
 
-    def _spec(self, node: str) -> TaskSpec:
-        """Return the task of `node`."""
-        return packaged().registry.spec(next(n.task for n in self.graph.nodes if n.id == node))
+    def _task(self, node: str) -> str:
+        """Return the name of the task of `node`."""
+        return next(n.task for n in self.graph.nodes if n.id == node)
 
-    def _modes(self, node: str) -> Mapping[str, AbsentMode]:
-        """Return what the task of `node` does with an `Absent`, by port."""
-        return self._spec(node).absent
+    def _declared(self, node: str) -> TaskSpec | None:
+        """Return the task of `node`, None when it is not declared here or another replaced it."""
+        try:
+            return packaged().registry.spec(self._task(node))
+        except UnknownTask:
+            return None
+
+    def _unreadable(self, node: str) -> Callable[[Event], str | None]:
+        """Return what gives the first output of a job of `node`, by its event, if its outputs are `UNREADABLE`."""
+        if (spec := self._declared(node)) is not None:
+            port, told = next(iter(spec.outputs)), _unreadable_outputs(spec)
+            return lambda event: port if event.output == told else None
+
+        def noted(event: Event) -> str | None:
+            held = event.entry and event.output and self.absences(event.entry, event.output)
+            return next((port for port, a in held.ports.items() if a.cause == UNREADABLE), None) if held else None
+
+        return noted
 
     def _of_record(self, source: str, port: str, row: int) -> Iterator[tuple[Event, str]]:
         """Yield the terminal event of each job of `source` for record `row`, and the port of it that is read.
@@ -964,11 +981,11 @@ class JobReader:
         if found is None or port not in found:
             return FaultRecord.gap_of("MissingOutput", f"output {port!r} of {node!r} is not in the result store")
         frame, items = event.port_frames.get(port, ClockFrame()), event.element_frames.get(port, ())
-        spec = self._spec(round_of(self.graph, node)[0])
-        return event.entry, event.output, StoredPort(spec.name, port, spec.outputs[port], found[port], frame, items)
+        task = self._task(round_of(self.graph, node)[0])
+        return event.entry, event.output, StoredPort(task, port, found[port], frame, items)
 
-    def collect(self, names: Sequence[str], scope: _Scope) -> Given:
-        """Return the graph outputs `names` of `scope`, or why it gave none.
+    def collect(self, names: Sequence[str], scope: _Scope, of: str) -> Given:
+        """Return the graph outputs `names` of `scope`, which errors call `of`, or why it gave none.
 
         A scope any of whose jobs, per element included, failed, was blocked or cancelled gives that even when outputs
         are held.
@@ -988,7 +1005,8 @@ class JobReader:
             found = self.gave(name, scope)
             if isinstance(found, Output | FaultRecord | NotRun):
                 return found
-            entry, identity, values[name] = found
+            entry, identity, value = found
+            values[name] = replace(value, of=of) if isinstance(value, StoredPort) else value
             if entry is not None and identity is not None:
                 entries[name], identities[name] = entry, identity
         ended = {} if scope.key is not None else self.loops.get(() if scope.row is None else (scope.row,), {})
@@ -996,9 +1014,9 @@ class JobReader:
         return Output(Values(values), entries, identities, ended, tuple(missed))
 
 
-def _later(reader: JobReader, names: Sequence[str], scope: _Scope) -> Callable[[], Given]:
-    """Return a read of graph outputs `names` of `scope`, to be made when the result is asked for."""
-    return lambda: reader.collect(names, scope)
+def _later(reader: JobReader, names: Sequence[str], scope: _Scope, of: str) -> Callable[[], Given]:
+    """Return a read of graph outputs `names` of `scope`, called `of`, to be made when the result is asked for."""
+    return lambda: reader.collect(names, scope, of)
 
 
 SHOWN = 5
@@ -1040,17 +1058,20 @@ def read_results(placed: Plan, events: Sequence[Event], read: Reader, run: "Run 
     for name in sorted(graph.outputs):
         named.setdefault(reader.kind(split(graph.outputs[name])[0]), []).append(name)
     entries: list[Entry] = [
-        (Record(id=row.id, entities=row.entities), _later(reader, named.get(_Scope(0), []), _Scope(i)))
+        (
+            Record(id=row.id, entities=row.entities),
+            _later(reader, named.get(_Scope(0), []), _Scope(i), f"record {row.id!r}"),
+        )
         for i, row in enumerate(rows)
     ]
-    shared = {name: _later(reader, [name], _Scope()) for name in named.get(_Scope(), [])}
+    shared = {name: _later(reader, [name], _Scope(), EVERY_RECORD) for name in named.get(_Scope(), [])}
     groups = {
         key: (
             names := named.get(_Scope(0, key), []),
             [
                 (
                     Group(key, rows[held[0]].entities[key], tuple(rows[i].id for i in held)),
-                    _later(reader, names, _Scope(g, key)),
+                    _later(reader, names, _Scope(g, key), f"{key} {rows[held[0]].entities[key]!r}"),
                 )
                 for g, held in enumerate(found)
             ],
