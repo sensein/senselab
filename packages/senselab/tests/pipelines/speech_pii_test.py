@@ -4,12 +4,15 @@ import os
 import sys
 from collections.abc import Mapping
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 import canned_cut_off_fixture
+import canned_late_fixture
 import canned_silent_fixture
 import numpy
 import pytest
+from senselab._api import doubtful_times
 from senselab._api.packaged import CATALOGUE
 from senselab.audio.tasks.forced_alignment import qwen_aligner as aligner_worker
 from senselab.audio.tasks.forced_alignment.common import State
@@ -42,6 +45,7 @@ from silent_run_fixture import silent_recording
 from silent_video_fixture import demuxed_silent, reached
 
 import senselab as sl
+from senselab import doubtful
 
 GIVEN = {"pad_s": 0.0, "expand_to_neighbors": False}
 GPU_HOST = HardwareInfo(
@@ -167,7 +171,13 @@ def test_words_are_placed_by_alignment_of_the_asr_segments_before_redaction() ->
     aligner = speech_pii.packaged_settings()["align_model"]
     assert str(nodes["align"].model) == f"{aligner}@{CATALOGUE.entry(aligner).revision}"
     redact = nodes["redact"]
-    assert redact.params == {"pad_s": 0.0, "fill": "silence", "bleep_hz": None, "expand_to_neighbors": False}
+    assert redact.params == {
+        "pad_s": 0.0,
+        "fill": "silence",
+        "bleep_hz": None,
+        "expand_to_neighbors": False,
+        "mask_doubtful_times": True,
+    }
 
 
 @pytest.mark.logic
@@ -182,11 +192,22 @@ def test_words_are_placed_by_alignment_of_the_asr_segments_before_redaction() ->
 )
 def test_with_no_settings_a_mask_is_wide_and_each_setting_can_be_changed(config: LoadedProfile | None) -> None:
     """The packaged settings are the defaults: 0.3 s of silence beyond the words beside the masked one."""
-    wide = {"pad_s": 0.3, "fill": "silence", "bleep_hz": None, "expand_to_neighbors": True}
+    wide = {
+        "pad_s": 0.3,
+        "fill": "silence",
+        "bleep_hz": None,
+        "expand_to_neighbors": True,
+        "mask_doubtful_times": True,
+    }
     nodes = {n.id: n for n in speech_pii.build(config).graph().nodes if isinstance(n, TaskNode)}
     assert nodes["redact"].params == wide
     assert str(nodes["align"].model).startswith("Qwen/Qwen3-ForcedAligner-0.6B@")
-    for changed in ({"pad_s": 0.1}, {"expand_to_neighbors": False}, {"fill": "bleep", "bleep_hz": 500.0}):
+    for changed in (
+        {"pad_s": 0.1},
+        {"expand_to_neighbors": False},
+        {"mask_doubtful_times": False},
+        {"fill": "bleep", "bleep_hz": 500.0},
+    ):
         section = {"pipelines": {speech_pii.NAME: changed}}
         given = _nodes(load_profile("run", "default", overrides=section))
         assert given["redact"].params == {**wide, **changed}
@@ -208,6 +229,7 @@ def test_a_run_config_names_the_models_the_language_the_family_and_the_mask() ->
         "fill": "bleep",
         "bleep_hz": 1000.0,
         "expand_to_neighbors": False,
+        "mask_doubtful_times": True,
     }
     assert str(nodes["asr"].model) == f"{default.id}@{default.revision}"
 
@@ -508,7 +530,7 @@ def test_a_pii_word_the_aligner_collapses_in_an_untimed_segment_is_masked_over_a
 def test_a_name_in_speech_the_asr_gave_no_duration_is_masked_over_the_gap_it_lies_in() -> None:
     """Whisper timed two segments `(10, 10)`; their speech lies between the segments around them, and is masked there.
 
-    The mask lies in that gap, widened by the transcript's time step.
+    The mask lies in that gap, widened by the transcript's time step. The sound after the last segment is masked too.
     """
     nodes = _nodes()
     seconds = 30
@@ -549,11 +571,10 @@ def test_a_name_in_speech_the_asr_gave_no_duration_is_masked_over_the_gap_it_lie
     masked = from_wire_form(done["masked"])
     assert isinstance(masked, Intervals)
     step = transcript.time_step_ns or 0
-    assert masked.start_ns.size
-    assert all(
-        2 * NS_PER_S - step <= a and b <= 20 * NS_PER_S + step
-        for a, b in zip(masked.start_ns, masked.end_ns, strict=True)
-    )
+    rows = list(zip(masked.start_ns, masked.end_ns, masked.label, strict=True))
+    last = rows[-1]
+    assert 22 * NS_PER_S - step <= last[0] and last[1:] == (seconds * NS_PER_S, "UNRECOGNIZED_SPEECH")
+    assert len(rows) > 1 and all(2 * NS_PER_S - step <= a and b <= 20 * NS_PER_S + step for a, b, _ in rows[:-1])
 
 
 class _NameFirst:
@@ -691,6 +712,53 @@ def test_a_transcript_that_was_cut_off_is_not_masked(tmp_path: Path, monkeypatch
     assert ended == {("speech_pii/asr", "failed"), *((step, "blocked") for step in steps)}
     audio = results.outputs("audio")
     assert isinstance(audio["whole"], Mapping) and not isinstance(audio["cut"], Mapping)
+
+
+@pytest.mark.logic
+def test_speech_whose_times_cannot_be_right_is_masked_whole_and_warned_of(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """All the text stands in the last 0.1 s: the speech before it was in no segment, so nothing of it stays."""
+    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(p for p in sys.path if p))
+    video = synth_video(tmp_path / "late.avi", frames=150)
+    records = sl.Dataset.from_records([{"id": "a", "inputs": {"video": str(video.source)}}])
+    built = speech_pii.build(_config())
+    with silent_recording(built, ("audio", "masked"), tmp_path, canned_late_fixture.__name__, _canned()) as (made, _):
+        results = sl.run(made, records)
+    [said] = [r.getMessage() for r in caplog.records if "cannot be right" in r.getMessage()]
+    assert "in 1 recording: a." in said and "doubtful_times(results)" in said
+    assert "mask_doubtful_times" not in said
+    crowded, unheard = doubtful.doubtful_times(results)
+    assert (crowded.record, crowded.kind, unheard.kind) == ("a", "crowded_segments", "speech_outside_segments")
+    assert crowded.step == unheard.step == "speech_pii/asr" and unheard.start_ns == 0
+    assert unheard.end_ns == crowded.start_ns and crowded.end_ns > crowded.start_ns
+    masked = from_wire_form(cast(dict[str, Any], results.outputs("masked")["a"]))
+    assert isinstance(masked, Intervals)
+    assert masked.start_ns[0] == 0 and "UNRECOGNIZED_SPEECH" in str(masked.label[0])
+    silent = numpy.asarray(series.samples_of(from_wire_form(cast(dict[str, Any], results.outputs("audio")["a"]))))
+    first = round(masked.end_ns[0] * canned_cut_off_fixture.RATE / NS_PER_S)
+    assert first > 5 * canned_cut_off_fixture.RATE and not silent[:, :first].any()
+
+    assert results.run is not None
+    [heard] = [e.entry for e in results.run.events() if e.node == "speech_pii/asr" and e.entry is not None]
+    caplog.clear()
+    called = SimpleNamespace(store=Path(results.run.store().path), entry=heard)
+    doubtful_times.warn_of_call("audio.align", cast(Any, called))
+    assert not caplog.records
+    doubtful_times.warn_of_call("audio.speech_to_text", cast(Any, called))
+    [alone] = [r.getMessage() for r in caplog.records]
+    assert "in this recording" in alone and "set `mask_doubtful_times` of audio.redact" in alone
+    where = doubtful.doubtful_times(cast(Any, called))
+    assert [(d.record, d.kind, d.start_ns) for d in where] == [(None, d.kind, d.start_ns) for d in (crowded, unheard)]
+
+
+@pytest.mark.logic
+def test_the_recordings_with_doubtful_times_are_named_the_first_few_and_how_many_more() -> None:
+    """A record with two places is named once."""
+    found = [doubtful.DoubtfulTime("asr", f"r{n // 2}", "crowded_segments", 0, 1) for n in range(14)]
+    assert doubtful_times.recordings(found) == "7 recordings: r0, r1, r2, r3, r4, and 2 more"
+    assert doubtful_times.recordings(found[:4]) == "2 recordings: r0, r1"
 
 
 @pytest.mark.logic
