@@ -5,7 +5,6 @@
 """
 
 import functools
-import itertools
 import logging
 import sys
 import threading
@@ -261,15 +260,11 @@ class ResultSet:
         for group, held in (item for items in self._groups.values() for item in items):
             yield group, self._read(held)
 
-    def unkept(self) -> Iterator[tuple["Record | Group | None", Given]]:
-        """Yield what each record gave, then each group, then each output made once (None): one at a time, not kept.
-
-        What was read before is given as it is; the rest is read again each time, so a pass holds one of them.
-        """
-        groups = (item for held in self._groups.values() for item in held)
-        once = ((None, held) for held in self._shared.values())
-        for of, held in itertools.chain[tuple[Record | Group | None, Any]](self._entries, groups, once):
-            yield of, held() if callable(held) else held
+    def each(self) -> Iterator[tuple[Record | Group | None, Given]]:
+        """Yield what each record gave, then each group, then each output made once (None), one at a time."""
+        yield from self
+        yield from self._each_group()
+        yield from ((None, self._read(held)) for held in self._shared.values())
 
     @property
     def shared(self) -> Mapping[str, Given]:
