@@ -47,6 +47,9 @@ def column(rows: Intervals, name: str, needed_by: str) -> numpy.ndarray:
     return values
 
 
+ROUNDING = 1e-9  # invariant: an overlap that is the least asked for may read this much less
+
+
 class Boxes(NamedTuple):
     """The boxes of one side, a row each, as `Intervals` holds them."""
 
@@ -191,3 +194,8 @@ def ratio(name: str, numerator: float, denominator: int, empty_value: float | No
         denominator=float(denominator),
         empty_value=empty_value,
     )
+
+
+def least_overlap(given: float | None) -> float:
+    """Return the least overlap at which two boxes are one, `given` or else the packaged one, less the rounding."""
+    return float(SETTINGS["min_overlap"] if given is None else given) - ROUNDING

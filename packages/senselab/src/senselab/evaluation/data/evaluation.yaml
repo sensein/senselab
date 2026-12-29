@@ -25,6 +25,15 @@ better:
   metrics.event_detection: higher
   metrics.box_detection: {recall: higher, precision: higher, f1: higher, false_per_frame: lower, frames: higher}
   metrics.pose_similarity: {oks: higher, recall: higher, without_pose: lower, frames: higher}
+# The measure that says how much of the labels a score of that metric is over, which a comparison prints for each tool, and
+# what it counts.
+covers:
+  metrics.box_detection:
+    measure: frames
+    counts: labeled frames looked at
+  metrics.pose_similarity:
+    measure: frames
+    counts: labeled frames looked at
 # How far apart two values are that count as one: this, or this part of the largest value when that is above 1.
 same_value: 1.0e-9
 # The lowest coverage measured of a nominal 95 % interval, by number of groups, where this share of people is one a tool

@@ -13,7 +13,6 @@ from senselab_worker.notes import validation
 from senselab.metrics.tasks import _worker
 from senselab.metrics.tasks._boxes import (
     IGNORE,
-    SETTINGS,
     SETTINGS_FILE,
     SKIPPED,
     TOLERANCE_S,
@@ -22,6 +21,7 @@ from senselab.metrics.tasks._boxes import (
     Skipped,
     check_seen,
     frames,
+    least_overlap,
     overlaps,
     ratio,
     read_both,
@@ -41,7 +41,8 @@ class BoxDetectionParams(TaskParams):
     measure: Literal["recall", "precision", "f1", "false_per_frame", "frames"] = Field(
         description="What to score: `recall`, the share of the labeled boxes that were found; `precision`, the share "
         "of the boxes given that are right; `f1`, both in one; `false_per_frame`, the false boxes over the frames "
-        "counted; or `frames`, the share of the labeled frames that the tool looked at.",
+        "counted, each tile of a picture being one; or `frames`, the share of the labeled frames that the tool looked "
+        "at.",
         examples=["recall", "false_per_frame"],
         json_schema_extra={"contract_probe": "f1"},
     )
@@ -236,7 +237,7 @@ def counts(inputs: Mapping[str, Any], params: BoxDetectionParams) -> Counts:
     wanted, ignore = _wanted(ours, params)
     given, rank = _given(theirs, params)
     both = frames(ours.rows, theirs.rows, params.tolerance_s)
-    least = SETTINGS["min_overlap"] if params.min_overlap is None else params.min_overlap
+    least = least_overlap(params.min_overlap)
     labeled = found = false = ignored = 0
     for some, all_given in both.paired:
         labeled += int(wanted[some].sum())

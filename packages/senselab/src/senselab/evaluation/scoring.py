@@ -5,7 +5,7 @@ import functools
 import inspect
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Literal, TypeVar, cast
+from typing import Any, Literal, TypeVar, cast
 
 from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.declare import kernel_types
@@ -39,6 +39,16 @@ def better(metric: AnyMetric) -> Better | None:
         return None
     way: Better | Mapping[str, Better] | None = DEFAULTS["better"].get(metric.spec.name)
     return way[metric.params.model_dump()["measure"]] if isinstance(way, Mapping) else way
+
+
+def covers(metric: AnyMetric) -> tuple[ConfiguredTask, str] | None:
+    """Return the metric that says how much of the labels a score of `metric` is over, and what it counts, if any."""
+    said = DEFAULTS["covers"].get(metric.spec.name) if isinstance(metric, ConfiguredTask) else None
+    if said is None or not isinstance(metric, ConfiguredTask):
+        return None
+    if metric.params.model_dump()["measure"] == said["measure"]:
+        return None
+    return cast(Any, metric).with_params(measure=said["measure"]), said["counts"]
 
 
 def refuse_class(given: object) -> None:
