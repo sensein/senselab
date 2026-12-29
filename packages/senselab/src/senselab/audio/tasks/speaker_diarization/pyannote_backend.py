@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from pydantic import Field
 from senselab_core.kernel.declare import BackendParams, Env, backend
 
 from senselab.audio.tasks.speaker_diarization.pyannote import EXPECTED_RATE, MIN_INPUT_NS, MODEL_ID, WORKER_MODULE
@@ -15,9 +16,11 @@ _WORKER_SOURCES = {
 
 
 class PyannoteParams(BackendParams):
-    """Backend params of `pyannote`: `exclusive` returns the partition (one speaker per instant), else the overlap."""
+    """Backend params of `pyannote`."""
 
-    exclusive: bool = True
+    exclusive: bool = Field(
+        default=True, description="Give one speaker at each instant. False: turns overlap where people speak at once."
+    )
 
 
 @backend(

@@ -12,7 +12,7 @@ import numpy
 import pytest
 from elements_fixture import TITLE, packaged_here
 from loops_fixture import BODY, looped
-from routes_fixture import edge, task
+from routes_fixture import ONE_CASE, edge, route_plan, task
 from runs_fixture import run_served
 from senselab_core.kernel._base import frozen_array, held_npy_digest
 from senselab_core.kernel.dataset import Record, ValueInput
@@ -81,6 +81,8 @@ def packaged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 
 def _planned(graph: str) -> Plan:
+    if graph == "route":
+        return route_plan(ONE_CASE, [("yes", "no"), ("no", "no")])
     records = RecordSet([Record(id="r0", inputs={"start": ValueInput(value="0|u2")})])
     return plan(Graph.model_validate(GRAPHS[graph]), records, config=RunConfig(), execution=POOL_PROFILE)
 
@@ -97,7 +99,7 @@ def _constructed(compiled: Any) -> list[str]:  # noqa: ANN401 - a pydra workflow
 
 
 @pytest.mark.logic
-@pytest.mark.parametrize("graph", GRAPHS)
+@pytest.mark.parametrize("graph", [*GRAPHS, "route"])
 def test_a_plan_is_constructed_while_arrays_are_let_go(graph: str, caplog: pytest.LogCaptureFixture) -> None:
     """Hashing a workflow reads no digest held for a live array, which goes with the array at any moment."""
     compiled = _compiled(graph)
@@ -110,7 +112,7 @@ def test_a_plan_is_constructed_while_arrays_are_let_go(graph: str, caplog: pytes
 
 
 @pytest.mark.logic
-@pytest.mark.parametrize("graph", GRAPHS)
+@pytest.mark.parametrize("graph", [*GRAPHS, "route"])
 def test_a_constructor_hashes_alike_after_an_array_is_let_go(graph: str) -> None:
     """A loop finds a repeated round by its body's checksum, which holds its constructor's hash."""
     compiled = _compiled(graph)
@@ -125,7 +127,7 @@ def test_a_constructor_hashes_alike_after_an_array_is_let_go(graph: str) -> None
 
 
 @pytest.mark.contract
-@pytest.mark.parametrize("graph", GRAPHS)
+@pytest.mark.parametrize("graph", [*GRAPHS, "route"])
 def test_a_run_hashes_no_mutable_value_through_code(
     graph: str, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:

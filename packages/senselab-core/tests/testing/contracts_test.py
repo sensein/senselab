@@ -12,8 +12,8 @@ import unittest
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
-from typing import Any
+from types import ModuleType, SimpleNamespace
+from typing import Any, cast
 
 import numpy
 import pytest
@@ -46,12 +46,12 @@ from senselab_core.runtime.worker_client import WorkerFatal
 from senselab_core.testing import contracts
 from senselab_core.testing.contracts import (
     PLACEMENT_ONLY,
-    WIRE_INPUTS,
     batch_invariance_cases,
     contract_cases,
     contract_items,
 )
 from senselab_core.testing.synth_video import AVI_FPS
+from senselab_core.testing.wire_inputs import AUDIO_FRAMES, AUDIO_RATE, WIRE_INPUTS, video_frames, wire_audio
 from senselab_worker.fake import FakeFaults
 from senselab_worker.files import OUTPUT_DIR_KEY
 
@@ -373,6 +373,38 @@ def test_contract_cases_load_the_declared_stub() -> None:
         _case(_registry({}, {**worker, "load_stub": weights}), "fake::content_fault_isolated")()
 
 
+def _reader(monkeypatch: pytest.MonkeyPatch, read: Callable[[Any], object]) -> dict[str, Any]:
+    """Return the worker of a toy backend whose `handle` answers what `read` makes of an item's audio."""
+    module = ModuleType("toy_reader")
+    vars(module).update(
+        load=lambda init: None,
+        handle=lambda state, items, params: [
+            {"outputs": {"value": str(read(item["inputs"]["audio"]))}} for item in items
+        ],
+    )
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    return {"worker": module.__name__}
+
+
+GIVEN = "fake::reads_the_values_of_a_call"
+
+
+@pytest.mark.contract
+def test_a_host_backend_that_reads_only_the_wire_form_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A host backend is given the recording itself, as a call gives it; the failure names the backend."""
+    audio = {"inputs": {"audio": "Audio"}}
+    _case(_registry(audio, _reader(monkeypatch, lambda v: v.anchor.clock_id)), GIVEN)()
+    with pytest.raises(AssertionError, match=r"'fake' cannot read .*{'audio': 'Audio'}.*not subscriptable"):
+        _case(_registry(audio, _reader(monkeypatch, lambda v: v["anchor"]["clock_id"])), GIVEN)()
+
+
+@pytest.mark.logic
+def test_a_backend_of_an_env_of_its_own_is_given_the_wire_form_alone() -> None:
+    """Its cases are what they were: a call sends it the wire form."""
+    own = _registry({}, {"stack": "torch", "env": {"kind": "isolated", "name": "torch-env"}})
+    assert GIVEN not in dict(contract_cases(own)) and GIVEN in dict(contract_cases(_registry({})))
+
+
 @pytest.mark.contract
 @pytest.mark.usefixtures("stub_worker_importable")
 def test_fault_injection_per_request_one_load(tmp_path: Path) -> None:
@@ -690,7 +722,7 @@ def test_batch_invariance_feeds_speech_of_differing_lengths() -> None:
     assert len({d.size for d in data}) == 4
     assert all(numpy.array_equal(d, speech[: d.size]) for d in data)
     ends = [item["inputs"]["transcript"]["extent"]["end_ns"] for item in sent[:4]]
-    assert ends == [d.size * 1_000_000_000 // contracts.AUDIO_RATE for d in data]
+    assert ends == [d.size * 1_000_000_000 // AUDIO_RATE for d in data]
 
 
 @pytest.mark.contract
@@ -822,7 +854,7 @@ def test_like_keeps_class_fails_a_class_dropped_or_refused_without_naming_it(mod
 def test_contract_items_of_one_recording_share_its_clock_and_the_text_of_its_spans() -> None:
     """Each item's transcript is on its audio's clock and inside it, over the text of its spans, its words timed."""
     task = _registry({"inputs": {"audio": "Audio", "spans": "TextSpans", "transcript": "Transcript"}}).tasks()[0]
-    duration = contracts.AUDIO_FRAMES * 10**9 // contracts.AUDIO_RATE
+    duration = AUDIO_FRAMES * 10**9 // AUDIO_RATE
     for item in contract_items(task):
         audio, spans, transcript = (from_wire_form(item["inputs"][p]) for p in ("audio", "spans", "transcript"))
         assert isinstance(audio, Audio) and isinstance(spans, TextSpans) and isinstance(transcript, Transcript)
@@ -863,7 +895,7 @@ def _drifting(audio: Audio) -> Audio:
 
 def _constant(audio: Audio) -> Audio:  # noqa: ARG001 - a form that ignores its input
     """Return one fixed audio whatever the input: a form that makes every item the same."""
-    fixed = from_wire_form(contracts._audio("fixed", "pair"))  # noqa: SLF001
+    fixed = from_wire_form(wire_audio("fixed", "pair"))
     assert isinstance(fixed, Audio)
     return fixed
 
@@ -895,17 +927,17 @@ def test_an_audio_beside_a_video_keeps_its_declared_form() -> None:
     for item in [*contract_items(spec), *contracts._batch_items(spec, 3, None)]:  # noqa: SLF001
         audio = from_wire_form(item["inputs"]["audio"])
         assert isinstance(audio, Audio) and [c.name for c in audio.channels] == ["left", "right"]
-        frames = contracts.video_frames(item["id"], "video")
-        assert audio.frames * AVI_FPS >= frames * contracts.AUDIO_RATE > (audio.frames - 1) * AVI_FPS
+        frames = video_frames(item["id"], "video")
+        assert audio.frames * AVI_FPS >= frames * AUDIO_RATE > (audio.frames - 1) * AVI_FPS
 
 
 @pytest.mark.logic
-@pytest.mark.parametrize("kind", ["intervals", "events"])
+@pytest.mark.parametrize("kind", ["Intervals", "Events"])
 def test_generated_times_survive_quantising_to_100_ms(kind: str) -> None:
     """The time an item sets spans the range it is drawn from, so 100 ms frames keep most of 8 items apart."""
     frames = set()
     for n in range(8):
-        value = from_wire_form(getattr(contracts, f"_{kind}")(f"i{n}", "pair"))
+        value = from_wire_form(cast("dict[str, Any]", WIRE_INPUTS[kind](f"i{n}", "pair")))
         if isinstance(value, Intervals):
             frames.add(int(_frames_100ms(value).end_ns[0]))
         else:
@@ -943,7 +975,7 @@ def test_every_generated_item_holds_a_port_in_its_declared_form() -> None:
         assert [[c.name for c in values[p].channels] for p in ("pair", "whole")] == [["left", "right"], ["ch0"]]
         assert values["pair"].frames == values["whole"].frames
     lengths = [values["pair"].frames for values in sent]
-    assert lengths == [contracts.AUDIO_FRAMES] * 3 + [1_000, 2_000, 3_000, 4_000]
+    assert lengths == [AUDIO_FRAMES] * 3 + [1_000, 2_000, 3_000, 4_000]
 
 
 @pytest.mark.logic
@@ -1057,8 +1089,8 @@ def test_an_audio_beside_a_video_lasts_as_long_as_the_video() -> None:
     for item in items:
         video, audio = from_wire_form(item["inputs"]["video"]), from_wire_form(item["inputs"]["audio"])
         assert isinstance(video, Video) and isinstance(audio, Audio)
-        frames = contracts.video_frames(item["id"], "video")
-        assert audio.frames * AVI_FPS >= frames * contracts.AUDIO_RATE > (audio.frames - 1) * AVI_FPS
+        frames = video_frames(item["id"], "video")
+        assert audio.frames * AVI_FPS >= frames * AUDIO_RATE > (audio.frames - 1) * AVI_FPS
 
 
 @pytest.mark.logic

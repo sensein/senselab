@@ -24,7 +24,7 @@ from senselab_core.runtime.execution.calls import call
 from senselab_core.runtime.execution.events import TERMINAL, read_events, run_dir_of
 from senselab_core.runtime.execution.executor import TIMED_OUT, FaultRecord, NoProgress, QueueHeld
 from senselab_core.runtime.execution.results import NotRun, Output
-from senselab_core.runtime.execution.run import Run, prepare, start
+from senselab_core.runtime.execution.run import Run, prepare, results_root, start
 from senselab_core.runtime.execution.warm import PoolSession, claim_leases
 from senselab_core.runtime.licenses import LicensePolicy, LicenseRefused
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -317,7 +317,7 @@ def test_explicit_values_and_the_site_hook_are_the_worker_classes_a_run_opens(tm
     with packaged(registry(TASK, worker=BACKEND), tmp_path / "cache"):
         placed, values = planned(TASK, two, ["a"])
         placed = replace(placed, overrides=load_overrides({"cpu": {"time_s": 600}}), hook=hook)
-        with PoolSession(two, tmp_path / "session", tmp_path / "cache" / "2x" / "results") as other:
+        with PoolSession(two, tmp_path / "session", results_root()) as other:
             with pytest.raises(ValueError, match="other placement values"):
                 start(placed, other, values=values)
         run = start(placed, values=values)

@@ -25,10 +25,10 @@ groups:
     backend: speechbrain
     model: speechbrain/spkrec-ecapa-voxceleb
     replaces: packages/senselab/src/senselab/_api/declarations.py:Embeddings
-    line: 108
+    line: 119
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 52b6cdd7014bd530834a8635117fc78c600a4420a45b51147a8882a1ee18e845
+    sha256: 8f652c4413bbe8e678c5ee6cabe53e216b9f112bb8be1ad35435089bc5b263db
     owner: 1b
     status: ported
     former_defaults: {}
@@ -1158,10 +1158,10 @@ groups:
     backend: transformers
     model:
     replaces: packages/senselab/src/senselab/_api/declarations.py:SpeechToText
-    line: 30
+    line: 37
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 52b6cdd7014bd530834a8635117fc78c600a4420a45b51147a8882a1ee18e845
+    sha256: 8f652c4413bbe8e678c5ee6cabe53e216b9f112bb8be1ad35435089bc5b263db
     owner: 1b
     status: open
     former_defaults: {}
@@ -2107,10 +2107,10 @@ groups:
     backend: pyannote
     model:
     replaces: packages/senselab/src/senselab/_api/declarations.py:Diarize
-    line: 84
+    line: 95
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 52b6cdd7014bd530834a8635117fc78c600a4420a45b51147a8882a1ee18e845
+    sha256: 8f652c4413bbe8e678c5ee6cabe53e216b9f112bb8be1ad35435089bc5b263db
     owner: 1b
     status: open
     former_defaults: {}
@@ -3041,10 +3041,10 @@ groups:
     backend:
     model:
     replaces: packages/senselab/src/senselab/metrics/tasks/wer.py:<module>
-    line: 30
+    line: 39
     mark: tree
     source: packages/senselab/src/senselab/metrics/tasks/wer.py
-    sha256: bdaccf212af748f22a2dcb0f5484935e4e64c13730809bf224c6b7db189c7de5
+    sha256: d28251b8eeb095efd01b05ef230c69c2eb292fcb220179aef1670492d4686c17
     owner: Phase 5
     status: open
     former_defaults: {}
@@ -3131,10 +3131,10 @@ groups:
     backend:
     model:
     replaces: packages/senselab/src/senselab/metrics/tasks/der.py:<module>
-    line: 40
+    line: 46
     mark: tree
     source: packages/senselab/src/senselab/metrics/tasks/der.py
-    sha256: ee16bcfb2037171366b8f6d02096b7c6434dcb611e5b23b530faca4a77a5d0be
+    sha256: 8a94e15b867c683f7cdbd89fd6e0f5c58b1f9cc0c56d4c13a9e5c929107680fe
     owner: Phase 5
     status: open
     former_defaults: {}

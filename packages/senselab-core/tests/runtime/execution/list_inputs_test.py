@@ -26,8 +26,8 @@ from senselab_core.runtime.execution.results import Output
 from senselab_core.runtime.execution.run import bind_sources, load_plan, prepare, start
 from senselab_core.runtime.planner import one_node_graph, plan
 from senselab_core.runtime.profiles import ExecutionProfile
-from senselab_core.testing.contracts import WIRE_INPUTS
 from senselab_core.testing.pools import POOL_PROFILE, served
+from senselab_core.testing.wire_inputs import WIRE_INPUTS
 
 NAMES = ("x", "y")
 TITLES = [f"t:{name}" for name in NAMES]
