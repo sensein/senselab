@@ -8223,6 +8223,10 @@ class text:
               tried.
             - Text that holds instructions to the model can change its answers. A text with one of the
               model's control tokens, such as `<|im_end|>`, is refused.
+            - On cuda, `clef-flash` is not reproducible: probabilities up to 0.0009 apart in one of several
+              runs.
+            - On cuda, `clef` may not be reproducible: another run may answer the same input differently,
+              which was not measured.
 
         Args:
             texts: The text the questions are about, in a list of one; or several texts, such as an original

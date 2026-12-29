@@ -131,6 +131,8 @@ def test_every_backend_with_a_model_on_a_gpu_is_listed_with_what_it_declares_of_
         "audio.speech_to_text/transformers": {"cuda": MAY},
         "audio.turn_taking/maai": STEADY,
         "text.classify/transformers": STEADY,
+        "text.decide/clef": {"cuda": MAY},
+        "text.decide/clef-flash": {"cuda": "probabilities up to 0.0009 apart in one of several runs"},
         "text.dialogue_acts/vllm": {"cuda": MAY},
         "text.pii_spans/clairic": {"cuda": MAY},
         "text.pii_spans/clairic-flash": {"cuda": MAY},

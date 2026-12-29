@@ -5,6 +5,7 @@ from importlib import resources
 
 from pydantic import Field
 from senselab_core.kernel.declare import BackendParams
+from senselab_core.kernel.variations import Variation
 from senselab_core.runtime.config import load_yaml
 
 from senselab.device_memory import stated_bytes
@@ -54,7 +55,12 @@ _clef = partial(
 )
 
 
-@_clef(name="clef", model=MODEL_ID, memory_bytes=stated_bytes(resources.files("senselab").joinpath(MEMORY_FILE)))
+@_clef(
+    name="clef",
+    model=MODEL_ID,
+    memory_bytes=stated_bytes(resources.files("senselab").joinpath(MEMORY_FILE)),
+    varies=(Variation(on="cuda"),),
+)
 class Clef:
     """Cloudflare's Clef (27B), asked all questions in one pass; each item alone."""
 
@@ -63,6 +69,7 @@ class Clef:
     name="clef-flash",
     model=FLASH_MODEL_ID,
     memory_bytes=stated_bytes(resources.files("senselab").joinpath(FLASH_MEMORY_FILE)),
+    varies=(Variation(on="cuda", measured="probabilities up to 0.0009 apart in one of several runs"),),
 )
 class ClefFlash:
     """Cloudflare's Clef Flash (9B), asked all questions in one pass; each item alone."""
