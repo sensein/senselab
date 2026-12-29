@@ -205,7 +205,7 @@ def test_identity_section_merges_user_policies_into_config_hash(tmp_path: Path) 
     """The chosen policy and a user's policy bodies are run-config keys: each changes the hash and builds the policy."""
     packaged = load_profile("run", "default:1")
     assert packaged.document["identity"] == {"policy": "close"}
-    own = {"identity": {"policy": "mine", "policies": {"mine": {"audio@3": {"canonical": "exact"}}}}}
+    own = {"identity": {"policy": "mine", "policies": {"mine": {"audio@5": {"canonical": "exact"}}}}}
     chosen = load_profile("run", "default:1", overrides=own)
     exact = load_profile("run", "default:1", overrides={"identity": {"policy": "bytes"}})
     assert len({packaged.digest(), chosen.digest(), exact.digest()}) == 3
@@ -214,7 +214,7 @@ def test_identity_section_merges_user_policies_into_config_hash(tmp_path: Path) 
     assert config_policy(RunConfigFile.load(own)).name == "mine"
     assert config_policy(RunConfigFile.load({"identity": {"policy": "close"}})).name == "close"
     assert RunConfigFile.load(own).canonical_digest() != RunConfigFile.load().canonical_digest()
-    _write(tmp_path, "team.yaml", "identity:\n  policies:\n    mine: {audio@3: {canonical: exact}}\n")
+    _write(tmp_path, "team.yaml", "identity:\n  policies:\n    mine: {audio@5: {canonical: exact}}\n")
     mine = _write(tmp_path, "mine.yaml", "extends: team.yaml\nidentity: {policy: mine}\n")
     assert RunConfigFile.load(mine).identity.policy == "mine"
     assert config_policy(RunConfigFile.load(mine)).name == "mine"

@@ -20,7 +20,7 @@ pytestmark = pytest.mark.logic
 
 THRESHOLDS = RunConfigFile.load().thresholds
 POLICIES = packaged_policies(THRESHOLDS)
-NOT_HELD = {tag: {"groups.*.timestamps_ns"} for tag in ("audio@3", "regular-recording@1")}
+NOT_HELD = {tag: {"groups.*.timestamps_ns"} for tag in ("audio@5", "regular-recording@1")}
 """The patterns a type shares with a wider one and holds no field of: every group of these types is regular."""
 
 

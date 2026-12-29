@@ -10,7 +10,7 @@ from senselab.signal.tasks import summarize, track_movement
 from senselab.signal.tasks.floor import FLOOR_DBFS
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
-from senselab_core.kernel.signals import Audio, ChannelInfo, IrregularGroup, Recording
+from senselab_core.kernel.signals import ChannelInfo, IrregularGroup, Recording, RegularGroup, RegularRecording
 from senselab_core.kernel.time import TimeAnchor
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
@@ -171,9 +171,11 @@ def test_smoothing_is_the_median_around_each_reading() -> None:
 
 @pytest.mark.logic
 def test_a_regular_recording_is_read_at_its_sample_times(run: Run) -> None:
-    """A span of audio takes the samples in it."""
-    audio = Audio.from_array(numpy.array([0.0, 0.25, 0.5, -0.5], dtype=numpy.float32), 100.0)
-    [row] = _rows(run(track_movement, {}, track=audio, spans=_spans((1, 3), clock=audio.anchor.clock_id))["movement"])
+    """A span of an envelope takes the samples in it."""
+    channel = ChannelInfo(name="level", type="audio", units="FS")
+    group = RegularGroup(channels=(channel,), sampling_rate=100.0, data=numpy.array([[0.0, 0.25, 0.5, -0.5]]))
+    track = RegularRecording.from_group(group)
+    [row] = _rows(run(track_movement, {}, track=track, spans=_spans((1, 3), clock=track.anchor.clock_id))["movement"])
     assert (row["lowest"], row["highest"], row["rise"]) == (0.25, 0.5, 0.25)
 
 

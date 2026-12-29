@@ -40,15 +40,22 @@ class Output(_Record):
     resolution: str
     columns: dict[str, str] = Field(default_factory=dict)
 
+    @property
+    def text(self) -> str:
+        """The output in one paragraph: what it measures, its units and its resolution."""
+        return f"{self.measures} Units: {self.units} Resolution: {self.resolution}"
+
 
 class About(_Record):
-    """What a task tells you: the `questions` it helps answer, its `outputs`, its research `use`, its `limits`.
+    """What a task tells you: the `questions` it helps answer, its ports, its research `use`, its `limits`.
 
-    `backends` says, per declared backend, when to pick it. `example` is the task page's Python example where one call
-    of the function on a file cannot run; empty means the generated one.
+    `inputs` says what each input port is, and `outputs` what each output port measures. `backends` says, per declared
+    backend, when to pick it. `example` is the task page's Python example where one call of the function on a file
+    cannot run; empty means the generated one.
     """
 
     questions: tuple[str, ...]
+    inputs: dict[str, str]
     outputs: dict[str, Output]
     use: str
     limits: tuple[str, ...]
