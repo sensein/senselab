@@ -948,5 +948,5 @@ def test_a_model_that_detects_no_language_leaves_it_out_unless_it_knows_only_eng
 @pytest.mark.parametrize("language", ["fr", "FR"])
 def test_a_given_language_is_the_transcripts_and_needs_no_note(language: str) -> None:
     """The transcript names it by its lower-case code."""
-    [result] = _run([{"id": "a", "inputs": {"audio": _audio()}}], {**PARAMS, "language": language})
+    [result] = _run([{"id": "a", "inputs": {"audio": _audio(16000)}}], {**PARAMS, "language": language})
     assert result["outputs"]["transcript"]["language"] == "fr" and "notes" not in result
