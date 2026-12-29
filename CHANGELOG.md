@@ -56,6 +56,7 @@
 
 #### 🐛 Bug Fix
 
+- `Dataset.from_records`, `Dataset.from_mapping`, `Dataset.from_frame`, and `Dataset.from_hf` (2.x) refuse an empty source with `NoRecordings`, as `Dataset.files` and `Dataset.layout` do. A filter or a shard may still leave no record: the plan and the printed results then say so, and a step with `over=` runs over no groups, where the plan was refused ([#1070](https://github.com/sensein/senselab/issues/1070)).
 - A tool (2.x) whose worker does not start now says why: the error names the tool and its environment and ends with the last lines the worker printed, in the run, its record, `compare`, and `check_robustness`. Before, it said only that the worker exited before its hello. Paths, access tokens, and passwords in stored error texts are labels ([#977](https://github.com/sensein/senselab/issues/977)).
 - Two installs (2.x) that need the same package at once no longer fail after five minutes: the second waits up to an hour for the first, or as long as `UV_LOCK_TIMEOUT` says, and says so after 30 s. When it gives up, the error names the package and the lock ([#1032](https://github.com/sensein/senselab/issues/1032)).
 - `results.outputs` and `results.table` (2.x) give the output of a step that ran once for all recordings too, under the key `"all records"`. Before, they raised a bare `KeyError`. A wrong name raises one that lists the outputs there are ([#975](https://github.com/sensein/senselab/issues/975)).
