@@ -40,7 +40,7 @@ def _sounds(value: object, name: str) -> Iterator[tuple[str, object]]:
 
 def _given(results: ResultSet, outputs: Sequence[str] | None) -> Iterator[tuple[Of, list[Sound] | None]]:
     """Yield the sounds of `outputs`, or of all, of each record, each group and the run; None for one that failed."""
-    for of, given in results.unkept():
+    for of, given in results.each():
         if not isinstance(given, Output):
             yield of, None
             continue
@@ -139,7 +139,7 @@ def write_audios(  # noqa: PLR0913 - what to write, then how
     follows for each sound of a list. A record's id that is a path, as `Dataset.files` gives, keeps its folders. All
     sounds are checked first: when one is refused, nothing is written. With `wav_if_needed`, a sound FLAC cannot hold
     is written as WAV, not refused. `bits` is as `write_audio` takes it. A record that failed has no file, and a warning
-    counts those. The sounds are read one at a time, once to check them and once to write them, and not kept.
+    counts those. The sounds are read one at a time, once to check them and once more to write them.
 
     Raises:
         FileExistsError: a file is there already and `replace` is False.
