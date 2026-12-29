@@ -1,6 +1,7 @@
 """The `transformers` backend of `text.pii_spans`: prompt from the profile slice, parsed spans, faults, worker."""
 
 import sys
+import traceback
 from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import Any
@@ -201,7 +202,7 @@ def test_overlapping_quotes_of_two_categories_are_a_content_fault() -> None:
     [
         ("no json at all", "span object"),
         ('{"spans": [{"quote": "Ann"}]}', "span object"),
-        (_answer(("Ann", "COLOUR", 0.5)), "COLOUR"),
+        (_answer(("Ann", "COLOUR", 0.5)), "category of span 1"),
         (_answer(("Bob", "PERSON", 0.5)), "does not occur"),
         (_answer(("Ann", "PERSON", '"high"')), "not a number"),
     ],
@@ -380,3 +381,26 @@ def test_pii_spans_transformers_edge_inputs_with_real_weights(real_worker: RealW
         assert out.length == len(cases[name]) and all(
             0 <= a <= b <= out.length for a, b in zip(out.start, out.end, strict=True)
         )
+
+
+MADE_UP = "Zelvira Quonsett"
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "completion",
+    [
+        _answer((f"{MADE_UP} Jr", "PERSON", 0.5)),
+        _answer(("Ann", MADE_UP, 0.5)),
+        _answer(("Zelvira", "PERSON", '"Quonsett"')),
+        _answer((MADE_UP, "PERSON", 0.5), ("Quonsett", "LOCATION", 0.5)),
+        f'{{"spans": [{{"{MADE_UP}": 1}}]}}',
+    ],
+    ids=["quote", "category", "score", "overlap", "shape"],
+)
+def test_a_fault_holds_no_text_of_the_input_or_the_answer(completion: str) -> None:
+    """A fault is stored and logged, so it says places and counts alone."""
+    with pytest.raises(ContentFault) as raised:
+        engine.parse_completion(completion, f"Ann saw {MADE_UP}.", NAMES)
+    said = "".join(traceback.format_exception(raised.value))
+    assert "Zelvira" not in said and "Quonsett" not in said

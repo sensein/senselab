@@ -49,7 +49,8 @@ The engine is not to interpret the data or repeat what pydra does.
 ### Not there yet
 
 - Tools are still to be checked for choices senselab added (#1116).
-- A tool can be called directly on a value; a pipeline is run over a dataset or used in another pipeline (#1117).
+- A tool can be called directly on a value; a packaged pipeline is run over a dataset or used in another pipeline. A
+  pipeline written as a function (`sl.pipeline`) can be called on one too; it is a draft, and may change (#1117).
 - `voice_activity` refuses recordings that are not mono at 16 kHz; it is to convert them itself (#1117).
 - Pipelines do not list their rules and defaults in one place yet (#1117).
 - Some defaults and rules cannot be changed yet, and some are written only in the code (#922, #923).

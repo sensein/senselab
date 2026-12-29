@@ -5,25 +5,27 @@ import inspect
 import pkgutil
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, get_type_hints
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, create_model
+from pydantic.json_schema import GenerateJsonSchema
 from pydantic_core import to_jsonable_python
 from senselab_core.kernel._base import FrozenJsonSchema, closest
 from senselab_core.kernel.companions import Companion
 from senselab_core.kernel.declare import REGISTRY, BackendSpec, Registry, TaskSpec, kernel_types, list_item
 from senselab_core.kernel.formats import Formatted
-from senselab_core.kernel.graph import Graph, GraphIssue, typed_outputs
+from senselab_core.kernel.graph import Graph, GraphIssue, leaf_graph, typed_outputs
 from senselab_core.kernel.graph import validate as validate_graph
 from senselab_core.kernel.graph_form import read_graph
 from senselab_core.kernel.identity import TEXT_IDENTITY_FORMS, text_identity_fields
 from senselab_core.kernel.pipeline import Pipeline
-from senselab_core.kernel.schemas import json_schema
+from senselab_core.kernel.schemas import _ports_schema, json_schema
 from senselab_core.runtime.call import RunConfig, env_license, input_binding, input_model, packaged, takes
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry, UnknownModel
 
-from senselab._api.call import ApiError, callable_names, task_spec
+from senselab._api.call import ApiError, ConfiguredTask, callable_names, task_spec
 from senselab._api.facade import use
+from senselab._api.pipeline import Pipeline as FunctionPipeline
 
 if TYPE_CHECKING:
     from senselab._api.information import About
@@ -291,7 +293,9 @@ def models(task: str | None = None, catalogue: Catalogue | None = None) -> list[
     return [_model(e) for e in entries if task is None or task in e.tasks]
 
 
-def describe(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | None = None) -> dict[str, Any]:
+def describe(
+    name: str | ConfiguredTask | FunctionPipeline, registry: Registry = REGISTRY, catalogue: Catalogue | None = None
+) -> dict[str, Any]:
     """Return the JSON Schema of task `name` with its backends, stacks, devices and models.
 
     `description` says what the task does and `limits` where it fails; each port's description says what it holds, in
@@ -314,11 +318,17 @@ def describe(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | No
     the CLI and JSON, `{task, inputs, params, model, backend_params}`, validates as a `TaskCall` and runs with
     `calls.call`.
 
+    `name` can be the configured task too, `sl.audio.Diarize()`. Of a pipeline (draft) it returns `task` (its name),
+    `kind`, `inputs`, `params` (its settings, with their values), `outputs`, and `steps`, the task and model of each.
+
     Raises:
         ApiError: `unknown_task`, with the closest declared names.
     """
     from senselab._api.information import ABOUT  # noqa: PLC0415 - importing senselab does not need the texts
 
+    if isinstance(name, FunctionPipeline):
+        return _pipeline(name, registry)
+    name = name.name if isinstance(name, ConfiguredTask) else name
     spec, about = task_spec(name, registry), ABOUT.get(name)
     schema = json_schema(spec, registry)
     backends = registry.backends(name)
@@ -369,6 +379,35 @@ def describe(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | No
     }
 
 
+class _SettingSchema(GenerateJsonSchema):
+    """JSON Schema of a pipeline's settings: one whose type has none is described by it."""
+
+    def handle_invalid_for_json_schema(self, schema: Any, error_info: str) -> dict[str, Any]:  # noqa: ANN401, ARG002
+        return {"description": f"a Python value: {error_info}"}
+
+
+def _pipeline(target: FunctionPipeline, registry: Registry) -> dict[str, Any]:
+    """Return what `describe` says of a pipeline."""
+    graph = target.write().graph
+    hints, values = get_type_hints(target.function), dict(target.params)
+    fields: dict[str, Any] = {n: (hints.get(n, Any), values.get(n, ...)) for n in target.setting_names}
+    config = ConfigDict(extra="forbid", protected_namespaces=(), arbitrary_types_allowed=True)
+    outputs = typed_outputs(graph, registry)[0]
+    return {
+        "task": target.name,
+        "kind": "pipeline",
+        "description": inspect.getdoc(target.function) or "",
+        "inputs": _link_ports(_ports_schema(f"{target.name} inputs", target.inputs), target.inputs, given=True),
+        "params": create_model("Settings", __config__=config, **fields).model_json_schema(
+            schema_generator=_SettingSchema
+        ),
+        "outputs": _link_ports(_ports_schema(f"{target.name} outputs", outputs), outputs, given=False),
+        "steps": {
+            n.id: {"task": n.task, "model": None if n.model is None else str(n.model)} for n in leaf_graph(graph).nodes
+        },
+    }
+
+
 def _default_model(task: str, catalogue: Catalogue) -> str | None:
     try:
         entry = catalogue.default(task)
@@ -408,6 +447,8 @@ def packaged_pipelines(package: str = "senselab.pipelines") -> list[dict[str, An
     root = importlib.import_module(package)
     found = []
     for module in sorted(pkgutil.iter_modules(root.__path__), key=lambda m: m.name):
+        if module.ispkg:  # `draft`
+            continue
         found_module = importlib.import_module(f"{package}.{module.name}")
         example = getattr(found_module, "EXAMPLE", None)
         with use(config=RunConfig(settings=example or {})):
