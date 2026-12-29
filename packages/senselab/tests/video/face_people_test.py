@@ -142,11 +142,12 @@ def each_face(
     """
     lines = []
     for k, vector in enumerate(embedded):
-        box = [round(float(columns[f"face_{side}"][k]), 3) for side in ("x", "y", "width", "height")]
+        box = [round(float(columns[f"face_{side}"][k])) for side in ("x", "y", "width", "height")]
         alike = float(numpy.median([vector @ other for other in others])) if others else float("nan")
         lines.append(
-            f"  face {k}: x, y, width, height {box} of the picture, {columns['face_height_px'][k]:.0f} pixels high, "
-            f"score {columns['face_score'][k]:.2f}, median cosine with the person's other pictures {alike:.3f}"
+            f"  face {k}: x, y, width, height {box} in the picture, "
+            f"{columns['face_height_read'][k]:.0f} pixels high as read, score {columns['face_score'][k]:.2f}, "
+            f"median cosine with the person's other pictures {alike:.3f}"
         )
     return lines
 
@@ -210,18 +211,18 @@ def test_each_condition_is_a_fault(vectors: list[numpy.ndarray], faults: list[st
 def test_each_face_of_a_picture_is_told_with_its_place_and_likeness() -> None:
     """The second face is the one like the person's other pictures; one without a vector has no number."""
     sides = {
-        "face_x": [0.1, 0.5, 0],
-        "face_y": [0.2, 0.25, 0],
-        "face_width": [0.3, 0.1, 0],
-        "face_height": [0.4, 0.2, 0],
+        "face_x": [100, 500, 0],
+        "face_y": [200, 250, 0],
+        "face_width": [300, 100, 0],
+        "face_height": [400, 200, 0],
     }
-    measures = {"face_height_px": [80, 40, 1], "face_score": [0.71, 0.93, 0.7]}
+    measures = {"face_height_read": [80, 40, 1], "face_score": [0.71, 0.93, 0.7]}
     columns = {name: numpy.array(held) for name, held in {**sides, **measures}.items()}
     embedded = numpy.array([_towards(0, 1), _towards(1), numpy.full(4, numpy.nan)])
     lines = each_face(columns, embedded, [_towards(1), _towards(0.6, 0.8), _towards(0.8, 0, 0.6)])
     assert [line.rpartition(" ")[2] for line in lines] == ["0.000", "0.800", "nan"]
     assert lines[1] == (
-        "  face 1: x, y, width, height [0.5, 0.25, 0.1, 0.2] of the picture, 40 pixels high, score 0.93, "
+        "  face 1: x, y, width, height [500, 250, 100, 200] in the picture, 40 pixels high as read, score 0.93, "
         "median cosine with the person's other pictures 0.800"
     )
 
@@ -322,7 +323,7 @@ def test_one_persons_pictures_are_more_alike_than_different_peoples(real_worker:
             vectors[picture] = vector
         if columns["n_faces"][0] > 1:
             crowded[picture] = noted
-        print(f"{picture}: faces {columns['n_faces'][0]:.0f}, height {columns['face_height_px'][0]:.0f} pixels")
+        print(f"{picture}: faces {columns['n_faces'][0]:.0f}, height {columns['face_height_read'][0]:.0f} pixels")
     lines, faults = compare(PICTURES, vectors, LIST["alike"])
     print("\n".join(lines))
     found_in = _faces(real_worker, [items[p] for p in crowded], "all") if crowded else []

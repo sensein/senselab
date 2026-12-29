@@ -130,13 +130,14 @@ def test_relative_levels_are_above_the_floor_percentile_of_the_track(run: Run) -
 
 
 @pytest.mark.logic
-def test_floor_valued_samples_of_a_dbfs_track_are_unmeasured_not_quiet_or_loud(run: Run) -> None:
-    """A `dBFS` sample at `FLOOR_DBFS` has no level: it does not set the floor, and it never opens or holds a span."""
+@pytest.mark.parametrize("units", ["dBFS", "dB"])
+def test_floor_valued_samples_of_a_level_track_are_unmeasured_not_quiet_or_loud(run: Run, units: str) -> None:
+    """A sample at `FLOOR_DBFS` has no level: it does not set the floor, and it never opens or holds a span."""
     values = [FLOOR_DBFS] * 20 + [-60.0] * 60 + [-30.0] * 10 + [FLOOR_DBFS] * 10
-    out = _spans(run, _track(values, units="dBFS"), on_level=20.0, relative=True, floor_percentile=10.0)
+    out = _spans(run, _track(values, units=units), on_level=20.0, relative=True, floor_percentile=10.0)
     assert out.values is not None and out.values[0, 0] == pytest.approx(30.0)
     assert _seconds(out) == [(8.0, 9.0)]
-    held = _spans(run, _track([FLOOR_DBFS] * 5 + [-20.0] * 5 + [FLOOR_DBFS] * 5, units="dBFS"), on_level=-40.0)
+    held = _spans(run, _track([FLOOR_DBFS] * 5 + [-20.0] * 5 + [FLOOR_DBFS] * 5, units=units), on_level=-40.0)
     assert _seconds(held) == [(0.5, 1.0)]
 
 

@@ -197,9 +197,49 @@ ABOUT: dict[str, About] = {
             "long as `window_s`.",
             "The `rms` level falls within `smooth_s` of digital silence, so keep `smooth_s` well below `window_s`.",
             "Full-scale dB depends on recording gain; it is not sound pressure level.",
+            "It is one level for the whole recording. Where the noise changes on the way, take "
+            "`signal.above_background`, which follows it.",
         ),
         backends=_NO_MODEL,
         example=CODE_EXAMPLES["signal.background_level"],
+    ),
+    "signal.above_background": About(
+        questions=("recording-quality",),
+        outputs={
+            "above": Output(
+                measures="How far each sample of a track, such as a level, is above the background around it: the "
+                "percentile you name of the track within the window you name.",
+                units="`dB` for a level in `dBFS`; else the track's units. A level track stays at its lowest level "
+                "(about -138.5), which other tools take for no level, where the sound is digital silence.",
+                resolution="The rate, length, and channels of the track.",
+            )
+        },
+        use="How far a sound stands out where the noise changes: give `above` and the spans of the sounds to "
+        "`signal.track_movement` and read `highest`, or let `signal.activity` find what is some decibels above it. The "
+        "example measures each sound this way. It also finds short knocks and clicks, but only in quiet recordings "
+        "without speech: it found 27 in 21 s of conversation without any knock, and 295 in 132 s of a rocket launch.",
+        limits=(
+            "`within` says where the background is read. With `signal.windows` over the whole recording a sound that "
+            "fills much of the window becomes its own background and seems low. Take the sounds out with "
+            "`signal.spans`, as in the example, or make the window several times as long as a sound.",
+            "The background may be in one part of the window only. For the highest value of a sound it is read around "
+            "its highest moment, not on both sides of its span.",
+            "Nothing holds the background up: in a stretch much quieter than the rest, a faint sound stands far out.",
+            "In a sound longer than the window, the background is a straight line between those before and after it. "
+            "At the start and the end of the track the window is cut short, so the background rests on fewer samples.",
+            "The percentile is taken over about 200 points of the window. On recordings of speech and of "
+            "knocking it was within 0.6 dB (root mean square) of that over every sample. Where the background jumps it "
+            "can be several dB off for a moment.",
+            "A level measured with `rms` falls within its `smooth_s` of digital silence, and those low values do count "
+            "as background.",
+            "The knocks of the example are sounds that stand out and are over within a time limit. How fast they rise "
+            "is not asked: bursts of speech, such as a `t`, count too, and with a limit near a quarter of the window "
+            "the start of a louder sound can read as a knock. A knock within `min_gap_s` of another sound joins it.",
+            "It subtracts, so a pitch track in Hz gives a difference in Hz, not in semitones.",
+            "For one level for the whole recording, take `signal.background_level`.",
+        ),
+        backends=_NO_MODEL,
+        example=CODE_EXAMPLES["signal.above_background"],
     ),
     "signal.track_movement": About(
         questions=("how-the-voice-sounds",),
@@ -345,8 +385,8 @@ ABOUT: dict[str, About] = {
             "many embeddings out as `small-group`, which does not mean that the recordings are bad.",
             "A value is for one model. Centered embeddings and those of another model need their own.",
             "Faces that are small, cut by the edge, turned or blurred can end in another person's group. Leave out the "
-            "small and the cut ones first, by the `face_height_px` and the box that `video.face_embeddings` gives, as "
-            "its example does.",
+            "small and the cut ones first, by the `face_height_read` and the box that `video.face_embeddings` gives, "
+            "as its example does.",
             "The grouping was tested on made-up vectors only, never on real voices or faces, of adults or of children.",
             "People who look or sound alike, such as parents, children and siblings, can end in one group, and no line "
             "says so. A `lowest_similarity` under the first number of `band` says that two members are unlike. That "
