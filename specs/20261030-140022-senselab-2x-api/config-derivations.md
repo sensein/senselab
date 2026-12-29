@@ -509,7 +509,7 @@ value: Any other number a kernel type holds: a metric or annotation value, an un
 
 ### policies
 
-`bytes` hashes every type exact and `close` quantises each type that comparison.yaml gives a `close` field, at the thresholds of the run config: a field's `atol` is the grid's `step` and its `rtol` the grid's `relative`, so a policy never states a tolerance the comparison does not. A field whose `atol` is 0 is kept exact: a grid needs a step, and keeping the field exact costs a miss and never a wrong hit. `absent@1` has no `close` field and is exact in both. `embedding@1`, `embedding-rows@1`, `embedding-groups@2`, `layer-embeddings@1`, `trials@1`, `recording@3`, `regular-recording@1`, `regular-group@3`, `accelerometry@1` and `metric@2` are not listed under `close` and are exact: their values are in units the policy does not know, so one absolute step can be larger than a value it buckets (an MEG recording in tesla is about 1e-13, below the `samples` step of 1e-6, so every such recording would share one identity). The cost is a miss for a value recomputed on other hardware. `audio@3` stays quantised at the `samples` step: its full scale is 1 and a 16-bit step is 3.1e-5, thirty times the bucket. No type is listed `exact` under `close` for being bytewise stable across hardware: none has measured evidence of it yet, and a type is listed so when an ORCD run shows identical bytes on two platforms.
+`bytes` hashes every type exact and `close` quantises each type that comparison.yaml gives a `close` field, at the thresholds of the run config: a field's `atol` is the grid's `step` and its `rtol` the grid's `relative`, so a policy never states a tolerance the comparison does not. A field whose `atol` is 0 is kept exact: a grid needs a step, and keeping the field exact costs a miss and never a wrong hit. `absent@1` has no `close` field and is exact in both. `embedding@1`, `embedding-rows@1`, `embedding-groups@2`, `layer-embeddings@1`, `trials@1`, `recording@3`, `regular-recording@1`, `regular-group@3`, `accelerometry@1` and `metric@2` are not listed under `close` and are exact: their values are in units the policy does not know, so one absolute step can be larger than a value it buckets (an MEG recording in tesla is about 1e-13, below the `samples` step of 1e-6, so every such recording would share one identity). The cost is a miss for a value recomputed on other hardware. `audio@5` stays quantised at the `samples` step: its full scale is 1 and a 16-bit step is 3.1e-5, thirty times the bucket. No type is listed `exact` under `close` for being bytewise stable across hardware: none has measured evidence of it yet, and a type is listed so when an ORCD run shows identical bytes on two platforms.
 
 What a type is not made of is left out under every policy and is declared by the type (`Frozen.identity_ignore`), not by a policy: a recording's `identity` is a digest of its own bytes, so under `close` it would make equal samples differ by their rounding, and `anchor.*` is where the recording sits on a clock, which is no part of the samples (P-14). A policy cannot omit or change it. A grid with `relative` 0 is linear to 2**40 steps and relative above, so past 2**40 times `atol` (about 1.1e6 for the samples threshold) a bucket is wider than `atol`; no full-scale recording reaches it.
 
@@ -2645,6 +2645,147 @@ Two of the three Haar boxes on the first file are parts of a coat; those of the 
 The seven of YuNet in the video's first frame at 1920 are the seven faces. MediaPipe's is the model for near faces inside
 the Face Landmarker: `n_faces` of `video.face_landmarks` has its count. YuNet's own license is MIT, but its training data
 has non-commercial terms, so it is refused until allowed: a refusal is seen, a count of 0 for three people is not.
+
+## packages/senselab/src/senselab/video/data/track.yaml
+
+The tracker is our own, on one more rule than the known ones have: where the next best match is nearly as good as the
+best, both tracks end. All numbers rest on made boxes with known people, of five sets of rules in
+`packages/senselab/tests/video/track_cases_fixture.py`; no real video was tried. The settings were fitted by hand on the
+first two sets, all but the two of the turn. The third, `home`, was written before that fit, read once after it, and
+used for `usual_rate_hz` alone; its camera only shakes. The other two, `turning` and `seated`, are of a row of people: see `turn_cost`. (The second was meant
+for that: there the first version had 137 swaps at 25 frames a second, against 10 of SORT, as it took wrong boxes far off for
+someone it had just lost. So `reach` came to grow with time, lost people came to be remembered, and a third set was made.)
+
+Swaps, breaks, and boxes without a track in the third set, 100 clips of 30 s for each rate. A swap is a track that goes over to
+another person, or to a wrong box and back; a break is a person who gets a new track. The known trackers are those of
+`trackers` 2.7.1 (Apache-2.0), and Norfair 2.3.0 (BSD-3-Clause), told to give a track from the first box they can, and to
+wait 1 s for a person. They had the boxes alone, each with a score of 1, and so no pictures, which BoT-SORT needs to take out
+the camera. SORT starts a track from a score of 0.1, and Norfair takes boxes that overlap by 0.3 or more; all else is their
+default. Nobody tuned them on these clips, and ours was tuned by hand, which favors ours. To count again:
+`benchmarks/compare_trackers.py`, with `cases`, `crowd`, `home`, `turning`, or `seated`.
+
+| Tracker | 30 fps | 12 | 6 | 4 | 2 | 1 |
+|---|---|---|---|---|---|---|
+| Boxes | 126738 | 49091 | 26630 | 16925 | 7675 | 3884 |
+| SORT | 64/1123/1642 | 107/1956/4897 | 45/1997/6699 | 57/1605/5958 | 9/618/3658 | 3/354/2383 |
+| ByteTrack | 95/938/1367 | 120/1183/2261 | 97/1494/4091 | 124/1407/4504 | 32/778/3214 | 15/383/2231 |
+| OC-SORT | 88/1010/1533 | 127/1517/4427 | 58/1628/6117 | 71/1468/5715 | 11/606/3609 | 7/342/2358 |
+| BoT-SORT, boxes only | 86/1052/1294 | 138/1791/3681 | 90/1926/5365 | 88/1638/5064 | 21/788/3229 | 8/448/2073 |
+| C-BIoU | 93/905/1098 | 126/1140/1659 | 107/1469/3017 | 123/1447/3516 | 37/894/2776 | 17/506/1952 |
+| Norfair | 88/1883/0 | 145/7023/0 | 83/7099/0 | 107/5748/0 | 37/3143/0 | 24/1772/0 |
+| `margin` 0 | 60/930/0 | 91/1560/0 | 82/2030/0 | 151/2194/0 | 77/2188/0 | 40/1690/0 |
+| `margin` 0.25 | 51/1087/0 | 63/1727/0 | 54/2210/0 | 101/2355/0 | 69/2227/0 | 35/1702/0 |
+| `margin` 0.5 | 67/1207/0 | 61/1895/0 | 50/2331/0 | 90/2450/0 | 60/2267/0 | 32/1712/0 |
+| `margin` 0.5, no turn looked for | 63/1173/0 | 65/1864/0 | 56/2297/0 | 103/2432/0 | 63/2261/0 | 35/1709/0 |
+
+So at 12 a second it swaps least, at 30 a little more than SORT, and from 6 on less than every tracker that gives nearly all
+boxes a track; SORT and OC-SORT swap about as little at 6, and leave a quarter of the boxes out. At 4 and less it is not better
+than they are. In the first set, of people who cross, meet, turn back, hide each other, and leave, at 10 a second:
+14 swaps and 543 breaks; `margin` 0 83 and 168; the known ones 96 to 119 and 169 to 304.
+
+### lost_s
+
+1 s. In the first set, with the first version, 2 s had 18 swaps and 459 breaks at 10 a second where 1 s had 2 and 577: someone
+who sits down in the place of another is taken for them. 0.5 s bridges no missed box at 2 a second.
+
+### margin
+
+0.5 of the size of a box. In the third set 0.25 is about as good; it swaps more where people meet and turn back (first
+set at 2 to 3 a second, 24 against 11).
+
+### remembered_s
+
+5 s. Someone missed beside a person who was lost before got that person's new boxes: 7 swaps in the first set at 10 a second and 14 at 5,
+against 2 and 6 with 3 s or 5 s.
+
+### reach_at_once
+
+0.5 of the size of a box. The three `reach` settings were fitted together. A fixed 2 took wrong boxes and neighbors for
+someone missed for one frame: 42 swaps in 40 clips of the second set at 25 a second, against 8.
+
+### reach_per_s
+
+3 sizes of a box for each second without one; 2 lost more people who walk at 3 a second, 4 swapped a little more.
+
+### reach
+
+1.5, the most, whatever the time; 2 swapped more in the second set (16 against 8 at 25 a second).
+
+### turn_cost
+
+0.7 for each size of a box. A camera that turns moves all boxes by one shift, and at 38 degrees a second and 10 frames that
+is about the distance between neighbors: each track went over to the next person. So each shift that brings a track to a box is
+tried. It was fitted on clips of a row of people made for that, not kept, with other seeds of the sets, and with the number of
+tracks below. With 0.35 a still row in which boxes were missed had 213 breaks in 25 clips at 10 frames a second, with 0.5 it had
+27, and with 0.7 none; a row before a camera that turns at 4 degrees a second had 1388, 796, and 381. More costs swaps in a fast
+turn: at 60 degrees 135, 316, and 875, and 2181 with 1.
+
+In a row where a box is missed at one end as someone enters at the other, a shift by one place gives every track a box, and
+no shift all but one. So where the boxes fit without a shift as well, but for a track that has none, the tracks end. Without
+that rule the still row had 6 swaps with 0.35, and the slow turn 103. To end them whatever the boxes fit without a shift had as
+few swaps, and in a turn of 38 degrees 6497 breaks instead of 4762.
+
+Swaps, breaks, and boxes without a track, seeds 200 to 239, read once after the fit, at 10 frames a second. In `turning` three to
+five people stand in a loose row and the camera turns back and forth; in `seated` a box in twelve is missed, and where the camera
+turns, it turns one way along a long row, so that people leave and enter:
+
+`turning`:
+
+| Degrees a second | 10 | 20 | 30 | 40 | 50 | 60 |
+|---|---|---|---|---|---|---|
+| Boxes | 18882 | 20946 | 19246 | 19280 | 19135 | 18594 |
+| SORT | 8/398/694 | 186/1544/5746 | 371/1848/6232 | 357/1782/5727 | 247/1538/5489 | 211/1433/4718 |
+| ByteTrack | 9/188/373 | 88/813/1570 | 329/964/4894 | 687/1106/5475 | 561/1076/5290 | 550/1054/4424 |
+| OC-SORT | 6/351/647 | 293/1324/5397 | 573/1729/6004 | 503/1705/5553 | 345/1491/5370 | 288/1390/4610 |
+| BoT-SORT, boxes only | 15/355/442 | 313/1501/3734 | 668/1965/5106 | 697/1944/4749 | 481/1715/4652 | 437/1529/3994 |
+| C-BIoU | 7/179/228 | 111/677/812 | 505/1334/2348 | 1065/1770/3325 | 1033/1809/3243 | 952/1602/2829 |
+| `margin` 0.5, no turn looked for | 6/157/0 | 45/856/0 | 822/4299/0 | 1976/4216/0 | 2074/3847/0 | 1714/3392/0 |
+| `margin` 0 | 4/150/0 | 31/564/0 | 374/3637/0 | 1116/4773/0 | 1238/4534/0 | 1257/3725/0 |
+| `margin` 0.5 | 6/157/0 | 14/662/0 | 69/3926/0 | 94/5766/0 | 154/5718/0 | 188/4927/0 |
+
+`seated`:
+
+| Degrees a second | 0 | 4 | 40 |
+|---|---|---|---|
+| Boxes | 31445 | 72381 | 71442 |
+| SORT | 0/0/171 | 0/0/899 | 65815/1918/2878 |
+| ByteTrack | 0/0/172 | 0/0/905 | 65418/1956/2582 |
+| OC-SORT | 0/0/171 | 0/0/899 | 67101/1406/2212 |
+| BoT-SORT, boxes only | 0/0/12 | 0/0/546 | 67645/1424/1715 |
+| C-BIoU | 0/0/12 | 0/0/546 | 58064/1816/2242 |
+| `margin` 0.5, no turn looked for | 0/0/0 | 0/1/0 | 56066/8329/0 |
+| `margin` 0 | 0/0/0 | 1/105/0 | 16577/27852/0 |
+| `margin` 0.5 | 0/24/0 | 0/723/0 | 12397/34077/0 |
+
+At 6 frames a second the swaps in `turning` are 0, 24, 83, 157, 251, and 418, against 0, 233, 1339, 1409, 1171, and 1085 where no
+turn is looked for; at 60 degrees that is 418 in 11,057 boxes. A separate check on clips of its own counted 657 in 10,507 in a fast
+turn at 6. So a turn costs fewer swaps, and from 30 or 40 degrees on more breaks. Of the known ones none breaks a track in
+`seated` up to 4 degrees. At 40 degrees there no tracker is of use: each person stands where a neighbor was, and boxes alone do
+not show it ([#1206](https://github.com/sensein/senselab/issues/1206)).
+
+A still camera loses little: see the third set, and 100 new clips had 21/1722 in `home` at 12 a second against 23/1670 where no
+turn is looked for, and 14/658 in `crowd` at 10 against 13/630.
+
+Every shift is tried in each frame, so the time grows fast with the people in one tile: for an hour at 10 frames a second on a
+laptop about 20 s with 5 people, 1 min with 10, and 19 min with 30.
+
+### turn_tracks
+
+3, fitted with a `turn_cost` of 0.35. With two people, one shift explains one of the boxes always, so it says little. Following it for two had more swaps with a
+camera that only shakes, 39 against 29 in 80 clips at 12 a second and 79 against 53 at 2, and no fewer with one that turns.
+
+### motion_s
+
+0.5 s; 0.3 s changed the counts little.
+
+### motion_boxes
+
+3; with 2, the first set had 8 swaps instead of 11 at 3 a second and 3 instead of 2 at 2, and more breaks.
+
+### usual_rate_hz
+
+6. Swaps in 1,000 boxes of the third set: 0.5 at 30 a second, 1.2 at 12, 1.9 at 6, 5.3 at 4, 7.8 at 2, and 8.2 at 1. The step
+is between 6 and 4.
 
 ## packages/senselab/src/senselab/video/data/face_embeddings.yaml
 

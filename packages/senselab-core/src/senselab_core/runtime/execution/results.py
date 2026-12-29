@@ -487,7 +487,7 @@ def _matches(pattern: Pattern, element: tuple[int, ...]) -> bool:
 def _unreadable_outputs(spec: TaskSpec) -> str:
     """Return the output identity of a job of `spec` whose every output is `UNREADABLE`."""
     absent = wire_form(Absent(cause_class="content", cause=UNREADABLE))
-    return output_identity(as_stored(spec, dict.fromkeys(spec.outputs, absent))[1])
+    return output_identity(as_stored(spec, dict.fromkeys(spec.outputs, absent), frozenset())[1])
 
 
 def _told(absent: Absent) -> bool:

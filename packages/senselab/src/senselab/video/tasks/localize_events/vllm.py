@@ -1,6 +1,6 @@
 """Worker of backend `vllm` of `video.localize_events`: one `segments` and one `points` wire form per clip.
 
-The item is a `video@3.0` clip (or a whole video) and its source recording's `audio@3.0` audio, or an absent one, of
+The item is a `video@3.0` clip (or a whole video) and its source recording's `audio@5.0` audio, or an absent one, of
 which the worker takes the clip's span. Frames are taken at `fps` (`frames.at_rate`) from the clip's span alone, and an
 instant no frame falls in is sent the frame on screen then (`fill`); the audio is mono at the model's rate. The engine
 answers one window at a time, greedy, its reply constrained to the label set by a JSON schema, then validated

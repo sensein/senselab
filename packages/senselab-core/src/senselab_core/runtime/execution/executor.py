@@ -18,6 +18,7 @@ from pydantic import (
     StrictBool,
     StringConstraints,
     TypeAdapter,
+    ValidationError,
     field_validator,
     model_serializer,
     model_validator,
@@ -54,8 +55,8 @@ def _token(name: str) -> re.Pattern[str]:
 def stored_message(message: str) -> str:
     """Return `message` for a record other users read: paths, account and host names rendered to labels.
 
-    The full text goes to the operator log. An account is the running user's or the owner `owner_remedy` names; a
-    host is this one's name or its first label; a path is any absolute one. A name is matched as a whole token.
+    The log says that a text was changed and not which. An account is the running user's or the owner `owner_remedy`
+    names; a host is this one's name or its first label; a path is any absolute one. A name is matched as a whole token.
     """
     kept = _OWNER.sub(r"owned by uid \1; as its owner,", message)
     shown = _token(pwd.getpwuid(os.getuid()).pw_name).sub("<account>", _PATH.sub("<path>", kept))
@@ -63,7 +64,7 @@ def stored_message(message: str) -> str:
     for name in sorted({host, host.split(".")[0]} - {""}, key=len, reverse=True):
         shown = _token(name).sub("<host>", shown)
     if shown != message:
-        logger.info("a fault message was rendered for the record; the operator's text was: %s", message)
+        logger.info("a path, account or host name in a fault message is a label in its record")
     return shown
 
 
@@ -178,6 +179,17 @@ class LanguageNote(Frozen):
         return data
 
 
+class Rounding(Frozen):
+    """How the sound of output `port` was rounded for the store (`pcm.held`).
+
+    `exponents` holds the exponent of each sound of the port, in order, and `moved` the most a sample of them moved.
+    """
+
+    port: NonEmptyStr
+    exponents: Annotated[tuple[int, ...], Field(min_length=1)]
+    moved: Annotated[float, Field(ge=0, allow_inf_nan=False)]
+
+
 class CutFile(Frozen):
     """A file of the graph input `input` that ends before its header says it does: `stated` and `held` bytes."""
 
@@ -200,6 +212,48 @@ TIMED_OUT = "Timeout"
 """The `type` of the failure record of a job whose call passed the pool's time limit (the profile's `request_s`)."""
 
 
+_ASCII_NAME = r"[A-Za-z0-9][A-Za-z0-9.-]*/[A-Za-z_][A-Za-z0-9_.]*"
+CodeName = Annotated[str, StringConstraints(pattern=rf"^(own|{_ASCII_NAME})$")]
+"""The class of an exception as `<distribution>/<module>.<class>`, `own` for one of no installed distribution."""
+CodePlace = Annotated[str, StringConstraints(pattern=rf"^(own|{_ASCII_NAME}:[A-Za-z0-9_<>]+:[0-9]+)$")]
+"""A place in code as `<distribution>/<module>:<function>:<line>`, `own` for one of no installed distribution."""
+_RAISED = re.compile(r"\n\[raised (\S+) at ([^\]\n]*)\]\Z")
+"""How a message that passes through the pool ends (`with_raised`)."""
+POOL_KINDS = frozenset({"JobCrashedWorker", "ResourceExhausted", TIMED_OUT, "Unplaceable"})
+"""The types the pool itself gives a fault."""
+
+
+class Raised(Frozen):
+    """The class of a fault and where it was raised, innermost first (`senselab_worker.raised`)."""
+
+    error: CodeName
+    at: tuple[CodePlace, ...] = ()
+
+    @classmethod
+    def of(cls, given: object) -> "Raised | None":
+        """Return what a worker's error object gives as `raised`, None when it is not of this form."""
+        try:
+            return cls.model_validate(given)
+        except ValidationError:
+            return None
+
+
+def with_raised(message: str, exc: BaseException) -> str:
+    """Return `message` with the class and the place of `exc` as its last line, for a record that has only a text."""
+    raised = Raised.of(error_record(exc)["raised"])
+    error, at = ("-", ()) if raised is None else (raised.error, raised.at)
+    return f"{message}\n[raised {error} at {', '.join(at)}]"
+
+
+def without_raised(message: str) -> tuple[str, Raised | None]:
+    """Return `message` less the last line `with_raised` gives it, and what that line states."""
+    found = _RAISED.search(message)
+    if found is None:
+        return message, None
+    at = tuple(found[2].split(", ")) if found[2] else ()
+    return message[: found.start()], Raised.of({"error": found[1], "at": at})
+
+
 class FaultRecord(Frozen):
     """A job's failure: its fault class, the exception's type and message, whether it is a gap, whether it is charged.
 
@@ -209,6 +263,7 @@ class FaultRecord(Frozen):
     environment's, not an item's.
     `refusal` is true for a content fault a backend raised about its item, or senselab before it gave the item to one;
     no failure of the pool, of a worker or of an output is one.
+    `raised` is the class of the exception and the code that raised it, None where neither was stated.
     """
 
     fault: FaultName
@@ -218,12 +273,13 @@ class FaultRecord(Frozen):
     charged: bool
     load: bool = False
     refusal: bool = False
+    raised: Raised | None = None
 
     @model_serializer(mode="wrap")
     def _omit_what_is_false(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        """Serialise `load` and `refusal` only when true, so any other record reads as it did before the field."""
+        """Serialise `load`, `refusal` and `raised` only when set, so another record reads as before the field."""
         data: dict[str, Any] = handler(self)
-        return {k: v for k, v in data.items() if v or k not in ("load", "refusal")}
+        return {k: v for k, v in data.items() if v or k not in ("load", "refusal", "raised")}
 
     @field_validator("message")
     @classmethod
@@ -261,8 +317,9 @@ class FaultRecord(Frozen):
 
     @classmethod
     def gap_of(cls, kind: str, message: str) -> "FaultRecord":
-        """Return the infrastructure gap `kind` with `message`: a failure no typed fault names, never charged."""
-        return cls.of({"type": kind, "message": message, "fault": FaultClass.INFRASTRUCTURE.value, "gap": True})
+        """Return the infrastructure gap `kind`, a name written in senselab's code, with `message`; never charged."""
+        gap = {"type": kind, "message": message, "fault": FaultClass.INFRASTRUCTURE.value, "gap": True}
+        return cls.of({**gap, "raised": {"error": f"senselab/{kind}"}})
 
     @classmethod
     def from_pool(cls, fault: Mapping[str, Any], name: str) -> "FaultRecord":
@@ -273,11 +330,18 @@ class FaultRecord(Frozen):
         """
         gap = bool(fault.get("gap", False))
         policy = FaultClass.INFRASTRUCTURE.value if gap else FaultClass.CONTENT.value
+        message, raised = str(fault.get("message", "")), None
+        if "phase" in fault:  # the pool's own record, whose message `warm.classify` ends
+            message, raised = without_raised(message)
+        named = fault.get("type")
+        if raised is None and named in POOL_KINDS:
+            raised = Raised(error=f"senselab/{named}")
         kind = {"content": "content", "resource": "resource", "policy": policy}.get(str(fault.get("kind")))
         return cls.of(
             {
-                "type": TIMED_OUT if fault.get("reason") == "timeout" else fault.get("type") or name,
-                "message": wire_text(str(fault.get("message", ""))),
+                "type": TIMED_OUT if fault.get("reason") == "timeout" else named or name,
+                "message": wire_text(message),
+                "raised": raised,
                 "fault": kind or FaultClass.INFRASTRUCTURE.value,
                 "gap": gap,
                 "load": fault.get("phase") == "load",
@@ -301,6 +365,7 @@ class FaultRecord(Frozen):
             charged=fault is FaultClass.CONTENT and not gap,
             load=bool(error.get("load", False)),
             refusal=bool(error.get("refusal", False)),
+            raised=Raised.of(error.get("raised")),
         )
 
 
@@ -765,10 +830,12 @@ class QueueHeld(RuntimeError, Refused):
         self.of_call = latest is not None and latest[1] == "call"
         self.own = own or (latest[1] != "call" if latest else _BROKEN.match(reason) is not None)
         kind, message = latest.groups()[1:] if latest else (type(self).__name__, reason)
+        message, raised = without_raised(message) if latest else (message, None)
         if not self.own:
             said = f"{reason[: latest.start()]}; the latest error, {kind}," if latest else "the latest error"
             reason = message = f"{said} may come from another run of the same model; run it by itself to see the error"
-        self.cause = FaultRecord.gap_of(kind, message)
+        gap = FaultClass.INFRASTRUCTURE.value
+        self.cause = FaultRecord.of({"type": kind, "message": message, "fault": gap, "gap": True, "raised": raised})
         """The latest error that made the pool hold the jobs, as its reason names it, else the reason."""
         super().__init__(f"the pool held {jobs} job(s) on resource class {resource_class!r}: {reason}")
         self.resource_class, self.jobs, self.reason = resource_class, jobs, reason

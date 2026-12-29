@@ -75,7 +75,7 @@ def _video(count: int, name: str = "a") -> Video:
 def _audio(seconds: float, rate: int = RATE, channels: int = 1) -> dict[str, Any]:
     samples = numpy.zeros((channels, round(seconds * rate)), dtype=numpy.float32)
     return {
-        "format": "audio@3.0",
+        "format": "audio@5.0",
         "groups": {"audio": {"sampling_rate": float(rate), "data": samples}},
         "anchor": {"clock_id": "audio-clock", "absolute_start_ns": None},
     }

@@ -4,7 +4,7 @@ The output is polarity-inverted against the input (the model's, as in 1.x): its 
 about -0.98.
 
 `load` takes the pinned model in `init["model"]` (or `"stub": True` for the stub model); `handle` answers one
-`audio@3.0` wire form per item, in the input's rate, length and clock, or one typed fault. An item longer than its
+`audio@5.0` wire form per item, in the input's rate, length and clock, or one typed fault. An item longer than its
 segment is enhanced in segments, each alone, and joined. The segment is `segment_s` seconds, or the longest whose
 modelled memory fits `memory_budget_gb` (the default budget when neither is given), and at most the model's own
 limit. The enhanced peak is at most the input's, and an input whose peak is under `silence_peak` gives silence.
@@ -39,11 +39,11 @@ _INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 
 
 def audio_like(wire: Mapping[str, Any], samples: numpy.ndarray) -> dict[str, Any]:
-    """Return the `audio@3.0` wire form of `samples` `(channels, n)`, in the channels, rate and clock of `wire`."""
+    """Return the `audio@5.0` wire form of `samples` `(channels, n)`, in the channels, rate and clock of `wire`."""
     group = wire["groups"]["audio"]
     data = numpy.asarray(samples, dtype=numpy.float32)
     held = {"channels": group["channels"], "sampling_rate": group["sampling_rate"], "data": data}
-    return {"format": "audio@3.0", "groups": {"audio": held}, "anchor": wire["anchor"]}
+    return {"format": "audio@5.0", "groups": {"audio": held}, "anchor": wire["anchor"]}
 
 
 def inter_chunks(samples: int) -> int:
@@ -309,7 +309,7 @@ def enhance(model: Any, samples: numpy.ndarray, segment: int, silence_peak: floa
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"enhanced": <audio@3.0 wire form>}}` per item, or its typed fault.
+    """Return one `{"outputs": {"enhanced": <audio@5.0 wire form>}}` per item, or its typed fault.
 
     `params` holds `backend_params` (`segment_s`, `memory_budget_gb`, `silence_peak`); the host sends every one with
     its default filled.

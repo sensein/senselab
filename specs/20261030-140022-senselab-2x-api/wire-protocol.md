@@ -277,7 +277,7 @@ A worker in an isolated env is given inputs as wire forms and answers wire forms
 ## Errors and faults
 
 ```json
-{"type": "ContentFault", "message": "...", "fault": "content", "traceback": "...", "gap": false}
+{"type": "ContentFault", "message": "...", "fault": "content", "traceback": "...", "raised": {"error": "own", "at": []}, "gap": false}
 ```
 
 - **Typed at the source (ADR-009).** A backend states a fault's class by raising
@@ -302,7 +302,7 @@ A worker in an isolated env is given inputs as wire forms and answers wire forms
   (`item_error_record`): it says that it does not take this item. No fault of the worker loop, of the wire, of an
   output or of the pool has it. A host that does not know the key ignores it.
 - **The record is total** (`error_record`). `type` is the class name; `message` is `str(exc)`,
-  else `repr(exc)`, else `<unprintable TypeName>`; `traceback` holds the 8 most recent frames in total
+  else `repr(exc)`, else `<unprintable TypeName>`; `raised` names the class and the innermost code by installed code alone (ADR-006, 2026-12-29); `traceback` holds the 8 most recent frames in total
   across the cause chain (`TRACEBACK_FRAMES`), formatted under the same guard: the frames are spent
   from the raised exception outward along its causes and contexts, so a wrapped exception whose own
   traceback already has 8 frames shows its causes' messages without their frames (R-119). Each text field has every code point UTF-8 cannot encode, such as a lone
