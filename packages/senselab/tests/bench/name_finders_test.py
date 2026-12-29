@@ -6,6 +6,11 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+from senselab._api.call import ApiError
+from senselab.text.tasks.pii_spans.clairic import REVIEWED_COMMITS
+from senselab_core.kernel.identity import ModelRef
+
+import senselab as sl
 
 pytestmark = pytest.mark.logic
 
@@ -70,3 +75,24 @@ def test_the_tables_are_scored_by_compare_over_meetings() -> None:
     assert "| gemma + clairic | 0.0 (0 of 4)" in text
     assert "| gemma | 50.0 (2 of 4)" in text
     assert "| clairic | 0.0 | 333.3 |" in text, "one false place in three words, and no false person"
+
+
+def test_each_named_model_has_a_revision_the_parser_takes_and_the_code_was_read() -> None:
+    """A Clairic finder names a commit whose code was read."""
+    for finder in ("clairic", "clairic-flash"):
+        model = bench.FINDERS[finder]
+        assert model is not None
+        named = ModelRef.parse(model)
+        assert named.ref in REVIEWED_COMMITS[named.id]
+
+
+def test_a_refused_call_stops_the_run_and_saves_no_row(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A wrong call is not saved as a failed document, which a later run would skip."""
+
+    def refused(*_: object, **__: object) -> None:
+        raise ApiError("bad_model", "no revision", "give one")
+
+    monkeypatch.setattr(sl.text, "pii_spans", refused)
+    with pytest.raises(ApiError, match="no revision"):
+        bench.run("clairic", [bench.Document("ami", "d", "u", "text", [])], tmp_path, None)
+    assert not bench.saved_rows(tmp_path / "clairic.jsonl")

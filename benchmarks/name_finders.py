@@ -41,7 +41,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from senselab._api.call import ApiError
 from senselab.evaluation import compare
+from senselab.text.tasks.pii_spans.clairic import FLASH_MODEL_ID, MODEL_ID, REVIEWED_COMMITS
 from senselab_core.kernel.results import Metric
 from senselab_core.kernel.signals import PlainText
 from senselab_core.runtime.fetch import DataManifest, default_cache_root, fetch
@@ -52,8 +54,8 @@ import senselab as sl
 HERE = Path(__file__).resolve().parent
 FINDERS: dict[str, str | None] = {
     "gemma": None,
-    "clairic": "Cloudflare/clairic",
-    "clairic-flash": "Cloudflare/clairic-flash",
+    "clairic": f"{MODEL_ID}@{min(REVIEWED_COMMITS[MODEL_ID])}",
+    "clairic-flash": f"{FLASH_MODEL_ID}@{min(REVIEWED_COMMITS[FLASH_MODEL_ID])}",
 }
 """The model of each finder; None is the task's default."""
 GRETEL_DOCUMENTS = 500
@@ -304,9 +306,7 @@ def run(finder: str, found: Sequence[Document], out: Path, profile: ExecutionPro
     path = out / f"{finder}.jsonl"
     done = {row["id"] for row in saved_rows(path)}
     model = FINDERS[finder]
-    accept = frozenset({model} if model else ())
-    config = sl.RunConfig(licenses=sl.LicensePolicy(accept=accept))
-    with path.open("a", encoding="utf-8") as lines, sl.use(execution=profile, config=config):
+    with path.open("a", encoding="utf-8") as lines, sl.use(execution=profile):
         for number, document in enumerate(d for d in found if d.id not in done):
             row: dict[str, Any] = {"id": document.id, "spans": []}
             start = time.monotonic()
@@ -315,6 +315,8 @@ def run(finder: str, found: Sequence[Document], out: Path, profile: ExecutionPro
                 row["spans"] = [
                     [int(a), int(b), str(c)] for a, b, c in zip(made.start, made.end, made.label, strict=True)
                 ]
+            except ApiError:
+                raise  # the call itself is wrong: every document would fail alike
             except Exception as error:  # noqa: BLE001 - a failed document is a result of the comparison
                 row["error"] = f"{type(error).__name__}: {error}"[:300]
             row["seconds"] = round(time.monotonic() - start, 2)
