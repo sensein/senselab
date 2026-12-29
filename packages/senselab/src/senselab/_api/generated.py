@@ -288,6 +288,10 @@ class audio:
               differently, which was not measured.
             - `results.reply_notes` counts what was left out of the model's replies, or changed in them:
               `cut_off_windows`, windows whose text ended at `max_new_tokens`, so the rest is missing.
+            - The result's record, under `senselab:validation`, counts: `doubtful_times`, places where a
+              time cannot be right, of the three kinds that follow; `crowded_segments`, segments too short
+              for their text; `unordered_segments`, segments out of order with the one beside them;
+              `speech_outside_segments`, stretches of speech that are in no segment.
 
         Args:
             audio: The speech to transcribe, one channel.
