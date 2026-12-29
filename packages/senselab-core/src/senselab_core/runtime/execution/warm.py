@@ -91,6 +91,7 @@ from senselab_core.runtime.keys import MIXED, Call, request_components
 from senselab_core.runtime.launch import OPT_OUTS
 from senselab_core.runtime.licenses import LicenseRefused
 from senselab_core.runtime.measures import resolve_roots
+from senselab_core.runtime.model_languages import language_notes
 from senselab_core.runtime.network import network_variables
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.revision import cache_root
@@ -283,7 +284,9 @@ def _settled(
     notes = [n.model_dump(mode="json") for n in given if isinstance(n, Unplaced)]
     encodings = [n.model_dump(mode="json") for n in given if isinstance(n, EncodeMode)]
     validations = [n.model_dump(mode="json") for n in given if isinstance(n, Validation)]
-    languages = [n.model_dump(mode="json") for n in given if isinstance(n, LanguageNote)]
+    languages = [n.model_dump(mode="json") for n in given if isinstance(n, LanguageNote)] or language_notes(
+        job.call, carry.placement.backend.name, job.language, packaged().catalogue.entry_of(job.call.model)
+    )
     store = worker_store(carry.store, carry.work)
     try:
         wired = as_wire(result["outputs"])

@@ -154,13 +154,16 @@ class Validation(Frozen):
 class LanguageNote(Frozen):
     """How the language of a job's item came about when its call named none: `detected` by a model, or `assumed`.
 
+    It is `not-stated` when the languages of the model that read the item are not known.
+
     `languages` holds the ISO 639 codes a model detected, more than one when its language could not be told, or the
-    one that was assumed. `probabilities` holds the greatest one each was detected at in a part of the recording; it is
+    one that was assumed, or that of the item, `und` when nobody said. `probabilities` holds the greatest one each was
+    detected at in a part of the recording; it is
     serialized only when the backend gives them. `backend` is who detected or assumed the language.
     """
 
     backend: NonEmptyStr
-    language_from: Literal["detected", "assumed"]
+    language_from: Literal["detected", "assumed", "not-stated"]
     languages: Annotated[tuple[NonEmptyStr, ...], Field(min_length=1)]
     probabilities: tuple[Annotated[float, Field(ge=0, le=1)], ...] = ()
 

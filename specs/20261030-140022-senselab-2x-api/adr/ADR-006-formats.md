@@ -933,3 +933,13 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
 - New wire format `regular-recording@1.0` for `RegularRecording`: one regular group on a clock, of any channel type
   and units. `signal.envelope` returns it. Its identity is that of a `Recording` of the same group.
 - `Audio` holds only channels in units of full scale (`FS`). `audio@3.0` keeps its layout.
+
+## Amendment 2026-12-29: the languages of a model (#876)
+
+- `catalogue@2.6` adds an entry's `languages`, the ISO 639 codes its model card names. It is stated for a model that takes
+  fewer languages than its backend, or whose backend does not list them. A call or a transcript in another language is
+  refused, which names the model. The languages belong to the model and not to the tool, so a model that is not in the
+  catalogue is never refused.
+- `run-event@11.3` adds `not-stated` to `language_from`: the item was read by a model that is not in the catalogue. It holds
+  the language of the item, `und` when nobody said. The runtime writes this note, and the one that a language was assumed,
+  when the worker gave none, for the tasks with the param `language`.

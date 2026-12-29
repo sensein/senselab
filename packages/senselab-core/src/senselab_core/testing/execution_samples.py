@@ -525,6 +525,7 @@ def register_ending_samples(register: Register) -> None:
                 backend="transformers", language_from="detected", languages=("fr", "en"), probabilities=(0.97, 0.91)
             ),
             LanguageNote(backend="mms", language_from="assumed", languages=("en",)),
+            LanguageNote(backend="transformers", language_from="not-stated", languages=("und",)),
         ],
         invalid_updates=[
             {"backend": ""},

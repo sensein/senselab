@@ -1547,6 +1547,7 @@ class audio:
             self,
             model: ModelRef | str | None = None,
             *,
+            language: str | None = None,
             backchannel: bool = True,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
@@ -1554,6 +1555,7 @@ class audio:
             super().__init__(
                 model,
                 {
+                    "language": language,
                     "backchannel": backchannel,
                 },
                 backend_params,
@@ -1562,11 +1564,13 @@ class audio:
         def with_params(
             self,
             *,
+            language: str | None = UNSET,
             backchannel: bool = UNSET,
         ) -> "audio.TurnTaking":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
                 {
+                    "language": language,
                     "backchannel": backchannel,
                 },
             )
@@ -1613,6 +1617,7 @@ class audio:
         audio: Audio | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
+        language: str | None = None,
         backchannel: bool = True,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
@@ -1622,6 +1627,7 @@ class audio:
         """
         return _audio_TurnTaking(
             model,
+            language=language,
             backchannel=backchannel,
             backend_params=backend_params,
         )(audio)
@@ -6404,6 +6410,7 @@ class text:
             self,
             model: ModelRef | str | None = None,
             *,
+            language: str | None = None,
             long_text: Literal["window", "truncate"] = "window",
             overlap_tokens: int | None = None,
             backend_params: Mapping[str, Any] | None = None,
@@ -6412,6 +6419,7 @@ class text:
             super().__init__(
                 model,
                 {
+                    "language": language,
                     "long_text": long_text,
                     "overlap_tokens": overlap_tokens,
                 },
@@ -6421,12 +6429,14 @@ class text:
         def with_params(
             self,
             *,
+            language: str | None = UNSET,
             long_text: Literal["window", "truncate"] = UNSET,
             overlap_tokens: int | None = UNSET,
         ) -> "text.Classify":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
                 {
+                    "language": language,
                     "long_text": long_text,
                     "overlap_tokens": overlap_tokens,
                 },
@@ -6474,6 +6484,7 @@ class text:
         text: Text | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
+        language: str | None = None,
         long_text: Literal["window", "truncate"] = "window",
         overlap_tokens: int | None = None,
         backend_params: Mapping[str, Any] | None = None,
@@ -6484,6 +6495,7 @@ class text:
         """
         return _text_Classify(
             model,
+            language=language,
             long_text=long_text,
             overlap_tokens=overlap_tokens,
             backend_params=backend_params,

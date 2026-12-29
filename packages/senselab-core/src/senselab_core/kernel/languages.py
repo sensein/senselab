@@ -1,5 +1,9 @@
 """The three-letter codes of the languages that have a two-letter one, which is the one a language is named by."""
 
+from typing import Annotated
+
+from pydantic import AfterValidator, StringConstraints
+
 _SHORT = """
 aar:aa abk:ab afr:af aka:ak alb:sq amh:am ara:ar arg:an arm:hy asm:as ava:av ave:ae aym:ay aze:az bak:ba bam:bm baq:eu
 bel:be ben:bn bis:bi bod:bo bos:bs bre:br bul:bg bur:my cat:ca ces:cs cha:ch che:ce chi:zh chu:cu chv:cv cor:kw cos:co
@@ -21,3 +25,9 @@ SHORT_CODES = dict(pair.split(":") for pair in _SHORT.split())
 def short_code(code: str) -> str:
     """Return the ISO 639-1 code of the language `code`, or `code` when it has none."""
     return SHORT_CODES.get(code, code)
+
+
+UNDETERMINED = "und"
+"""The ISO 639 code of a transcript in more than one language, or in one that could not be told."""
+LanguageCode = Annotated[str, StringConstraints(pattern=r"^[a-z]{2,3}$"), AfterValidator(short_code)]
+"""An ISO 639 code of a language: two letters (639-1), or three for a language without one. `eng` is held as `en`."""
