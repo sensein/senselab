@@ -505,11 +505,11 @@ def test_absence_suffix_is_pydras() -> None:
 
 
 @pytest.mark.logic
-def test_store_of_identity_8_is_refused(tmp_path: Path) -> None:
-    """A results root written as `senselab-identity@8` is refused, naming both identities."""
+def test_store_of_identity_9_is_refused(tmp_path: Path) -> None:
+    """A results root written as `senselab-identity@9` is refused, naming both identities."""
     portable.open_store(tmp_path / "store", tmp_path / "work")
-    relabel_store(tmp_path / "store", "senselab-identity@8")
-    with pytest.raises(portable.StoreIdentityMismatch, match="senselab-identity@8.*senselab-identity@9"):
+    relabel_store(tmp_path / "store", "senselab-identity@9")
+    with pytest.raises(portable.StoreIdentityMismatch, match="senselab-identity@9.*senselab-identity@10"):
         portable.open_store(tmp_path / "store", tmp_path / "work")
 
 

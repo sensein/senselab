@@ -7,6 +7,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 from hypothesis.extra import numpy as arrays
+from senselab_core.kernel._base import is_frozen
 from senselab_core.runtime import pcm
 
 pytestmark = pytest.mark.logic
@@ -78,6 +79,7 @@ def test_what_holding_a_sound_needs_beside_it_does_not_grow_with_its_length() ->
     finally:
         tracemalloc.stop()
     assert peak - held.samples.nbytes < 8 * pcm.BLOCK * numpy.dtype(numpy.float64).itemsize < samples.nbytes
+    assert is_frozen(held.samples)  # so a value made of them copies nothing
 
 
 @given(SOUNDS)

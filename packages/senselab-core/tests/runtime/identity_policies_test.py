@@ -309,12 +309,12 @@ GOLDEN_VALUES: dict[str, Callable[[], object]] = {
 (a `text-spans@1` score above the seam `step / relative` of its `close` grid)."""
 
 GOLDEN = {
-    ("bytes", "audio"): "content:eff82c2a3ebf26621523f15ec91009ca00187f73814fac441083d6facf120bae",
+    ("bytes", "audio"): "content:e64c575dbaf9641efc4d8ca297327a1bb3e2929c263727e9ff3f391f97bca59e",
     ("bytes", "embedding"): "content:026c392620fa588911fb14b98f216497c290acf465974c14fecb303c20a9be6f",
-    ("close", "audio"): "content:e563bc4a9a9e45445253e1020ebb710c502ae441a6fb1a4773e1f925654ac9d8",
+    ("close", "audio"): "content:20f7f59dd5fa6bdfcde67317ed17dca67c6aaf08e7a35f98694cce90218d0c81",
     ("close", "embedding"): "content:026c392620fa588911fb14b98f216497c290acf465974c14fecb303c20a9be6f",
-    ("bytes", "audio-between-steps"): "content:c68bee2d61b76e1de3022113ba1becb59535b2bb9a27820e64717f34f778481c",
-    ("close", "audio-between-steps"): "content:d78a3eb9b5202eba08da17abbd9aee659b3cf9000397a85e7616b638ad084c08",
+    ("bytes", "audio-between-steps"): "content:35607a97848ed6c777b413927f31ad3bb9646ea08fc7109d26678f6e1914c869",
+    ("close", "audio-between-steps"): "content:887ce5a5c9eb857697c9d6271af545392a3a0fb3d72f935fcb90faa6f53de8b3",
     ("bytes", "embedding-between-steps"): "content:7b8d6f4cc94a5f5b534e34068819c429edde794804ba656e7328faba020c10b4",
     ("close", "embedding-between-steps"): "content:7b8d6f4cc94a5f5b534e34068819c429edde794804ba656e7328faba020c10b4",
     ("bytes", "metric-above-seam"): "content:f40c8a36eac49be392fc4f02c710aa420cf5f143e238fa6b88d829cd407ce6c0",
