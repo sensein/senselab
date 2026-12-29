@@ -18,6 +18,7 @@ from senselab_core.runtime.execution.executor import (
     EncodeMode,
     EntryAddress,
     FaultRecord,
+    GivenRead,
     GraphScope,
     InputRef,
     JobRef,
@@ -72,6 +73,7 @@ _PRODUCER = Producer(entry=_ENTRY, outputs=_OUTPUT, lineage=_LINEAGE, port="valu
 _GATHER = gather_identity([_PORT])
 _LOOP_END = LoopEnd(rounds=2, stopped="max-rounds")
 _UNPLACED = Unplaced(segment=1, backend="mms", fault="content", message="a segment holds 10 ms")
+_GIVEN = GivenRead(port_identity=_INPUT)
 _ABSENT = AbsentRead(absent=Absent(cause_class="content", cause="unfitted"), port_identity=_PORT, port_hasher=_HASHER)
 
 
@@ -156,6 +158,14 @@ def register_execution_samples(register: Register) -> None:
                 plan_hash=_PLAN,
                 node="n",
                 jobs=jobs[:1],
+                inputs=({"xs": gather_identity([_PORT, _INPUT])},),
+                reads=({"xs": (_STORED, _GIVEN)},),
+                placement=_placement(),
+            ),
+            PlanFragment(
+                plan_hash=_PLAN,
+                node="n",
+                jobs=jobs[:1],
                 inputs=({},),
                 placement=_placement(),
             ),
@@ -176,7 +186,7 @@ def register_execution_samples(register: Register) -> None:
 
 
 def register_absent_read_samples(register: Register) -> None:
-    """Register the samples of `AbsentRead` and of the records of what a job read."""
+    """Register the samples of `AbsentRead`, `GivenRead`, and the records of what a job read."""
     register(
         Producer,
         lambda: [_PRODUCER, _PRODUCER.model_copy(update={"port": "segments", "item": 1})],
@@ -225,6 +235,7 @@ def register_absent_read_samples(register: Register) -> None:
         ],
         invalid_updates=[{"port": ""}, {"position": -1}, {"cause_class": "other"}, {"cause": ""}],
     )
+    register(GivenRead, lambda: [_GIVEN], invalid_updates=[{"port_identity": _OUTPUT}])
     register(
         AbsentRead,
         lambda: [

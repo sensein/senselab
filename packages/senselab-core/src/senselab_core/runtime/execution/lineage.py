@@ -1,5 +1,6 @@
 """What a job read, as its entry and its activities record it: `read_records`, and the `lineage` digest over it."""
 
+import itertools
 from collections.abc import Iterator, Mapping, Sequence
 from typing import Annotated, Literal, cast
 
@@ -90,7 +91,9 @@ def read_records(job: Job, dropped: Sequence[DroppedRead], policy: IdentityPolic
     found: list[ReadRecord] = []
     for port, identity in sorted(job.call.inputs.items()):
         if port in job.upstream:
-            found += [_record(port, ref, position) for position, ref in enumerate(job.upstream[port].refs)]
+            gone = {read.position for read in dropped if read.port == port}
+            places = (place for place in itertools.count() if place not in gone)
+            found += [_record(port, ref, place) for ref, place in zip(job.upstream[port].refs, places, strict=False)]
         elif port in job.origins:
             found.append(_record(port, job.origins[port]))
         else:

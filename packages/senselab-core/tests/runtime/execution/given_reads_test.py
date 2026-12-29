@@ -6,7 +6,7 @@ from typing import Any
 
 import numpy
 import pytest
-from elements_fixture import ADMITTED, ECHO, FIRST, HEAR, JOIN, PARTS, TITLE, packaged_here
+from elements_fixture import ADMITTED, BOTH, ECHO, FIRST, HEAR, JOIN, PARTS, TITLE, packaged_here
 from routes_fixture import edge, task
 from runs_fixture import run_results, run_served
 from senselab_core.kernel.absent import Absent
@@ -108,6 +108,21 @@ def test_an_item_of_each_record_stands_in_a_list_beside_what_the_record_gives(tm
     outcome, values, _ = run_served(placed, tmp_path)
     assert outcome.done
     assert values["j"] == {(0,): "a+1+z+b+1+z", (1,): "c+2+z"}
+
+
+def test_an_item_is_read_beside_its_records_input(tmp_path: Path) -> None:
+    """A step on each item of a list reads the mapped input of the item's record on another port."""
+    nodes = [task("c", PARTS), task("b", BOTH)]
+    edges = [
+        edge("input.x", "c.parts", "map"),
+        edge("c.answers", "b.left", "map"),
+        edge("input.y", "b.right", "map"),
+    ]
+    graph = Graph.model_validate({"inputs": {"x": "list[json]", "y": "list[json]"}, "nodes": nodes, "edges": edges})
+    rows = _rows([{"x": "a,b", "y": "1"}, {"x": "c", "y": "2"}])
+    outcome, values, _ = run_served(plan(graph, rows, config=RunConfig(), execution=POOL_PROFILE), tmp_path)
+    assert outcome.done
+    assert values["b"] == {(0, 0): "a&1", (0, 1): "b&1", (1, 0): "c&2"}
 
 
 def test_an_absent_input_is_a_member_a_step_accepts(tmp_path: Path) -> None:

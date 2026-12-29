@@ -329,7 +329,7 @@ class Graph(Formatted):
     """A `graph@2.1` document: typed inputs and their absence modes, nodes, edges and named outputs.
 
     Node ids are distinct and none is `input`; an edge targets a node's input port, and a port is bound by one edge or
-    by `collect` edges only. `input_absent` gives each graph input that does not propagate an `Absent` its mode,
+    by edges with a `position` only. `input_absent` gives each graph input that does not propagate an `Absent` its mode,
     `accept`, or `drop` for a `list[T]` input.
     """
 

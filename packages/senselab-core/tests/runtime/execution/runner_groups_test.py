@@ -314,17 +314,6 @@ def test_reads_beside_groups_refused_at_plan(extra: tuple[dict[str, Any], ...], 
         _over("ab", ["p1", "p2"], *extra)
 
 
-def test_collect_of_a_graph_input_refused_at_plan() -> None:
-    """A `collect` edge from a graph input is refused when planned."""
-    document = {
-        "inputs": {"name": "list[json]", "label": "json"},
-        "nodes": [_task("a", TITLE), _task("j", JOIN)],
-        "edges": [_edge("input.name", "a.title", "map"), _edge("input.label", "j.values", "collect", position=0)],
-    }
-    with pytest.raises(NotRunYet, match="node 'j' uses a collect of graph input input.label"):
-        _plan(document, [{"name": "x"}])
-
-
 def _windows(reader: Any = JOIN, port: str = "values") -> dict[str, Any]:  # noqa: ANN401 - a TaskSpec
     """Split each record's spans into segments, read each, and gather them into `j` over participant."""
     document = _segments(HEAR)

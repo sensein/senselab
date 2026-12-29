@@ -1027,3 +1027,14 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
   and a record with one of two inputs is refused at planning.
 - The sound of a file with a sound suffix is taken also where the file has a picture: the user asked for it, and
   `other-kind` would leave it out without stopping the run.
+
+## Amendment 2026-12-29: a graph input read as a member of a list (#1141)
+
+- `plan-fragment@12.2` adds a third kind of read, `GivenRead`, beside `UpstreamRef` and `AbsentRead`. It stands for a
+  graph input that is one member of a list, and holds the input's identity and no value.
+  - The value reaches the worker with the job's other graph inputs, in a file the read's identity names.
+  - A graph input that an earlier run stored is an `UpstreamRef`, as for any other port.
+- The port's identity is the gather identity of its members in order, as for a list of results. A given value and an
+  equal computed one therefore give one key. No existing key changes.
+- The entry's lineage names each such input by its identity at its `position` (`InputRead.position`).
+- `graph@2.1` (ADR-001) replaces `@2.0` as the written format, and `graph@2.1.schema.json` the published schema.
