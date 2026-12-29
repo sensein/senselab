@@ -95,15 +95,17 @@ class Track:
     of their faces, by `video.face_embeddings` and `signal.group_embeddings`.
 
     `margin` says how cautious this is, and what it costs is breaks. In 100 made clips of a room with one to five
-    people, at 12 boxes a second, a track went over to someone else 60 times in 49,091 boxes, and a person got a new
-    track 1,943 times; with 0, which always takes the best match as known trackers do, it was 111 and 1,476. In clips
+    people, at 12 boxes a second, a track went over to someone else 61 times in 49,091 boxes, and a person got a new
+    track 1,895 times; with 0, which always takes the best match as known trackers do, it was 91 and 1,560. In clips
     where people meet, cross, hide each other, or leave, at 10 a second, it was 14 and 543 against 83 and 168. So swaps
     are rarer, not gone.
 
     A camera that turns moves everyone at once, so that each stands where the neighbor was. Where three or more tracks
-    agree on one shift, it is followed; where a shift explains the boxes as well as none, the tracks end. In 40 made
-    clips of three to five people in a row, at 10 boxes a second and a turn of 40 degrees a second, a track still went
-    over 75 times in 19,721 boxes, and people got 3,130 new tracks. Up to 10 degrees a second there was no swap.
+    agree on one shift, it is followed; where the boxes fit as well without it, the tracks end. In 40 made clips of
+    three to five people in a row, at 10 boxes a second and a turn of 40 degrees a second, a track still went over 94
+    times in 19,280 boxes, and people got 5,766 new tracks. Two cases stay wrong, as the boxes do not show them: a fast
+    turn while people enter or leave, where most tracks are of no use, and a fast turn with one or two people in view.
+    Where the camera turns fast, look at the video before you use a track.
 
     Each tile is a camera of its own, and is followed alone. A cut, or another camera in the same tile, is not noticed
     and can join two people in one track. Two boxes on one face end its track each time. Someone who comes back after
@@ -115,6 +117,9 @@ class Track:
     `senselab:validation`), and the log says how many there were; they are followed all the same. At 2 a second half
     of the tracks of the made clips were a single box. With frames further apart than `lost_s` each box is a track of
     its own.
+
+    The time grows fast with the people in one tile: an hour at 10 frames a second takes about 20 seconds with 5 people,
+    and about 20 minutes with 30.
     """
 
     inputs = {"boxes": Intervals}
