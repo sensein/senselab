@@ -17,8 +17,7 @@ from senselab_core.runtime.config import load_yaml
 from senselab_worker.faults import ContentFault
 
 from senselab.signal.tasks import series
-from senselab.signal.tasks.activity import RELATIVE_UNITS
-from senselab.signal.tasks.columns import LEVEL_UNITS
+from senselab.signal.tasks.columns import LEVEL_UNITS, RELATIVE_UNITS
 from senselab.signal.tasks.envelope import DBFS_UNITS
 from senselab.signal.tasks.floor import FLOOR_DBFS, unmeasured
 

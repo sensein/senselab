@@ -128,6 +128,24 @@ def test_a_span_says_how_long_it_took_to_its_peak(run: Run) -> None:
 
 
 @pytest.mark.logic
+def test_a_span_that_begins_with_the_track_has_no_rise(run: Run) -> None:
+    """Its start is not known, so `rise_s` is missing, also after a merge; the next span has one."""
+    for values in ([5, 9, 0, 0, 5, 9, 0], [9, 0, 9, 0, 0, 5, 9]):
+        out = _spans(run, _track(values, units="g"), on_level=4.0, min_gap_s=0.1)
+        assert out.values is not None and out.values[:, 1] == pytest.approx([numpy.nan, 0.1], nan_ok=True)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(("units", "relative", "rise"), [("dBFS", False, 0.2), ("dB", True, 0.2), ("g", False, 0.3)])
+def test_a_level_has_risen_within_a_decibel_of_its_peak(run: Run, units: str, relative: bool, rise: float) -> None:
+    """The rise of a level ends within a decibel of its highest value, and that of another unit at the highest."""
+    params = {"relative": True, "floor_percentile": 0.0} if relative else {}
+    track = _track([0, 0, 5, 18.9, 19.1, 20, 19.9, 0], units=units)
+    out = _spans(run, track, on_level=4.0, **params)
+    assert out.values is not None and out.values.tolist() == [pytest.approx([20.0, rise])]
+
+
+@pytest.mark.logic
 def test_relative_levels_are_above_the_floor_percentile_of_the_track(run: Run) -> None:
     """The floor is a percentile of the track; levels are offsets above it and the peak is above the floor."""
     values = numpy.array([-60.0] * 80 + [-40.0] * 10 + [-60.0] * 10, dtype=numpy.float64)

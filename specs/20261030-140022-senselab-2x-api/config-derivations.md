@@ -4502,3 +4502,29 @@ The whole hour takes as long and as much memory as before.
 200 points. The percentile of a window is taken over so many of its samples, as sorting every sample of a window at every
 sample would take hours for an hour of sound. `above-background.md` has the error for 50, 100, 200, and 400 points. Time
 grows with the square of the number: an hour at 16 kHz with a window of 0.5 s takes 8 s of processor time with 200.
+
+## packages/senselab/src/senselab/signal/data/activity.yaml
+
+### rise_below_peak_db
+
+1 dB. On a steady sound the highest value can be anywhere, so the time to it says little. The rise of a tone of 60 ms at
+-17 dBFS, in ms, over the rates 8, 16, 44.1, and 48 kHz, tones of 1500 and 3000 Hz, and four draws of noise, on the
+level that the knock example of `signal.above_background` measures (`off_level` 6 dB over the background):
+
+| White noise, dBFS | To the highest value | Within 0.5 dB | Within 1 dB |
+| --- | --- | --- | --- |
+| -60 | 2.4 to 60.2 | 2.0 to 2.6 | 1.9 to 2.6 |
+| -40 | 2.1 to 59.8 | 1.6 to 2.8 | 1.5 to 1.9 |
+
+At one frequency and in one level of noise, 1 dB differs by at most 0.25 ms between the rates and the draws, which is two
+samples at 8 kHz; 0.5 dB differs by 1.1 ms. A burst of noise still reads 2 to 23 ms with 1 dB, as its level is not
+steady.
+The spans that the knock example keeps with a limit of 10 ms:
+
+| Sound | To the highest value | Within 0.5 dB | Within 1 dB |
+| --- | --- | --- | --- |
+| conversation, 21 s, without a knock | 6 | 7 | 9 |
+| knocking on wood, 6 s | 7 | 7 | 7 |
+| Apollo 8 liftoff, 132 s | 241 | 248 | 257 |
+
+A track in other units keeps the highest value, as a decibel is no step of theirs.

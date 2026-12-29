@@ -182,9 +182,9 @@ signal.above_background: |
   )
   heights = one.add(sl.signal.TrackMovement(), track=above.out.above, spans=sounds.out.spans)
 
-  # Knocks and clicks: 15 dB above the half second around them, at their highest within 0.01 s, and over in less than
-  # 0.1 s. For quiet recordings without speech only: it finds 6 such bursts in 21 s of conversation without a knock,
-  # and 241 in 132 s of a rocket launch.
+  # Knocks and clicks: 15 dB above the half second around them, risen within 0.01 s, and over in less than 0.1 s. For
+  # quiet recordings without speech only: it finds 9 such bursts in 21 s of conversation without a knock, and 257 in
+  # 132 s of a rocket launch.
   high = one.add(sl.signal.Filter(kind="highpass", cutoff_hz=[1000.0]), series=audio)
   fast = one.add(sl.signal.Envelope(method="rms", smooth_s=0.002, units="dbfs"), series=high.out.filtered)
   sharp = one.add(
