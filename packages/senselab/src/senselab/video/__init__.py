@@ -19,6 +19,7 @@ __all__ = [
     "FrameMetrics",
     "Gaze",
     "LocalizeEvents",
+    "MatchBoxes",
     "SampleFrames",
     "Standardize",
     "Tiles",
@@ -32,6 +33,7 @@ __all__ = [
     "frame_metrics",
     "gaze",
     "localize_events",
+    "match_boxes",
     "sample_frames",
     "standardize",
     "tiles",
@@ -50,6 +52,7 @@ if TYPE_CHECKING:
     FrameMetrics = _namespace.FrameMetrics
     Gaze = _namespace.Gaze
     LocalizeEvents = _namespace.LocalizeEvents
+    MatchBoxes = _namespace.MatchBoxes
     SampleFrames = _namespace.SampleFrames
     Standardize = _namespace.Standardize
     Tiles = _namespace.Tiles
@@ -63,6 +66,7 @@ if TYPE_CHECKING:
     frame_metrics = _namespace.frame_metrics
     gaze = _namespace.gaze
     localize_events = _namespace.localize_events
+    match_boxes = _namespace.match_boxes
     sample_frames = _namespace.sample_frames
     standardize = _namespace.standardize
     tiles = _namespace.tiles
