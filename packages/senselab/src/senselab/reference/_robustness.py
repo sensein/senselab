@@ -5,7 +5,6 @@
 
 import json
 import re
-import textwrap
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -17,7 +16,7 @@ from senselab_core.runtime.envs import lock_file_sha
 
 from senselab._api.packaged import env_lock
 from senselab.evaluation.conditions import SETTINGS as GENERATED
-from senselab.evaluation.robustness import WORDS
+from senselab.evaluation.robustness import WORDS, shortened
 from senselab.reference._render import table
 from senselab.reference._robustness_tools import (
     Kind,
@@ -356,7 +355,7 @@ def _reasons(ended: Sequence[Tried]) -> list[str]:
 
 def _plain_text(reason: str) -> str:
     """Return `reason` on one line, cut to the length a print has, without the character that ends code in markdown."""
-    return textwrap.shorten(reason.replace("`", "'"), GENERATED["max_reason"], placeholder=" ...")
+    return shortened(reason.replace("`", "'"))
 
 
 def _source_of(source: str) -> str:

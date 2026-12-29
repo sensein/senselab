@@ -1,0 +1,9 @@
+format: face-boxes-mediapipe-settings@1.0
+# What each key means is said by its field in video/tasks/face_boxes/settings.py.
+max_fps: 2.0
+tile_width: 960
+score_threshold: 0.5
+parts: 2
+part_share: 0.6
+face_overlap: 0.3
+face_share: 0.6

@@ -3,6 +3,8 @@
 DECLARATION_MODULES: tuple[str, ...] = (
     "senselab._api.declarations",
     "senselab.signal.tasks.resample",
+    "senselab.signal.tasks.pad",
+    "senselab.signal.tasks.concatenate",
     "senselab.signal.tasks.channels",
     "senselab.signal.tasks.mask_by_label",
     "senselab.signal.tasks.filter",
@@ -86,6 +88,7 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.video.tasks.face_embeddings.api",
     "senselab.video.tasks.face_embeddings.sface_backend",
     "senselab.video.tasks.face_boxes.api",
+    "senselab.video.tasks.face_boxes.mediapipe_backend",
     "senselab.video.tasks.face_boxes.yunet_backend",
     "senselab.video.tasks.facial_affect.api",
     "senselab.video.tasks.facial_affect.pyfeat_backend",

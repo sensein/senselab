@@ -74,7 +74,7 @@ class Scripted(pr.PraatEngine):
     def intensity(self, snd: Any, floor: float, hop_s: float) -> dict[str, float]:  # noqa: ANN401, ARG002
         """The scripted `intensity`."""
         return self._group(
-            "intensity", {"mean_intensity_db": 60.0, "std_intensity_db": 5.0, "range_ratio_intensity_db": float("inf")}
+            "intensity", {"mean_intensity_db": 60.0, "std_intensity_db": 5.0, "range_ratio_intensity": float("inf")}
         )
 
     def harmonicity(self, snd: Any, floor: float, hop_s: float) -> dict[str, float]:  # noqa: ANN401, ARG002
@@ -174,14 +174,14 @@ def test_an_intensity_with_a_zero_minimum_has_no_ratio_and_raises_undefined() ->
             with pytest.raises(pr.Undefined):
                 engine.intensity(snd, 75.0, 0.005)
         else:
-            assert engine.intensity(snd, 75.0, 0.005)["range_ratio_intensity_db"] == want
+            assert engine.intensity(snd, 75.0, 0.005)["range_ratio_intensity"] == want
 
 
 @pytest.mark.logic
 def test_an_infinite_reading_is_missing_and_a_given_range_is_echoed_with_its_derivation_columns_missing() -> None:
     """An infinity is NaN, and with a given range `pitch_floor` and `pitch_ceiling` are it, the rest NaN."""
     engine = Scripted()
-    assert numpy.isnan(_summary(engine, ["range_ratio_intensity_db"])["range_ratio_intensity_db"])
+    assert numpy.isnan(_summary(engine, ["range_ratio_intensity"])["range_ratio_intensity"])
     given = pr.Settings(window_s=0.025, hop_s=0.005, f0_range_hz=(75.0, 500.0), backend=BACKEND)
     got = _summary(Scripted(), ["pitch_floor", "pitch_ceiling", "pitch_frames", "pitch_range_fell_back"], given)
     assert (got["pitch_floor"], got["pitch_ceiling"]) == (75.0, 500.0)

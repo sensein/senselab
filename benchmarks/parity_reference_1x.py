@@ -38,7 +38,7 @@ def _lines(lines: list[Any]) -> list[dict[str, Any]]:
 TIMESTAMPS = {"none": False, "segment": True, "word": "word"}
 """1.x `return_timestamps` of each 2.x `timestamps`."""
 PASSED = {
-    "audio.speech_to_text": {"max_new_tokens", "chunk_length_s", "batch_size"},
+    "audio.speech_to_text": {"max_new_tokens", "batch_size"},
     "audio.diarize": {"num_speakers", "min_speakers", "max_speakers", "exclusive"},
     "audio.embeddings": set(),
     "signal.resample": set(),
