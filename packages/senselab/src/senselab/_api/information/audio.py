@@ -210,8 +210,9 @@ ABOUT: dict[str, About] = {
             "pyannote gives one speaker per instant by default, so overlapping speech has one of its speakers; "
             '`backend_params={"pyannote": {"exclusive": False}}` keeps overlaps.',
             "pyannote gives a voice that never speaks alone for 2 of 10 seconds to the most similar speaker. The "
-            "result's record, under `senselab:validation`, counts the voices of all windows of 10 seconds "
-            "(`window_voices`) and those too short to count as a speaker (`window_voices_not_grouped`).",
+            "result's record, under `senselab:validation`, has two counts over all windows of 10 seconds: "
+            "`window_voices`, and those too short to help find the speakers (`window_voices_not_grouped`). They count "
+            "voices per window, not people: one person is counted again in each window, and windows overlap.",
             "Sortformer tells at most four speakers apart. The record has `at_speaker_limit` when it found four, as "
             "there may be more.",
             "How many speakers there are depends on settings of the backends, such as `speaker_penalty` of "

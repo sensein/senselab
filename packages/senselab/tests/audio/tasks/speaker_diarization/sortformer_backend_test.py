@@ -9,6 +9,7 @@ from typing import Any
 import numpy
 import pytest
 import soundfile
+from pydantic import ValidationError
 from senselab._api.packaged import CATALOGUE
 from senselab.audio.tasks.speaker_diarization import sortformer as sf
 from senselab.audio.tasks.speaker_diarization import (
@@ -232,6 +233,20 @@ def test_unknown_backend_param_is_refused() -> None:
     """A backend param the worker does not know is an error, not ignored."""
     with pytest.raises(ValueError, match="bogus"):
         _run([_item("a", _tone())], backend_params={"bogus": 1})
+
+
+@pytest.mark.logic
+def test_a_turn_may_not_end_above_the_probability_that_starts_it() -> None:
+    """NeMo would switch such speech on and off at every step; one value given is compared with the other's default."""
+    take = sortformer_backend.SortformerParams.model_validate
+    for given, both in (
+        ({"onset": 0.2}, "`offset` 0.5 is above `onset` 0.2"),
+        ({"offset": 0.8}, "`offset` 0.8 is above `onset` 0.5"),
+        ({"onset": 0.3, "offset": 0.4}, "`offset` 0.4 is above `onset` 0.3"),
+    ):
+        with pytest.raises(ValidationError, match=both):
+            take(given)
+    assert take({"onset": 0.2, "offset": 0.2}).offset == take({"onset": 0.8, "offset": 0.2}).offset == 0.2
 
 
 @pytest.mark.logic

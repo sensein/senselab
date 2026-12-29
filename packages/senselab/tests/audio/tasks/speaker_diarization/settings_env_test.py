@@ -20,12 +20,11 @@ SHARD, RECORDING = "test-00000-of-00011.parquet", "ralnu.wav"
 """A video of 175 s, whose reference has eight speakers of 1 to 56 s."""
 VALUES = {
     "pyannote": {
-        "clustering_threshold": 1.2,
         "evidence_weight": 0.02,
         "speaker_penalty": 0.1,
         "min_active_ratio": 0.05,
     },
-    "sortformer": {"onset": 0.8, "offset": 0.8},
+    "sortformer": {"onset": 0.8, "offset": 0.2},
 }
 """A value of each setting far from its default."""
 

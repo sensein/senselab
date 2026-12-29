@@ -27,9 +27,9 @@ MODEL_ID = "pyannote/speaker-diarization-community-1"
 EXPECTED_RATE = 16_000
 _INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 _HINTS = ("num_speakers", "min_speakers", "max_speakers")
-GROUPING = {"clustering_threshold": 0.6, "evidence_weight": 0.07, "speaker_penalty": 0.8, "min_active_ratio": 0.2}
+GROUPING = {"evidence_weight": 0.07, "speaker_penalty": 0.8, "min_active_ratio": 0.2}
 """The grouping settings and the values the pinned pipeline has for them."""
-_CLUSTERING = {"clustering_threshold": "threshold", "evidence_weight": "Fa", "speaker_penalty": "Fb"}
+_CLUSTERING = {"evidence_weight": "Fa", "speaker_penalty": "Fb"}
 """The pipeline's own names of those that are parameters of its clustering."""
 _BACKEND_PARAMS = ("exclusive", *GROUPING)
 WINDOW_VOICES = "window_voices"

@@ -1,8 +1,9 @@
 """Backend `sortformer` of `audio.diarize`: NVIDIA Sortformer in the locked `nemo` env."""
 
 from pathlib import Path
+from typing import Self
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from senselab_core.kernel.declare import BackendParams, Env, backend
 
 from senselab.audio.tasks.isolated_host import ISOLATED_CUDA_CPU
@@ -31,15 +32,25 @@ class SortformerParams(BackendParams):
         le=1,
         allow_inf_nan=False,
         description="The model's probability that a speaker talks above which a turn starts. Raising it leaves out "
-        "quiet and doubtful turns, and with them a speaker who has no others.",
+        "quiet and doubtful turns, and with them a speaker who has no others. Not below `offset`.",
     )
     offset: float = Field(
         default=THRESHOLDS["offset"],
         ge=0,
         le=1,
         allow_inf_nan=False,
-        description="The probability below which a turn ends. Raising it ends turns sooner.",
+        description="The probability below which a turn ends. Raising it ends turns sooner. Not above `onset`, so "
+        "give both when `onset` is to be below 0.5 or `offset` above it.",
     )
+
+    @model_validator(mode="after")
+    def _ends_below_its_start(self) -> Self:
+        if self.offset > self.onset:
+            raise ValueError(
+                f"`offset` {self.offset} is above `onset` {self.onset} (their defaults are {THRESHOLDS}): "
+                "speech between them would start and end at every step"
+            )
+        return self
 
 
 @backend(

@@ -18,6 +18,7 @@ import numpy
 import pyarrow.parquet
 import soundfile
 from senselab._api.packaged import CATALOGUE
+from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio
 from senselab_core.runtime.fetch import DataManifest, default_cache_root, fetch
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -27,15 +28,20 @@ import senselab as sl
 MANIFEST = Path(__file__).resolve().parent / "manifests" / "voxconverse-test-mirror.yaml"
 RECORDINGS = ("ralnu.wav", "xmyyy.wav", "ytmef.wav")
 MODELS = {"pyannote": "pyannote/speaker-diarization-community-1", "sortformer": "nvidia/diar_sortformer_4spk-v1"}
-VALUES: dict[str, dict[str, tuple[float, ...]]] = {
-    "pyannote": {
-        "clustering_threshold": (0.0, 0.1, 0.2, 0.4, 0.5, 0.8, 0.9, 1.0, 1.1, 1.2, 1.4, 2.0),
-        "evidence_weight": (0.02, 0.04, 0.15, 0.4),
-        "speaker_penalty": (0.1, 0.4, 2.0, 10.0),
-        "min_active_ratio": (0.0, 0.05, 0.1, 0.4, 0.6),
-    },
-    "sortformer": {"onset": (0.2, 0.8), "offset": (0.2, 0.8)},
+GIVEN: dict[str, list[dict[str, float]]] = {
+    "pyannote": [
+        *({"evidence_weight": value} for value in (0.02, 0.04, 0.15, 0.4)),
+        *({"speaker_penalty": value} for value in (0.1, 0.4, 2.0, 10.0)),
+        *({"min_active_ratio": value} for value in (0.01, 0.05, 0.1, 0.4, 0.6)),
+    ],
+    "sortformer": [
+        {"onset": 0.2, "offset": 0.2},
+        {"onset": 0.5, "offset": 0.2},
+        {"onset": 0.8, "offset": 0.5},
+        {"onset": 0.8, "offset": 0.8},
+    ],
 }
+"""The settings of each run beside the one with none."""
 
 
 def recordings(names: list[str]) -> Iterator[tuple[str, int, Audio]]:
@@ -53,6 +59,8 @@ def described(audio: Audio, backend: str, given: Mapping[str, float]) -> str:
     params: dict[str, Any] = {"backend_params": {backend: dict(given)}} if given else {}
     model = f"{MODELS[backend]}@{CATALOGUE.entry(MODELS[backend]).revision}"
     turns = sl.audio.diarize(audio, model=model, **params).outputs["turns"]
+    if not isinstance(turns, Intervals):
+        raise TypeError(f"the turns are {type(turns).__name__}, not Intervals")
     start, end, label = (numpy.asarray(column) for column in (turns.start_ns, turns.end_ns, turns.label))
     each = sorted((float((end - start)[label == who].sum()) / 1e9 for who in numpy.unique(label)), reverse=True)
     digest = hashlib.sha256(repr((start.tolist(), end.tolist(), label.tolist())).encode()).hexdigest()[:8]
@@ -71,9 +79,8 @@ def main() -> None:
     print("| recording (speakers) | backend | setting | speakers | speech, s | of each, s | turns |\n|" + "---|" * 7)
     with sl.use(execution=profile, config=config):
         for name, speakers, audio in recordings(args.recordings):
-            for backend, settings in VALUES.items():
-                each = [] if args.defaults_only else [{s: v} for s, values in settings.items() for v in values]
-                for given in ({}, *each):
+            for backend, settings in GIVEN.items():
+                for given in ({}, *([] if args.defaults_only else settings)):
                     said = " ".join(f"{s} {v:g}" for s, v in given.items()) or "defaults"
                     print(
                         f"| {name} ({speakers}) | {backend} | {said} | {described(audio, backend, given)} |", flush=True

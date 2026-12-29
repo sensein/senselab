@@ -139,10 +139,15 @@ def test_the_settings_given_reach_the_model_and_the_others_keep_their_defaults()
 
 @pytest.mark.logic
 def test_a_setting_takes_what_the_library_takes() -> None:
-    """A distance and the two weights have no upper limit; a share is from 0 to 1, and a penalty of 0 divides by 0."""
+    """The two weights have no upper limit. A share of 0 would take silence for voices, and a penalty divides."""
     take = pyannote_backend.PyannoteParams.model_validate
-    assert take({"clustering_threshold": 1.4, "evidence_weight": 3, "speaker_penalty": 15}).speaker_penalty == 15
-    for name, value in (("clustering_threshold", -0.1), ("speaker_penalty", 0), ("min_active_ratio", 1.1)):
+    assert take({"evidence_weight": 3, "speaker_penalty": 15}).speaker_penalty == 15
+    for name, value in (
+        ("evidence_weight", -1),
+        ("speaker_penalty", 0),
+        ("min_active_ratio", 0),
+        ("min_active_ratio", 1.1),
+    ):
         with pytest.raises(ValidationError, match=name):
             take({name: value})
 
@@ -161,7 +166,7 @@ def test_voices_are_chosen_by_the_share_given_and_the_rest_are_counted() -> None
     windows = types.SimpleNamespace(data=heard)
     voices = pa.WindowVoices(clustering)
     assert voices.min_active_ratio == 0.2
-    for share, left_out, taken in ((0.2, 1, 2), (0.4, 2, 1), (0.0, 0, 6)):
+    for share, left_out, taken in ((0.2, 1, 2), (0.4, 2, 1), (0.01, 0, 3)):
         voices.min_active_ratio = share
         chosen, *_ = clustering.filter_embeddings(numpy.ones((2, 3, 4)), segmentations=windows)
         assert voices.counts == {pa.WINDOW_VOICES: 3, pa.NOT_GROUPED: left_out} and len(chosen) == taken

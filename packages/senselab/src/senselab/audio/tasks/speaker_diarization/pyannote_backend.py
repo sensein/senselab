@@ -27,14 +27,6 @@ class PyannoteParams(BackendParams):
     exclusive: bool = Field(
         default=True, description="Give one speaker at each instant. False: turns overlap where people speak at once."
     )
-    clustering_threshold: float = Field(
-        default=GROUPING["clustering_threshold"],
-        ge=0,
-        allow_inf_nan=False,
-        description="How far apart two voice prints may be, from 0 to 2, and still start as one speaker. "
-        "`evidence_weight` and `speaker_penalty` then correct this start, so a change of it often does nothing; far "
-        "above the default, people are merged. pyannote calls it `threshold`.",
-    )
     evidence_weight: float = Field(
         default=GROUPING["evidence_weight"],
         ge=0,
@@ -50,7 +42,7 @@ class PyannoteParams(BackendParams):
     )
     min_active_ratio: float = Field(
         default=GROUPING["min_active_ratio"],
-        ge=0,
+        gt=0,
         le=1,
         allow_inf_nan=False,
         description="The share of a window that a voice must speak alone to help form the speakers; 0.2 is 2 s of the "
