@@ -19,6 +19,7 @@ from senselab.item_faults import init_companion, init_model, per_item
 from senselab.multimodal.frames import PyAvFrames, StubFrames
 from senselab.video.faces import ALL, LARGEST, several
 from senselab.video.tile_frames import Rows, Sample, Sampling, each
+from senselab.video.tile_rows import Box, in_video, lengths_in_video
 
 WORKER_MODULE = "senselab.video.tasks.face_embeddings.sface"
 BACKEND = "sface"
@@ -31,12 +32,11 @@ SIZE = 128  # invariant: the components of an SFace embedding
 _BOX = ("face_x", "face_y", "face_width", "face_height")
 _POINTS = ("right_eye", "left_eye", "nose", "mouth_right", "mouth_left")
 """The detector's five points in its order, right and left being the person's."""
-SEEN = "face_height_px"
-"""The column with the height of the face in the picture it was found in."""
+SEEN = "face_height_read"
+"""The column with the height of the face in the picture it was found in, in pixels of that picture."""
 COLUMNS = {
-    **dict.fromkeys(("face_present", "n_faces", "face", "face_score", *_BOX), "1"),
-    SEEN: "px",
-    **dict.fromkeys((f"{point}_{axis}" for point in _POINTS for axis in "xy"), "1"),
+    **dict.fromkeys(("face_present", "n_faces", "face", "face_score"), "1"),
+    **dict.fromkeys((*_BOX, SEEN, *(f"{point}_{axis}" for point in _POINTS for axis in "xy")), "px"),
 }
 """The columns of `faces` and their units."""
 OUTPUTS = ("faces", "embeddings")
@@ -195,8 +195,12 @@ def _cause(face: Face) -> str:
     return TOO_SMALL if (numpy.ptp(points, axis=0) < one_pixel).all() else INVALID
 
 
-def rows_of(faces: Sequence[Face], shape: Sequence[int], face: str) -> tuple[list[list[float]], list[Face]]:
-    """Return the rows of `COLUMNS` of a tile of `shape` (height, width) in which `faces` were found, and their faces.
+def rows_of(
+    faces: Sequence[Face], shape: Sequence[int], region: Box, face: str
+) -> tuple[list[list[float]], list[Face]]:
+    """Return the rows of `COLUMNS` of a tile in which `faces` were found, and their faces.
+
+    `shape` (height, width) is the tile's as it was read, `region` its part of the video's frame.
 
     `face` is `ALL`, the largest first, or `LARGEST`, by the area of the box; of two as large the first found is first.
     With no face, the one row has no measures and no face.
@@ -205,14 +209,14 @@ def rows_of(faces: Sequence[Face], shape: Sequence[int], face: str) -> tuple[lis
         return [[0.0, 0.0] + [numpy.nan] * (len(COLUMNS) - 2)], []
     ordered = sorted(faces, key=lambda f: -float(f.placed[2]) * float(f.placed[3]))
     taken = ordered if face == ALL else ordered[:1]
-    sides = numpy.tile([shape[1], shape[0]], len(_BOX) // 2 + len(_POINTS))
+    size = (shape[1], shape[0])
     rows = []
     for rank, found in enumerate(taken):
-        shares = (found.placed.astype(numpy.float64) / sides).tolist()
-        box, points = shares[: len(_BOX)], shares[len(_BOX) :]
-        rows.append(
-            [1.0, float(len(faces)), float(rank), found.score, *box, float(found.placed[3]) / found.reduction, *points]
-        )
+        corner, sides, *points = found.placed.astype(numpy.float64).reshape(-1, 2)
+        corner, *points = in_video(numpy.array([corner, *points]), size, region)
+        box = [*corner, *lengths_in_video(sides, size, region), found.placed[3] / found.reduction]
+        measured = [1.0, len(faces), rank, found.score, *box, *numpy.ravel(points)]
+        rows.append([float(value) for value in measured])
     return rows, taken
 
 
@@ -255,7 +259,7 @@ class _Found:
     def visit(self, sample: Sample, pixels: numpy.ndarray) -> None:
         """Find and embed the faces of one tile in one frame."""
         every = find(self._model, pixels, self._settings)
-        rows, faces = rows_of(every, pixels.shape, self._face)
+        rows, faces = rows_of(every, pixels.shape, sample.region, self._face)
         if every and max(f.score for f in every) > max(f.score for f in faces):
             self.outscored.add(sample.start_ns)
         self.rows.add(*rows)

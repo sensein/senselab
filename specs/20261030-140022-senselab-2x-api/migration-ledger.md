@@ -154,7 +154,7 @@ Modules under `src/senselab/audio/workflows/triage/`:
 |---|---|---|
 | `__init__.py` | pipeline | package entry of the graph |
 | `b2ai_hints.py` | pipeline | reads a Bridge2AI recording's declared task from its BIDS sidecars: a dataset adapter |
-| `background_model.py` | task | stationary floor, mains hum and impulses per recording: measurements |
+| `background_model.py` | task | stationary floor, mains hum and impulses per recording: measurements. Impulses: `signal.above_background`, `signal.activity`, and `signal.spans`, without the rule on the rise (`above-background.md`) |
 | `background_speech.py` | task | another voice read off the enhancement residual with YAMNet |
 | `breath_pattern.py` | task | breath-band envelope and pattern over the narrowband spectrogram |
 | `classifier_ontology.py` | task | maps HeAR labels onto AudioSet nodes; a classifier's label data |
@@ -222,7 +222,7 @@ Modules under `src/senselab/audio/workflows/triage/`:
 | `stimulus.py` | task | consensus words aligned against the declared stimulus |
 | `task_audio.py` | task | streams cut to the task extent |
 | `task_content.py` | task | which transcript words are misreadings of task events |
-| `task_events.py` | task | task events over the background, their evidence and extent |
+| `task_events.py` | task | task events over the background, their evidence and extent. The height of an event over the background around it: `signal.above_background` and `signal.track_movement` (`above-background.md`); its limits stay with a pipeline |
 | `task_extent.py` | task | where a task's extent begins and ends |
 | `task_lexicon.py` | task | a task's own vocabulary |
 | `task_registry.py` | pipeline | what a Bridge2AI task asks, from the study registry: a dataset adapter |

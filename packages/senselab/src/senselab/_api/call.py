@@ -2,9 +2,9 @@
 
 import functools
 import inspect
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from os import PathLike
-from typing import Any, ClassVar, NoReturn, ParamSpec, Self
+from typing import Any, ClassVar, NoReturn, ParamSpec, Self, TypeVar
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 from senselab_core.kernel._base import FrozenMapping, NonEmptyStr, closest
@@ -70,6 +70,11 @@ class ErrorEnvelope(BaseModel):
     suggestions: tuple[str, ...] = ()
 
 
+def _remade(kind: type["ApiError"], args: tuple[object, ...]) -> "ApiError":
+    """Return a pickled error of class `kind` without its envelope, which its state holds."""
+    return kind.__new__(kind, *args)
+
+
 class ApiError(Exception):
     """An error of the task API, carrying its `ErrorEnvelope`."""
 
@@ -79,6 +84,10 @@ class ApiError(Exception):
         """Build the envelope; `str` of the error is its message."""
         super().__init__(message)
         self.envelope = ErrorEnvelope(code=code, message=message, fix=fix, field=field, suggestions=tuple(suggestions))
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        """Pickle the message and the envelope: an error raised in another process is read whole."""
+        return _remade, (type(self), self.args), self.__dict__
 
     def to_dict(self) -> dict[str, Any]:
         """Return the envelope as a JSON-ready mapping."""
@@ -167,23 +176,49 @@ def reraise(error: Exception) -> NoReturn:
 
 
 Given = ParamSpec("Given")
+Returned = TypeVar("Returned")
 
 
-def with_example(task: str) -> Callable[[Callable[Given, Result]], Callable[Given, Result]]:
-    """Return a decorator of `task`'s function: its `TypeError` for arguments that do not fit ends with an example.
+def bound(
+    name: str, signature: inspect.Signature, args: Sequence[Any], kwargs: Mapping[str, Any]
+) -> inspect.BoundArguments:
+    """Return the arguments of a call of `name` by parameter name.
 
-    The example is the one of the task's `About`.
+    Raises:
+        ApiError: `unknown_param` for a name `signature` does not have, `wrong_inputs` for any other misfit. It ends
+            with the example of the `About` of task `name`, if it has one.
     """
+    try:
+        return signature.bind(*args, **kwargs)
+    except TypeError as error:
+        from senselab._api.information import ABOUT  # noqa: PLC0415 - only an error needs the texts
 
-    def decorate(function: Callable[Given, Result]) -> Callable[Given, Result]:
+        example = ABOUT[name].example if name in ABOUT else ""
+        known = [p for p in signature.parameters if p != "self"]
+        unknown = next((k for k in kwargs if k not in known), None)
+        named = next((p for p in known if str(error).endswith(repr(p))), None)
+        near = () if unknown is None else closest(unknown, known)
+        why = str(error) if unknown is None else f"got an unexpected keyword argument {unknown!r}"
+        meant = f" Did you mean {near[0]!r}?" if near else ""
+        shown = f" For example:\n\n{example}" if example else ""
+        raise ApiError(
+            "wrong_inputs" if unknown is None else "unknown_param",
+            f"{name}(): {why}{'.' if meant or shown else ''}{meant}{shown}",
+            f"it takes {known}",
+            field=unknown or named,
+            suggestions=near,
+        ) from None
+
+
+def checked(task: str) -> Callable[[Callable[Given, Returned]], Callable[Given, Returned]]:
+    """Return a decorator of a callable of `task`: arguments that do not fit it are an `ApiError` (`bound`)."""
+
+    def decorate(function: Callable[Given, Returned]) -> Callable[Given, Returned]:
+        signature = inspect.signature(function)
+
         @functools.wraps(function)
-        def call(*args: Given.args, **kwargs: Given.kwargs) -> Result:
-            try:
-                inspect.signature(function).bind(*args, **kwargs)
-            except TypeError as error:
-                from senselab._api.information import ABOUT  # noqa: PLC0415 - only an error needs the texts
-
-                raise TypeError(f"{task}(): {error}. For example:\n\n{ABOUT[task].example}") from None
+        def call(*args: Given.args, **kwargs: Given.kwargs) -> Returned:
+            bound(task, signature, args, kwargs)
             return function(*args, **kwargs)
 
         return call
@@ -243,6 +278,12 @@ class ConfiguredTask:
     _given: dict[str, Any]
     _model: ModelRef | None
     _params: TaskParams
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:  # noqa: ANN401 - passed on
+        """Check the arguments of the class's own methods (`checked`)."""
+        super().__init_subclass__(**kwargs)
+        for method in {"__init__", "with_params", "call", "__call__", "map"} & set(vars(cls)):
+            setattr(cls, method, checked(cls.name)(vars(cls)[method]))
 
     def __init__(
         self,
@@ -394,6 +435,9 @@ def _params_error(task: str, model: type[DeclaredParams], given: Mapping[str, An
         )
     first = error.errors()[0] if isinstance(error, ValidationError) and error.errors() else None
     field = str(first["loc"][0]) if first and first["loc"] else None
+    if first and first["type"] == "missing" and len(first["loc"]) == 1:
+        text = f"{task}(): missing a required argument: {field!r}"
+        return ApiError("wrong_inputs", text, f"see `describe({task!r})` for each param", field=field)
     return ApiError(
         "invalid_param",
         f"param {field!r} of task {task!r} is invalid: {first['msg'] if first else error}",
