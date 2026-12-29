@@ -23,7 +23,10 @@ def _rows(results: Any, name: str) -> Intervals:  # noqa: ANN401 - the example's
 
 
 def _recording() -> numpy.ndarray:
-    """Return 12 s: noise 20 dB louder from 6 s, a tone in each part, and two knocks in the first and one in a tone."""
+    """Return 12 s: noise 20 dB louder from 6 s, a tone in each part, and two knocks in the first and one in a tone.
+
+    The end of another knock is at the start: the recording began in it.
+    """
     noise = numpy.random.default_rng(0).normal(0.0, 1.0, 12 * RATE)
     noise[: 6 * RATE] *= 1e-3
     noise[6 * RATE :] *= 1e-2
@@ -34,12 +37,14 @@ def _recording() -> numpy.ndarray:
     for at in (1.0, 5.0, 9.5):
         first = int(at * RATE)
         sound[first : first + decay.size] += 0.5 * numpy.exp(-300 * decay) * numpy.sin(2 * numpy.pi * 1500 * decay)
+    late = decay[int(0.005 * RATE) :]
+    sound[: late.size] += 0.5 * numpy.exp(-300 * late) * numpy.sin(2 * numpy.pi * 1500 * late)
     return sound
 
 
 @pytest.mark.contract
 def test_the_example_measures_the_sounds_and_finds_the_knocks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The same tone stands out 20 dB less in the louder noise, and each of the three knocks is found."""
+    """The same tone stands out 20 dB less in the louder noise, and the three whole knocks are found."""
     soundfile.write(tmp_path / "rec.wav", _recording(), RATE, subtype="FLOAT")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))

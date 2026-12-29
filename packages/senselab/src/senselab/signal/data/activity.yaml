@@ -1,0 +1,3 @@
+# What signal.activity reads.
+# Decibels below the highest value of a span at which its rise ends, on a track in dB.
+rise_below_peak_db: 1.0
