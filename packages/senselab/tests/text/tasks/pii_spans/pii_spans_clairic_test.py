@@ -1,7 +1,9 @@
 """The `clairic` backends of `text.pii_spans`: the fields asked, the answers read, and every fault of a partial one."""
 
 import shutil
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -21,24 +23,27 @@ from senselab_worker.faults import ContentFault
 
 PROFILE = packaged_profile().model_dump(mode="json")
 NAMES = [c["name"] for c in PROFILE["categories"]]
+_PARAMS = {"profile": PROFILE, "family": None}
 TEXT = "maria saw doctor lin in salem then maria went home"
+ASKED = {"max_items": 32}
 
 
-def _response(found: dict[str, list[tuple[str, float]]] | None = None, **change: Any) -> dict[str, Any]:  # noqa: ANN401
-    """The model's response: per category the values it lists, each with its confidence; `change` alters one answer."""
+def _item(value: object, score: float = 0.9, **change: Any) -> dict[str, Any]:  # noqa: ANN401
+    """One query's answer: the value, or None where the model says there is no such item."""
+    return {"value": value, "confidence": score, "valid": True, "complete": True, **change}
+
+
+def _response(found: dict[str, list[Any]] | None = None, **change: Any) -> dict[str, Any]:  # noqa: ANN401
+    """The model's answers: per category every query in order; a pair is a value and its confidence.
+
+    Each list ends in a null, as a list that is not full does.
+    """
     found = found or {}
     answers = {
-        name: {
-            "type": "list",
-            "value": [value for value, _ in found.get(name, [])],
-            "confidences": [score for _, score in found.get(name, [])],
-            "valid": True,
-            "complete": True,
-        }
+        name: {"items": [_item(*e) if isinstance(e, tuple) else e for e in found.get(name, [])] + [_item(None)]}
         for name in NAMES
     }
-    for name, altered in change.pop("answers", {}).items():
-        answers[name] = {**answers[name], **altered}
+    answers.update(change.pop("answers", {}))
     return {"answers": answers, "truncated": False, **change}
 
 
@@ -55,7 +60,7 @@ class _Model:
 def _run(response: dict[str, Any], text: str = TEXT, family: str | None = None) -> tuple[dict[str, Any], _Model]:
     model = _Model(response)
     item = {"id": "a", "inputs": {"text": PlainText(content=text).model_dump()}}
-    params = {"profile": PROFILE, "family": family, "backend_params": {}}
+    params = {"profile": PROFILE, "family": family, "backend_params": ASKED}
     return worker.handle(worker.State(model), [item], params)[0], model
 
 
@@ -103,22 +108,125 @@ def test_text_listed_under_two_categories_is_one_span_of_both_extents() -> None:
 
 @pytest.mark.logic
 @pytest.mark.parametrize(
+    "found, spans",
+    [
+        ([("maria", 0.9), _item(None), ("lin", 0.8)], [("maria", 0.9), ("lin", 0.8), ("maria", 0.9)]),
+        ([_item(None), ("lin", 0.8)], [("lin", 0.8)]),
+        ([("lin", 0.8), _item(None), _item(None), ("maria", 0.9)], [("maria", 0.9), ("lin", 0.8), ("maria", 0.9)]),
+    ],
+)
+def test_a_value_listed_after_a_null_is_marked(found: list[Any], spans: list[tuple[str, float]]) -> None:
+    """The model answers each place of a list apart, so a null does not end it."""
+    result, _ = _run(_response({"PERSON": found}))
+    assert _found(result) == [(words, "PERSON", score) for words, score in spans]
+
+
+_ABSENT = "Zebulon"
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
     "response, reason",
     [
         (_response(truncated=True), "truncated"),
         ({k: v for k, v in _response().items() if k != "truncated"}, "truncated"),
-        (_response(answers={"PERSON": {"valid": False}}), "PERSON"),
-        (_response(answers={"DATE_TIME": {"complete": False}}), "DATE_TIME"),
-        (_response({"PERSON": [("mary", 0.9)]}), "does not occur"),
+        (_response({"PERSON": [_item("maria", valid=False)]}), "PERSON"),
+        (_response({"PERSON": [_item(None), _item(None, valid=False, failure_reason="not_in_source")]}), "item 2"),
+        (_response({"DATE_TIME": [_item(None, complete=False)]}), "cut off"),
+        (_response({"PERSON": [(_ABSENT, 0.9)]}), "does not occur"),
+        (_response({"PERSON": [_item(None), (_ABSENT, 0.9)]}), "does not occur"),
         (_response({"PERSON": [("", 0.9)]}), "does not occur"),
-        (_response(answers={"PERSON": {"value": ["maria"], "confidences": []}}), "confidence"),
-        (_response(answers={"PERSON": {"value": None}}), "PERSON"),
+        (_response({"PERSON": [_item("maria", confidence=None)]}), "confidence"),
+        (_response({"PERSON": [_item(["maria"])]}), "not a text"),
+        (_response(answers={"PERSON": {"items": []}}), "PERSON"),
+        (_response(answers={"PERSON": {}}), "PERSON"),
+        (_response(answers={"PERSON": {"items": [_item("maria")]}}), "max_items"),
+        (_response(answers={"PERSON": {"items": [_item("maria"), _item(None), _item("lin")]}}), "max_items"),
     ],
 )
 def test_a_partial_or_unreadable_answer_is_the_items_fault(response: dict[str, Any], reason: str) -> None:
-    """Nothing is returned for the text: never fewer spans than the model found, without a sign."""
+    """Nothing is returned for the text, and the fault quotes none of what the model listed."""
     result, _ = _run(response)
-    assert isinstance(result["error"], ContentFault) and reason in str(result["error"])
+    error = str(result["error"])
+    assert isinstance(result["error"], ContentFault) and reason in error
+    assert not any(name in error for name in ("maria", "lin", _ABSENT))
+
+
+@pytest.mark.logic
+def test_a_value_that_is_not_in_the_text_is_not_reported_as_too_long_a_text() -> None:
+    """The fields are read before the response's own flag, which is set for any field that failed."""
+    result, _ = _run(_response({"PERSON": [(_ABSENT, 0.9)]}, truncated=True))
+    assert "does not occur" in str(result["error"]) and "shorter" not in str(result["error"])
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "text, setting, asked",
+    [(TEXT, 32, 32), (TEXT, 3, 3), ("张伟和李娜去了北京", 32, 9), ("a b", 32, 2), ("maria " * 20_000, 32, 32)],
+)
+def test_each_list_is_bounded_by_the_setting_and_by_the_characters_of_the_text(
+    text: str, setting: int, asked: int
+) -> None:
+    """The bound does not depend on spaces between words, and does not grow with the text past the setting."""
+    model = _Model(_response())
+    item = {"id": "a", "inputs": {"text": PlainText(content=text).model_dump()}}
+    params = {"profile": PROFILE, "family": None, "backend_params": {"max_items": setting}}
+    worker.handle(worker.State(model), [item], params)
+    assert {field["max_items"] for field in model.asked[0][1].values()} == {asked}
+
+
+@pytest.mark.logic
+def test_names_in_a_text_without_spaces_are_marked() -> None:
+    """A value is found by its characters, so words need no spaces around them."""
+    text = "张伟和李娜去了北京"
+    result, _ = _run(_response({"PERSON": [("张伟", 0.9), ("李娜", 0.8)]}), text=text)
+    assert [words for words, _, _ in _found(result, text)] == ["张伟", "李娜"]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("params", [{}, {"max_items": 3, "bogus": 1}])
+def test_the_worker_takes_max_items_and_nothing_else(params: dict[str, Any]) -> None:
+    """A request without the bound, or with another param, is refused."""
+    item = {"id": "a", "inputs": {"text": PlainText(content=TEXT).model_dump()}}
+    with pytest.raises(ValueError, match="max_items"):
+        worker.handle(worker.State(_Model(_response())), [item], {**_PARAMS, "backend_params": params})
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("backend", ["clairic", "clairic-flash"])
+def test_max_items_is_a_backend_param_with_a_packaged_default(backend: str) -> None:
+    """The default is the packaged setting, and a caller may raise it."""
+    spec = next(b for b in REGISTRY.backends("text.pii_spans") if b.name == backend)
+    assert spec.params().model_dump() == {"max_items": 32}
+    assert spec.params.model_validate({"max_items": 100}).model_dump() == {"max_items": 100}
+    with pytest.raises(ValueError, match="max_items"):
+        spec.params.model_validate({"max_items": 0})
+
+
+@pytest.mark.logic
+def test_every_query_of_a_list_is_run_and_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The model's code skips queries after a null, sizes a table's list by its rows and ends a list at a null."""
+    fields = {"PERSON": {"type": "list"}, "PERSON.item1": {"type": "text"}, "PERSON.item2": {"type": "text"}}
+    modules = {
+        "schema": SimpleNamespace(
+            list_query_fields=lambda fields, name: [f"{name}.item1", f"{name}.item2"],
+            assemble_list_predictions=lambda record, predictions: {"PERSON": {"value": []}},
+        ),
+        "batch_completion": SimpleNamespace(_ordinary_lists=lambda *a: {"PERSON": (0, 1)}),
+        "table_rows": SimpleNamespace(prepare=lambda *a, **k: {"PERSON": [{}]}),
+        "source_rows": SimpleNamespace(list_bounds=lambda *a, **k: {"PERSON": 1}),
+    }
+    for name, module in modules.items():
+        monkeypatch.setitem(sys.modules, f"clairic_runtime.{name}", module)
+    monkeypatch.setitem(sys.modules, "clairic_runtime", SimpleNamespace())
+    read = worker.read_every_query()
+    assert modules["batch_completion"]._ordinary_lists({}, [], None) == {}
+    assert modules["table_rows"].prepare("", {}, has_media=False, allow_scoped_pairs=False) == {}
+    assert modules["source_rows"].list_bounds("", {}, has_images=False) == {}
+    predictions = {"PERSON.item1": _item(None), "PERSON.item2": _item("lin")}
+    merged = modules["schema"].assemble_list_predictions({"fields": fields}, predictions)
+    assert merged == {"PERSON": {"value": []}}
+    assert read == {"PERSON": [predictions["PERSON.item1"], predictions["PERSON.item2"]]}
 
 
 @pytest.mark.logic
@@ -138,7 +246,7 @@ def test_a_text_with_no_word_is_not_asked_and_a_refused_request_is_the_items_fau
 
     item = {"id": "a", "inputs": {"text": PlainText(content=TEXT).model_dump()}}
     refused = worker.handle(
-        worker.State(_Refusing()), [item], {"profile": PROFILE, "family": None, "backend_params": {}}
+        worker.State(_Refusing()), [item], {"profile": PROFILE, "family": None, "backend_params": ASKED}
     )
     assert isinstance(refused[0]["error"], ContentFault) and "exceeds the model context" in str(refused[0]["error"])
 
@@ -160,7 +268,7 @@ def test_the_stub_worker_marks_digit_runs() -> None:
     state = worker.load({"stub": True, "device": "cpu"})
     assert state.reads_forwards is False, "the model's code refuses to run with a hook on its modules"
     item = {"id": "a", "inputs": {"text": PlainText(content=text).model_dump()}}
-    result = worker.handle(state, [item], {"profile": PROFILE, "family": None, "backend_params": {}})[0]
+    result = worker.handle(state, [item], {"profile": PROFILE, "family": None, "backend_params": ASKED})[0]
     assert _found(result, text) == [("555", "ID", 0.5), ("0142", "ID", 0.5)]
 
 
@@ -191,5 +299,5 @@ def test_the_pinned_model_marks_a_name_and_a_telephone_number(backend: str, real
     text = "My name is Margaret Hollis and you can reach me on 617-555-0142."
     client = real_worker("text.pii_spans", backend)
     item = {"id": "a", "inputs": {"text": PlainText(content=text).model_dump()}}
-    result = client.run([item], {"profile": PROFILE, "family": None, "backend_params": {}})[0]
+    result = client.run([item], {"profile": PROFILE, "family": None, "backend_params": ASKED})[0]
     assert {"Margaret Hollis", "617-555-0142"} <= {words for words, _, _ in _found(result, text)}

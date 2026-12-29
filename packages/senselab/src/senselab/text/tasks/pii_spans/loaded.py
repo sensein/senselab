@@ -3,13 +3,21 @@
 from collections.abc import Callable
 from pathlib import Path
 
-from senselab_core.kernel.declare import Env, backend
+from senselab_core.kernel.declare import BackendParams, Env, backend
 
 _HERE = Path(__file__).parent
 
 
 def loaded_backend(  # noqa: PLR0913 - what differs between the backends that load their model in the worker
-    *, name: str, version: str, env: str, model: str, worker: str, memory_bytes: int, data_sources: tuple[str, ...]
+    *,
+    name: str,
+    version: str,
+    env: str,
+    model: str,
+    worker: str,
+    memory_bytes: int,
+    data_sources: tuple[str, ...],
+    params: type[BackendParams] = BackendParams,
 ) -> Callable[[type], type]:
     """Return the decorator that declares a backend of `text.pii_spans` that loads `model` in its worker.
 
@@ -22,6 +30,7 @@ def loaded_backend(  # noqa: PLR0913 - what differs between the backends that lo
         stack="transformers",
         env=Env.isolated(env),
         models=(model,),
+        params=params,
         worker=worker,
         worker_sources={
             worker: str(_HERE / f"{worker.rpartition('.')[2]}.py"),

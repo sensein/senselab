@@ -1,8 +1,9 @@
 """Worker of backends `clairic` and `clairic-flash` of `text.pii_spans`: an extraction model asked for typed fields.
 
 The model's repository holds the code that runs it, loaded from the snapshot at the pinned commit. Each category of the
-profile is one field, a list of texts; every listed value is marked wherever the text has it. `load` takes the pinned
-model in `init["model"]` (or `"stub": True`). `torch` loads when the model is built.
+profile is one field, a list of texts, asked as `max_items` + 1 queries that are all run and read; every listed value
+is marked wherever the text has it. `load` takes the pinned model in `init["model"]` (or `"stub": True`). `torch` loads
+when the model is built.
 """
 
 import importlib.util
@@ -21,7 +22,16 @@ from senselab_worker.precision import check_module
 from senselab.item_faults import init_model
 from senselab.text.tasks.pii_spans.engine import digit_runs, each_text, guidance_of, located
 
-__all__ = ["MODEL_ID", "FLASH_MODEL_ID", "WORKER_MODULE", "Extractor", "State", "handle", "load"]
+__all__ = [
+    "MODEL_ID",
+    "FLASH_MODEL_ID",
+    "WORKER_MODULE",
+    "Extractor",
+    "State",
+    "handle",
+    "load",
+    "read_every_query",
+]
 
 MODEL_ID = "Cloudflare/clairic"
 FLASH_MODEL_ID = "Cloudflare/clairic-flash"
@@ -44,6 +54,33 @@ def require_nvcc() -> None:
             f"clairic compiles its kernels with nvcc when it starts, and none is at {home or 'PATH'}: "
             "set CUDA_HOME to a CUDA 13 toolkit"
         )
+
+
+def read_every_query() -> dict[str, list[Any]]:
+    """Make the model's loaded code run every query of a list, and return where each response's queries are written.
+
+    The code skips the queries after a null, sizes a list by the rows of a table it sees in the text, and ends a list
+    at its first null. The returned dict holds, per list field of the last request, the answer of every query in order.
+    """
+    runtime: dict[str, Any] = {
+        name: importlib.import_module(f"clairic_runtime.{name}")
+        for name in ("schema", "batch_completion", "table_rows", "source_rows")
+    }
+    runtime["batch_completion"]._ordinary_lists = lambda *args, **kwargs: {}
+    runtime["table_rows"].prepare = lambda *args, **kwargs: {}
+    runtime["source_rows"].list_bounds = lambda *args, **kwargs: {}
+    schema = runtime["schema"]
+    assemble = schema.assemble_list_predictions
+    read: dict[str, list[Any]] = {}
+
+    def assemble_and_keep(record: dict[str, Any], predictions: dict[str, Any]) -> Any:  # noqa: ANN401
+        for name, spec in record["fields"].items():
+            if spec.get("type") == "list":
+                read[name] = [predictions.get(child) for child in schema.list_query_fields(record["fields"], name)]
+        return assemble(record, predictions)
+
+    schema.assemble_list_predictions = assemble_and_keep
+    return read
 
 
 class Extractor:
@@ -77,6 +114,7 @@ class Extractor:
         self.module = importlib.util.module_from_spec(spec)
         sys.modules[ENTRY] = self.module
         spec.loader.exec_module(self.module)
+        self.queries = read_every_query()
         self.refusals = (importlib.import_module("clairic_runtime.errors").ClairRequestError,)
         self.model, self.processor = self.module.load_release_model(
             snapshot,
@@ -87,11 +125,13 @@ class Extractor:
         check_module(self.model.backbone, dtype, str(model["id"]), quantized=False)
 
     def ask(self, text: str, fields: Mapping[str, Any]) -> Mapping[str, Any]:
-        """Return the model's response for `fields` of `text`."""
-        response: Mapping[str, Any] = self.module.systemone(
-            self.model, self.processor, {"state": text, "fields": dict(fields)}
-        )
-        return response
+        """Return the response for `fields` of `text`: `truncated`, and per field the `items` its queries answered."""
+        self.queries.clear()
+        response = self.module.systemone(self.model, self.processor, {"state": text, "fields": dict(fields)})
+        return {
+            "truncated": response.get("truncated"),
+            "answers": {name: {"items": self.queries.get(name, [])} for name in fields},
+        }
 
 
 class _StubExtractor:
@@ -103,10 +143,10 @@ class _StubExtractor:
         runs = digit_runs(text)
         answers = {
             name: {
-                "value": runs if name == "ID" else [],
-                "confidences": [0.5] * len(runs) if name == "ID" else [],
-                "valid": True,
-                "complete": True,
+                "items": [
+                    {"value": value, "confidence": 0.5, "valid": True, "complete": True}
+                    for value in [*(runs if name == "ID" else []), None]
+                ]
             }
             for name in fields
         }
@@ -122,13 +162,14 @@ class State:
     """The worker reads no forward: the model's decoder refuses to run with a hook on a module."""
 
 
-def _fields(profile: Mapping[str, Any], family: str | None) -> dict[str, Any]:
+def _fields(profile: Mapping[str, Any], family: str | None, max_items: int) -> dict[str, Any]:
     """Return one list field per category, each with the instruction, the category and the family's guidance."""
     guidance = guidance_of(profile, family)
     return {
         category["name"]: {
             "type": "list",
             "items": "text",
+            "max_items": max_items,
             "instructions": " ".join(
                 [
                     str(profile["instruction"]),
@@ -141,34 +182,53 @@ def _fields(profile: Mapping[str, Any], family: str | None) -> dict[str, Any]:
     }
 
 
+def _values(name: str, answer: Mapping[str, Any]) -> list[tuple[str, str, Any]]:
+    """Return `(value, name, confidence)` of every query of field `name` that lists a value.
+
+    Raises:
+        ContentFault: the field has no queries, a query is cut off or has no valid answer or confidence, or the last
+            query lists a value, so the list is full.
+    """
+    items = answer.get("items")
+    if not items:
+        raise ContentFault(f"field {name} has no answer")
+    values: list[tuple[str, str, Any]] = []
+    for place, item in enumerate(items, start=1):
+        if not isinstance(item, Mapping) or item.get("complete") is not True:
+            raise ContentFault(f"field {name}, item {place}: the model's answer is cut off; give a shorter text")
+        if item.get("valid") is not True:
+            why = item.get("failure_reason", "unreadable")
+            raise ContentFault(f"field {name}, item {place}: the answer is no value of the text ({why})")
+        value, score = item.get("value"), item.get("confidence")
+        if value is None:
+            continue
+        if not isinstance(value, str):
+            raise ContentFault(f"field {name}, item {place}: the value is not a text")
+        if score is None:
+            raise ContentFault(f"field {name}, item {place}: the value has no confidence")
+        values.append((value, name, score))
+    if items[-1].get("value") is not None:
+        raise ContentFault(f"field {name} lists as many values as asked ({len(items) - 1}); raise max_items")
+    return values
+
+
 def _spans(response: Mapping[str, Any], text: str, categories: list[str]) -> list[tuple[int, int, str, float]]:
-    """Return the spans the response's values mark in `text`.
+    """Return the spans the response's values mark in `text`, those listed after a null included.
 
     Text listed under more than one category is one span over all of it, with the category and score of the highest
     score, the first in the profile's order on a tie.
 
     Raises:
-        ContentFault: the response is truncated, a field is not valid or not complete, its values have no confidence
-            each, or a value does not occur in the text.
+        ContentFault: a field is not read whole (`_values`), a value does not occur in the text, or the response says
+            it is truncated.
     """
+    answers = response.get("answers", {})
+    entries = [entry for name in categories for entry in _values(name, answers.get(name, {}))]
+    found = located(entries, text, categories)
     if response.get("truncated") is not False:
-        cut = [n for n, a in response.get("answers", {}).items() if a.get("complete") is not True]
-        raise ContentFault(f"the model's answer is truncated{f' (fields {cut})' if cut else ''}; give a shorter text")
-    entries: list[tuple[str, str, Any]] = []
-    for name in categories:
-        answer = response["answers"][name]
-        if answer.get("valid") is not True or answer.get("complete") is not True:
-            raise ContentFault(
-                f"field {name} is not a whole answer (valid {answer.get('valid')}, complete {answer.get('complete')})"
-            )
-        values, scores = answer.get("value"), answer.get("confidences")
-        if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
-            raise ContentFault(f"field {name} holds {values!r}, not a list of texts")
-        if not isinstance(scores, list) or len(scores) != len(values):
-            raise ContentFault(f"field {name} has {values!r} with no confidence for each")
-        entries += [(value, name, score) for value, score in zip(values, scores)]
+        raise ContentFault("the model says its answer is truncated")
     kept: list[tuple[int, int, str, float]] = []
-    for start, end, name, score in located(entries, text, categories):
+    for start, end, name, score in found:
         if not kept or start >= kept[-1][1]:
             kept.append((start, end, name, score))
             continue
@@ -182,22 +242,28 @@ def _spans(response: Mapping[str, Any], text: str, categories: list[str]) -> lis
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"spans": <text-spans@1.0 wire form>}}` per item, or its typed fault.
 
-    A text with no word gives no spans, and the model is not asked.
+    `params["backend_params"]` holds `max_items`, the most values of one category asked of a text; a text is never
+    asked for more values than it has characters other than spaces. A text with no word gives no spans, and the model
+    is not asked.
 
     Raises:
-        ValueError: on a backend param; these backends take none.
+        ValueError: the backend params are not `max_items` alone.
     """
     profile = params["profile"]
     names = [c["name"] for c in profile["categories"]]
+    given = params.get("backend_params") or {}
+    if set(given) != {"max_items"}:
+        raise ValueError(f"backend params {sorted(given)} are not ['max_items']")
 
     def spans_of(text: str) -> list[tuple[int, int, str, float]]:
         try:
-            response = state.model.ask(text, _fields(profile, params.get("family")))
+            most = min(int(given["max_items"]), sum(not c.isspace() for c in text))
+            response = state.model.ask(text, _fields(profile, params.get("family"), most))
         except getattr(state.model, "refusals", ()) as exc:
             raise ContentFault(f"the model refused the text: {exc}") from exc
         return _spans(response, text, names)
 
-    return each_text(items, params, spans_of)
+    return each_text(items, {**params, "backend_params": {}}, spans_of)
 
 
 def load(init: dict[str, Any]) -> State:

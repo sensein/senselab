@@ -4480,3 +4480,9 @@ Ten seconds of one hour of stereo at 48 kHz in MP4, each read twice in a process
 | FLAC | from 3590 s | 5.4 s, 4.1 GB | 0.02 s, 62 MB | 106 of 37,500 |
 
 The whole hour takes as long and as much memory as before.
+
+## packages/senselab/src/senselab/data/task_settings/pii_spans_clairic.yaml
+
+### max_items
+
+32: the list length the model's pinned code takes as its own bound where a request states none (`MAX_LIST_ITEMS`, used for requests with images). Not measured on text. Every query up to max_items + 1 is run, for each category, so a larger value costs time and device memory; a text whose list is full fails and names max_items.

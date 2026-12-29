@@ -115,6 +115,12 @@ ABOUT: dict[str, About] = {
             "Needs a GPU with about 43 GB (vLLM) or 77 GB (transformers) of memory.",
             "The clairic backends need about 63 GB (`clairic`) or 24 GB (`clairic-flash`) of GPU memory, and `nvcc` "
             "of a CUDA 13 toolkit named by `CUDA_HOME`; they were run on an H100.",
+            'Only text written the same way is marked again: "MARIA" is not marked where only "Maria" is found. '
+            "Names that are not English are untested, and text that holds instructions to the model can change what "
+            "it finds.",
+            "The clairic backends ask for at most `max_items` values of a category, and a text with that many fails. "
+            "Every query holds the whole text, so time and memory grow with its length and with `max_items`; long "
+            "texts are not measured.",
         ),
         backends={
             "vllm": "Gemma 4 31B served by vLLM, the faster choice when the GPU has room.",

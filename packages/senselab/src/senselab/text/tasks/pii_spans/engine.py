@@ -79,7 +79,7 @@ def parse_completion(completion: str, text: str, categories: Sequence[str]) -> l
         entries = [(str(s["quote"]), str(s["category"]), s["score"]) for s in answer["spans"]]
     except (ValueError, KeyError, TypeError) as exc:
         raise ContentFault(f"the answer is not the span object asked for ({type(exc).__name__}: {exc})") from exc
-    return _merged(located(entries, text, categories), text)
+    return _merged(located(entries, text, categories))
 
 
 def located(
@@ -93,21 +93,21 @@ def located(
         ContentFault: a category is not in `categories`, a score is not a number, or a quote does not occur in `text`.
     """
     found: list[tuple[int, int, str, float]] = []
-    for quote, category, score in entries:
+    for place, (quote, category, score) in enumerate(entries, start=1):
         if category not in categories:
-            raise ContentFault(f"category {category!r} is not one of {sorted(categories)}")
+            raise ContentFault(f"the category of span {place} is not one of {sorted(categories)}")
         if isinstance(score, bool) or not isinstance(score, (int, float)) or score != score:  # noqa: PLR0124 - NaN
-            raise ContentFault(f"score {score!r} of {quote!r} is not a number")
+            raise ContentFault(f"the score of span {place} ({category}) is not a number")
         at = text.find(quote) if quote else -1
         if at < 0:
-            raise ContentFault(f"quoted span {quote!r} does not occur in the text")
+            raise ContentFault(f"span {place} ({category}, {len(quote)} characters) does not occur in the text")
         while at >= 0:
             found.append((at, at + len(quote), category, min(1.0, max(0.0, float(score)))))
             at = text.find(quote, at + len(quote))
     return sorted(found)
 
 
-def _merged(found: list[tuple[int, int, str, float]], text: str) -> list[tuple[int, int, str, float]]:
+def _merged(found: list[tuple[int, int, str, float]]) -> list[tuple[int, int, str, float]]:
     kept: list[tuple[int, int, str, float]] = []
     for start, end, category, score in found:
         if not kept or start >= kept[-1][1]:
@@ -115,9 +115,7 @@ def _merged(found: list[tuple[int, int, str, float]], text: str) -> list[tuple[i
             continue
         last = kept[-1]
         if category != last[2]:
-            raise ContentFault(
-                f"spans {text[last[0] : last[1]]!r} ({last[2]}) and {text[start:end]!r} ({category}) overlap"
-            )
+            raise ContentFault(f"spans at {last[0]}-{last[1]} ({last[2]}) and {start}-{end} ({category}) overlap")
         kept[-1] = (last[0], max(last[1], end), category, max(last[3], score))
     return kept
 
