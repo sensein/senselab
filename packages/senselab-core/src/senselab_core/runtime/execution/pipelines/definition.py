@@ -10,6 +10,8 @@ from dataclasses import dataclass, field, fields, replace
 from types import SimpleNamespace
 from typing import Any, NamedTuple, Self, cast
 
+from pydantic import ValidationError
+
 from senselab_core.kernel.built import BuiltWith
 from senselab_core.kernel.declare import PORT_NAME
 from senselab_core.kernel.graph import (
@@ -134,10 +136,17 @@ class Pipeline:
         return replace(self, settings={**self.settings, **settings})
 
     def built(self, inside: Iterable[BuiltWith] = ()) -> BuiltWith:
-        """Return the pipeline's name, settings, and defaults, with those of the pipelines `inside` it."""
+        """Return the pipeline's name, settings, and defaults, with those of the pipelines `inside` it.
+
+        It has no settings when one is no data, such as a `range`: a run config cannot give those.
+        """
         held = inspect.signature(self.function).parameters
         defaults = {n: held[n].default for n in self.setting_names if held[n].default is not held[n].empty}
-        return BuiltWith(name=self.name, settings=dict(self.params), defaults=defaults, inside=tuple(inside))
+        held_inside = tuple(inside)
+        try:
+            return BuiltWith(name=self.name, settings=dict(self.params), defaults=defaults, inside=held_inside)
+        except ValidationError:
+            return BuiltWith(name=self.name, inside=held_inside)
 
     def add_to(self, build: Build, inputs: Mapping[str, object]) -> Outputs:
         """Add the steps of this pipeline on `inputs` to the one being written, under its name; return its outputs."""

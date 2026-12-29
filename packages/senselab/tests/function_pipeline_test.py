@@ -561,6 +561,19 @@ def test_a_run_config_with_other_settings_is_refused_however_a_pipeline_is_run(t
                     run(target)
 
 
+def test_a_setting_that_no_run_config_can_hold_is_refused_only_beside_one(tmp_path: Path) -> None:
+    """A `range` as a setting plans; a run config with settings of that pipeline is refused, since it cannot agree."""
+
+    @sl.pipeline
+    def ranged(audio: Audio, *, seen: Any = range(3)) -> Any:  # noqa: ANN401, ARG001
+        return {"turns": sl.audio.diarize(audio).turns}
+
+    data = sl.Dataset.from_mapping({"a": {"audio": recording(tmp_path / "a.wav")}})
+    assert sl.plan(ranged, data) and sl.plan(ranged, data, config=_with_config("voice_activity", model="a/b"))
+    with pytest.raises(PipelineError, match="ranged was built with other settings .* or reads none"):
+        sl.plan(ranged, data, config=_with_config("ranged", seen=[0, 1, 2]))
+
+
 def test_routes_choose_by_recording(tmp_path: Path) -> None:
     """Two routes in one pipeline, one with a pipeline and one with no other case, each decided for each recording."""
 
