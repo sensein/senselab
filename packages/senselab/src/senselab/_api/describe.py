@@ -229,9 +229,7 @@ def _with_defaults(schema: dict[str, Any], model: type[BaseModel]) -> dict[str, 
 def tasks(accepts: str | None = None, registry: Registry = REGISTRY) -> list[dict[str, Any]]:
     """Return the declared tasks as `{name, version, kind, inputs, outputs, optional}`.
 
-    `optional` lists the inputs that may be left out.
-
-    With `accepts`, only the tasks with an input port of that type.
+    `optional` lists the inputs that may be left out. With `accepts`, only the tasks with an input port of that type.
 
     Raises:
         ApiError: `unknown_type`, with the closest type names, if `accepts` names no kernel type or declared port type.

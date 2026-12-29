@@ -468,6 +468,7 @@ def test_tasks_filters_by_accepted_type() -> None:
         "version": "1",
         "kind": "fit",
         "inputs": {"first": "Audio", "second": "Audio"},
+        "optional": [],
         "outputs": {"events": "Events"},
     }
 

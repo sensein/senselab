@@ -34,7 +34,7 @@ STEPS = [
 
 def _result(worker: ModuleType, inputs: dict[str, Any], **params: Any) -> dict[str, Any]:  # noqa: ANN401
     state = worker.load({"stub": True}) if worker is dialogue_acts_vllm else None
-    wired = {port: wire_form(value, READER) for port, value in inputs.items()}
+    wired = {p: None if value is None else wire_form(value, READER) for p, value in inputs.items()}
     [result] = worker.handle(state, [{"id": "a", "inputs": wired}], {"backend_params": {}, **params})
     assert isinstance(result, dict)
     return result
@@ -116,6 +116,7 @@ def test_the_agreement_of_two_recognizers_with_the_packaged_filler_words_is_for_
         inputs = {
             "primary": Transcript(**fields, language=primary),
             "secondary": Transcript(**fields, language=secondary),
+            "spans": None,
         }
         return _result(asr_agreement, inputs, **params)
 
