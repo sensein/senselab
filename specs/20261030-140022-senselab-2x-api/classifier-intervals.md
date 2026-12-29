@@ -5,8 +5,9 @@
 - **What is drawn.** Whole groups, with their predictions as they are. The scheme is that of #645: one
   `Generator.integers(0, groups, groups)` per draw, groups numbered by first appearance. On #645's test cohort, seed, and
   draws the bounds of balanced accuracy, F1, AUROC, and PR-AUC are those of its loop to 1e-12.
-- **One label.** A draw whose rows have one label has no value, as in #645. Balanced accuracy would otherwise be the
-  recall of one label there. More than `max_undefined` of such draws: no interval.
+- **A label that is not drawn.** A draw that lacks one of the labels has no value. Its mean over labels would be one of
+  other labels: with a third label in 1 of 100 people the interval of the balanced accuracy then held the true value 60 %
+  of the time. #645 leaves out only draws with one label, which is the same for two labels. More than `max_undefined` of such draws: no interval.
 - **Too few who differ.** `min_differing` needs a value for each group. For the metrics of labels it is the share of the
   group's rows predicted right. For AUROC and PR-AUC it is the mean, over its rows, of the share of the other label's rows
   that a row is ranked on the right side of, whose mean is the AUROC. A perfect ranking so has no interval, instead of one

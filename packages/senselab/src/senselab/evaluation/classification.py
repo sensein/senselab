@@ -304,7 +304,7 @@ def classification_report(
     An interval is for the chance in which groups (people) were tested: whole groups are drawn again and the metric is
     computed from their predictions as they are. It does not cover training the model again. With several folds the
     models share training groups, so their predictions are not independent, and the interval can be too narrow. A
-    draw with rows of one label only counts as having no value.
+    draw that lacks one of the labels counts as having no value.
 
     ```python
     table = sl.evaluation.Table.of(
@@ -665,12 +665,13 @@ class _Scored:
     def drawn(self, times: numpy.ndarray) -> dict[str, numpy.ndarray]:
         """Return each metric when each group is there as often as a row of `times`, `(draws, groups)`, says.
 
-        It is NaN where it is undefined and where the rows drawn have one label.
+        It is NaN where it is undefined and where the rows drawn lack a label that the rows have.
         """
         labels = len(self.vocabulary)
         by_label = numpy.bincount(self.group * labels + self.truth, minlength=self.groups * labels)
         held = times @ by_label.reshape(self.groups, labels).astype(float)
-        single = (held > 0).sum(axis=1) == 1
+        there = held > 0
+        lacking = (there.sum(axis=1) < (self.prevalence > 0).sum()) | (there.sum(axis=1) == 1)
         found: dict[str, numpy.ndarray] = {}
         if self.predicted is not None:
             cells = labels * (labels + 1)
@@ -685,11 +686,8 @@ class _Scored:
         if ranked:
             weights = times[:, self.group]
             both = numpy.array([weighted_metrics(score, side, weights) for score, side in ranked])
-            defined = (~numpy.isnan(both)).sum(axis=0)
-            sums = numpy.nansum(both, axis=0)
-            means = numpy.divide(sums, defined, out=numpy.full(sums.shape, numpy.nan), where=defined > 0)
-            found |= dict(zip(("auroc", "pr_auc"), means, strict=True))
-        return {name: numpy.where(single, numpy.nan, values) for name, values in found.items()}
+            found |= dict(zip(("auroc", "pr_auc"), both.mean(axis=0), strict=True))
+        return {name: numpy.where(lacking, numpy.nan, values) for name, values in found.items()}
 
 
 def _aligned(table: Table, rows: numpy.ndarray, like: _Scored) -> numpy.ndarray:

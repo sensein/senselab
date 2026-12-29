@@ -211,6 +211,19 @@ def test_only_the_test_rows_must_agree() -> None:
     assert compare_classifiers(one, bare, "unseen_group").evidence == "declared"
 
 
+def test_a_draw_without_one_of_the_labels_has_no_value() -> None:
+    """A label of one person in 100 is in about 63 % of the draws: the others have no value, so there is no interval."""
+    rng = numpy.random.default_rng(0)
+    y = numpy.where(numpy.arange(300) < 3, 2, rng.integers(0, 2, 300))
+    predicted = numpy.where(rng.random(300) < 0.8, y, 0)
+    scores = {str(k): (y == k) + rng.normal(size=300) for k in range(3)}
+    data = {"item": range(300), "group": numpy.arange(300) // 3, "label": y, "predicted": predicted} | scores
+    table = Table.of(data, **NAMES, predicted="predicted", score={k: k for k in scores})
+    for name, score in classification_report(table, "unseen_group").metrics.items():
+        assert score.value is not None and score.low is None, name
+        assert str(score.reason).startswith("no value in 3"), name
+
+
 def test_with_a_score_per_label_each_draw_averages_the_labels() -> None:
     """The bounds are those of the mean over three labels, each against the rest, computed one draw at a time."""
     rng = numpy.random.default_rng(4)
