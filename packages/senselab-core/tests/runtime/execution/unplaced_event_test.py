@@ -29,7 +29,7 @@ from senselab_core.runtime.execution.executor import (
 )
 from senselab_core.runtime.execution.providers import open_worker
 from senselab_core.runtime.execution.records import add_plan_entity
-from senselab_core.runtime.execution.results import ReplyNote, read_results
+from senselab_core.runtime.execution.results import ReplyNote, ResultSet, read_results
 from senselab_core.runtime.licenses import license_record
 from senselab_core.runtime.planner import Plan, plan
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -247,10 +247,10 @@ def test_the_counts_of_an_item_are_on_the_event_of_its_result_and_in_reply_notes
             (kind, (Validation(backend="noting", counts={"bad_label": 2}),))
         ]
         results = read_results(placed, events, lambda *_: None)
-        assert results.reply_notes == [ReplyNote("r1", "a", (1,), NOTING.name, {"bad_label": 2}, {})]
+        assert results.reply_notes == [ReplyNote("r1", "a", (1,), NOTING.name, {"bad_label": 2}, 0)]
         assert repr(results) == (
-            "<results of 2 records\n  notes_test.align: part of a model's reply was left out or changed for 1 record: "
-            "see results.reply_notes>"
+            "<results of 2 records\n  notes_test.align: part of a model's reply was left out or changed (bad_label 2) for "
+            "1 record: see results.reply_notes>"
         )
 
 
@@ -265,14 +265,29 @@ def test_a_call_has_the_reply_note_of_its_result_also_from_the_store(tmp_path: P
 
 
 @pytest.mark.contract
-def test_a_count_its_task_does_not_declare_is_shown_as_not_described(tmp_path: Path) -> None:
-    """The run is done, and the count is in the notes apart from what was left out or changed."""
+def test_of_counts_its_task_does_not_declare_only_their_number_is_shown(tmp_path: Path) -> None:
+    """The run is done, and neither the notes nor the printed result has a name, which may be text of a reply."""
     placed, values = _plan("odd", "odd")
     outcome, events = _run(placed, values, tmp_path)
     assert outcome.done
     results = read_results(placed, events, lambda *_: None)
-    assert results.reply_notes == [ReplyNote(f"r{i}", "a", (i,), NOTING.name, {}, {"new_count": 3}) for i in range(2)]
-    assert "notes_test.align: counts that are not described (new_count) for 2 records" in repr(results)
+    assert results.reply_notes == [ReplyNote(f"r{i}", "a", (i,), NOTING.name, {}, 2) for i in range(2)]
+    assert repr(results) == (
+        "<results of 2 records\n  notes_test.align: counts that are not described (4) for 2 records: "
+        "see results.reply_notes>"
+    )
+
+
+@pytest.mark.logic
+def test_a_job_of_several_records_is_counted_once_when_printed() -> None:
+    """Each of its records has the note; the counts of other jobs are added."""
+    shared = [ReplyNote(record, "a", (0,), "t", {"unparsed": 1}, 1) for record in ("r0", "r1")]
+    other = ReplyNote("r2", "b", (2,), "t", {"unparsed": 1, "clamped": 40}, 0)
+    assert repr(ResultSet([], reply_notes=lambda: [*shared, other])) == (
+        "<results of 0 records\n  t: part of a model's reply was left out or changed (clamped 40, unparsed 2) for "
+        "3 records: see results.reply_notes\n  t: counts that are not described (1) for 2 records: "
+        "see results.reply_notes>"
+    )
 
 
 @pytest.mark.contract

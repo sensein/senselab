@@ -379,9 +379,11 @@ class TaskSpec(Frozen):
     other_counts: StrMap = FrozenMapping({})
 
     @model_validator(mode="after")
-    def _counts_have_one_meaning(self) -> "TaskSpec":
+    def _counts_have_a_name_and_one_meaning(self) -> "TaskSpec":
         if both := sorted(self.reply_changes.keys() & self.other_counts.keys()):
             raise ValueError(f"{self.name}: {both} are in both reply_changes and other_counts: keep each in one")
+        if not all(name.strip() and what.strip() for name, what in {**self.reply_changes, **self.other_counts}.items()):
+            raise ValueError(f"{self.name}: a count in reply_changes or other_counts has no name or no meaning")
         return self
 
     @model_validator(mode="after")

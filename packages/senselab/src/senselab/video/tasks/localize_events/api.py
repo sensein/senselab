@@ -182,11 +182,11 @@ class LocalizeEventsParams(TaskParams):
         "bad_order": "events that end before they start, or have no length",
         "outside": "events with a time outside the window, for which `glimmer` leaves out the reply",
         "clamped": "events with a time outside the window that was moved to its edge",
-        "folded": "labels that were matched after changes of case, spaces, or hyphens",
     },
     other_counts={
         **FRAME_COUNTS,
         "empty": "replies that say there is no event",
+        "folded": "labels that were matched after changes of case, spaces, or hyphens",
         "refused": "windows the model refused as too long",
         "audio_filled_samples": "samples of silence added to sound that ends before the clip",
         "audio_absent": "clips without sound",

@@ -159,7 +159,8 @@ class ReplyNote:
     """What was left out of a model's replies, or changed in them, when one step was run for one recording.
 
     `changed` maps the name of each such count to its number, and `senselab.describe(task)` says what the names mean.
-    `not_described` holds the counts the task does not declare. `record` is None for a job that ran once for the run;
+    `not_described` is how many more counts there are, which the task does not declare: their names are not given, as a
+    tool may count by what a model said. `record` is None for a job that ran once for the run;
     `step` is the id of the plan's node and `element` its job. It holds no text of a reply.
     """
 
@@ -168,7 +169,7 @@ class ReplyNote:
     element: tuple[int, ...]
     task: str
     changed: Mapping[str, int]
-    not_described: Mapping[str, int]
+    not_described: int
 
 
 class CutInput(NamedTuple):
@@ -775,7 +776,7 @@ class JobReader:
             for note in notes:
                 counts.update(note.counts)
             changed = {name: n for name, n in counts.items() if name in spec.reply_changes}
-            unknown = {n: k for n, k in counts.items() if n not in spec.reply_changes and n not in spec.other_counts}
+            unknown = len(counts.keys() - spec.reply_changes.keys() - spec.other_counts.keys())
             if changed or unknown:
                 rows = self.records(node, element)
                 for record in (None,) if rows is None else [self.ids[row] for row in rows]:
@@ -1001,11 +1002,14 @@ def _reply_lines(notes: Sequence[ReplyNote]) -> Iterator[str]:
     for task in dict.fromkeys(note.task for note in notes):
         of = [note for note in notes if note.task == task]
         changed, unknown = [n for n in of if n.changed], [n for n in of if n.not_described]
+        jobs = {(note.step, note.element): note for note in of}.values()
         if changed:
-            yield f"\n  {task}: part of a model's reply was left out or changed for {_records(changed)}"
+            total = sum((Counter(note.changed) for note in jobs), Counter[str]())
+            counts = ", ".join(f"{name} {total[name]}" for name in sorted(total))
+            yield f"\n  {task}: part of a model's reply was left out or changed ({counts}) for {_records(changed)}"
         if unknown:
-            names = ", ".join(sorted({name for note in unknown for name in note.not_described}))
-            yield f"\n  {task}: counts that are not described ({names}) for {_records(unknown)}"
+            size = sum(note.not_described for note in jobs)
+            yield f"\n  {task}: counts that are not described ({size}) for {_records(unknown)}"
 
 
 def _records(notes: Sequence[ReplyNote]) -> str:

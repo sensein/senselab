@@ -1034,5 +1034,6 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
   which stay in the stored entry (`senselab:validation`). An entry stored before has the counts, so a result served from it
   says them. An event written before has none: the run says them again once it is resumed.
 - A task declares what each count says, as `reply_changes` or `other_counts`. Both are in no key, no plan hash, and no code
-  digest. A count that is not declared is shown as not described and fails the contract harness alone.
+  digest. Of counts that are not declared only the number is shown, as a name may be text of a
+  reply; they fail the contract harness alone.
 - It is in the printed result and not in the log, as `reproducibility` is.

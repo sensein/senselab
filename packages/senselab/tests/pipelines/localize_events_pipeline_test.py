@@ -325,8 +325,8 @@ def test_a_window_whose_answer_could_not_be_read_is_told(
         assert window == localize_events.UnreadWindow(step, "a", NS_PER_S, 2 * NS_PER_S, answers=1)
         [note] = results.reply_notes
         assert (note.record, note.step, note.task) == ("a", step, "video.localize_events")
-        assert (note.changed, note.not_described) == ({"unparsed": 1}, {})
-        assert "video.localize_events: part of a model's reply was left out or changed for 1 record" in repr(results)
+        assert (note.changed, note.not_described) == ({"unparsed": 1}, 0)
+        assert "video.localize_events: part of a model's reply was left out or changed (unparsed 1) for 1 record" in repr(results)
     assert again.run is not None
     events = again.run.events()
     latest = max(e.ordinal for e in events)
