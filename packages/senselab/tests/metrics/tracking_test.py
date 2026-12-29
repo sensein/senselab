@@ -109,6 +109,15 @@ def test_a_box_without_a_track_and_one_that_is_missing_have_none() -> None:
 
 
 @pytest.mark.logic
+def test_a_track_far_off_or_beside_does_not_hide_a_person_without_one() -> None:
+    """The tracker lost the one person, and follows somebody without a label: far away, or overlapping by too little."""
+    for x in (3000.0, 6.0):
+        found = tracks((0, x, 1.0))
+        assert parts(people((0, 0.0, 1.0)), found, "without_track") == (1, 1)
+        assert parts(people((0, 0.0, 1.0)), found, "idf1") == (0, 2)
+
+
+@pytest.mark.logic
 def test_a_track_of_nobody_counts_against_idf1_unless_it_is_to_be_ignored() -> None:
     """A box where the labels say nothing is wrong; one on a person to ignore counts nowhere."""
     found = tracks(*TWO, (0, 300.0, 8.0))

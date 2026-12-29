@@ -1,6 +1,7 @@
 """`compare`: several tools on the same recordings, by one metric, with every recording accounted for."""
 
 import enum
+import functools
 import itertools
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
@@ -29,7 +30,7 @@ from senselab.evaluation.results import (
     PairRow,
     ScoreRow,
 )
-from senselab.evaluation.scoring import AnyMetric, Scorer, better, covers, on_clock
+from senselab.evaluation.scoring import AnyMetric, Scorer, better, covers, guarded, on_clock, points_given
 from senselab.evaluation.splits import _likeness
 from senselab.evaluation.tools import Answer, AnyTool, Reading, Tool, ToolRow, prepare, refuse_unbound
 
@@ -151,6 +152,7 @@ def compare(  # noqa: PLR0913 - the tools, the data, the metric, the references,
         versions={name: version(name) for name in ("senselab", "senselab-core", "senselab-worker")},
         notes=(
             *_covered(metric, _pairs(values, known, between=False)),
+            *_never_given(metric, _pairs(values, known, between=False)),
             *_notes(settings.intervals, estimates, references, people, rows, ordered=ordered),
         ),
     )
@@ -411,6 +413,22 @@ def _covered(metric: AnyMetric, pairs: Mapping[_Pair, tuple[object, object]]) ->
     said = ", ".join(f"{tool} {n:g} of {of:g} ({n / of:.0%})".replace("%", " %") for tool, n, of in shares if of)
     rest = "count as missed" if over.params.model_dump()["skipped"] == "missed" else "are not in the scores"
     return (f"{counts}: {said}; the others {rest}",) if said else ()
+
+
+def _never_given(metric: AnyMetric, pairs: Mapping[_Pair, tuple[object, object]]) -> tuple[str, ...]:
+    """Return which labeled points each tool gives in no recording, where `metric` compares points."""
+    found = points_given(metric)
+    if found is None:
+        return ()
+    held: dict[str, dict[str, bool]] = {}
+    for pair, (reference, output) in pairs.items():
+        given = guarded(functools.partial(found, reference, output))
+        for point, is_there in given.items() if isinstance(given, dict) else ():
+            of = held.setdefault(pair.output, {})
+            of[point] = of.get(point, False) or is_there
+    never = {tool: [point for point, is_there in of.items() if not is_there] for tool, of in held.items()}
+    said = "; ".join(f"{tool} {', '.join(points)}" for tool, points in never.items() if points)
+    return (f"labeled points that a tool never gives, each of which scores 0: {said}",) if said else ()
 
 
 def _notes(  # noqa: PLR0913 - what each note reads

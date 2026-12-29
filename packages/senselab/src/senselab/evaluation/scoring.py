@@ -3,6 +3,7 @@
 import copy
 import functools
 import inspect
+import pkgutil
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal, TypeVar, cast
@@ -49,6 +50,13 @@ def covers(metric: AnyMetric) -> tuple[ConfiguredTask, str] | None:
     if metric.params.model_dump()["measure"] == said["measure"]:
         return None
     return cast(Any, metric).with_params(measure=said["measure"]), said["counts"]
+
+
+def points_given(metric: AnyMetric) -> Callable[[object, object], dict[str, bool]] | None:
+    """Return the function of a reference and an output that says which labeled points the output has, if any."""
+    if not isinstance(metric, ConfiguredTask) or "points" not in (said := DEFAULTS["covers"].get(metric.spec.name, {})):
+        return None
+    return functools.partial(pkgutil.resolve_name(said["points"]), params=metric.params)
 
 
 def refuse_class(given: object) -> None:

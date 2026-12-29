@@ -450,11 +450,30 @@ def _with(rows: Intervals, name: str, column: tuple[float, ...]) -> Intervals:
     return rows.model_copy(update=held | {"values": numpy.column_stack([rows.values, column])})
 
 
+def test_a_comparison_names_the_labeled_points_that_a_tool_never_gives() -> None:
+    """Of two tools one has no nose in any recording; one that lacks it in one recording alone is not named."""
+    two = {name: _noses(10, point=name) for name in ("nose", "left_ear")}
+    both = two["nose"].model_copy(
+        update={
+            "value_names": (*two["nose"].value_names, *two["left_ear"].value_names, "area"),
+            "value_units": ("px",) * 4 + ("px^2",),
+            "values": [[10, 10, 10, 10, 100]],
+        }
+    )
+    labeled = {"r0": both, "r1": both}
+    tools = {"ears": {i: two["left_ear"] for i in labeled}, "mixed": {"r0": two["left_ear"], "r1": two["nose"]}}
+    recordings = sl.Dataset.from_records({"id": i, "inputs": {"payload": i}} for i in labeled)
+    result = compare(tools, recordings, sl.metrics.PoseSimilarity(measure="oks"), labeled)
+    assert [note for note in result.notes if "nose" in note] == [
+        "labeled points that a tool never gives, each of which scores 0: ears nose"
+    ]
+
+
 NAN = float("nan")
 NOBODY = (NAN,) * 4
 
 
-def _noses(*places: float, area: float | None = None) -> Intervals:
+def _noses(*places: float, area: float | None = None, point: str = "nose") -> Intervals:
     """Return a frame for each place of a nose."""
     extra = () if area is None else (area,)
     return Intervals(
@@ -463,7 +482,7 @@ def _noses(*places: float, area: float | None = None) -> Intervals:
         label=["camera"] * len(places),
         clock_id="c",
         time_step_ns=1,
-        value_names=("nose_x", "nose_y", "area")[: 2 + len(extra)],
+        value_names=(f"{point}_x", f"{point}_y", "area")[: 2 + len(extra)],
         value_units=("px", "px", "px^2")[: 2 + len(extra)],
         values=[[place, place, *extra] for place in places],
     )

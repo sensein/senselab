@@ -837,6 +837,21 @@ How many frames of the reference's `time_step_ns` two events may be apart and st
 
 0.5, the first of the ten likenesses at which COCO counts a pose as found. It is a convention, not a fit; a call states the one it means.
 
+### same_person
+
+Without a bound, any pose to spare is given to a person whom the tool missed, however far off it is, and the miss is not counted. The bound was read off the stored poses of six tools for the 6,352 labeled people of COCO val2017, each made in the box of one person, so that whose it is is known. Left: the share of people whose own pose is alike by less than the bound, and so is lost. Right: the share of people in pictures with others who, if their own pose is taken away, get one of somebody else.
+
+| Tool | Lost at 1e-6 | 0.05 | 0.1 | 0.2 | Somebody else's at 1e-6 | 0.05 | 0.1 | 0.2 |
+|---|---|---|---|---|---|---|---|---|
+| RTMW | 0.005 | 0.014 | 0.016 | 0.021 | 0.600 | 0.164 | 0.105 | 0.056 |
+| ViTPose | 0.004 | 0.012 | 0.014 | 0.023 | 0.597 | 0.162 | 0.101 | 0.056 |
+| HRNet | 0.004 | 0.014 | 0.017 | 0.025 | 0.599 | 0.167 | 0.104 | 0.060 |
+| Keypoint R-CNN | 0.007 | 0.018 | 0.023 | 0.031 | 0.615 | 0.192 | 0.131 | 0.070 |
+| MoveNet | 0.038 | 0.096 | 0.113 | 0.143 | 0.611 | 0.255 | 0.190 | 0.125 |
+| MediaPipe | 0.048 | 0.178 | 0.216 | 0.278 | 0.590 | 0.173 | 0.125 | 0.087 |
+
+A bound near 0 stops only poses that are far off. At 0.1 few right poses of the better tools are lost, and most of the misses are counted. The bad poses of the weaker ones count as none, which changes `oks` by less than 0.1 for each such person. Not checked on videos, or on small children.
+
 ### spread
 
 COCO's constants for its 17 points (`kpt_oks_sigmas` of `pycocotools`): the standard deviation of the places that several people gave the same point, as a share of the root of the person's area. COCO judges a distance by twice the constant. The factor 8 in the task's formula has that in it, so the numbers here are those of `pycocotools`.
@@ -3649,7 +3664,7 @@ whose measures go both ways has a direction for each. One that is not in it, or 
 
 ### covers
 
-A tool that looks at few frames can find everybody in those. With labels every half second in a video of 29.97 frames a second, a tool at 8 frames a second looks at 67 of 240 labeled frames, and its recall is over these alone. So a comparison prints that share for each tool, by the metric's own measure of it.
+A tool that looks at few frames can find everybody in those. With labels every half second in a video of 29.97 frames a second, a tool at 8 frames a second looks at 67 of 240 labeled frames, and its recall is over these alone. So a comparison prints that share for each tool, by the metric's own measure of it. `points` names the function that says which labeled points a tool gives in a recording: a point that a tool gives in none scores 0 for everybody, which looks like a bad tool, so the comparison names it.
 
 ### rare_failures
 

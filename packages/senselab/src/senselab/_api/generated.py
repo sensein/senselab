@@ -4236,6 +4236,7 @@ class metrics:
             measure: Literal["oks", "recall", "without_pose", "frames"],
             spread: dict[str, float] | None = None,
             min_oks: float | None = None,
+            same_person: float | None = None,
             box_share: float | None = None,
             reference_box: str | None = None,
             only: str | None = None,
@@ -4250,6 +4251,7 @@ class metrics:
                     "measure": measure,
                     "spread": spread,
                     "min_oks": min_oks,
+                    "same_person": same_person,
                     "box_share": box_share,
                     "reference_box": reference_box,
                     "only": only,
@@ -4265,6 +4267,7 @@ class metrics:
             measure: Literal["oks", "recall", "without_pose", "frames"] = UNSET,
             spread: dict[str, float] | None = UNSET,
             min_oks: float | None = UNSET,
+            same_person: float | None = UNSET,
             box_share: float | None = UNSET,
             reference_box: str | None = UNSET,
             only: str | None = UNSET,
@@ -4277,6 +4280,7 @@ class metrics:
                     "measure": measure,
                     "spread": spread,
                     "min_oks": min_oks,
+                    "same_person": same_person,
                     "box_share": box_share,
                     "reference_box": reference_box,
                     "only": only,
@@ -4335,6 +4339,7 @@ class metrics:
         measure: Literal["oks", "recall", "without_pose", "frames"],
         spread: dict[str, float] | None = None,
         min_oks: float | None = None,
+        same_person: float | None = None,
         box_share: float | None = None,
         reference_box: str | None = None,
         only: str | None = None,
@@ -4348,6 +4353,14 @@ class metrics:
         Limits:
             - Read `oks` beside `without_pose`: a person without a pose counts as 0 in the first, so a tool
               that leaves out the hard people and one that gets them wrong can have the same `oks`.
+            - A pose alike by less than 0.1 is taken as somebody else's (`same_person`). On photographs that
+              left out 1 to 2 of 100 right poses of four tools, and 11 and 22 of the two weakest, whose bad
+              poses then count as none. Of 100 people without a pose, 10 to 19 still got one of somebody
+              beside them.
+            - Poses too many cost nothing here, so a tool that guesses many places can score high. Count the
+              poses that nobody labeled beside this score.
+            - A labeled point that a tool never gives counts as 0 for everybody. A comparison names such
+              points. To compare the others alone, name them in `spread`.
             - COCO's constants were measured on its own pictures. How well they fit small children is not
               known.
             - Only people in labeled frames that the tool looked at count, unless you set
@@ -4373,6 +4386,7 @@ class metrics:
             measure=measure,
             spread=spread,
             min_oks=min_oks,
+            same_person=same_person,
             box_share=box_share,
             reference_box=reference_box,
             only=only,

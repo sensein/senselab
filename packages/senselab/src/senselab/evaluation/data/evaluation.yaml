@@ -31,7 +31,7 @@ better:
   metrics.pose_similarity: {oks: higher, recall: higher, without_pose: lower, frames: higher}
   metrics.tracking: {idf1: higher, swaps: lower, breaks: lower, without_track: lower, frames: higher}
 # The measure that says how much of the labels a score of that metric is over, which a comparison prints for each tool, and
-# what it counts.
+# what it counts. `points` is the function that says which labeled points a tool gives in a recording.
 covers:
   metrics.box_detection:
     measure: frames
@@ -39,6 +39,7 @@ covers:
   metrics.pose_similarity:
     measure: frames
     counts: labeled frames looked at
+    points: senselab.metrics.tasks.pose_similarity:given_points
   metrics.tracking:
     measure: frames
     counts: labeled frames looked at

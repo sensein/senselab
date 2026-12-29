@@ -40,7 +40,7 @@ AREA = "area"
 
 
 class PoseSimilarityParams(TaskParams):
-    """Params of `metrics.pose_similarity`; `spread`, `min_oks`, and `tolerance_s` have the packaged value when None."""
+    """Params of `metrics.pose_similarity`. None is the packaged value where there is one."""
 
     measure: Literal["oks", "recall", "without_pose", "frames"] = Field(
         description="What to score: `oks`, the mean likeness of the people's poses, 0 for a person without one; "
@@ -63,12 +63,21 @@ class PoseSimilarityParams(TaskParams):
         description="The least likeness that `recall` counts. None: the packaged value.",
         examples=[0.75],
     )
+    same_person: float | None = Field(
+        default=None,
+        ge=0,
+        le=1,
+        description="The least likeness at which a pose can be a person's at all. A person with no such pose has none, "
+        "though the tool gives poses of others. Lower counts more bad poses as the person's, and takes more poses of "
+        "others for them. None: the packaged value.",
+        examples=[0.1],
+    )
     box_share: float | None = Field(
         default=None,
         gt=0,
         le=1,
-        description="The share of a person's box in `reference` to take as their area. COCO's own tool for poses "
-        "without an outline takes 0.53. None: the column `area`.",
+        description="The share of a person's box in `reference` to take as their area. MMPose's `xtcocotools` takes "
+        "0.53 for poses without an outline. None: the column `area`.",
         examples=[0.53],
     )
     reference_box: str | None = Field(
@@ -109,15 +118,16 @@ class PoseSimilarity:
     pose is alike by the mean over the points labeled in that person, where one that the tool leaves out is 0. The
     tool's scores of points are not read.
 
-    In each frame every person gets one pose at most, as many as there are, so that all are the most alike together.
-    COCO gives them out by the score of the pose, so where people are close its pairs can differ. A pose too many is
-    not counted. Somebody without a labeled point is not scored. Nor is one with a value above 0 in a column `ignore`,
-    who still takes a pose.
+    In each frame every person gets one pose at most, so that all are the most alike together, and none that is alike by
+    less than `same_person`, which is taken as somebody else's. COCO gives them out by the score of the pose, so where
+    people are close its pairs can differ. A pose too many is not counted. Somebody without a labeled point is not
+    scored. Nor is one with a value above 0 in a column `ignore`, who still takes a pose.
 
     Each measure pools over recordings as sums over people. The result's record, under `senselab:validation`, counts
     the labeled frames (`labeled_frames`), those the tool did not look at (`labeled_frames_not_looked_at`) with the
     people to be scored in them (`people_in_them`), the tool's frames that have no label (`frames_without_a_label`),
-    and the labeled rows with an area and no point (`people_without_a_labeled_point`).
+    the labeled rows with an area and no point (`people_without_a_labeled_point`), and, for each labeled point that no
+    pose of the tool has, the people with it (such as `people_with_absent_nose`).
     """
 
     inputs = {"reference": Intervals, "hypothesis": Intervals}
@@ -151,6 +161,8 @@ class Likeness(NamedTuple):
     """The tool's frames without a label."""
     pointless: int
     """The labeled rows with an area and no point."""
+    absent: dict[str, int]
+    """The people with each labeled point that no pose has."""
 
 
 def _spread(reference: Intervals, hypothesis: Intervals, given: Mapping[str, float] | None) -> dict[str, float]:
@@ -188,20 +200,36 @@ def _places(rows: Intervals, points: Sequence[str]) -> numpy.ndarray:
     return places
 
 
-def _areas(reference: Intervals, params: PoseSimilarityParams) -> numpy.ndarray:
+def given_points(reference: Intervals, hypothesis: Intervals, params: PoseSimilarityParams) -> dict[str, bool]:
+    """Return for each labeled point whether any pose of the tool has it; nothing where the tool gives no pose.
+
+    Raises:
+        UnsupportedInput: as `_spread`.
+    """
+    points = list(_spread(reference, hypothesis, params.spread))
+    labeled, given = (numpy.isfinite(_places(rows, points)[:, :, 0]).any(axis=0) for rows in (reference, hypothesis))
+    return {point: bool(given[i]) for i, point in enumerate(points) if labeled[i] and given.any()}
+
+
+def _areas(reference: Intervals, unit: str, params: PoseSimilarityParams) -> numpy.ndarray:
     """Return the area of the person of each row, NaN where there is none.
 
     Raises:
-        UnsupportedInput: there is no column for it and no `box_share`, or as `read`.
+        UnsupportedInput: there is no column for it and no `box_share`, it is not in the square of `unit`, or as `read`.
     """
     if params.box_share is not None:
         boxes = read(reference, params.reference_box, "reference_box")
+        if boxes.unit != unit:
+            raise UnsupportedInput(f"the points are in {unit!r} and the box in {boxes.unit!r}: give both in one unit")
         return numpy.where(boxes.held, boxes.places[:, 2:].prod(axis=1) * params.box_share, numpy.nan)
     if AREA not in reference.value_names:
         raise UnsupportedInput(
             f"the reference has no column {AREA!r}, the area of each person, by which distances are judged: give it, "
             "or `box_share` to take a share of the person's box"
         )
+    square, held = "1" if unit == "1" else f"{unit}^2", reference.value_units[reference.value_names.index(AREA)]
+    if held != square:
+        raise UnsupportedInput(f"the points are in {unit!r} and {AREA!r} is in {held!r}: give it in {square!r}")
     areas = column(reference, AREA, AREA)
     return numpy.where(numpy.isfinite(areas) & (areas > 0), areas, numpy.nan)
 
@@ -229,7 +257,8 @@ def likenesses(inputs: Mapping[str, Any], params: PoseSimilarityParams) -> Liken
     constants = numpy.array(list(spread.values()))
     ours, theirs = _places(reference, list(spread)), _places(hypothesis, list(spread))
     person, posed = (numpy.isfinite(places[:, :, 0]).any(axis=1) for places in (ours, theirs))
-    areas = _areas(reference, params)
+    unit = reference.value_units[reference.value_names.index(f"{next(iter(spread))}_x")]
+    areas = _areas(reference, unit, params)
     if (person & numpy.isnan(areas)).any():
         raise ContentFault(f"{int((person & numpy.isnan(areas)).sum())} people with a labeled point have no area")
     counts = person.copy()
@@ -238,15 +267,20 @@ def likenesses(inputs: Mapping[str, Any], params: PoseSimilarityParams) -> Liken
     if params.only is not None:
         counts &= column(reference, params.only, "`only`") > 0
     both = frames(reference, hypothesis, params.tolerance_s)
+    least = SETTINGS["same_person"] if params.same_person is None else params.same_person
     of = numpy.full(len(person), numpy.nan)
     for some, given in both.paired:
         people, poses = some[person[some]], given[posed[given]]
         if len(people) and len(poses):
             likeness = alike(ours[people], theirs[poses], areas[people], constants)
-            who, which = linear_sum_assignment(likeness, maximize=True)
+            likeness[likeness < least] = numpy.nan
+            who, which = linear_sum_assignment(numpy.nan_to_num(likeness), maximize=True)
             of[people[who]] = likeness[who, which]
     looked = [rows for rows, _ in both.paired]
     seen = numpy.concatenate(looked) if looked else numpy.zeros(0, dtype=numpy.int64)
+    with_point = numpy.isfinite(ours[:, :, 0]).sum(axis=0).tolist()
+    given_of = given_points(reference, hypothesis, params)
+    absent = {p: n for p, n in zip(spread, with_point, strict=True) if not given_of.get(p, True)}
     return Likeness(
         of[seen[counts[seen]]],
         len(both.paired),
@@ -254,6 +288,7 @@ def likenesses(inputs: Mapping[str, Any], params: PoseSimilarityParams) -> Liken
         sum(int(counts[rows].sum()) for rows in both.skipped),
         both.unlabeled,
         int((~person & numpy.isfinite(areas)).sum()),
+        absent,
     )
 
 
@@ -287,5 +322,9 @@ def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> 
         PoseSimilarityParams,
         likenesses,
         metric,
-        lambda held: {"people_in_them": held.in_skipped, "people_without_a_labeled_point": held.pointless},
+        lambda held: {
+            "people_in_them": held.in_skipped,
+            "people_without_a_labeled_point": held.pointless,
+            **{f"people_with_absent_{point}": n for point, n in held.absent.items()},
+        },
     )

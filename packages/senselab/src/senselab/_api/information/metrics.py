@@ -92,6 +92,13 @@ ABOUT: dict[str, About] = {
         limits=(
             "Read `oks` beside `without_pose`: a person without a pose counts as 0 in the first, so a tool that leaves "
             "out the hard people and one that gets them wrong can have the same `oks`.",
+            "A pose alike by less than 0.1 is taken as somebody else's (`same_person`). On photographs that left out 1 "
+            "to 2 of 100 right poses of four tools, and 11 and 22 of the two weakest, whose bad poses then count as "
+            "none. Of 100 people without a pose, 10 to 19 still got one of somebody beside them.",
+            "Poses too many cost nothing here, so a tool that guesses many places can score high. Count the poses that "
+            "nobody labeled beside this score.",
+            "A labeled point that a tool never gives counts as 0 for everybody. A comparison names such points. To "
+            "compare the others alone, name them in `spread`.",
             "COCO's constants were measured on its own pictures. How well they fit small children is not known.",
             'Only people in labeled frames that the tool looked at count, unless you set `skipped="missed"`. Label '
             "frames that the tools look at. A comparison prints how many each looked at, for which it scores "
