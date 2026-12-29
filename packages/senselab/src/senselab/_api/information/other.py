@@ -755,9 +755,22 @@ PIPELINES: dict[str, PipelineAbout] = {
             "the start when all recordings are in one language you know.",
             "A recording whose transcript was cut off at the model's limit is refused, as words in the missing part "
             "would not be masked. No setting accepts it: shorten the audio.",
-            "Words are masked at their own times, widened by `pad_s`, so a part of a name can stay audible. To mask "
-            "from the word before to the word after, give the pipeline's `audio`, `spans` and `transcript` to "
-            "`audio.redact` with `expand_to_neighbors`.",
+            "The mask is wide on purpose, as the time of a word can be wrong. It runs from the end of the word before "
+            "to the start of the word after, whoever speaks (`expand_to_neighbors`), and 0.3 s further on both sides "
+            "(`pad_s`).",
+            "The wide mask costs other words. In meetings at a table microphone, with 2 % of the words masked, it "
+            "silenced 19 % of the others, against 15 % without `expand_to_neighbors`. With segments of 30 s and not "
+            "10 s it was 32 and 29 %.",
+            "A word that the aligner gives no time silences its whole segment. That was 2 % of the words of read "
+            "English and 34 % in those meetings, most often short words and where people talk at once.",
+            "Some of a masked word can stay audible. In those meetings 2.4 % of the masked words did so in part, and "
+            "0.7 % were wholly outside the mask; with segments of 30 s 3.8 and 1.5 %. Of 9,467 words of read English "
+            "none did. A word that the recognizer or the identifier misses is not masked at all and is not in these "
+            "numbers. A person should listen to the result before it is shared.",
+            "The run config changes the mask, under `pipelines.speech_pii`: `expand_to_neighbors: false` masks a word "
+            "only at its own times, widened by `pad_s`, which left 10 % of the masked words in those meetings audible "
+            "in part. `pad_s`, `fill` (`silence` or `bleep`, with `bleep_hz`) and `align_model` are set there too. "
+            "The lineage of the `audio` holds what was used.",
         ),
     ),
     "localize_events": PipelineAbout(

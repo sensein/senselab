@@ -412,8 +412,8 @@ ABOUT: dict[str, About] = {
             "microphone, and when people talked at once 0.7 and 9.2 %.",
             "Where the time of the word or of one near it is wrong, a whole word can stay audible: at the table "
             "microphone, when people talked at once, 82 of 2,252 words were wholly outside the mask, the longest of "
-            "3.5 s. Listen to the result before you share it. A transcript with the words of several people was not "
-            "measured.",
+            "3.5 s. Listen to the result before you share it. With the words of all speakers in one transcript, 8.8 % "
+            "of words were audible in part there, and 3.0 % were wholly outside the mask.",
             "For more safety, let the span take in the words before and after too, with `expand_to_neighbors` on. In "
             "the same meetings this left 0 and 0.4 %, and when people talked at once 0.1 and 3.6 %; it hides those "
             "words too.",

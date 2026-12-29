@@ -5,12 +5,12 @@
 video's clock): `multimodal.demux`; a mono copy (`signal.channels`) resampled to the ASR model's rate
 (`signal.resample`); `audio.speech_to_text` at segment level; `audio.align`, which places the words of its segments;
 `text.pii_spans` over the aligned transcript; `audio.redact` of the demuxed audio by those spans. The run config's
-`pipelines.speech_pii` mapping gives `pad_s` and `fill` (required) and may give `bleep_hz` (with `fill` `bleep`),
-`language`, `family`, `asr_model` and `align_model`; the aligner defaults to `data/pipelines/speech_pii.yaml`'s and the
-ASR model to the catalogue's. With no `language` the words are aligned in the one the ASR model detects, and a
-recording with words whose language could not be told, or that is in more than one, fails until `language` is given.
-When the ASR model hears nothing, the sound comes back unmasked and `align` notes that it had no word to place. The
-execution profile picks each node's backend, `text.pii_spans` included.
+`pipelines.speech_pii` mapping may give `pad_s`, `expand_to_neighbors`, `fill`, `bleep_hz` (with `fill` `bleep`),
+`language`, `family`, `asr_model` and `align_model`. `data/pipelines/speech_pii.yaml` has the defaults of the mask and
+of the aligner, and the catalogue that of the ASR model. With no `language` the words are aligned in the one the ASR
+model detects, and a recording with words whose language could not be told, or that is in more than one, fails until
+`language` is given. When the ASR model hears nothing, the sound comes back unmasked and `align` notes that it had no
+word to place. The execution profile picks each node's backend, `text.pii_spans` included.
 """
 
 from importlib import resources
@@ -28,18 +28,23 @@ from senselab._api.packaged import CATALOGUE
 from senselab.pipelines import run_config_section
 
 NAME = "speech_pii"
-REQUIRED = ("pad_s", "fill")
-OPTIONAL = ("bleep_hz", "language", "family", "asr_model", "align_model")
-SETTINGS = (*REQUIRED, *OPTIONAL)
+SETTINGS = (
+    "pad_s",
+    "expand_to_neighbors",
+    "fill",
+    "bleep_hz",
+    "language",
+    "family",
+    "asr_model",
+    "align_model",
+)
 """The keys of `pipelines.speech_pii` that `build` reads."""
-EXAMPLE = {"pipelines": {NAME: {"pad_s": 0.0, "fill": "silence"}}}
-"""Run-config overrides `packaged_pipelines` builds the listing from: the margin and the fill have no default."""
 SETTINGS_FILE = "speech_pii.yaml"
 SETTINGS_FORMAT = "pipeline-settings@1.0"
 
 
 def packaged_settings() -> dict[str, Any]:
-    """Return the packaged settings: the `align_model` the aligner defaults to.
+    """Return the packaged settings: the defaults of the mask and the aligner.
 
     Raises:
         ValueError: if the file is not a `pipeline-settings@1.0`; the message names the tag it has.
@@ -51,13 +56,12 @@ def packaged_settings() -> dict[str, Any]:
 
 
 def settings(config: LoadedProfile | None) -> dict[str, Any]:
-    """Return `pipelines.speech_pii` of the run config `config`, the packaged aligner filled in.
+    """Return `pipelines.speech_pii` of the run config `config`, or nothing given, over the packaged settings.
 
     Raises:
-        PipelineError: `config` is no run config, the section is missing or no mapping, it lacks `pad_s` or `fill`, it
-            has another key, or a model is not text.
+        PipelineError: `config` is no run config, the section is no mapping, it has another key, or a model is not text.
     """
-    found = run_config_section(config, NAME, REQUIRED, SETTINGS)
+    found = run_config_section(config, NAME, (), SETTINGS)
     for key in ("asr_model", "align_model"):
         if key in found and not isinstance(found[key], str):
             raise PipelineError(f"pipelines.{NAME}.{key} of the run config is text, not {type(found[key]).__name__}")
@@ -112,7 +116,12 @@ def build(config: LoadedProfile | None = None) -> Pipeline:
     _refuse_replacing(align_id)
     rate = _rate(asr_id, align_id)
     try:
-        redact = sl.audio.Redact(pad_s=given["pad_s"], fill=given["fill"], bleep_hz=given.get("bleep_hz"))
+        redact = sl.audio.Redact(
+            pad_s=given["pad_s"],
+            fill=given["fill"],
+            bleep_hz=given.get("bleep_hz"),
+            expand_to_neighbors=given["expand_to_neighbors"],
+        )
     except ApiError as err:
         raise PipelineError(f"pipelines.{NAME}: {err}") from err
     pipeline = Pipeline(NAME)

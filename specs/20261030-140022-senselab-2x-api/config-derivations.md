@@ -1801,7 +1801,7 @@ index installs are not in the body, so they have no record yet (R-389).
 
 ## packages/senselab/src/senselab/pipelines/speech_pii.py (Task 29c)
 
-`pad_s` and `fill` are required settings with no default: `audio.redact` has none (the margin and the fill that damage a downstream measure least were never measured), so a pipeline that chose them would make that unmeasured choice for every caller. The listing is built from `EXAMPLE` (`pad_s` 0, `fill` silence), which only gives `packaged_pipelines` a valid run config; it is no default.
+The pipeline has a default for every setting, so it runs with none; the mask's are in `data/pipelines/speech_pii.yaml`. `audio.redact` has none for `pad_s` and `fill`: it acts on the spans it is given, whoever made the transcript.
 
 The soundtrack is mixed down by `mean` and resampled to the ASR model's `input.audio_rate` in the catalogue (read from its processor config), the rate its worker takes; the pipeline refuses an aligner whose `max_input.sampling_rate` differs. The redacted audio is the demuxed audio, not the mono copy: the copy is on the same clock (`signal.channels` and `signal.resample` keep the anchor, so a transcript timed on the copy places on the original) and redaction then keeps the soundtrack's channels and rate.
 
@@ -1826,6 +1826,33 @@ A `Transcript` is a `Text`: `content` is its segments' canonical texts joined by
 ### align_model
 
 `Qwen/Qwen3-ForcedAligner-0.6B`: no catalogue model is the default of `audio.align`, and of the three that serve it this is the one with a permissive license (Apache-2.0; `facebook/mms-1b-all` is CC-BY-NC-4.0, `drivendata/pasketti-phonetic` bigcode-openrail-m) and which takes the default ASR model's 16 kHz and 180 s per segment.
+
+### expand_to_neighbors
+
+`true`, with a `pad_s` of 0.3 s: the owner chose the wide mask as the default on 2026-12-28, "as long as the setting is adjustable and noted". Neighbors are not taken into the span, which leaves less audible and silences more ("both" below).
+
+Every word was masked alone by the code of `audio.redact`, with `pad_s` 0.3 and the transcript of the reference, its words placed by `qwen-aligner` version 5 or `mms` version 6. Each cell has the share of the words with more than 5 ms outside the mask / wholly outside it / the other words silenced for each word masked. LibriSpeech is 480 clips of dev-clean and dev-other, 9,467 words, one speaker each. The meetings are ES2004a, IS1009a and TS3003a of the AMI corpus: the clips of one speaker (1,437 words; 2,252 where people talk at once), and "all speakers", the 7,118 words of everybody in one transcript with segments of about 10 s or up to 30 s.
+
+| | `mms`: pad only | option | both | `qwen-aligner`: pad only | option | both |
+|---|---|---|---|---|---|---|
+| LibriSpeech | 0.3 % / 0 / 1.9 | 0 / 0 / 2.6 | 0 / 0 / 4.4 | 0.1 % / 0 / 3.0 | 0 / 0 / 3.2 | 0 / 0 / 5.6 |
+| headset | 13.8 % / 0.3 % / 2.0 | 0.6 % / 0 / 2.8 | 0 / 0 / 4.5 | 9.9 % / 0.1 % / 3.9 | 0.1 % / 0 / 4.4 | 0 / 0 / 7.5 |
+| table microphone | 15.0 % / 1.0 % / 2.0 | 2.1 % / 0.4 % / 2.8 | 0.4 % / 0 / 4.5 | 10.0 % / 0.4 % / 6.6 | 0.6 % / 0 / 7.4 | 0 / 0 / 12.3 |
+| table microphone, people talk at once | 21.3 % / 5.5 % / 1.9 | 9.2 % / 3.6 % / 2.7 | 3.6 % / 2.4 % / 4.3 | 12.7 % / 2.4 % / 6.7 | 2.8 % / 0.8 % / 7.5 | 0.4 % / 0.2 % / 11.6 |
+| table microphone, all speakers, 10 s | 18.8 % / 4.1 % / 3.3 | 8.8 % / 3.0 % / 4.3 | 3.6 % / 1.6 % / 7.5 | 10.5 % / 1.6 % / 8.5 | 2.4 % / 0.7 % / 10.8 | 0.5 % / 0.2 % / 16.4 |
+| table microphone, all speakers, 30 s | 18.5 % / 2.9 % / 3.1 | 7.8 % / 1.9 % / 4.1 | 3.0 % / 1.0 % / 7.2 | 11.8 % / 2.7 % / 18.3 | 3.8 % / 1.5 % / 20.7 | 1.1 % / 0.6 % / 33.2 |
+
+With 2 % of the words masked, drawn 40 times, `qwen-aligner` silenced 15, 19 and 27 % of the others (pad only, option, both) at 10 s, and 29, 32 and 45 % at 30 s. `qwen-aligner` leaves 2.0 % of the words of LibriSpeech without a time, and 33.8 % of those of all speakers at 10 s; `audio.redact` masks their whole segment, so it silences more than with `mms` and leaves less audible.
+
+Not measured: the words the recognizer or the identifier misses, and the segments of the default recognizer. `benchmarks/word_masks.py` measures the meetings again.
+
+### pad_s
+
+0.3 s, from the table above. Without `expand_to_neighbors` it is all that covers the error of a word's time.
+
+### fill
+
+`silence`: it needs no second setting, and nothing of the sound under it is left. A `bleep` has the peak of the samples it replaces.
 
 ## packages/senselab/src/senselab/data/server_settings/pii_spans_vllm.yaml
 
