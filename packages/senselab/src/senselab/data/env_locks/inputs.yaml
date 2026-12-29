@@ -185,3 +185,12 @@ envs:
     - torchvision
     - safetensors
     - huggingface-hub>=1.0
+  torch-face:
+    python: '3.12'
+    exclude_newer: '2026-12-15T00:00:00Z'
+    requirements:
+    - av>=19.0.2,<20
+    - onnx2torch==1.5.15
+    - torch>=2.8
+    - torchvision
+    - huggingface-hub>=1.0
