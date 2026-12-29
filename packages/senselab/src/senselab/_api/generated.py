@@ -1509,6 +1509,25 @@ class audio:
             - `child` and `adult` are types of voice, never speakers. Do not use them as names of people, to
               compare people between recordings, or to count them: `audio.diarize` tells the speakers of a
               recording apart.
+            - Older children are heard as adults. In conversations put together from read English of 122
+              children and 128 adults, native speakers of Mandarin, `whisper-child-adult` found the child in
+              74 % of the time a child of 5 to 6 years spoke alone, in 41 % at 7 to 9, 23 % at 10 to 12, and
+              5 % at 13 to 17. `vtc` found 55, 23, 8, and 1 %. Most of the rest was given as an adult.
+            - In those recordings the adult was found in 91 to 98 % of the time an adult spoke alone. An
+              adult was also heard as a child, in conversations of two adults for 12 % of the time with
+              `whisper-child-adult` and 1 % with `vtc`. In audiobooks read by 40 adults it was under 0.1 %
+              with both.
+            - Short pauses are partly filled: in those of 0.2 to 1.5 seconds someone was heard for about 25
+              % of the time with `whisper-child-adult` and 44 % with `vtc`. When a child and an adult spoke
+              at once, `whisper-child-adult` gave both for 59 to 73 % of the time. `vtc` did for 43 % with
+              the youngest children and 6 % with the oldest.
+            - Not tried here: natural conversations of children and adults, children under 5, children who
+              speak their first language, a far microphone, and rooms with noise. The authors of
+              `whisper-child-adult` report results in English only, worse from 8 years on, and false finds
+              in noise. Those of `vtc` made it for children up to about 5 years in many languages, and `OCH`
+              is its weakest label.
+            - `vtc` gives digital silence, samples of exactly 0 as in a muted part, as a woman (`FEM`) when
+              it lasts longer than about 10 seconds.
 
         Args:
             audio: A recording in which children and adults may be heard, one channel.

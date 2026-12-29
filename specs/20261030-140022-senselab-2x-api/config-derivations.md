@@ -4824,9 +4824,16 @@ their validation set. They publish a second set for fewer false finds: 0.8, 0.52
 and `min_span_s` are those of the makers' documentation: windows of 10 s every 2.5 s, whose scores are averaged; gaps under
 0.1 s are filled and then spans under 0.1 s are dropped.
 
+With these values the scores are those of the original on 23 recordings of 32 to 60 s, to 0.000005: three examples of the docs and
+20 conversations put together from speechocean762. Of 261,048 frames of a label, 50 differ in the spans, all beside a gap or a span of exactly 0.1 s, which the original sometimes counts as shorter.
+The windows that reach beyond the end of the recording count too: without them, scores in the last 7.5 s differed by up to 0.60.
+
 ### whisper_child_adult
 
 `window_step_s` is 10 s, windows that follow each other, as the original has it. `smooth_frames` is 3: the original gives each
 frame the most frequent label of three, found from what it returns for public recordings. It does so within a window; here it
 is done over the whole recording, so that the first frame of a window, which the model often gives as silence, does not split a
 span.
+
+With these values the probabilities are those of the original on the same 23 recordings, to 0.002. Of 165,000 frames of a
+label, 54 differ in the first or last frame of a window and 5 elsewhere, where two classes are nearly as likely as each other.
