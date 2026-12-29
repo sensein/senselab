@@ -410,7 +410,7 @@ entries:
       why: It was the first model of this tool.
       more_accurate:
         model: meta-models/Muse-Glimmer-1.5-30B
-        measured: which found 32 to 39 of 59 event starts within a second in four runs, against 19, but made up 12 to 19 answers, against 3, in 24 short public videos
+        measured: which found 32 to 39 of 59 event starts within a second in four runs, against 19 for the default, but made up 12 to 19 answers, against 3, in 24 short public videos
         source: https://github.com/sensein/senselab/issues/988
   input:
     audio_rate: {value: 16000, source: {file: preprocessor_config.json, key: sampling_rate}}
@@ -455,7 +455,7 @@ entries:
       why: It is the only model here whose terms are clear.
       more_accurate:
         model: opencv/face_detection_yunet
-        measured: which found 90 % of the faces under 32 pixels high, against 54 %, and 96 % of the larger ones, against 92 %, both with 5 wrong boxes in 100 pictures of COCO
+        measured: which found 90 % of the faces under 32 pixels high, against 54 % for the default, and 96 % of the larger ones, against 92 %, both with 5 wrong boxes in 100 pictures of COCO
         source: https://github.com/sensein/senselab/discussions/1278
   license:
     expression: Apache-2.0

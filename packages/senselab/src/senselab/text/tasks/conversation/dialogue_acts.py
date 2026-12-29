@@ -59,6 +59,10 @@ class DialogueActsParams(LexiconParams):
     kind="transform",
     constraints=(InputsAgree(ports=("transcript", "speakers"), property="clock_id"),),
     data_sources=SOURCES,
+    reply_changes={
+        "invalid_replies": "replies that were not the answer asked for, whose utterances have no act",
+        "cut_off": "those of them that ended at the token limit",
+    },
 )
 class DialogueActs:
     """Label what each utterance of a conversation does: ask, state, direct, agree, thank and so on.
@@ -75,8 +79,8 @@ class DialogueActs:
     reply of the model that is cut off at the token limit or is not the answer asked for, and it is not asked again:
     each utterance asked for is labeled `content:invalid-reply`, its `confidence` NaN, and so is its turn in
     `turn_acts`. `ends_in_question` is NaN when the turn's last utterance is one, and so are all of its speaker's
-    counts. The other utterances keep their acts. The counts of invalid and cut-off replies are in the result's
-    provenance.
+    counts. The other utterances keep their acts. Invalid and cut-off replies are counted in
+    `results.reply_notes`.
 
     The rules need no GPU and take well under a second a conversation: use them for most work. The model needs a GPU
     of the size its server declares and several seconds a conversation: use it when agreements have to be told from

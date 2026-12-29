@@ -353,6 +353,8 @@ class TaskSpec(Frozen):
     `same_rows` names output ports of `ROWED` types whose rows are of the same things, in one order, such as faces and
     their embeddings: outputs that differ in their number of rows are refused. A task with an output of each of these
     types has to say it, or `()` when their rows are of different things.
+    `reply_changes` and `other_counts` map each count a backend may give in its `senselab_worker.notes.validation` to
+    what it says: that something was left out of a model's reply or changed in it, or anything else.
     """
 
     name: NonEmptyStr
@@ -373,6 +375,16 @@ class TaskSpec(Frozen):
     input_forms: StrMap = FrozenMapping({})
     by_position: tuple[NonEmptyStr, ...] = ()
     same_rows: tuple[NonEmptyStr, ...] | None = None
+    reply_changes: StrMap = FrozenMapping({})
+    other_counts: StrMap = FrozenMapping({})
+
+    @model_validator(mode="after")
+    def _counts_have_a_name_and_one_meaning(self) -> "TaskSpec":
+        if both := sorted(self.reply_changes.keys() & self.other_counts.keys()):
+            raise ValueError(f"{self.name}: {both} are in both reply_changes and other_counts: keep each in one")
+        if not all(name.strip() and what.strip() for name, what in {**self.reply_changes, **self.other_counts}.items()):
+            raise ValueError(f"{self.name}: a count in reply_changes or other_counts has no name or no meaning")
+        return self
 
     @model_validator(mode="after")
     def _same_rows_name_outputs_with_rows(self) -> "TaskSpec":
@@ -997,6 +1009,8 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
     input_forms: Mapping[str, str] = FrozenMapping({}),
     by_position: tuple[str, ...] = (),
     same_rows: tuple[str, ...] | None = None,
+    reply_changes: Mapping[str, str] = FrozenMapping({}),
+    other_counts: Mapping[str, str] = FrozenMapping({}),
     registry: Registry | None = None,
 ) -> Callable[[C], C]:
     """Set the decorated class's `spec` to its `TaskSpec`, and declare it in `registry` when one is given.
@@ -1009,7 +1023,8 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
     `span_keyed` the Video ports keyed by a clip's span (`TaskSpec.span_keyed`), `source_keyed`
     those keyed by its source file too; `input_forms` the contract harness's
     form of a port's value (`TaskSpec.input_forms`); `by_position` the list ports read by position and
-    `same_rows` the outputs with a row for each of the same things (`TaskSpec`).
+    `same_rows` the outputs with a row for each of the same things (`TaskSpec`); `reply_changes` and `other_counts` say
+    what the counts of its backends mean (`TaskSpec`).
 
     The class holds `inputs` and `outputs`, each mapping port names to kernel value types (a port protocol, a
     `Recording` or a `Formatted` result), to `bool`, or to `list[T]` of one, and may hold `Params`, a `TaskParams`
@@ -1040,6 +1055,8 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
             input_forms=input_forms,
             by_position=by_position,
             same_rows=same_rows,
+            reply_changes=reply_changes,
+            other_counts=other_counts,
         )
         if registry is not None:
             registry.add_task(spec, replaces, cls.__module__)

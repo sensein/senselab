@@ -77,6 +77,7 @@ class TrackParams(TaskParams):
     kind="transform",
     data_sources=(_SETTINGS_FILE,),
     input_forms={"boxes": "senselab.video.tasks.forms:boxed"},
+    other_counts={"tiles_with_few_boxes_a_second": "tiles with too few boxes a second to follow people well"},
 )
 class Track:
     """Give each box a number, the same for the boxes of one person as long as that is clear, by their places alone.
