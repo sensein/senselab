@@ -1261,7 +1261,7 @@ Measured on the 9,467 words of 480 LibriSpeech clips (dev-clean and dev-other) a
 | across the edge of the segment | 0 | | | 3.6 % | 0.42 / 0.97 | 0.30 / 1.13 | |
 
 So a neighbor keeps its time when the model gave the times of both words, which are as good as those of other words, and loses it when the library made one of them. The words without a time go from 4.8 % to 2.0 % of the read ones and from 36.9 % to 33.7 % of those of the meetings. The rest come from the model: words shorter than its step (46 % of those under 0.08 s in the meetings have no length, 17 % of those over 0.16 s) and times out of order, more often where people talk at once (34 % against 16 %).
-A time the library made for a word that has a length is kept, and the note of the segment counts and names such words. With them 66.3 % of the words of the meetings have a time, and 2.9 % of those are wholly outside it by more than 0.3 s; without them it would be 62.0 % and 2.0 %. Dropping them would silence more whole segments, and `expand_to_neighbors` covers most of the error.
+A time the library made for a word that has a length is kept, and a note of the item, `changed_times`, counts such words and has their spans. With them 66.3 % of the words of the meetings have a time, and 2.9 % of those are wholly outside it by more than 0.3 s; without them it would be 62.0 % and 2.0 %. Dropping them would silence more whole segments, and `expand_to_neighbors` covers most of the error.
 
 More words with a time make a narrow mask narrower. The mask of each of the 7,118 words alone, before and after the neighbors kept their time; "others" is the other words silenced for each word masked:
 
