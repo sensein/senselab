@@ -32,7 +32,9 @@ ABOUT: dict[str, About] = {
         outputs={
             "transcript": Output(
                 measures="What was said: the text, divided into segments and, by default, words, each with its start "
-                "and end time. Some backends add a per-word confidence.",
+                "and end time. `transformers` and `crisperwhisper` add a confidence to the words, the probability "
+                "that the model gave the text. It is missing where a word cannot be matched to it; with "
+                "`transformers` the result counts those.",
                 units="Text; each segment and word has a span, `start_ns`/`end_ns`, integer nanoseconds from the "
                 "start of the recording.",
                 resolution="Word times on the model's timestamp grid (20 ms for Whisper models); the grid is "
@@ -216,7 +218,17 @@ ABOUT: dict[str, About] = {
             "Short turns, back-channels (mm-hm) and overlapping speech are often missed or merged.",
             "Similar voices can be merged into one speaker; one voice can be split in noisy or long recordings.",
             "Giving the number of speakers, when you know it, usually helps.",
-            'By default one speaker per instant; `backend_params={"pyannote": {"exclusive": False}}` keeps overlaps.',
+            "pyannote gives one speaker per instant by default, so overlapping speech has one of its speakers; "
+            '`backend_params={"pyannote": {"exclusive": False}}` keeps overlaps.',
+            "pyannote gives a voice that never speaks alone for 2 of 10 seconds to the most similar speaker. The "
+            "result's record, under `senselab:validation`, has two counts over all windows of 10 seconds: "
+            "`window_voices`, and those too short to help find the speakers (`window_voices_not_grouped`). They count "
+            "voices per window, not people: one person is counted again in each window, and windows overlap.",
+            "Sortformer tells at most four speakers apart. The record has `at_speaker_limit` when it found four, as "
+            "there may be more.",
+            "How many speakers there are depends on settings of the backends, such as `speaker_penalty` of "
+            "pyannote and `onset` of Sortformer. Their effect on children, disordered voices, recordings at home, and "
+            "languages other than English was not measured.",
         ),
         backends={
             "pyannote": "pyannote community-1, the default: any number of speakers; the model is gated on the Hub.",

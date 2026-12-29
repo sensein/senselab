@@ -9,6 +9,8 @@ import senselab._api.declarations
 import senselab.signal.tasks.resample
 import senselab.signal.tasks.pad
 import senselab.signal.tasks.concatenate
+import senselab.signal.tasks.stack
+import senselab.signal.tasks.mix
 import senselab.signal.tasks.channels
 import senselab.signal.tasks.mask_by_label
 import senselab.signal.tasks.filter
@@ -302,7 +304,9 @@ class audio:
 
         Outputs:
             transcript: What was said: the text, divided into segments and, by default, words, each with its
-                start and end time. Some backends add a per-word confidence.
+                start and end time. `transformers` and `crisperwhisper` add a confidence to the words, the
+                probability that the model gave the text. It is missing where a word cannot be matched to
+                it; with `transformers` the result counts those.
 
         `senselab.describe("audio.speech_to_text")` has every setting, with its default and range.
 
@@ -572,8 +576,18 @@ class audio:
             - Similar voices can be merged into one speaker; one voice can be split in noisy or long
               recordings.
             - Giving the number of speakers, when you know it, usually helps.
-            - By default one speaker per instant; `backend_params={"pyannote": {"exclusive": False}}` keeps
-              overlaps.
+            - pyannote gives one speaker per instant by default, so overlapping speech has one of its
+              speakers; `backend_params={"pyannote": {"exclusive": False}}` keeps overlaps.
+            - pyannote gives a voice that never speaks alone for 2 of 10 seconds to the most similar
+              speaker. The result's record, under `senselab:validation`, has two counts over all windows of
+              10 seconds: `window_voices`, and those too short to help find the speakers
+              (`window_voices_not_grouped`). They count voices per window, not people: one person is counted
+              again in each window, and windows overlap.
+            - Sortformer tells at most four speakers apart. The record has `at_speaker_limit` when it found
+              four, as there may be more.
+            - How many speakers there are depends on settings of the backends, such as `speaker_penalty` of
+              pyannote and `onset` of Sortformer. Their effect on children, disordered voices, recordings at
+              home, and languages other than English was not measured.
 
         Args:
             audio: The speech of one or more people, one channel.
@@ -4389,24 +4403,23 @@ class metrics:
               `frames_without_a_label`, frames of the tool that have no label, which are not scored;
               `people_in_them`, people to be scored in the frames that the tool did not look at;
               `people_without_a_labeled_point`, labeled rows with an area and no point, which are not
-              scored; `people_with_absent_nose`, people labeled with `nose`, which the tool never gives;
-              `people_with_absent_left_eye`, people labeled with `left_eye`, which the tool never gives;
-              `people_with_absent_right_eye`, people labeled with `right_eye`, which the tool never gives;
-              `people_with_absent_left_ear`, people labeled with `left_ear`, which the tool never gives;
-              `people_with_absent_right_ear`, people labeled with `right_ear`, which the tool never gives;
-              `people_with_absent_left_shoulder`, people labeled with `left_shoulder`, which the tool never
-              gives; `people_with_absent_right_shoulder`, people labeled with `right_shoulder`, which the
-              tool never gives; `people_with_absent_left_elbow`, people labeled with `left_elbow`, which the
-              tool never gives; `people_with_absent_right_elbow`, people labeled with `right_elbow`, which
-              the tool never gives; `people_with_absent_left_wrist`, people labeled with `left_wrist`, which
-              the tool never gives; `people_with_absent_right_wrist`, people labeled with `right_wrist`,
-              which the tool never gives; `people_with_absent_left_hip`, people labeled with `left_hip`,
-              which the tool never gives; `people_with_absent_right_hip`, people labeled with `right_hip`,
-              which the tool never gives; `people_with_absent_left_knee`, people labeled with `left_knee`,
-              which the tool never gives; `people_with_absent_right_knee`, people labeled with `right_knee`,
-              which the tool never gives; `people_with_absent_left_ankle`, people labeled with `left_ankle`,
-              which the tool never gives; `people_with_absent_right_ankle`, people labeled with
-              `right_ankle`, which the tool never gives.
+              scored; `people_with_absent_nose`, people labeled with `nose`, which the tool lacks;
+              `people_with_absent_left_eye`, people labeled with `left_eye`, which the tool lacks;
+              `people_with_absent_right_eye`, people labeled with `right_eye`, which the tool lacks;
+              `people_with_absent_left_ear`, people labeled with `left_ear`, which the tool lacks;
+              `people_with_absent_right_ear`, people labeled with `right_ear`, which the tool lacks;
+              `people_with_absent_left_shoulder`, people labeled with `left_shoulder`, which the tool lacks;
+              `people_with_absent_right_shoulder`, people labeled with `right_shoulder`, which the tool
+              lacks; `people_with_absent_left_elbow`, people labeled with `left_elbow`, which the tool
+              lacks; `people_with_absent_right_elbow`, people labeled with `right_elbow`, which the tool
+              lacks; `people_with_absent_left_wrist`, people labeled with `left_wrist`, which the tool
+              lacks; `people_with_absent_right_wrist`, people labeled with `right_wrist`, which the tool
+              lacks; `people_with_absent_left_hip`, people labeled with `left_hip`, which the tool lacks;
+              `people_with_absent_right_hip`, people labeled with `right_hip`, which the tool lacks;
+              `people_with_absent_left_knee`, people labeled with `left_knee`, which the tool lacks;
+              `people_with_absent_right_knee`, people labeled with `right_knee`, which the tool lacks;
+              `people_with_absent_left_ankle`, people labeled with `left_ankle`, which the tool lacks;
+              `people_with_absent_right_ankle`, people labeled with `right_ankle`, which the tool lacks.
 
         Args:
             reference: The labeled points, a row for each person and labeled frame, with the tile as its
@@ -5412,6 +5425,234 @@ class signal:
         """
         return _signal_Concatenate(
             model,
+            backend_params=backend_params,
+        )(series)
+
+    class Stack(ConfiguredTask):
+        """Regularly sampled series as the channels of one series, for example one microphone for each speaker.
+
+        The configured, immutable task signal.stack v1 (transform): series -> stacked.
+        `help(senselab.signal.stack)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.stack"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {},
+                backend_params,
+            )
+
+        def with_params(
+            self,
+        ) -> "signal.Stack":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {},
+            )
+
+        def call(
+            self,
+            series: object,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                },
+            )
+
+        def __call__(
+            self,
+            series: object,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.stack")
+    def stack(
+        series: object,
+        *,
+        model: ModelRef | str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Regularly sampled series as the channels of one series, for example one microphone for each speaker.
+
+        Limits:
+            - The first samples are taken as one instant. Inputs whose absolute starts are known and more
+              than half a sample apart are refused: cut them to one start with `signal.crop`, or give them
+              without a start. A file has no known start, nor has a clip of one.
+            - Two devices rarely start or run exactly together, and without known starts nothing is refused;
+              `signal.synchronize` measures by how much.
+            - Inputs of other rates or lengths are refused: use `signal.resample`, and `signal.crop` or
+              `signal.pad`.
+            - The three axes of two accelerometers cannot be stacked: an accelerometer has one or three
+              channels.
+
+        Args:
+            series: The sounds or other evenly sampled series that were recorded together, in the order
+                wanted.
+
+        Outputs:
+            stacked: One series with every channel of every input. A channel is named by the position of its
+                input in the list and its own name: `1:ch0` is `ch0` of the second. In a pipeline over the
+                records of each person (`over="person"`), the inputs are in the order of the record ids
+                sorted as text, not in that of the dataset: `take1`, `take10`, `take2`. Name them `take01`,
+                `take02`, `take10` to have them in the order of the takes. For each `group, _` of
+                `results.groups["person"]`, `group.records[position]` is the record at a position of that
+                person's list.
+
+        `senselab.describe("signal.stack")` has every setting, with its default and range.
+
+        Run `signal.Stack` on the inputs: exactly `signal.Stack(model, **params)(...)`.
+        """
+        return _signal_Stack(
+            model,
+            backend_params=backend_params,
+        )(series)
+
+    class Mix(ConfiguredTask):
+        """Regularly sampled series, each times its gain, summed into one channel, for example a voice and a
+        noise.
+
+        The configured, immutable task signal.mix v1 (transform): series -> mixed.
+        `help(senselab.signal.mix)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.mix"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            gains: tuple[float, ...] | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "gains": gains,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            gains: tuple[float, ...] | None = UNSET,
+        ) -> "signal.Mix":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "gains": gains,
+                },
+            )
+
+        def call(
+            self,
+            series: object,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                },
+            )
+
+        def __call__(
+            self,
+            series: object,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.mix")
+    def mix(
+        series: object,
+        *,
+        model: ModelRef | str | None = None,
+        gains: tuple[float, ...] | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Regularly sampled series, each times its gain, summed into one channel, for example a voice and a
+        noise.
+
+        Limits:
+            - A sum of sound can be above full scale. It is kept as it is: `signal.qc` gives the share of
+              such samples, and `write_audio` refuses to write them until you say how.
+            - `gains` are factors, not a signal-to-noise ratio, which also depends on how loud each input
+              is.
+            - The first samples are taken as one instant. Inputs whose absolute starts are known and more
+              than half a sample apart are refused: cut them to one start with `signal.crop`, or give them
+              without a start. A file has no known start, nor has a clip of one.
+            - Inputs of other rates or lengths are refused: use `signal.resample`, and `signal.crop` or
+              `signal.pad`.
+            - An input of several channels is refused: use `signal.channels` first.
+
+        Args:
+            series: The sounds or other evenly sampled series to add up, of one channel each.
+
+        Outputs:
+            mixed: The sum in one channel, on the timeline of the first input. `gains` go by the position of
+                an input in the list. In a pipeline over the records of each person (`over="person"`), the
+                inputs are in the order of the record ids sorted as text, not in that of the dataset:
+                `take1`, `take10`, `take2`. Name them `take01`, `take02`, `take10` to have them in the order
+                of the takes. For each `group, _` of `results.groups["person"]`, `group.records[position]`
+                is the record at a position of that person's list.
+
+        `senselab.describe("signal.mix")` has every setting, with its default and range.
+
+        Run `signal.Mix` on the inputs: exactly `signal.Mix(model, **params)(...)`.
+        """
+        return _signal_Mix(
+            model,
+            gains=gains,
             backend_params=backend_params,
         )(series)
 
@@ -11680,6 +11921,7 @@ _signal_GroupEmbeddings = signal.GroupEmbeddings
 _signal_Impute = signal.Impute
 _signal_MaskByLabel = signal.MaskByLabel
 _signal_MergeWindows = signal.MergeWindows
+_signal_Mix = signal.Mix
 _signal_Pad = signal.Pad
 _signal_Place = signal.Place
 _signal_Qc = signal.Qc
@@ -11690,6 +11932,7 @@ _signal_SelectEmbeddings = signal.SelectEmbeddings
 _signal_SelectRows = signal.SelectRows
 _signal_Spans = signal.Spans
 _signal_Spectrum = signal.Spectrum
+_signal_Stack = signal.Stack
 _signal_Summarize = signal.Summarize
 _signal_Synchronize = signal.Synchronize
 _signal_TrackMovement = signal.TrackMovement
