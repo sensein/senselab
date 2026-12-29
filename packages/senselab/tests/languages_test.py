@@ -1,17 +1,20 @@
 """What an English-only step does about the language of a transcript."""
 
 import importlib
+from collections.abc import Callable
 from typing import Any
 
 import numpy
 import pytest
 import senselab._api.packaged  # noqa: F401 - declares the backends
 from senselab.languages import english_only, language_of
-from senselab_core.kernel.declare import REGISTRY, BackendSpec
+from senselab_core.kernel.declare import REGISTRY, BackendSpec, UnsupportedParams
 from senselab_core.kernel.results import Transcript, TranscriptNode
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import wire_form
 from senselab_worker.faults import ContentFault
+
+import senselab as sl
 
 
 @pytest.mark.logic
@@ -70,3 +73,23 @@ def test_a_call_that_names_no_language_says_which_was_used(backend: BackendSpec)
     assert (note["language_from"] == "detected") == (language_of(plain["outputs"]["transcript"]) == "en")
     [named] = worker.handle(state, [{"id": "a", "inputs": inputs}], {"language": "en", **timestamps})
     assert language_of(named["outputs"]["transcript"]) == "en" and "notes" not in named
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize(
+    ("task", "channels"),
+    [
+        (lambda code: sl.audio.TurnTaking(language=code), 2),
+        (lambda code: sl.audio.SpeechToText("drivendata/pasketti-word", language=code), 1),
+    ],
+    ids=["turn-taking", "pasketti-word"],
+)
+def test_an_audio_model_for_english_refuses_another_language_in_the_plan(
+    task: Callable[[str], Any], channels: int
+) -> None:
+    """The backend takes the language, or does not say what it takes; the model is what is for English."""
+    sound = Audio.from_array(numpy.zeros((channels, 16000), dtype=numpy.float32), 16000)
+    records = sl.Dataset.from_mapping({"a": {"audio": sound}})
+    assert sl.plan(task("en"), records).hash
+    with pytest.raises(UnsupportedParams, match="is for language en, not 'fr'; give another model"):
+        sl.plan(task("fr"), records)
