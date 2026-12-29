@@ -89,6 +89,13 @@ _CAMERAS = (
     "between tiles, and do not conclude that two people look at each other. The tiles share the recording's clock, but "
     "each picture came with a delay of its own, which is not known. A tile is not a person: several can be in it."
 )
+_FACES_TOGETHER = (
+    "Faces that overlap can be given as one: two boxes that share more than 0.3 of the area they cover together, the "
+    "backend's `face_overlap`, are taken for one face, and `n_faces` does not say so. Of a face close to the camera, "
+    "higher than 480 pixels, and one in front of it, a wrong box can stand in the place of the one in front, and one "
+    "in front that is found in the large picture only is left out, without a sign. A row whose `face_height_read` is "
+    "well above 480 is normally a box that the smaller copy of the tile did not confirm: look at it."
+)
 _UNTESTED = "Tested on one photograph of one adult, not on children, dark scenes or side views."
 _REDUCE = (
     "In made-up landscape clips of 7 and 14 seconds, far fewer starts were right at 960x540 than at 640x360, so a "
@@ -554,6 +561,35 @@ ABOUT: dict[str, About] = {
         ),
         backends={"opencv": "The only backend: image rules and OpenCV's face detector, on the CPU."},
     ),
+    "video.face_boxes": About(
+        questions=("events-in-video",),
+        outputs={
+            "faces": Output(
+                measures="Each face found in each tile: its box, the detector's score, and the places of the eyes, the "
+                "nose and the corners of the mouth, with the number of faces found (`n_faces`).",
+                units=f"{_NS} on the video's clock; boxes and points in pixels of the upright frame; scores without a "
+                "unit; `face_height_read` in pixels of the picture the face was found in.",
+                resolution="One row per face, tile and analyzed frame: 2 frames a second unless you set `fps`, or "
+                "every frame of a slower video. A tile without a face is one row.",
+                columns={"yunet": "senselab.video.tasks.face_embeddings.sface:COLUMNS"},
+            )
+        },
+        use="Counting the faces in view over time, and saying where they are. It does not say who they are or what "
+        "they show.",
+        limits=(
+            "`n_faces` is the number of faces the detector found: people who turn away or stand far off are not in it. "
+            "Of one portrait, faces were found from 30 pixels high in a picture 960 wide, from 22 in an upright one, "
+            "none at 10 or 20.",
+            _FACES_TOGETHER,
+            "A face on a poster, a screen or a photograph in the room is a face, and a box need not be a face: look at "
+            "`face_score`.",
+            "Nothing says who a face is, and the order of the rows says nothing about it.",
+            _CAMERAS,
+            "The model's card points to training data with non-commercial terms, so it is refused until you allow it.",
+        ),
+        backends={"yunet": "The only backend: OpenCV's YuNet, on the CPU, as in `video.face_embeddings`."},
+        example=CODE_EXAMPLES["video.face_boxes"],
+    ),
     "video.face_landmarks": About(
         questions=("emotion-and-affect", "events-in-video"),
         outputs={
@@ -662,9 +698,7 @@ ABOUT: dict[str, About] = {
             "Small faces are missed: of one portrait, faces were found from 30 pixels high in a picture 960 wide, from "
             "22 in an upright one, none at 10 or 20. Close faces, higher than 480 pixels, are found in a smaller copy "
             "of the tile. The numbers rest on one person, from the front, enlarged for all faces above 115 pixels.",
-            "Two errors with close faces are rare: a wrong box can stand in the place of a face in front of a close "
-            "one, and a face in front that is found in the large picture only is left out, without a sign. A row whose "
-            "`face_height_read` is well above 480 is normally a box that the smaller copy did not confirm: look at it.",
+            _FACES_TOGETHER,
             "A face on a poster, a screen or a photograph in the room is a face.",
             "A box need not be a face: in 2 of the 30 photographs one was not, and in 1 of them it was the largest. "
             "Look at `face_score`.",

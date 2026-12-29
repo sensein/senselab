@@ -36,8 +36,9 @@ class FaceEmbeddings:
     score; the face's box, and the points of its `right_eye`, `left_eye`, `nose`, `mouth_right` and `mouth_left`, right
     and left being the person's, in pixels of the video at the size of its first frame, as the boxes in `tiles`; and
     `face_height_read`, the height of the face in the picture it was found in, in pixels of that picture: the tile as it
-    is read, or for a close face a smaller copy. A box within about 1 % of the tile's edge may be that of a face the
-    edge cuts, or of a whole one that touches it. Nothing says who a face is: the rows of a tile are in no fixed order.
+    is read, or a smaller copy for a close face and one found there only. A box within about 1 % of the tile's edge may
+    be that of a face the edge cuts, or of a whole one that touches it. Nothing says who a face is: the rows of a tile
+    are in no fixed order.
 
     There is no smallest size and no largest turn of the head: every face found is embedded, and its row says how large
     it was and where. Vectors of small, cut, turned or blurred faces are less like others of the same person, and can
@@ -58,11 +59,12 @@ class FaceEmbeddings:
     than elsewhere. These numbers rest on one person, seen from the front, whose picture was enlarged for all faces
     above 115 pixels.
 
-    Limit: two rare errors with close faces. When a face in front of a close one is higher than about half of a wrong
-    box that the detector gives the close one in the large picture, that box can stand in its place. And a face in front
-    that is higher than `close_height` and found in the large picture only is left out, without a sign. A row whose
-    `face_height_read` is well above 480 is normally a box of the large picture that the copy did not confirm: look at
-    it.
+    Limit: two boxes that share more than the backend's `face_overlap` (0.3) of the area they cover together are taken
+    for one face, so people whose faces overlap can be one row. And two rare errors with close faces. When a face in
+    front of a close one is higher than about half of a wrong box that the detector gives the close one in the large
+    picture, that box can stand in its place. And a face in front that is higher than `close_height` and found in the
+    large picture only is left out, without a sign. A row whose `face_height_read` is well above 480 is normally a box
+    of the large picture that the copy did not confirm: look at it.
 
     Limit: nothing was measured on children, whose faces change quickly, or on relatives, whose faces are alike. Do not
     take two vectors close to each other for proof of one person.

@@ -114,8 +114,35 @@ def merge_gaps(spans: Intervals, gap_s: float) -> Intervals:
 def test_a_span_has_its_peak_as_a_value_column_in_the_tracks_units(run: Run) -> None:
     """Each span's `peak` is the largest sample inside it, in the track's unit."""
     out = _spans(run, _track([0, 5, 9, 5, 0, 7, 0], units="g"), on_level=4.0)
-    assert out.value_names == ("peak",) and out.value_units == ("g",)
+    assert out.value_names == ("peak", "rise_s") and out.value_units == ("g", "s")
     assert out.values is not None and out.values[:, 0].tolist() == [9.0, 7.0]
+
+
+@pytest.mark.logic
+def test_a_span_says_how_long_it_took_to_its_peak(run: Run) -> None:
+    """`rise_s` is from the span's start to the first sample at its peak, over a gap that was merged too."""
+    track = _track([0, 5, 9, 9, 0, 7, 7, 0, 5, 0, 0, 6, 0, 8, 0], units="g")
+    for min_gap_s, rises in ((0.0, [0.1, 0.0, 0.0, 0.0]), (0.1, [0.1, 0.2])):
+        out = _spans(run, track, on_level=6.0, off_level=4.0, min_gap_s=min_gap_s)
+        assert out.values is not None and out.values[:, 1] == pytest.approx(rises)
+
+
+@pytest.mark.logic
+def test_a_span_that_begins_with_the_track_has_no_rise(run: Run) -> None:
+    """Its start is not known, so `rise_s` is missing, also after a merge; the next span has one."""
+    for values in ([5, 9, 0, 0, 5, 9, 0], [9, 0, 9, 0, 0, 5, 9]):
+        out = _spans(run, _track(values, units="g"), on_level=4.0, min_gap_s=0.1)
+        assert out.values is not None and out.values[:, 1] == pytest.approx([numpy.nan, 0.1], nan_ok=True)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(("units", "relative", "rise"), [("dBFS", False, 0.2), ("dB", True, 0.2), ("g", False, 0.3)])
+def test_a_level_has_risen_within_a_decibel_of_its_peak(run: Run, units: str, relative: bool, rise: float) -> None:
+    """The rise of a level ends within a decibel of its highest value, and that of another unit at the highest."""
+    params = {"relative": True, "floor_percentile": 0.0} if relative else {}
+    track = _track([0, 0, 5, 18.9, 19.1, 20, 19.9, 0], units=units)
+    out = _spans(run, track, on_level=4.0, **params)
+    assert out.values is not None and out.values.tolist() == [pytest.approx([20.0, rise])]
 
 
 @pytest.mark.logic
@@ -124,7 +151,7 @@ def test_relative_levels_are_above_the_floor_percentile_of_the_track(run: Run) -
     values = numpy.array([-60.0] * 80 + [-40.0] * 10 + [-60.0] * 10, dtype=numpy.float64)
     track = _track(values, units="dBFS")
     out = _spans(run, track, on_level=12.0, relative=True, floor_percentile=10.0)
-    assert _seconds(out) == [(8.0, 9.0)] and out.value_units == ("dB",)
+    assert _seconds(out) == [(8.0, 9.0)] and out.value_units == ("dB", "s")
     assert out.values is not None and out.values[0, 0] == pytest.approx(20.0)
     assert _spans(run, track, on_level=-40.0).start_ns.tolist() == [8_000_000_000]
 

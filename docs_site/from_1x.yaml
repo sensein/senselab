@@ -291,9 +291,9 @@ rows:
   note: The height in dB; the example of `signal.above_background` has the steps. The limits for a clear, a faint, and an absent event are not here.
 - area: Voice features
   1x: impulses in triage (background_model)
-  tasks: [signal.above_background, signal.activity, signal.spans]
+  tasks: [signal.above_background, signal.activity, signal.select_rows, signal.spans]
   status: partial
-  note: Short knocks and clicks by height and length, without the rule on how fast they rise; the example of `signal.above_background`.
+  note: Short knocks and clicks by height, length, and how fast they rise, with limits of its own; the example of `signal.above_background`.
 - area: Voice features
   1x: dynamic_range_normalize
   tasks: []
