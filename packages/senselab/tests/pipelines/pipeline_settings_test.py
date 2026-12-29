@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from senselab._api import facade
 from senselab.pipelines import localize_events, speech_pii, sweep_events, voice_activity
 from senselab_core.kernel.graph import TaskNode
 from senselab_core.kernel.pipeline import Pipeline, PipelineError
@@ -25,12 +24,6 @@ def _run_config(name: str, **given: Any) -> sl.RunConfig:  # noqa: ANN401
 def _params(pipeline: Pipeline, node: str) -> Mapping[str, Any]:
     [found] = [n for n in pipeline.graph().nodes if n.id == node and isinstance(n, TaskNode)]
     return found.params
-
-
-@pytest.fixture(autouse=True)
-def nothing_read(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Start with no settings read by a pipeline."""
-    monkeypatch.setattr(facade, "_READ", set())
 
 
 @pytest.mark.logic
@@ -70,7 +63,7 @@ def test_a_wrong_setting_of_the_session_is_refused() -> None:
     with sl.use(config=_run_config("speech_pii", pad=1.0)), pytest.raises(PipelineError, match="unknown.*pad"):
         speech_pii.build()
     with pytest.raises(TypeError, match="RunConfig"):
-        sl.use(config=load_profile("run", "default"))  # type: ignore[arg-type]
+        sl.use(config=load_profile("run", "default"))
 
 
 GPU = GpuInfo(name="a100", memory_bytes=80 * 10**9, driver="570.0", compute_capability="8.0")
@@ -87,7 +80,7 @@ def _planned(target: Pipeline, folder: Path, **given: Any) -> None:  # noqa: ANN
 def test_settings_that_no_build_took_are_refused_or_named(tmp_path: Path) -> None:
     """Settings that come after `build` are refused, also in an outer pipeline; a wrong name gets a warning."""
     built = speech_pii.build()
-    late = _run_config("speech_pii", pad_s=1.0)
+    late = _run_config("speech_pii", pad_s=1.25)
     outer = sl.Pipeline("over_files")
     found = outer.add(built, video=outer.map(outer.input("video", "list[Video]")))
     outer.output(audio=found.out.audio)
