@@ -343,6 +343,14 @@ def _named(node: Any) -> set[str]:  # noqa: ANN401 - a pydra node
     }
 
 
+def _of_records(node: Any) -> bool:  # noqa: ANN401 - a pydra node
+    """Whether `node` is split over the records, and no node before it is split over items or gathered."""
+    states = [node.state]
+    for state in states:
+        states += [before for before, _ in state.other_states.values()]
+    return all(s.splitter_rpn == [f"{RECORDS}.{RECORD_FIELD}"] and not s.combiner for s in states)
+
+
 @pytest.mark.logic
 @pytest.mark.parametrize("edges", list(PAIRED.values()), ids=list(PAIRED))
 def test_every_node_names_all_its_stateful_upstreams(edges: list[tuple[str, str, str]]) -> None:
@@ -384,7 +392,8 @@ def test_every_node_beside_a_loop_names_all_its_stateful_upstreams(max_rounds: i
 def _check_named(placed: Plan) -> None:
     """Assert each compiled node of `placed` pairs every stateful node it reads or is gated on, two or more.
 
-    Its splitter names them all, or one of them where pydra's state of the node holds the one record axis.
+    Its splitter names one of them where each is split over the records alone and the node over no items, and pydra's
+    state of the node then holds the one record axis; else it names them all.
     """
     constructed = Workflow.construct(compiler.compile_plan(placed, input_refs(placed, bind_sources(placed))))
     axes = node_splits(leaf_graph(placed.logical.graph)) | node_splits(placed.logical.graph)
@@ -397,8 +406,11 @@ def _check_named(placed: Plan) -> None:
         if len(stateful) < 2:
             continue
         checked += 1
-        if isinstance(node._task._splitter, str):
-            assert _named(node) < stateful and node.state.splitter_rpn_final == [f"{RECORDS}.{RECORD_FIELD}"], node.name
+        splitter = node._task._splitter
+        over_items = isinstance(splitter, tuple) and not all(t.startswith("_") for t in splitter)
+        if not over_items and all(_of_records(constructed[name]) for name in stateful):
+            assert isinstance(splitter, str) and _named(node) < stateful, node.name
+            assert node.state.splitter_rpn_final == [f"{RECORDS}.{RECORD_FIELD}"], node.name
         else:
             assert _named(node) == stateful, node.name
     assert checked
