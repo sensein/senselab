@@ -39,11 +39,16 @@ class Resampling(Frozen):
 
 @dataclass(frozen=True)
 class Interval:
-    """Bounds of a value; both are None when `reason` says why there are none."""
+    """Bounds of a value, and the p-value of 0, from the same draws; all are None when `reason` says why.
+
+    `p_value` is two-sided: twice the smaller of the shares of draws at or below 0 and at or above 0, each with 1 added
+    to the draws counted and to all of them, and at most 1. It is of use for a difference.
+    """
 
     low: float | None
     high: float | None
     reason: str | None = None
+    p_value: float | None = None
 
 
 def differing(values: numpy.ndarray) -> int:
@@ -72,6 +77,29 @@ def group_draws(groups: int, settings: Resampling, cells: int = DEFAULTS["block_
         yield rng.integers(0, groups, size=(min(block, settings.draws - start), groups))
 
 
+def refusal(values: numpy.ndarray, settings: Resampling) -> str | None:
+    """Return why groups with these own values, NaN for none, get no interval; None when they do."""
+    groups, differ = len(values), differing(values)
+    if groups < settings.min_groups:
+        return f"{groups} group{'s' * (groups != 1)}, below the minimum of {settings.min_groups}"
+    if differ < settings.min_differing:
+        return f"only {differ} of {groups} groups differ from the rest, below the minimum of {settings.min_differing}"
+    return None
+
+
+def bounds(drawn: numpy.ndarray, settings: Resampling) -> Interval:
+    """Return the percentile interval of a statistic's value in each draw, NaN where it has none, and its p-value."""
+    undefined = numpy.isnan(drawn)
+    if undefined.mean() > settings.max_undefined:
+        return _none(f"no value in {undefined.mean():.0%} of the draws")
+    held = drawn[~undefined]
+    tail = 50.0 * (1.0 - settings.confidence)
+    low, high = numpy.percentile(held, [tail, 100.0 - tail])
+    apart = DEFAULTS["same_value"] * max(1.0, float(numpy.abs(held).max()))
+    fewer = min(int((held <= apart).sum()), int((held >= -apart).sum()))
+    return Interval(float(low), float(high), p_value=min(1.0, 2 * (fewer + 1) / (held.size + 1)))
+
+
 def interval(
     values: numpy.ndarray, statistic: Callable[[numpy.ndarray], numpy.ndarray], settings: Resampling
 ) -> Interval:
@@ -79,20 +107,10 @@ def interval(
 
     `values` holds each group's own value, or NaN.
     """
-    groups, differ = len(values), differing(values)
-    if groups < settings.min_groups:
-        return _none(f"{groups} group{'s' * (groups != 1)}, below the minimum of {settings.min_groups}")
-    if differ < settings.min_differing:
-        return _none(
-            f"only {differ} of {groups} groups differ from the rest, below the minimum of {settings.min_differing}"
-        )
-    drawn = numpy.concatenate([statistic(block) for block in group_draws(groups, settings)])
-    undefined = numpy.isnan(drawn)
-    if undefined.mean() > settings.max_undefined:
-        return _none(f"no value in {undefined.mean():.0%} of the draws")
-    tail = 50.0 * (1.0 - settings.confidence)
-    low, high = numpy.percentile(drawn[~undefined], [tail, 100.0 - tail])
-    return Interval(float(low), float(high))
+    reason = refusal(values, settings)
+    if reason is not None:
+        return _none(reason)
+    return bounds(numpy.concatenate([statistic(block) for block in group_draws(len(values), settings)]), settings)
 
 
 def worst_coverage(groups: int) -> tuple[int, float]:

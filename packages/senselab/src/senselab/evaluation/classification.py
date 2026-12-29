@@ -1,8 +1,9 @@
-"""How well a classifier does on a table, against chance: label metrics, ranking metrics and a row per label."""
+"""How well a classifier does on a table, against chance and against another one, with intervals over whole groups."""
 
 import math
-from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass, fields
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, fields, replace
+from functools import cached_property
 from importlib.metadata import version
 from typing import Any, Literal
 
@@ -11,26 +12,42 @@ from senselab_core.kernel._base import FrozenMapping, value_digest
 
 from senselab.evaluation._codes import codes, group_codes
 from senselab.evaluation._confusion import confusion, matthews, per_label
-from senselab.evaluation._output import bullets, data_frame, plain, text_table
+from senselab.evaluation._output import bullets, data_frame, p_text, plain, text_table
+from senselab.evaluation._ranking import placements, weighted_metrics
+from senselab.evaluation.resampling import (
+    DEFAULTS,
+    Interval,
+    Resampling,
+    bounds,
+    group_draws,
+    rare_failures,
+    refusal,
+    worst_coverage,
+)
 from senselab.evaluation.splits import Protocol, Splits, check_protocol
 from senselab.evaluation.table import Table, as_name, ordered
 
 NO_PREDICTED = "the table has no predicted= column"
+NO_SCORE = "the table has no score= column"
 
 
 @dataclass(frozen=True)
 class Score:
-    """A metric beside what a chance or trivial predictor scores.
+    """A metric beside what a chance or trivial predictor scores, and its interval over whole groups.
 
     Attributes:
         value: The metric, None when it is undefined.
         chance: The value of a predictor that has learned nothing, None when that is undefined too.
-        reason: Why `value` is None, else None.
+        reason: Why `value` or its interval is None, else None.
+        low: The lower bound of the interval, None without one.
+        high: The upper bound.
     """
 
     value: float | None
     chance: float | None
     reason: str | None = None
+    low: float | None = None
+    high: float | None = None
 
     @property
     def lift(self) -> float | None:
@@ -88,7 +105,8 @@ class ClassificationReport:
         confusion: A row of counts per true label, a column per label in the order of `labels` and a last one for no
             prediction; empty without predicted labels.
         positive: The positive label, if the table names one.
-        digest: Identifies the table, the protocol and the fold.
+        settings: How the intervals were made, the seed and the number of draws among it (`Resampling`).
+        digest: Identifies the table, the protocol, the fold and the settings.
         versions: The version of each package that computed the values.
     """
 
@@ -104,6 +122,7 @@ class ClassificationReport:
     labels: Mapping[str, LabelScore]
     confusion: tuple[tuple[int, ...], ...]
     positive: str | None
+    settings: Mapping[str, object]
     digest: str
     versions: Mapping[str, str]
 
@@ -133,7 +152,7 @@ class ClassificationReport:
             name,
             {
                 "metrics": (
-                    ("metric", "value", "chance", "reason", "lift", "normalized_lift"),
+                    ("metric", "value", "chance", "reason", "low", "high", "lift", "normalized_lift"),
                     ({"metric": metric} | _with_lifts(score) for metric, score in self.metrics.items()),
                 ),
                 "labels": (
@@ -153,16 +172,18 @@ class ClassificationReport:
 
     def __str__(self) -> str:
         """Return the metrics and the labels as text tables, then what is undefined and the notes."""
-        where = f" in fold {self.fold}" if self.fold else f" in {_count(self.folds, 'fold')}" if self.folds else ""
-        what = f"{self.protocol} ({self.evidence}): {_count(self.rows, 'row')} of {_count(self.groups, 'group')}{where}"
         columns = [f.name for f in fields(LabelScore) if f.name != "reason"]
-        metrics = [(n, _shown(s.value), _shown(s.chance), _shown(s.lift, "+.3f")) for n, s in self.metrics.items()]
+        metrics = [
+            (n, _shown(s.value), _bounds(s.low, s.high), _shown(s.chance), _shown(s.lift, "+.3f"))
+            for n, s in self.metrics.items()
+        ]
         labels = [(n, *(_shown(getattr(s, column)) for column in columns)) for n, s in self.labels.items()]
         parts = [
-            what,
-            text_table(("metric", "value", "chance", "lift"), metrics),
+            _heading(self),
+            text_table(("metric", "value", "interval", "chance", "lift"), metrics),
             text_table(("label", *columns), labels),
             bullets("Undefined", _undefined([*self.metrics.items(), *self.labels.items()])),
+            bullets("No interval", _without_interval(self.metrics)),
             bullets("Notes", self.notes),
         ]
         return "\n\n".join(part for part in parts if part)
@@ -181,13 +202,38 @@ def _shown(value: float | None, style: str = ".3f") -> str:
     return "-" if value is None else format(value, style) if isinstance(value, float) else str(value)
 
 
+def _heading(found: "ClassificationReport | ClassifierComparison") -> str:
+    where = f" in fold {found.fold}" if found.fold else f" in {_count(found.folds, 'fold')}" if found.folds else ""
+    return f"{found.protocol} ({found.evidence}): {_count(found.rows, 'row')} of {_count(found.groups, 'group')}{where}"
+
+
+def _bounds(low: float | None, high: float | None, style: str = ".3f") -> str:
+    return "-" if low is None else f"{_shown(low, style)} to {_shown(high, style)}"
+
+
 def _undefined(scores: Sequence[tuple[str, Any]]) -> list[str]:
-    """Return a line per `reason` of `scores`, with the names it is given for."""
+    """Return a line per `reason` of the `scores` with a value that is None, with the names it is given for."""
+    return [
+        f"{', '.join(names)}: {reason}"
+        for reason, names in _by_reason((n, s) for n, s in scores if getattr(s, "value", None) is None).items()
+    ]
+
+
+def _without_interval(scores: Mapping[str, "Score | Difference"]) -> list[str]:
+    """Return a line per reason of the values without an interval, without names when it is that of all of them."""
+    valued = [(name, score) for name, score in scores.items() if score.value is not None]
+    return [
+        reason if len(names) == len(valued) else f"{', '.join(names)}: {reason}"
+        for reason, names in _by_reason(valued).items()
+    ]
+
+
+def _by_reason(scores: Iterable[tuple[str, Any]]) -> dict[str, list[str]]:
     named: dict[str, list[str]] = {}
     for name, score in scores:
         if score.reason:
             named.setdefault(score.reason, []).append(name)
-    return [f"{', '.join(names)}: {reason}" for reason, names in named.items()]
+    return named
 
 
 def _notes(report: ClassificationReport) -> Iterator[str]:
@@ -214,11 +260,31 @@ def _notes(report: ClassificationReport) -> Iterator[str]:
             "auroc and pr_auc."
         )
     yield f"The largest group has {report.largest_group} of {_count(report.rows, 'row')}."
-    if report.largest_group > 1:
-        yield "No intervals yet: rows of a group are not independent, so a value is less certain than its rows suggest."
+    yield from _interval_notes(report.metrics, report.groups, report.folds)
 
 
-def classification_report(table: Table, protocol: Protocol, *, fold: object = None) -> ClassificationReport:
+def _interval_notes(scores: Mapping[str, "Score | Difference"], groups: int, folds: int) -> Iterator[str]:
+    """Return what an interval covers and how far such intervals held, when there is one."""
+    if all(score.low is None for score in scores.values()):
+        return
+    yield (
+        "The intervals are for the chance in which groups were tested, with the predictions as they are. They leave "
+        "out how a model would change if it were trained again."
+    )
+    if folds > 1:
+        yield (
+            "The models of the folds share training groups, so their predictions are not independent. The intervals "
+            "take no account of that and can be too narrow."
+        )
+    yield rare_failures()
+    if groups < DEFAULTS["min_groups"]:
+        near, held = worst_coverage(groups)
+        yield f"With {near} groups, 95 % intervals of `compare` held the true value {held:.0%} of the time at worst."
+
+
+def classification_report(
+    table: Table, protocol: Protocol, *, fold: object = None, intervals: Resampling | None = None
+) -> ClassificationReport:
     """Return the scores of the predictions in `table`, each beside what chance gives.
 
     With a `split` or `fold` column the test rows are scored, and only once the split is found to meet `protocol`.
@@ -235,6 +301,11 @@ def classification_report(table: Table, protocol: Protocol, *, fold: object = No
     except in `auroc` and `pr_auc`, which read its score; leaving an answer out can score better than a wrong one.
     Rows weigh the same, whatever group they are from.
 
+    An interval is for the chance in which groups (people) were tested: whole groups are drawn again and the metric is
+    computed from their predictions as they are. It does not cover training the model again. With several folds the
+    models share training groups, so their predictions are not independent, and the interval can be too narrow. A
+    draw with rows of one label only counts as having no value.
+
     ```python
     table = sl.evaluation.Table.of(
         data, item="clip", group="speaker", label="hoarse", predicted="answer", score="p", positive="yes", split="part"
@@ -246,49 +317,411 @@ def classification_report(table: Table, protocol: Protocol, *, fold: object = No
         table: The rows, from `Table.of`.
         protocol: What the scores claim: `unseen_group`, that no scored group was trained on.
         fold: Score this fold's test rows alone; by default those of every fold together.
+        intervals: How the intervals are made: the fewest groups one is given for, the draws, the seed.
 
     Raises:
         ValueError: `protocol` is not one of `Protocol`, `fold` is a missing value or not in the table, or an item is
             tested in several folds and `fold` is not given.
         SplitViolation: the table's split does not meet `protocol`.
     """
-    check_protocol(protocol)
-    splits = None if table.split is None and table.fold is None else Splits.from_table(table, protocol)
-    if splits is None and fold is not None:
-        raise ValueError("fold= needs a table with a fold column")
-    rows = numpy.arange(len(table)) if splits is None else splits.rows("test", fold)
-    items = {table.item[i] for i in rows}
-    if len(items) != len(rows):
-        raise ValueError(f"{len(rows) - len(items)} test rows repeat an item of another fold; score one with fold=")
-    vocabulary = ordered([*table.label, *(p for p in table.predicted or () if p is not None), *table.score_labels])
-    truth = codes(table.label, vocabulary)[rows]
-    prevalence = numpy.bincount(truth, minlength=len(vocabulary)) / len(rows)
-    matrix = _matrix(table, rows, truth, vocabulary)
-    metrics = _label_metrics(matrix, prevalence, None if table.positive is None else vocabulary.index(table.positive))
-    versions = {"senselab": version("senselab"), "numpy": numpy.__version__}
-    if table.score is not None:
-        metrics |= _ranking_metrics(table.score[rows], truth, codes(table.score_labels, vocabulary), prevalence)
-        versions["scikit-learn"] = version("scikit-learn")
-    groups = group_codes(table.group)[0][rows]
-    name = as_name(fold)
+    how = intervals or Resampling()
+    scored = _Scored.of(table, protocol, fold)
+    metrics = scored.metrics()
+    reasons = {name: refusal(own, how) for name, own in scored.own().items() if metrics[name].value is not None}
+    drawn = _drawn([scored], how) if None in reasons.values() else [{}]
+    for name, reason in reasons.items():
+        found = Interval(None, None, reason) if reason else bounds(drawn[0][name], how)
+        metrics[name] = replace(metrics[name], low=found.low, high=found.high, reason=found.reason)
+    settings = how.model_dump(mode="json")
     return ClassificationReport(
         protocol=protocol,
-        evidence="declared" if splits is None else "checked",
-        rows=len(rows),
-        groups=len(numpy.unique(groups)),
-        largest_group=int(numpy.bincount(groups).max()),
-        folds=0 if splits is None else len(splits.folds) if name is None else 1,
-        fold=name,
-        without_prediction=0 if matrix is None else int(matrix[:, -1].sum()),
+        evidence=scored.evidence,
+        rows=len(scored.rows),
+        groups=scored.groups,
+        largest_group=scored.largest_group,
+        folds=scored.folds,
+        fold=as_name(fold),
+        without_prediction=scored.without_prediction,
         metrics=FrozenMapping(metrics),
-        labels=FrozenMapping(_label_scores(vocabulary, truth, groups, prevalence, matrix)),
-        confusion=() if matrix is None else tuple(tuple(row) for row in matrix.tolist()),
-        positive=table.positive,
-        digest=value_digest(
-            "senselab.evaluation.ClassificationReport", {"table": table.digest, "protocol": protocol, "fold": name}
+        labels=FrozenMapping(
+            _label_scores(scored.vocabulary, scored.truth, scored.group, scored.prevalence, scored.matrix)
         ),
-        versions=FrozenMapping(versions),
+        confusion=() if scored.matrix is None else tuple(tuple(row) for row in scored.matrix.tolist()),
+        positive=table.positive,
+        settings=FrozenMapping(settings),
+        digest=value_digest(
+            "senselab.evaluation.ClassificationReport",
+            {
+                "table": table.digest,
+                "protocol": protocol,
+                "fold": as_name(fold),
+                "settings": settings,
+            },
+        ),
+        versions=FrozenMapping(scored.versions),
     )
+
+
+@dataclass(frozen=True)
+class Difference:
+    """A metric of two classifiers on the same rows, and the first's minus the second's.
+
+    Attributes:
+        first: The first classifier's value, None when it is undefined.
+        second: The second's.
+        value: The first minus the second, None when either is undefined.
+        low: The lower bound of the interval of the difference, None without one.
+        high: The upper bound.
+        p_value: The two-sided p-value of no difference, from the draws of the interval; None without one. It is not
+            adjusted for the number of metrics or of comparisons.
+        reason: Why the difference or its interval is None, else None.
+    """
+
+    first: float | None
+    second: float | None
+    value: float | None
+    low: float | None = None
+    high: float | None = None
+    p_value: float | None = None
+    reason: str | None = None
+
+
+@dataclass(frozen=True)
+class ClassifierComparison:
+    """What `compare_classifiers` found: print it, or take `to_dict()` or `to_frame("metrics")`.
+
+    Attributes:
+        protocol: The protocol both tables' splits are to meet.
+        evidence: `checked` when both tables have a split and it was found to meet the protocol, else `declared`.
+        rows: Rows scored.
+        groups: Groups those rows are from.
+        largest_group: Rows of the group with the most.
+        folds: Folds whose test rows are scored together, those of the table with more; 0 without folds.
+        fold: The fold scored, when one was asked for.
+        without_prediction: Rows the first and the second classifier gave no label for, each a miss.
+        metrics: Each metric's difference by name.
+        positive: The positive label, if the tables name one.
+        settings: How the intervals and p-values were made, the seed and the number of draws among it (`Resampling`).
+        digest: Identifies the tables, the protocol, the fold and the settings.
+        versions: The version of each package that computed the values.
+    """
+
+    protocol: Protocol
+    evidence: Literal["checked", "declared"]
+    rows: int
+    groups: int
+    largest_group: int
+    folds: int
+    fold: str | None
+    without_prediction: tuple[int, int]
+    metrics: Mapping[str, Difference]
+    positive: str | None
+    settings: Mapping[str, object]
+    digest: str
+    versions: Mapping[str, str]
+
+    @property
+    def notes(self) -> tuple[str, ...]:
+        """What to know before reading the numbers."""
+        declared = "At least one table has no split= or fold= column, so its split was not checked."
+        first, second = self.without_prediction
+        ranked = " but auroc and pr_auc" if "auroc" in self.metrics else ""
+        missed = f"Rows without a prediction, a miss in every metric{ranked}: first {first}, second {second}."
+        return (
+            *([declared] if self.evidence == "declared" else []),
+            *([missed] if first or second else []),
+            f"The largest group has {self.largest_group} of {_count(self.rows, 'row')}.",
+            *_interval_notes(self.metrics, self.groups, self.folds),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return the comparison as plain JSON values, with its notes."""
+        found: dict[str, Any] = plain(self)
+        return found | {"notes": list(self.notes)}
+
+    def to_frame(self, name: str) -> Any:  # noqa: ANN401 - a pandas data frame
+        """Return the table `metrics` as a data frame.
+
+        Raises:
+            ValueError: `name` is another one.
+            MissingExtra: pandas is not installed.
+        """
+        columns = ("metric", *(f.name for f in fields(Difference)))
+        return data_frame(
+            name, {"metrics": (columns, ({"metric": n} | plain(found) for n, found in self.metrics.items()))}
+        )
+
+    def __str__(self) -> str:
+        """Return the metrics as a text table, then what is undefined and the notes."""
+        rows = [
+            (n, _shown(d.first), _shown(d.second), _shown(d.value, "+.3f"), _bounds(d.low, d.high, "+.3f"))
+            + (p_text(d.p_value),)
+            for n, d in self.metrics.items()
+        ]
+        parts = [
+            _heading(self),
+            text_table(("metric", "first", "second", "difference", "interval", "p"), rows),
+            bullets("Undefined", _undefined([*self.metrics.items()])),
+            bullets("No interval", _without_interval(self.metrics)),
+            bullets("Notes", self.notes),
+        ]
+        return "\n\n".join(part for part in parts if part)
+
+
+def compare_classifiers(
+    first: Table, second: Table, protocol: Protocol, *, fold: object = None, intervals: Resampling | None = None
+) -> ClassifierComparison:
+    """Return each metric of two classifiers on the same test rows, the first's minus the second's.
+
+    The interval and the p-value of a difference draw whole groups (people), the same ones for both classifiers. They
+    are for the chance in which groups were tested, with the predictions as they are, and do not cover training the
+    models again. With several folds the models share training groups, so their predictions are not independent, and
+    the interval can be too narrow and the p-value too small. The p-value is twice the smaller share of
+    draws on either side of 0, with 1 added to the draws counted and to all of them, so it is never 0. It is not
+    adjusted for the number of metrics or of comparisons. Too few groups give neither, with the reason.
+
+    The tables are matched by item, in any order of rows. The metrics are those of `classification_report`.
+
+    ```python
+    names = {"item": "clip", "group": "speaker", "label": "hoarse", "split": "part"}
+    old, new = (sl.evaluation.Table.of(data, **names, predicted=column) for column in ("old", "new"))
+    print(sl.evaluation.compare_classifiers(new, old, "unseen_group"))
+    ```
+
+    Args:
+        first: The rows of one classifier, from `Table.of`.
+        second: Those of the other, for the same items.
+        protocol: What the scores claim: `unseen_group`, that no scored group was trained on.
+        fold: Compare on this fold's test rows alone; by default on those of every fold together.
+        intervals: How the intervals and p-values are made: the fewest groups one is given for, the draws, the seed.
+
+    Raises:
+        ValueError: the test rows differ in their items, groups or true labels, or the tables in their positive label;
+            the message has the counts. Also as `classification_report`.
+        SplitViolation: a table's split does not meet `protocol`.
+    """
+    how = intervals or Resampling()
+    if first.positive != second.positive:
+        raise ValueError("the tables have different positive labels; give both the same positive=")
+    one = _Scored.of(first, protocol, fold)
+    two = _Scored.of(second, protocol, fold, like=one)
+    pair, owns = (one.metrics(), two.metrics()), (one.own(), two.own())
+    found: dict[str, Difference] = {}
+    for name in dict.fromkeys([*pair[0], *pair[1]]):
+        a, b = (metrics.get(name, Score(None, None, NO_SCORE)) for metrics in pair)
+        if a.value is None or b.value is None:
+            why = "; ".join(f"{at}: {score.reason}" for at, score in (("first", a), ("second", b)) if score.reason)
+            found[name] = Difference(a.value, b.value, None, reason=why)
+        else:
+            reason = refusal(owns[0][name] - owns[1][name], how)
+            found[name] = Difference(a.value, b.value, a.value - b.value, reason=reason)
+    if any(d.value is not None and d.reason is None for d in found.values()):
+        drawn = _drawn([one, two], how)
+        for name, d in found.items():
+            if d.value is not None and d.reason is None:
+                found[name] = replace(d, **vars(bounds(drawn[0][name] - drawn[1][name], how)))
+    settings = how.model_dump(mode="json")
+    return ClassifierComparison(
+        protocol=protocol,
+        evidence="checked" if one.evidence == two.evidence == "checked" else "declared",
+        rows=len(one.rows),
+        groups=one.groups,
+        largest_group=one.largest_group,
+        folds=max(one.folds, two.folds),
+        fold=as_name(fold),
+        without_prediction=(one.without_prediction, two.without_prediction),
+        metrics=FrozenMapping(found),
+        positive=first.positive,
+        settings=FrozenMapping(settings),
+        digest=value_digest(
+            "senselab.evaluation.ClassifierComparison",
+            {
+                "tables": [first.digest, second.digest],
+                "protocol": protocol,
+                "fold": as_name(fold),
+                "settings": settings,
+            },
+        ),
+        versions=FrozenMapping(one.versions | two.versions),
+    )
+
+
+@dataclass(frozen=True)
+class _Scored:
+    """The rows of a table that are scored, their labels as positions in `vocabulary` and their groups as numbers."""
+
+    table: Table
+    rows: numpy.ndarray
+    vocabulary: tuple[str, ...]
+    truth: numpy.ndarray
+    group: numpy.ndarray
+    groups: int
+    evidence: Literal["checked", "declared"]
+    folds: int
+
+    @classmethod
+    def of(cls, table: Table, protocol: Protocol, fold: object, like: "_Scored | None" = None) -> "_Scored":
+        """Return the test rows of `table`, or all without a split; with `like`, in the order of its items.
+
+        Raises:
+            ValueError, SplitViolation: as `classification_report`, and when the rows do not hold what `like` does.
+        """
+        check_protocol(protocol)
+        splits = None if table.split is None and table.fold is None else Splits.from_table(table, protocol)
+        if splits is None and fold is not None:
+            raise ValueError("fold= needs a table with a fold column")
+        rows = numpy.arange(len(table)) if splits is None else splits.rows("test", fold)
+        repeated = len(rows) - len({table.item[i] for i in rows})
+        if repeated:
+            raise ValueError(f"{repeated} test rows repeat an item of another fold; score one with fold=")
+        if like is not None:
+            rows = _aligned(table, rows, like)
+        vocabulary = ordered([*table.label, *(p for p in table.predicted or () if p is not None), *table.score_labels])
+        group, groups = group_codes([table.group[i] for i in rows])
+        return cls(
+            table=table,
+            rows=rows,
+            vocabulary=vocabulary,
+            truth=codes(table.label, vocabulary)[rows],
+            group=group,
+            groups=groups,
+            evidence="declared" if splits is None else "checked",
+            folds=0 if splits is None else len(splits.folds) if fold is None else 1,
+        )
+
+    @cached_property
+    def prevalence(self) -> numpy.ndarray:
+        """The share of the rows with each label."""
+        return numpy.bincount(self.truth, minlength=len(self.vocabulary)) / len(self.rows)
+
+    @cached_property
+    def predicted(self) -> numpy.ndarray | None:
+        """The position of each row's predicted label, that after the last for none; None without the column."""
+        if self.table.predicted is None:
+            return None
+        return codes([self.table.predicted[i] for i in self.rows], [*self.vocabulary, None])
+
+    @cached_property
+    def matrix(self) -> numpy.ndarray | None:
+        """The counts by true and predicted label."""
+        return None if self.predicted is None else confusion(self.truth, self.predicted, len(self.vocabulary))
+
+    @property
+    def without_prediction(self) -> int:
+        """The rows with no predicted label, 0 without the column."""
+        return 0 if self.matrix is None else int(self.matrix[:, -1].sum())
+
+    @property
+    def largest_group(self) -> int:
+        """The rows of the group with the most."""
+        return int(numpy.bincount(self.group).max())
+
+    @property
+    def positive(self) -> int | None:
+        """The position of the positive label."""
+        return None if self.table.positive is None else self.vocabulary.index(self.table.positive)
+
+    @property
+    def versions(self) -> dict[str, str]:
+        """The versions of what computed the values."""
+        ranked = {} if self.table.score is None else {"scikit-learn": version("scikit-learn")}
+        return {"senselab": version("senselab"), "numpy": numpy.__version__} | ranked
+
+    def metrics(self) -> dict[str, Score]:
+        """Return each metric of all the rows, without intervals."""
+        found = _label_metrics(self.matrix, self.prevalence, self.positive)
+        if self.table.score is None:
+            return found
+        labels = codes(self.table.score_labels, self.vocabulary)
+        return found | _ranking_metrics(self.table.score[self.rows], self.truth, labels, self.prevalence)
+
+    def _ranked(self) -> list[tuple[numpy.ndarray, numpy.ndarray]]:
+        """Return the scores and the positive rows of each label some rows have and some lack; none with a gap."""
+        if self.table.score is None or numpy.isnan(self.table.score[self.rows]).any():
+            return []
+        scores = self.table.score[self.rows].T
+        labels = codes(self.table.score_labels, self.vocabulary)
+        return [(s, self.truth == at) for s, at in zip(scores, labels, strict=True) if 0 < self.prevalence[at] < 1]
+
+    def own(self) -> dict[str, numpy.ndarray]:
+        """Return each group's own value for each metric that has one: how much of its rows is right.
+
+        For the label metrics that is the share of rows predicted right; for the ranking metrics the mean share of the
+        other label's rows that its rows are ranked on the right side of.
+        """
+        found: dict[str, numpy.ndarray] = {}
+        if self.predicted is not None:
+            right = self._by_group(self.predicted == self.truth)
+            found = dict.fromkeys(_label_metrics(self.matrix, self.prevalence, self.positive), right)
+        ranked = self._ranked()
+        if ranked:
+            placed = self._by_group(numpy.mean([placements(score, side) for score, side in ranked], axis=0))
+            found |= {"auroc": placed, "pr_auc": placed}
+        return found
+
+    def _by_group(self, values: numpy.ndarray) -> numpy.ndarray:
+        return numpy.bincount(self.group, weights=values) / numpy.bincount(self.group)
+
+    def drawn(self, times: numpy.ndarray) -> dict[str, numpy.ndarray]:
+        """Return each metric when each group is there as often as a row of `times`, `(draws, groups)`, says.
+
+        It is NaN where it is undefined and where the rows drawn have one label.
+        """
+        labels = len(self.vocabulary)
+        by_label = numpy.bincount(self.group * labels + self.truth, minlength=self.groups * labels)
+        held = times @ by_label.reshape(self.groups, labels).astype(float)
+        single = (held > 0).sum(axis=1) == 1
+        found: dict[str, numpy.ndarray] = {}
+        if self.predicted is not None:
+            cells = labels * (labels + 1)
+            at = (self.group * labels + self.truth) * (labels + 1) + self.predicted
+            counts = numpy.bincount(at, minlength=self.groups * cells).reshape(self.groups, cells).astype(float)
+            each = [
+                _label_metrics(matrix, matrix.sum(axis=1) / matrix.sum(), self.positive)
+                for matrix in (times @ counts).reshape(-1, labels, labels + 1)
+            ]
+            found = {n: numpy.array([m[n].value for m in each], dtype=float) for n in each[0]}
+        ranked = self._ranked()
+        if ranked:
+            weights = times[:, self.group]
+            both = numpy.array([weighted_metrics(score, side, weights) for score, side in ranked])
+            defined = (~numpy.isnan(both)).sum(axis=0)
+            sums = numpy.nansum(both, axis=0)
+            means = numpy.divide(sums, defined, out=numpy.full(sums.shape, numpy.nan), where=defined > 0)
+            found |= dict(zip(("auroc", "pr_auc"), means, strict=True))
+        return {name: numpy.where(single, numpy.nan, values) for name, values in found.items()}
+
+
+def _aligned(table: Table, rows: numpy.ndarray, like: _Scored) -> numpy.ndarray:
+    """Return `rows` of `table` in the order of the items of `like`.
+
+    Raises:
+        ValueError: the items, their groups or their true labels are not the same; the message has the counts.
+    """
+    at = {table.item[i]: i for i in rows}
+    other = {like.table.item[i]: i for i in like.rows}
+    both = [(i, at[item]) for item, i in other.items() if item in at]
+    counts = (
+        (len(at.keys() ^ other.keys()), "items in only one"),
+        (sum(like.table.group[i] != table.group[j] for i, j in both), "items with another group"),
+        (sum(like.table.label[i] != table.label[j] for i, j in both), "items with another true label"),
+    )
+    said = ", ".join(f"{what}: {count}" for count, what in counts if count)
+    if said:
+        raise ValueError(f"the two tables do not hold the same test rows: {said}")
+    return numpy.array([j for _, j in both])
+
+
+def _drawn(scored: Sequence[_Scored], how: Resampling) -> list[dict[str, numpy.ndarray]]:
+    """Return the metrics of each of `scored` in every draw of groups, the same draws for all."""
+    groups = scored[0].groups
+    blocks: list[list[dict[str, numpy.ndarray]]] = [[] for _ in scored]
+    for block in group_draws(groups, how, DEFAULTS["block_cells"] * groups // len(scored[0].rows)):
+        apart = block + groups * numpy.arange(len(block))[:, None]
+        times = numpy.bincount(apart.ravel(), minlength=block.size).reshape(block.shape).astype(float)
+        for held, one in zip(blocks, scored, strict=True):
+            held.append(one.drawn(times))
+    return [{name: numpy.concatenate([b[name] for b in held]) for name in held[0]} for held in blocks]
 
 
 def _defined(value: float) -> float | None:
@@ -301,13 +734,6 @@ def _why_undefined(examples: int, predicted: int | None) -> str | None:
         return NO_PREDICTED
     reasons = ["no scored examples"] * (examples == 0) + ["never predicted"] * (predicted == 0)
     return " and ".join(reasons) or None
-
-
-def _matrix(table: Table, rows: numpy.ndarray, truth: numpy.ndarray, vocabulary: Sequence[str]) -> numpy.ndarray | None:
-    if table.predicted is None:
-        return None
-    position: dict[str | None, int] = {name: i for i, name in enumerate([*vocabulary, None])}
-    return confusion(truth, numpy.array([position[table.predicted[i]] for i in rows]), len(vocabulary))
 
 
 def _label_metrics(matrix: numpy.ndarray | None, prevalence: numpy.ndarray, positive: int | None) -> dict[str, Score]:

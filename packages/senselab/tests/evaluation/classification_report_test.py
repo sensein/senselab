@@ -10,7 +10,15 @@ import numpy
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from senselab.evaluation import ClassificationReport, Score, Splits, SplitViolation, Table, classification_report
+from senselab.evaluation import (
+    ClassificationReport,
+    Resampling,
+    Score,
+    Splits,
+    SplitViolation,
+    Table,
+    classification_report,
+)
 
 import senselab as sl
 
@@ -153,7 +161,7 @@ def test_a_label_without_examples_is_left_out_and_said() -> None:
     report = classification_report(_table(["a", "a", "b", "b"], ["a", "c", "b", "b"]), "unseen_group")
     extra = report.labels["c"]
     assert (extra.recall, extra.f1, extra.precision, extra.reason) == (None, None, 0, "no scored examples")
-    assert report.metrics["balanced_accuracy"] == Score(0.75, 0.5)
+    assert report.metrics["balanced_accuracy"] == Score(0.75, 0.5, "4 groups, below the minimum of 60")
     assert "No scored examples of 1 of 3 labels: left out of the means and of their chance." in report.notes
     assert "- c: no scored examples" in str(report)
 
@@ -176,7 +184,7 @@ def test_undefined_metrics_say_why() -> None:
     assert classification_report(missing, "unseen_group").metrics["auroc"].reason == "no score for 1 row"
     assert classification_report(missing, "unseen_group").metrics["auroc"].lift is None
     alone = classification_report(_table(["a", "a", "b", "b"], score=[0.1, 0.2, 0.3, 0.4]), "unseen_group")
-    assert alone.metrics["auroc"] == Score(1.0, 0.5)
+    assert alone.metrics["auroc"] == Score(1.0, 0.5, "4 groups, below the minimum of 60")
     assert alone.metrics["balanced_accuracy"] == Score(None, 0.5, "the table has no predicted= column")
     assert alone.labels["a"].recall is None and alone.labels["a"].reason == "the table has no predicted= column"
     assert (alone.confusion, alone.without_prediction) == ((), 0)
@@ -232,7 +240,9 @@ def test_the_report_is_plain_json() -> None:
     assert found["metrics"]["balanced_accuracy"] == {
         "value": 0.75,
         "chance": 0.5,
-        "reason": None,
+        "reason": "4 groups, below the minimum of 60",
+        "low": None,
+        "high": None,
         "lift": 0.25,
         "normalized_lift": 0.5,
     }
@@ -263,8 +273,10 @@ def test_a_note_is_printed_only_where_it_holds() -> None:
     ranked, scale = "but auroc and pr_auc, which read its score", "The scores of all 3 folds are ranked together"
     assert [any(ranked in note for note in notes) for notes in (together, alone, undefined)] == [True, True, False]
     assert [any(scale in note for note in notes) for notes in (together, alone, undefined)] == [True, False, False]
-    single = classification_report(_table("abab", "abab"), "unseen_group").notes
-    assert [any("not independent" in note for note in notes) for notes in (together, single)] == [True, False]
+    few = Resampling(min_groups=2, min_differing=0, draws=20, max_undefined=0.9)
+    both = classification_report(pooled, "unseen_group", intervals=few).notes
+    assert not any("intervals" in note for note in together)
+    assert any("share training groups" in note for note in both)
     one = "Every scored row has one label, so no metric can be above chance."
     assert one not in together
     assert one in classification_report(_table("bb", "ba"), "unseen_group").notes
@@ -281,7 +293,7 @@ def test_each_table_is_a_data_frame() -> None:
     report = example()
     metrics = report.to_frame("metrics").set_index("metric")
     assert metrics.loc["f1_positive", "value"] == pytest.approx(0.8)
-    assert list(metrics.columns) == ["value", "chance", "reason", "lift", "normalized_lift"]
+    assert list(metrics.columns) == ["value", "chance", "reason", "low", "high", "lift", "normalized_lift"]
     assert report.to_frame("labels")["label"].tolist() == ["no", "yes"]
     counts = report.to_frame("confusion")
     assert counts["rows"].sum() == report.rows
@@ -303,25 +315,27 @@ def test_a_label_counts_its_groups_and_the_largest_group_is_named() -> None:
 PRINTED = """\
 unseen_group (checked): 6 rows of 3 groups
 
-metric             value  chance    lift
-balanced_accuracy  0.833   0.500  +0.333
-macro_f1           0.900   0.500  +0.400
-mcc                0.754   0.000  +0.754
-accuracy           0.833   0.500  +0.333
-f1_positive        0.800   0.667  +0.133
-auroc              0.889   0.500  +0.389
-pr_auc             0.917   0.500  +0.417
+metric             value  interval  chance    lift
+balanced_accuracy  0.833         -   0.500  +0.333
+macro_f1           0.900         -   0.500  +0.400
+mcc                0.754         -   0.000  +0.754
+accuracy           0.833         -   0.500  +0.333
+f1_positive        0.800         -   0.667  +0.133
+auroc              0.889         -   0.500  +0.389
+pr_auc             0.917         -   0.500  +0.417
 
 label  examples  groups  prevalence  predicted  precision  recall     f1
 no            3       3       0.500      0.500      1.000   1.000  1.000
 yes           3       3       0.500      0.333      1.000   0.667  0.800
+
+No interval
+- 3 groups, below the minimum of 60
 
 Notes
 - The chance of f1_positive is that of always answering 'yes'.
 - No prediction for 1 of 6 rows: a miss in every metric but auroc and pr_auc, which read its score. Leaving an answer
   out can score better than a wrong one.
 - The largest group has 2 of 6 rows.
-- No intervals yet: rows of a group are not independent, so a value is less certain than its rows suggest.
 """
 
 

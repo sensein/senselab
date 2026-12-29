@@ -84,6 +84,7 @@ QUESTIONS = (
         "rate, span F1 and interval and event detection scores. `sl.evaluation` judges on your data "
         "([evaluation reference](api/senselab/reference/evaluation.html)): `classification_report` takes predictions "
         "made anywhere, such as a classifier of your own, checks the split and gives the scores beside chance; "
+        "`compare_classifiers` gives the difference between two of them; "
         "`compare` runs several tools on your recordings and gives each one's score, the differences between them "
         "with intervals over people, and every failure; `check_robustness` says whether a tool runs at all on noisy, "
         "clipped, silent, short or oddly formatted recordings, which is not how well it does; `choose_band` "

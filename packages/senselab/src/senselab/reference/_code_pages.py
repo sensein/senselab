@@ -313,6 +313,26 @@ def _predictions_text() -> str:
 ### `LabelScore`
 
 {_api.doc(evaluation.LabelScore)}
+
+## Two classifiers
+
+An interval in `classification_report` or `compare_classifiers` is for the chance in who was in the test set. It says
+how far the value could move with other people and the same predictions, not with a model trained again. In a
+cross-validation every model is trained on most of the same people, so the folds are not independent: an interval over
+several folds can be too narrow and its p-value too small. The settings are those of `Resampling`. That fewer than
+{evaluation.Resampling().min_groups} people give no interval was measured for error rates, not for these metrics.
+
+{_api.entry("senselab.evaluation.compare_classifiers", evaluation.compare_classifiers)}
+### `ClassifierComparison`
+
+{_api.doc(evaluation.ClassifierComparison)}
+
+{_api.properties(evaluation.ClassifierComparison, ("notes",))}
+
+{_api.members(evaluation.ClassifierComparison, ("to_dict", "to_frame"))}
+### `Difference`
+
+{_api.doc(evaluation.Difference)}
 """
 
 
@@ -371,7 +391,8 @@ def evaluation_page() -> str:
     return f"""{BADGES["2x"]}
 
 `senselab.evaluation.compare` compares tools on your own recordings, and `check_robustness` says whether they run at
-all on recordings of many kinds. `Table`, `Splits` and `classification_report` judge predictions made anywhere.
+all on recordings of many kinds. `Table`, `Splits`, `classification_report` and `compare_classifiers` judge predictions
+made anywhere.
 `detection_report` scores detected events. `choose_band` suggests the setting of
 `signal.group_embeddings` from people you know.
 
