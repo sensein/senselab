@@ -418,7 +418,7 @@ video.gaze: |
 
   # `faces` is the output of `sl.video.face_landmarks`. A tile can show several faces, a row for each: take one person's.
   # Here it is the face whose middle stays in this part of tile T0: left, top, right, and bottom, in pixels of the video.
-  # Look at your video and set it so that no other face comes there.
+  # Look at your video and set it so that no other face comes there: another person who is there alone is not noticed.
   place = (0, 0, 640, 720)
   gaze = sl.video.gaze(faces).outputs["gaze"]
   measure = {name: gaze.values[:, k] for k, name in enumerate(gaze.value_names)}
