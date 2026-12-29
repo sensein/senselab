@@ -68,8 +68,10 @@ def test_a_stored_result_of_mediapipe_is_not_given_for_the_default(
     """The same video and tiles, first with `mediapipe` by name: the default computes its own rows."""
     video = video_io.open_video(draw((SIDE, SIDE), [f"160:{SIDE // 2}:{SIDE // 2}"]))
     whole = Intervals(start_ns=[0], end_ns=[NS_PER_S], label=["camera"], clock_id=video.anchor.clock_id, time_step_ns=1)
+    # Workers as processes of this job, so the new store needs no storage that other nodes see.
+    profile = site_profile().model_copy(update={"substrate": ExecutionProfile.load().substrate})
     [old] = [e for e in packaged().catalogue.entries if "mediapipe" in e.backends and TASK in e.tasks]
-    with sl.use(execution=site_profile(), store=tmp_path / "store"):
+    with sl.use(execution=profile, store=tmp_path / "store"):
         first = sl.video.face_boxes(video, whole, model=f"{old.id}@{old.revision}")
         default = sl.video.face_boxes(video, whole)
         again = sl.video.face_boxes(video, whole)
