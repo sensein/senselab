@@ -132,9 +132,7 @@ def _check_built(target: Graph | TaskCall | ConfiguredTask | Pipeline, config: R
 
 
 def _packaged_names() -> set[str]:
-    from senselab import pipelines  # noqa: PLC0415 - it reads the session here
-
-    return {m.name for m in pkgutil.iter_modules(pipelines.__path__)}
+    return {m.name for m in pkgutil.iter_modules([str(Path(__file__).parents[1] / PIPELINES)])}
 
 
 _IDENTITY_POLICIES: dict[str, dict[str, Any]] = {}

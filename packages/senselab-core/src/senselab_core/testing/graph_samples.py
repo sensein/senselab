@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 
+from senselab_core.kernel.built import BuiltWith
 from senselab_core.kernel.graph import (
     Edge,
     Graph,
@@ -66,6 +67,14 @@ def register_graph_samples(register: Register) -> None:
         Graph,
         lambda: [Graph(inputs={"clips": "list[Audio]"}, nodes=nodes, edges=edges, outputs={"v": "p.v"}), Graph()],
         invalid_updates=[{"format": "graph@1.0"}, {"nodes": (nodes[0], nodes[0])}, {"inputs": {"x": "list["}}],
+    )
+    register(
+        BuiltWith,
+        lambda: [
+            BuiltWith(name="mask", settings={"pad_s": 1.0, "labels": ["a"]}, defaults={"pad_s": 0.3}),
+            BuiltWith(name="mask"),
+        ],
+        invalid_updates=[{"name": ""}, {"settings": ["pad_s"]}],
     )
     register(
         GraphIssue,
