@@ -2,7 +2,7 @@
 
 import inspect
 import pydoc
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from operator import attrgetter
 from pathlib import Path
 from typing import Any
@@ -30,6 +30,10 @@ Use = Callable[[Any, Path], object]
 """What a user does with a tool or a pipeline and a recording, and what is seen of it."""
 
 
+RESULTS: dict[tuple[str, Path], Any] = {}
+"""The result of the tool and of the pipeline on a recording."""
+
+
 def _data(path: Path) -> Any:  # noqa: ANN401
     return sl.Dataset.from_mapping({"a": {"series": path}, "b": {"series": path}})
 
@@ -40,7 +44,15 @@ def _gave(results: Any) -> object:  # noqa: ANN401
 
 
 def _of_result(read: Callable[[Any], object]) -> Use:
-    return lambda target, path: read(target(path))
+    """Read the result of one call, made once for the module."""
+
+    def use(target: Any, path: Path) -> object:  # noqa: ANN401
+        key = (target.name, path)
+        if key not in RESULTS:
+            RESULTS[key] = target(path)
+        return read(RESULTS[key])
+
+    return use
 
 
 def _described(target: Any, path: Path) -> object:  # noqa: ANN401, ARG001
@@ -127,23 +139,27 @@ def _one_name(said: str) -> str:
     return said.replace("signal.resample", "resample").replace("task 'resample'", "pipeline 'resample'")
 
 
-@pytest.mark.parametrize("use", USES)
-def test_a_pipeline_is_used_as_a_tool_is(use: str, tmp_path: Path) -> None:
-    """What `use` gives, or how it is refused, is the same for a tool and a pipeline of that tool alone."""
-    path = recording(tmp_path / "talk.wav")
-    with on_this_computer(tmp_path / "store"):
+@pytest.fixture(scope="module")
+def talk(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
+    """A recording, in a store that holds what the tool gives of it: every use is served from there, for both."""
+    root = tmp_path_factory.mktemp("parity")
+    path = recording(root / "talk.wav")
+    with on_this_computer(root / "store"):
         for made in (TOOL, TOOL.with_params(target_rate=4_000)):
-            made(path)  # what follows is served from the store, for both
-        tool, function = (_seen(USES[use], target, path) for target in (TOOL, resample))
+            made(path)
+        yield path
+
+
+@pytest.mark.parametrize("use", USES)
+def test_a_pipeline_is_used_as_a_tool_is(use: str, talk: Path) -> None:
+    """What `use` gives, or how it is refused, is the same for a tool and a pipeline of that tool alone."""
+    tool, function = (_seen(USES[use], target, talk) for target in (TOOL, resample))
     assert tool == function
 
 
-def test_explain_and_help_say_the_same(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_explain_and_help_say_the_same(talk: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """`senselab explain` prints the same lines, and `help` the signature and the text of the function."""
-    path = recording(tmp_path / "talk.wav")
-    with on_this_computer(tmp_path / "store"):
-        TOOL(path)
-        assert _explained(TOOL, path, capsys) == _explained(resample, path, capsys)
+    assert _explained(TOOL, talk, capsys) == _explained(resample, talk, capsys)
     for target in (sl.signal.resample, resample):
         said = pydoc.plain(pydoc.render_doc(target))
         unbroken = "".join(said.split())
