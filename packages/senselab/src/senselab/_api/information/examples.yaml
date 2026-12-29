@@ -234,6 +234,41 @@ signal.group_embeddings: |
           task = sl.signal.GroupEmbeddings(band=choice.band)  # try it on recordings you kept back
   except ValueError as refused:
       print(refused)  # such as too few people
+labels.check_rules: |
+  import senselab as sl
+
+  pipeline = sl.Pipeline("needs_a_person")
+  audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
+  quality = pipeline.add(sl.signal.Qc(measures=("clipped_fraction",), window_s=1.0), series=audio)
+  turns = pipeline.add(sl.audio.Diarize(), audio=audio)
+
+  # The thresholds are made up: choose yours on recordings you have listened to.
+  rules = (
+      {
+          "reason": "clipped",
+          "measure": "quality",
+          "column": "ch0.clipped_fraction",
+          "statistic": "max",
+          "op": ">",
+          "value": 0.01,
+          "unit": "1",
+          "if_missing": True,
+      },
+      {
+          "reason": "no-speech",
+          "measure": "turns",
+          "column": None,  # the turns themselves, not a value they carry
+          "statistic": "count",
+          "op": "==",
+          "value": 0,
+          "if_missing": True,
+      },
+  )
+  check = sl.labels.CheckRules(names=("quality", "turns"), rules=rules)
+  checked = pipeline.add(check, measures=[quality.out.measures, turns.out.turns])
+  pipeline.output(answer=checked.out.answer, evidence=checked.out.evidence)
+  results = sl.run(pipeline, sl.Dataset.from_records([{"id": "rec", "inputs": {"audio": "rec.wav"}}]))
+  print(results.table("evidence"))
 signal.detect_peaks: |
   import numpy
   from senselab_core.kernel.dataset_profile import DatasetProfile
