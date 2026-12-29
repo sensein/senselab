@@ -22,8 +22,8 @@ import pytest
 import senselab_core.runtime.fake_backend as fake
 from pydantic import Field
 from senselab._api.call import ERROR_CODES, ApiError, ConfiguredTask, api_error, callable_names
-from senselab._api.declarations import DECLARATION_MODULES
 from senselab._api.describe import JSON_FORM, LIST_FORM, PORT_FORMS, describe, models, tasks, validate
+from senselab._api.modules import DECLARATION_MODULES
 from senselab._api.packaged import CATALOGUE, register
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import (

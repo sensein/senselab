@@ -14,6 +14,7 @@ from senselab.transformers_host import TRANSFORMERS_HOST
     audio_channels=1,
     audio_rate=EXPECTED_RATE,
     supports={"language": (None, "en")},
+    replaces_text=True,
     **{**TRANSFORMERS_HOST, "name": "pasketti-phonetic", "version": "5"},
 )
 class PaskettiPhonetic:

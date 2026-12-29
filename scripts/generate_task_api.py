@@ -24,7 +24,7 @@ from senselab_core.kernel.declare import REGISTRY, Registry, TaskSpec
 from senselab_core.kernel.declare import kernel_types
 
 from senselab._api.call import callable_names
-from senselab._api.declarations import DECLARATION_MODULES
+from senselab._api.modules import DECLARATION_MODULES
 from senselab._api.information import ABOUT
 
 OUTPUT = Path(__file__).resolve().parents[1] / "packages" / "senselab" / "src" / "senselab" / "_api" / "generated.py"

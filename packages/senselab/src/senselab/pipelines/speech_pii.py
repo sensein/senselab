@@ -16,6 +16,7 @@ execution profile picks each node's backend, `text.pii_spans` included.
 from importlib import resources
 from typing import Any
 
+from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.pipeline import Pipeline, PipelineError
 from senselab_core.runtime.catalogue import UnknownModel
 from senselab_core.runtime.config import load_yaml
@@ -87,16 +88,28 @@ def _rate(asr_id: str, align_id: str) -> int:
     return rate
 
 
+def _refuse_replacing(model_id: str) -> None:
+    """Refuse the aligner `model_id` when its backend writes other words than the recognizer's, which are searched."""
+    backends = REGISTRY.backends("audio.align")
+    if any(b.replaces_text for b in backends if model_id in b.models):
+        usable = sorted(m for b in backends if not b.replaces_text for m in b.models)
+        raise PipelineError(
+            f"pipelines.{NAME}.align_model: {model_id} writes the words it hears in place of the recognizer's, so "
+            f"names would not be found in them; choose {' or '.join(usable)}"
+        )
+
+
 def build(config: LoadedProfile | None = None) -> Pipeline:
     """Return the pipeline over `video`, its settings read from `config` (`settings`).
 
     Raises:
-        PipelineError: as `settings` reads `config`, a model is not in the catalogue or the aligner does not take the
-            ASR model's rate, or a node's params refuse the settings.
+        PipelineError: as `settings` reads `config`, a model is not in the catalogue, the aligner replaces the words or
+            does not take the ASR model's rate, or a node's params refuse the settings.
     """
     given = settings(config)
     asr, asr_id = _model(given.get("asr_model"), "asr_model")
     align, align_id = _model(given["align_model"], "align_model")
+    _refuse_replacing(align_id)
     rate = _rate(asr_id, align_id)
     try:
         redact = sl.audio.Redact(pad_s=given["pad_s"], fill=given["fill"], bleep_hz=given.get("bleep_hz"))
