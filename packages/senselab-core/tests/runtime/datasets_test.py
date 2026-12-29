@@ -33,6 +33,7 @@ from senselab_core.runtime.call import Packaged, RunConfig, TaskCall, use_packag
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.datasets import (
     EmbeddedFileChanged,
+    NoRecordings,
     RecordSet,
     UnsupportedCell,
     build_manifest,
@@ -384,6 +385,22 @@ def test_from_hf_refuses_a_decoded_audio_cell_naming_the_cast(cell: object) -> N
 
 
 @pytest.mark.logic
+def test_empty_in_memory_sources_are_refused() -> None:
+    """`from_records`, `from_mapping`, `from_frame` and `from_hf` with no rows raise `NoRecordings`, as `files` does."""
+    pandas = pytest.importorskip("pandas")
+    with pytest.raises(NoRecordings, match="no records"):
+        from_records([])
+    with pytest.raises(NoRecordings, match="no records"):
+        from_records(iter([]))
+    with pytest.raises(NoRecordings, match="no records"):
+        from_mapping({})
+    with pytest.raises(NoRecordings, match="no records"):
+        from_frame(pandas.DataFrame({"id": [], "n": []}))
+    with pytest.raises(NoRecordings, match="no records"):
+        from_hf(_Rows([]), columns={"audio": "audio"})
+
+
+@pytest.mark.logic
 def test_from_hf_reads_a_not_decoded_audio_cell_as_its_path() -> None:
     """With `Audio(decode=False)` a cell is `{"path", "bytes": None}` and the record's input is that file."""
     rows = _Rows([{"id": "u1", "audio": {"path": "dir/a.wav", "bytes": None}}])
@@ -491,7 +508,7 @@ def test_ignored_survives_filter_shard_and_groups(tmp_path: Path) -> None:
     assert dict(data.ignored) == LINKED
     cut = [data.filter(sub="01"), data.shard("sub", 0, 2), *(group for _, group in data.groups("sub"))]
     assert [dict(c.ignored) for c in cut] == [dict(data.ignored)] * len(cut)
-    assert dict(from_records([]).ignored) == {}
+    assert dict(RecordSet([]).ignored) == {}
 
 
 @pytest.mark.contract

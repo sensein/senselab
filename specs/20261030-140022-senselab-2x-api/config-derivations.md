@@ -1868,7 +1868,7 @@ A packaged pipeline reads its settings when it is built, from the run config giv
 
 The soundtrack is mixed down by `mean` and resampled to the ASR model's `input.audio_rate` in the catalogue (read from its processor config), the rate its worker takes; the pipeline refuses an aligner whose `max_input.sampling_rate` differs. The redacted audio is the demuxed audio, not the mono copy: the copy is on the same clock (`signal.channels` and `signal.resample` keep the anchor, so a transcript timed on the copy places on the original) and redaction then keeps the soundtrack's channels and rate.
 
-The ASR runs at `timestamps` `segment`, because redaction trusts a segment's span to cover its speech and the model's own segment bounds are that; its word timestamps are cross-attention estimates whose words may drop or respell, which redaction would place by the segment instead. `audio.align` then places the words of each segment on the model's grid, every word of the text, so the words spell the segment and redaction masks word by word. This is the alignment node the owner's rule of 2026-12-20 asks a pipeline to run (R-379 (5)). A segment the ASR gave a span keeps it through `audio.align`, joined with the words it placed and never shrunk to them (owner decision, 2026-12-23), so a word the aligner leaves without a span, because it crosses the segment's edge or collapsed with its neighbours, is masked over its segment; a segment the ASR gave no span spans all the audio it was placed in. The protection ends at the ASR's own bounds: speech the ASR left outside every segment is not masked, and a word the aligner places wrongly inside its segment is masked where it was placed.
+The ASR runs at `timestamps` `segment`, because redaction trusts a segment's span to cover its speech and the model's own segment bounds are that; its word timestamps are cross-attention estimates whose words may drop or respell, which redaction would place by the segment instead. `audio.align` then places the words of each segment on the model's grid, every word of the text, so the words spell the segment and redaction masks word by word. This is the alignment node the owner's rule of 2026-12-20 asks a pipeline to run (R-379 (5)). A segment the ASR gave a span keeps it through `audio.align`, joined with the words it placed and never shrunk to them (owner decision, 2026-12-23), so a word the aligner leaves without a span, because it crosses the segment's edge or collapsed with its neighbours, is masked over its segment; a segment the ASR gave no span spans all the audio it was placed in. The protection ends at the ASR's own bounds: speech the ASR left outside every segment is masked only where it is loud for more than 5 s (`mask_doubtful_times`), and a word the aligner places wrongly inside its segment is masked where it was placed.
 
 A `Transcript` is a `Text`: `content` is its segments' canonical texts joined by one space, which is the text `audio.redact` places spans over, so spans found in a transcript's text are the spans redaction reads. A `Text` port is read as `PlainText` (`as_declared`), so the pipeline has no node that only converts a transcript to text.
 
@@ -1929,6 +1929,19 @@ Silent in all: 1,185 s of 6,788 before, 153 s after.
 ### align_model
 
 `Qwen/Qwen3-ForcedAligner-0.6B`: no catalogue model is the default of `audio.align`, and of the three that serve it this is the one with a permissive license (Apache-2.0; `facebook/mms-1b-all` is CC-BY-NC-4.0, `drivendata/pasketti-phonetic` bigcode-openrail-m) and which takes the default ASR model's 16 kHz and 180 s per segment.
+
+### mask_doubtful_times
+
+`true`: speech that no segment holds was searched by nobody, so it may hold a name (#1182). Measured on the same six recordings
+(job 35145844), with every word that recognizer and reference share masked alone:
+
+| segments | wholly audible without | with | silent for speech in no segment |
+|---|---|---|---|
+| with the fault of #1182 | 177 of 8,721 | 160 | 1,077 s of 6,788 |
+| now | 68 of 8,880 | 68 | 58 s of 6,788 |
+
+So for words that were recognized it finds few of the wrong times: a segment that is long enough for its text is not found. Its
+use is the speech that was not recognized. The names of people in the room were silenced equally with and without it.
 
 ### expand_to_neighbors
 
@@ -2720,6 +2733,9 @@ Two of the three Haar boxes on the first file are parts of a coat; those of the 
 The seven of YuNet in the video's first frame at 1920 are the seven faces. MediaPipe's is the model for near faces inside
 the Face Landmarker: `n_faces` of `video.face_landmarks` has its count. YuNet's own license is MIT, but its training data
 has non-commercial terms, so it is refused until allowed: a refusal is seen, a count of 0 for three people is not.
+
+The default since #866 is MediaPipe's full-range model, see `face_boxes_mediapipe.yaml`. At its defaults it counts 1, 3,
+0, and in the video, read twice a second, 2 to 5; the Haar cascade counts 1 to 6 there in every 15th frame.
 
 ## packages/senselab/src/senselab/video/data/track.yaml
 
@@ -4715,6 +4731,41 @@ recording whose lengths are new to the process (GPU jobs 34954637, 34955331, 349
 
 With the lock's versions two of three recordings got the same words with and without it, and the third 99% of them. The same
 model and recordings then ran with this code, transformers 5.22.1: 1.1 to 1.7 s without timestamps, new lengths included.
+
+## packages/senselab/src/senselab/audio/data/segment_times.yaml
+
+When the times of a transcript's segments cannot be right, told without a reference, so that a fault as #1182 is not silent
+again. The values were chosen on the six recordings under `speech_to_text_pieces.yaml` below, so what they find elsewhere is
+not known. Before: the segments of the default recognizer with the fault. After: without it.
+
+| | before | after |
+|---|---|---|
+| segments | 363 | 1,563 |
+| with a word more than 1 s outside | 72 | 89 |
+| above 30 letters a second | 33, 27 of them among the 72 | 1, not among the 89 |
+| seconds outside every segment for more than 5 s and loud | 1,078, 795 of them speech | 59, 12 of them speech |
+| speech outside every segment, in all | 892 s | 108 s |
+
+Each of the six recordings before had such a stretch. A segment that is long enough for its text can still have a wrong time.
+
+### most_letters_per_s
+
+30, letters and digits: 99 % of the segments after had at most 17 to 27 in each recording, and the second most in any was 28.6. At 20
+it was 58 segments, 5 of them wrong. Scripts that write a syllable or a word with one character have fewer a second, so there
+it finds less.
+
+### longest_gap_s
+
+5: at 2 s there were 153 s after, at 10 s 756 s of speech before.
+
+### least_loud_share
+
+0.2 of the 0.1 s frames at least as loud as the median of what is in segments: at 0.5 it was 531 s of speech before, and 10 s
+after. With the 25th percentile in place of the median it was 279 s after.
+
+### frame_s
+
+0.1: shorter than a syllable, longer than a period of the voice.
 
 ## packages/senselab/src/senselab/audio/data/speech_to_text_pieces.yaml
 

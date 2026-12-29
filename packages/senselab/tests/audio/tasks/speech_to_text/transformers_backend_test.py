@@ -8,7 +8,7 @@ from typing import Any
 
 import numpy
 import pytest
-from limited_whisper_fixture import END, Limited
+from limited_whisper_fixture import END, Late, Limited
 from pydantic import ValidationError
 from senselab.audio.tasks.speech_to_text import huggingface as hf
 from senselab.audio.tasks.speech_to_text.crisperwhisper_backend import CrisperWhisperParams
@@ -904,6 +904,24 @@ def test_only_the_piece_that_lost_text_is_named() -> None:
 
 
 @pytest.mark.logic
+def test_times_that_cannot_be_right_are_noted_with_where_they_are() -> None:
+    """One segment is too short for its text, and the speech before it is in none; right times give no note."""
+    item = {"id": "a", "inputs": {"audio": _long(20, 10)}}
+    params = {**PARAMS, "timestamps": "segment"}
+    [late] = hf.handle(hf.State(Late(30 * 16000), 16000, WHISPER_FRAME_NS), [item], params)
+    assert late["notes"][-1] == {
+        "backend": "transformers",
+        "counts": {"doubtful_times": 2, "crowded_segments": 1, "speech_outside_segments": 1},
+        "spans_ns": {
+            "crowded_segments": [[199 * S // 10, 20 * S]],
+            "speech_outside_segments": [[0, 199 * S // 10]],
+        },
+    }
+    [right] = hf.handle(hf.State(_Hearing(), 16000, WHISPER_FRAME_NS), [item], params)
+    assert all("doubtful_times" not in n.get("counts", {}) for n in right.get("notes", []))
+
+
+@pytest.mark.logic
 def test_a_time_after_the_end_of_a_piece_is_its_end() -> None:
     """The model can time the last words of a short piece after its end, and a last segment may have no end."""
     outputs = [
@@ -930,5 +948,5 @@ def test_a_model_that_detects_no_language_leaves_it_out_unless_it_knows_only_eng
 @pytest.mark.parametrize("language", ["fr", "FR"])
 def test_a_given_language_is_the_transcripts_and_needs_no_note(language: str) -> None:
     """The transcript names it by its lower-case code."""
-    [result] = _run([{"id": "a", "inputs": {"audio": _audio()}}], {**PARAMS, "language": language})
+    [result] = _run([{"id": "a", "inputs": {"audio": _audio(16000)}}], {**PARAMS, "language": language})
     assert result["outputs"]["transcript"]["language"] == "fr" and "notes" not in result

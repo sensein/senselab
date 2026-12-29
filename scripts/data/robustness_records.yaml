@@ -22,9 +22,13 @@ for_children:
 - audio.word_consensus
 - labels.check_rules
 - labels.membership
+- metrics.cer
 - metrics.expected_words
+- metrics.mer
 - metrics.resample_error
 - metrics.wer
+- metrics.wil
+- metrics.wip
 - signal.above_background
 - signal.activity
 - signal.background_level
@@ -211,6 +215,10 @@ ports:
   signal.track_movement.track: pitch_track
   signal.track_movement.spans: windows
   metrics.wer.hypothesis: other_transcript
+  metrics.mer.hypothesis: other_transcript
+  metrics.wil.hypothesis: other_transcript
+  metrics.wip.hypothesis: other_transcript
+  metrics.cer.hypothesis: other_transcript
   metrics.asr_agreement.secondary: other_transcript
   metrics.expected_words.expected: other_transcript
   metrics.der.hypothesis: other_turns

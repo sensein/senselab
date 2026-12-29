@@ -68,7 +68,10 @@ def _backend(spec: TaskSpec, stack: str, device: str, worker: str, env: Env = En
     )
 
 
-METRICS = ("metrics.wer", "metrics.der", "metrics.event_detection", "metrics.box_detection", "metrics.pose_similarity")
+METRICS = (
+    *("metrics.wer", "metrics.mer", "metrics.wil", "metrics.wip", "metrics.cer", "metrics.der"),
+    *("metrics.event_detection", "metrics.box_detection", "metrics.pose_similarity"),
+)
 TOYS = Registry()
 for _spec in (
     *(TALK, GPU_TALK, FAR_TALK, LISTEN, READ),
@@ -171,6 +174,30 @@ def test_a_task_a_function_and_given_outputs_are_scored_by_a_metric_task() -> No
     assert (task.kind, function.kind, given.kind) == ("task", "function", "outputs")
     assert task.what == "comparison_test.talk@1" and task.compute_s is not None and given.compute_s is None
     assert (task.computed, function.computed, given.computed) == (2, 3, 0)
+
+
+@pytest.mark.parametrize(
+    ("name", "expected", "said"),
+    [
+        ("wer", 1 / 5, "counted together"),
+        ("mer", 1 / 5, "counted together"),
+        ("cer", 1 / 8, "counted together"),
+        ("wil", 1 / 2, "counts the same"),
+        ("wip", 1 / 2, "counts the same"),
+    ],
+)
+def test_the_page_of_an_error_rate_says_how_compare_makes_one_value_of_several(
+    name: str, expected: float, said: str
+) -> None:
+    """A recording of four words read right and one of one word read wrong: by their counts, or each the same."""
+    references = {"r0": "a b c d", "r1": "a"}
+    metric = getattr(sl.metrics, name.capitalize())(normalise="none")
+    recordings = sl.Dataset.from_mapping({i: {"payload": {"text": t}} for i, t in references.items()})
+    outputs = {i: _said(t) for i, t in {**references, "r1": "x"}.items()}
+    result = compare({"given": outputs}, recordings, metric=metric, references=references, settings=FEW)
+    assert result.scores[0].own.value == pytest.approx(expected)
+    [line] = [line for line in sl.describe(f"metrics.{name}")["limits"] if "`senselab.evaluation.compare`" in line]
+    assert said in line
 
 
 def test_two_stacks_of_one_task_are_two_tools_and_a_stored_result_has_no_time() -> None:
