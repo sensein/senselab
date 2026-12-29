@@ -72,7 +72,7 @@ from senselab_core.kernel.results import (
     TranscriptNode,
     Trials,
 )
-from senselab_core.kernel.signals import ChannelInfo, IrregularGroup, PlainText, Recording
+from senselab_core.kernel.signals import ChannelInfo, IrregularGroup, PlainText, Recording, RegularRecording
 from senselab_core.kernel.time import Span, TimeAnchor
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.blobs import video_ports
@@ -146,11 +146,8 @@ def _noise(item: str, port: str, frames: int) -> numpy.ndarray:
     Series of it differ only by that lag, and noise matches itself at one lag only, so a pair is synchronisable.
     """
     lag = _digits(item, port) % NOISE_LAG_SAMPLES
-    return (
-        numpy.random.default_rng(0)
-        .standard_normal(frames + NOISE_LAG_SAMPLES)
-        .astype(numpy.float32)[lag : lag + frames]
-    )
+    samples = numpy.random.default_rng(0).standard_normal(frames + NOISE_LAG_SAMPLES)
+    return samples.astype(numpy.float32)[lag : lag + frames]
 
 
 def _group(samples: numpy.ndarray) -> dict[str, Any]:
@@ -358,6 +355,9 @@ def _timed(item: str, port: str) -> list[object]:
 WIRE_INPUTS: Mapping[str, Callable[[str, str], object]] = {
     "json": lambda item, port: f"{item}:{port}",
     "RegularSeries": _regular_series,
+    "RegularRecording": lambda item, port: wire_form(
+        RegularRecording.from_group(from_wire_form(_regular_series(item, port)))  # type: ignore[arg-type]
+    ),
     "Sequenced": _regular_series,
     "Recording": _recording,
     "Audio": _audio,

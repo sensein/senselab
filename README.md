@@ -83,7 +83,8 @@ the first release: use WSL 2 there.
   `scripts/check_dataset_coupling.py` keeps dataset facts out of task, backend and pipeline code. A dataset is a BIDS-like
   layout tree read as a profile declares (not a BIDS validator) (every audio file is a record or counted in `ignored` with a reason; `derivatives/`
   are annotation layers), or records from rows, a mapping, a frame or Hugging Face rows; `groups(by)` is closed
-  under an entity. `Accelerometry` is a recording of one regular group of one or three `accel` channels in g or m/s^2;
+  under an entity. `Audio` is linear samples in units of full scale; an envelope is a `RegularRecording`, a series that
+  is no sound. `Accelerometry` is a recording of one regular group of one or three `accel` channels in g or m/s^2;
   CSV and Parquet files open as series (`open_series`), regular ones stamped and read lazily, timed ones held with
   their timestamps. `audio.classify` scores each window of a recording against a model's labels (AST and emotion
   models on the host, YAMNet in its own TensorFlow env), and `labels.membership` keeps the top labels of each

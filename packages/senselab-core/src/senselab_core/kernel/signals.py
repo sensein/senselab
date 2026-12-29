@@ -408,10 +408,10 @@ _GROUPS: TypeAdapter[Mapping[str, RegularGroup | IrregularGroup]] = TypeAdapter(
 class RegularRecording(Recording):
     """A recording of one regular group named `GROUP`; it implements `RegularSeries`.
 
-    A subclass states `GROUP` and which groups it holds in `check_group`. This base is not a port type.
+    It holds any regular series on a clock, such as an envelope. A subclass states `GROUP` and which groups it holds
+    in `check_group`.
     """
 
-    port_value: ClassVar[bool] = False
     time_axis: ClassVar[str] = "samples"
 
     @classmethod
@@ -527,8 +527,10 @@ class Accelerometry(RegularRecording):
 
 
 class Audio(RegularRecording):
-    """A recording of one regular group named `audio` whose channels are all of type `audio`, in one unit.
+    """A recording of one regular group named `audio` whose channels are all of type `audio`, in units of full scale.
 
+    The samples are linear and full scale is 1 (`AUDIO_UNITS`). A level in decibels or an envelope is a
+    `RegularRecording`.
     Held samples are float32 (`AUDIO_DTYPE`). An in-memory audio's identity is `"content:" +
     identity_digest("audio@4", {"npy": npy_digest("npy@1", <the (channels, samples) data>),
     "sampling_rate": rate, "channels": <each ChannelInfo's model_dump()>})`; a stamped one's (file-backed, or held
@@ -552,12 +554,13 @@ class Audio(RegularRecording):
 
     @classmethod
     def check_group(cls, group: RegularGroup) -> None:
-        """Raise ValueError unless `group` is float32 audio channels in one unit."""
+        """Raise ValueError unless `group` is float32 audio channels in `AUDIO_UNITS`."""
         channels = group.channels
         if any(c.type != "audio" for c in channels):
             raise ValueError(f"audio channels must have type 'audio', got {[c.type for c in channels]}")
-        if len({c.units for c in channels}) != 1:
-            raise ValueError(f"audio channels must share units, got {[c.units for c in channels]}")
+        if any(c.units != AUDIO_UNITS for c in channels):
+            units = [c.units for c in channels]
+            raise ValueError(f"audio is linear samples in units of full scale ({AUDIO_UNITS}), got {units}")
         if group.data is not None and group.data.dtype != AUDIO_DTYPE:
             raise ValueError(f"audio samples are held as float32 full scale, got {group.data.dtype}")
 
@@ -566,7 +569,7 @@ class Audio(RegularRecording):
         """Return the identity of audio over `groups`, after checking they are an audio layout.
 
         Raises:
-            ValueError: if `groups` is not one regular `audio` group of float32 audio channels in one unit.
+            ValueError: if `groups` is not one regular `audio` group of float32 audio channels in `AUDIO_UNITS`.
         """
         group = cls.regular_group(groups)
         if group.source_stamp is not None or group.data is None:
