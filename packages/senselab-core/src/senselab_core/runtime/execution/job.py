@@ -52,7 +52,7 @@ from senselab_core.runtime.execution.outputs import (
     read_port,
     value_clocks,
 )
-from senselab_core.runtime.hardware import host_token, numerics_class
+from senselab_core.runtime.hardware import cpu_record, host_token, numerics_class
 from senselab_core.runtime.keys import Call, Placement
 from senselab_core.runtime.launch import launch, worker_variables
 from senselab_core.runtime.license_gate import judge, refuse
@@ -354,16 +354,17 @@ def job_context(  # noqa: PLR0913 - every input a context records
 
     `decoder` reads the job's file-backed inputs (`job_decoder`). The numerics are this host's for the placement's
     device; `accepted` is what the run accepted (`licenses_of`); `declared` gives the device kind and precision
-    alone, for a context built where the job is submitted rather than run.
+    alone and no processor, for a context built where the job is submitted rather than run.
 
     Raises:
         PrecisionUnknown: as `precision_of`.
     """
     precision = precision_of(placement.backend, call.model, placement.device, packaged().catalogue)
+    here = None if declared else host_hardware(profile.sizing.device_query_s)
     numerics = (
         {"device_kind": placement.device.partition(":")[0], "precision": precision}
-        if declared
-        else numerics_class(host_hardware(profile.sizing.device_query_s), placement.device, precision)
+        if here is None
+        else numerics_class(here, placement.device, precision)
     )
     return ExecutionContext(
         **env_fields(placement, env, expected, network_variables(profile.network)),
@@ -376,6 +377,7 @@ def job_context(  # noqa: PLR0913 - every input a context records
         env_license=code_license,
         companions={c.role: str(c.model) for c in placement.backend.companions_for(call.params)},
         accepted_licenses=accepted,
+        cpu=None if here is None else cpu_record(here.cpu),
     )
 
 
