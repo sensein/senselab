@@ -19,7 +19,7 @@ import sys
 import tempfile
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Callable, Collection, Final, Iterator, Mapping, Optional, Sequence
+from typing import Callable, Collection, Final, Iterator, Mapping, NamedTuple, Optional, Sequence
 
 from senselab_worker.digest import identity_digest
 
@@ -34,6 +34,7 @@ _NVIDIA_SMI_FORMAT = "--format=csv,noheader,nounits"
 _NVIDIA_SMI_GPU_QUERY = ["nvidia-smi", f"--query-gpu={_NVIDIA_SMI_FIELDS},compute_cap", _NVIDIA_SMI_FORMAT]
 _NVIDIA_SMI_GPU_QUERY_NO_CAP = ["nvidia-smi", f"--query-gpu={_NVIDIA_SMI_FIELDS}", _NVIDIA_SMI_FORMAT]
 _CHIP_QUERY = ["sysctl", "-n", "machdep.cpu.brand_string"]
+_CPU_VENDOR_QUERY = ["sysctl", "-n", "machdep.cpu.vendor"]
 _LSCPU_QUERY = ["env", "LC_ALL=C", "lscpu"]
 _APPS_FIELDS = ("pid", "used_memory")
 _FREE_FIELDS = ("index", "uuid", "memory.free", "memory.total")
@@ -41,6 +42,10 @@ _NVIDIA_SMI_FREE_QUERY = ["nvidia-smi", f"--query-gpu={','.join(_FREE_FIELDS)}",
 _PLACED_FIELDS = ("pid", "gpu_uuid")
 _NVIDIA_SMI_PLACED_QUERY = ["nvidia-smi", f"--query-compute-apps={','.join(_PLACED_FIELDS)}", _NVIDIA_SMI_FORMAT]
 _NVIDIA_SMI_APPS_QUERY = ["nvidia-smi", f"--query-compute-apps={','.join(_APPS_FIELDS)}", _NVIDIA_SMI_FORMAT]
+_NAMELESS = "-"
+"""What `lscpu` prints for a CPU it has no name for."""
+UNKNOWN = "unknown"
+"""What a record says of a processor whose vendor or model the host does not tell."""
 _STAT_PPID = 1
 """The field index of the parent pid in `/proc/<pid>/stat` after the parenthesised command name."""
 _STAT_STARTED = 19
@@ -69,6 +74,14 @@ class GpuInfo:
     index: Optional[int] = None
 
 
+class CpuInfo(NamedTuple):
+    """What a host tells of its CPU: vendor, model and, on ARM, the part number of its core; None where it does not."""
+
+    vendor: Optional[str] = None
+    model: Optional[str] = None
+    part: Optional[str] = None
+
+
 @dataclass(frozen=True)
 class HardwareInfo:
     """Host hardware facts, gathered without importing ``torch``.
@@ -78,7 +91,7 @@ class HardwareInfo:
     a line that could not be parsed (``gpus`` is then empty), or when the driver rejected ``compute_cap``
     (``gpus`` is then present without capabilities). ``probe_error`` carries a failed memory or chip
     probe; ``memory_bytes`` is 0 and ``chip`` None in that case. ``chip`` is the Apple silicon brand
-    string, e.g. ``"Apple M2 Max"``; ``cpu_model`` the CPU's model string, None where the host does not name it.
+    string, e.g. ``"Apple M2 Max"``; ``cpu`` the CPU's names.
     ``cpu_count`` is the CPUs the probing process may run on (``process_cpus``), not the node's. ``visible`` is the
     GPUs ``CUDA_VISIBLE_DEVICES`` left the probing process, in its order (`with_visible`), the first being the card
     ``cuda:0`` is; None, as in a host that is described and not probed, is every GPU of ``gpus`` in its order.
@@ -93,7 +106,7 @@ class HardwareInfo:
     gpu_probe_error: Optional[str] = None
     chip: Optional[str] = None
     probe_error: Optional[str] = None
-    cpu_model: Optional[str] = None
+    cpu: CpuInfo = CpuInfo()
     visible: Optional[tuple[GpuInfo, ...]] = None
     visible_error: Optional[str] = None
 
@@ -191,21 +204,40 @@ def _read_cpuinfo() -> str:
 def _field(text: str, name: str) -> Optional[str]:
     for line in text.splitlines():
         key, _, value = line.partition(":")
-        if key.strip() == name and value.strip():
+        if key.strip() == name and value.strip() not in ("", _NAMELESS):
             return value.strip()
     return None
 
 
-def _cpu_model(
-    run: Callable[[list[str]], str], system: str, cpuinfo: Callable[[], str] = _read_cpuinfo
-) -> Optional[str]:
-    """Return the CPU's model string: `sysctl` on Darwin; on Linux `/proc/cpuinfo`, then `lscpu` in the C locale."""
+def _probe_cpu(run: Callable[[list[str]], str], system: str, cpuinfo: Callable[[], str] = _read_cpuinfo) -> CpuInfo:
+    """Return the CPU's names: `sysctl` on Darwin; on Linux `/proc/cpuinfo`, then `lscpu` in the C locale."""
+    if system == "Darwin":
+        model = _answer(run, _CHIP_QUERY).strip() or None
+        apple = model is not None and model.startswith("Apple ")
+        return CpuInfo("Apple" if apple else _answer(run, _CPU_VENDOR_QUERY).strip() or None, model)
+    text = cpuinfo()
+    vendor, model = _field(text, "vendor_id"), _field(text, "model name")
+    if model is None:
+        told = _answer(run, _LSCPU_QUERY)
+        vendor, model = vendor or _field(told, "Vendor ID"), _field(told, "Model name")
+    return CpuInfo(vendor or _field(text, "CPU implementer"), model, _field(text, "CPU part"))
+
+
+def _answer(run: Callable[[list[str]], str], command: list[str]) -> str:
+    """Return what `command` prints, or nothing when it cannot run."""
     try:
-        if system == "Darwin":
-            return run(_CHIP_QUERY).strip() or None
-        return _field(cpuinfo(), "model name") or _field(run(_LSCPU_QUERY), "Model name")
+        return run(command)
     except (OSError, subprocess.SubprocessError):
-        return None
+        return ""
+
+
+def cpu_record(cpu: CpuInfo) -> dict[str, str]:
+    """Return the `vendor` and `model` an execution context records of `cpu`, each `unknown` when the host hides it.
+
+    An ARM core whose model has no name is recorded by its part number.
+    """
+    model = cpu.model or (f"part {cpu.part}" if cpu.part else UNKNOWN)
+    return {"vendor": cpu.vendor or UNKNOWN, "model": " ".join(model.split())}
 
 
 def process_cpus(
@@ -250,7 +282,7 @@ def probe_hardware(
         gpu_probe_error=gpu_error,
         chip=chip,
         probe_error="; ".join(errors) or None,
-        cpu_model=chip or _cpu_model(run, system, cpuinfo),
+        cpu=CpuInfo("Apple", chip) if chip else _probe_cpu(run, system, cpuinfo),
     )
 
 
