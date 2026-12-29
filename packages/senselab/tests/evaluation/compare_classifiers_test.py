@@ -6,15 +6,15 @@ from typing import Any
 
 import numpy
 import pytest
-from senselab.evaluation import Difference, Resampling, Table, classification_report, compare_classifiers
+from senselab.evaluation import Difference, Resampling, Score, Table, classification_report, compare_classifiers
 from senselab.evaluation._ranking import placements, weighted_metrics
 from senselab.evaluation.resampling import group_draws
 
 pytestmark = pytest.mark.logic
-sklearn_metrics = pytest.importorskip("sklearn.metrics")
+sk = pytest.importorskip("sklearn.metrics")
 
 NAMES = {"item": "item", "group": "group", "label": "label"}
-FEW = Resampling(min_groups=2, min_differing=0, draws=200)
+FEW = Resampling(min_groups=2, min_label_groups=1, min_differing=0, draws=200)
 
 
 def _cohort(seed: int = 0, n_groups: int = 30) -> tuple[numpy.ndarray, numpy.ndarray, list[str]]:
@@ -56,16 +56,16 @@ def _of_645(
 def _check_the_report_against_645(draws: int) -> None:
     y, s, g = _cohort(seed=3, n_groups=40)
     p = (s >= 0.5).astype(int)
-    how = Resampling(min_groups=2, draws=draws, seed=42)
+    how = Resampling(min_groups=2, min_label_groups=1, draws=draws, seed=42)
     found = classification_report(_table(y, p, s, g), "unseen_group", intervals=how).metrics
     drawn = _of_645(
         y,
         g,
         {
-            "balanced_accuracy": lambda r: sklearn_metrics.balanced_accuracy_score(y[r], p[r]),
-            "f1_positive": lambda r: sklearn_metrics.f1_score(y[r], p[r]),
-            "auroc": lambda r: sklearn_metrics.roc_auc_score(y[r], s[r]),
-            "pr_auc": lambda r: sklearn_metrics.average_precision_score(y[r], s[r]),
+            "balanced_accuracy": lambda r: sk.balanced_accuracy_score(y[r], p[r]),
+            "f1_positive": lambda r: sk.f1_score(y[r], p[r]),
+            "auroc": lambda r: sk.roc_auc_score(y[r], s[r]),
+            "pr_auc": lambda r: sk.average_precision_score(y[r], s[r]),
         },
         how,
     )
@@ -94,19 +94,16 @@ def test_a_difference_draws_the_same_groups_for_both() -> None:
     noisy = s + numpy.random.default_rng(2).normal(0, 0.1, len(s))
     mixed = numpy.random.default_rng(5).permutation(len(y))
     second = _table(y[mixed], poor[mixed], noisy[mixed], [g[i] for i in mixed], item=mixed)
-    how = Resampling(min_groups=2, draws=300, seed=7)
+    how = Resampling(min_groups=2, min_label_groups=1, draws=300, seed=7)
     found = compare_classifiers(_table(y, good, s, g), second, "unseen_group", intervals=how)
     drawn = _of_645(
         y,
         g,
         {
             "balanced_accuracy": lambda r: (
-                sklearn_metrics.balanced_accuracy_score(y[r], good[r])
-                - sklearn_metrics.balanced_accuracy_score(y[r], poor[r])
+                sk.balanced_accuracy_score(y[r], good[r]) - sk.balanced_accuracy_score(y[r], poor[r])
             ),
-            "auroc": lambda r: (
-                sklearn_metrics.roc_auc_score(y[r], s[r]) - sklearn_metrics.roc_auc_score(y[r], noisy[r])
-            ),
+            "auroc": lambda r: sk.roc_auc_score(y[r], s[r]) - sk.roc_auc_score(y[r], noisy[r]),
         },
         how,
     )
@@ -116,7 +113,7 @@ def test_a_difference_draws_the_same_groups_for_both() -> None:
         fewer = min((held <= 1e-9).sum(), (held >= -1e-9).sum())
         assert row.p_value == pytest.approx(min(1, 2 * (fewer + 1) / (len(held) + 1)))
         assert row.value == pytest.approx(row.first - row.second)  # type: ignore[operator]
-    assert found.metrics["balanced_accuracy"].first == pytest.approx(sklearn_metrics.balanced_accuracy_score(y, good))
+    assert found.metrics["balanced_accuracy"].first == pytest.approx(sk.balanced_accuracy_score(y, good))
     assert (found.rows, found.groups, found.settings["seed"], found.settings["draws"]) == (len(y), 30, 7, 300)
 
 
@@ -156,7 +153,7 @@ def test_a_classifier_against_itself_has_no_difference() -> None:
     """No group differs, so there is no interval; when none is asked to, the p-value is 1."""
     y, s, g = _cohort()
     table = _table(y, (s >= 0.5).astype(int), s, g)
-    asked = Resampling(min_groups=2)
+    asked = Resampling(min_groups=2, min_label_groups=1)
     none = compare_classifiers(table, table, "unseen_group", intervals=asked).metrics["auroc"]
     assert none.reason == "only 0 of 30 groups differ from the rest, below the minimum of 2" and none.p_value is None
     for row in compare_classifiers(table, table, "unseen_group", intervals=FEW).metrics.values():
@@ -169,7 +166,9 @@ def test_opposite_errors_within_a_person_count_as_a_difference() -> None:
     one, two = y.copy(), y.copy()
     one[::6], two[1::6] = 1, 0
     first, second = (_table(y, p, group=numpy.arange(120) // 3) for p in (one, two))
-    row = compare_classifiers(first, second, "unseen_group", intervals=Resampling(min_groups=2)).metrics
+    row = compare_classifiers(
+        first, second, "unseen_group", intervals=Resampling(min_groups=2, min_label_groups=1)
+    ).metrics
     assert row["balanced_accuracy"].reason is None and row["balanced_accuracy"].p_value is not None
 
 
@@ -180,9 +179,47 @@ def test_too_few_groups_have_no_interval_and_no_p_value() -> None:
     other = _table(y, y, y.astype(float), g)
     for row in compare_classifiers(table, other, "unseen_group").metrics.values():
         assert (row.low, row.high, row.p_value, row.reason) == (None, None, None, "30 groups, below the minimum of 60")
-    perfect = classification_report(other, "unseen_group", intervals=Resampling(min_groups=2)).metrics
+    perfect = classification_report(
+        other, "unseen_group", intervals=Resampling(min_groups=2, min_label_groups=1)
+    ).metrics
     assert perfect["auroc"].value == 1 and perfect["auroc"].low is None
     assert perfect["auroc"].reason == "only 0 of 30 groups differ from the rest, below the minimum of 2"
+
+
+@pytest.mark.parametrize("rare", [9, 10], ids=["below", "at"])
+def test_too_few_people_of_a_label_have_no_interval(rare: int) -> None:
+    """People are counted, not rows, one with rows of both labels for both; the values stay, with the reason."""
+    rng = numpy.random.default_rng(0)
+    y = numpy.repeat(numpy.arange(100) < rare, 4).astype(int)
+    y[-1] = 0
+    y[:4] = [0, 1, 1, 1]
+    tables = [_table(y, numpy.where(rng.random(400) < 0.7, y, 1 - y), group=numpy.arange(400) // 4) for _ in range(2)]
+    how = Resampling(min_label_groups=10, draws=50)
+    report = classification_report(tables[0], "unseen_group", intervals=how)
+    found = compare_classifiers(tables[0], tables[1], "unseen_group", intervals=how)
+    assert found.label_groups == {"0": 101 - rare, "1": rare}
+    said = f"Groups with rows of each label: 0 {101 - rare}, 1 {rare}. One with rows of two labels counts for both."
+    assert said in report.notes and said in found.notes
+    scores: list[Score | Difference] = [*report.metrics.values(), *found.metrics.values()]
+    for score in scores:
+        assert score.value is not None
+        assert score.reason == (
+            f"{rare} groups with the label '1', below the minimum of 10 (the setting min_label_groups)"
+            if rare < 10
+            else None
+        )
+        assert (score.low is None) == (rare < 10)
+
+
+def test_the_rarest_of_three_labels_counts() -> None:
+    """A label only the model uses has no people and is not counted."""
+    y = ["a"] * 40 + ["b"] * 40 + ["c"] * 4
+    data = {"item": range(84), "group": range(84), "label": y, "predicted": ["d", *y[1:-1], "a"]}
+    found = classification_report(Table.of(data, **NAMES, predicted="predicted"), "unseen_group")
+    assert (
+        found.metrics["accuracy"].reason
+        == "4 groups with the label 'c', below the minimum of 40 (the setting min_label_groups)"
+    )
 
 
 def test_draws_with_one_label_have_no_value() -> None:
@@ -232,7 +269,9 @@ def test_a_draw_without_one_of_the_labels_has_no_value() -> None:
     scores = {str(k): (y == k) + rng.normal(size=300) for k in range(3)}
     data = {"item": range(300), "group": numpy.arange(300) // 3, "label": y, "predicted": predicted} | scores
     table = Table.of(data, **NAMES, predicted="predicted", score={k: k for k in scores})
-    for name, score in classification_report(table, "unseen_group").metrics.items():
+    for name, score in classification_report(
+        table, "unseen_group", intervals=Resampling(min_label_groups=1)
+    ).metrics.items():
         assert score.value is not None and score.low is None, name
         assert str(score.reason).startswith("no value in 3"), name
 
@@ -243,12 +282,12 @@ def test_with_a_score_per_label_each_draw_averages_the_labels() -> None:
     y = rng.integers(0, 3, 120)
     scores = {str(k): (y == k) + rng.normal(size=120) for k in range(3)}
     data = {"item": range(120), "group": numpy.repeat(range(20), 6), "label": y} | scores
-    how = Resampling(min_groups=2, draws=60)
+    how = Resampling(min_groups=2, min_label_groups=1, draws=60)
     found = classification_report(Table.of(data, **NAMES, score={k: k for k in scores}), "unseen_group", intervals=how)
     drawn = []
     for picked in numpy.concatenate(list(group_draws(20, how))):
         rows = numpy.concatenate([numpy.arange(6 * i, 6 * i + 6) for i in picked])
-        drawn.append(numpy.mean([sklearn_metrics.roc_auc_score(y[rows] == int(k), s[rows]) for k, s in scores.items()]))
+        drawn.append(numpy.mean([sk.roc_auc_score(y[rows] == int(k), s[rows]) for k, s in scores.items()]))
     auroc = found.metrics["auroc"]
     assert (auroc.low, auroc.high) == pytest.approx(tuple(numpy.percentile(drawn, [2.5, 97.5])), abs=1e-12)
 
@@ -269,7 +308,7 @@ def test_folds_are_said_to_share_training_groups() -> None:
     y, s, g = _cohort()
     fold = [int(name[1:]) % 3 for name in g]
     first, second = (_table(y, (s >= at).astype(int), group=g, fold=fold) for at in (0.5, 0.6))
-    how = Resampling(min_groups=2, draws=50)
+    how = Resampling(min_groups=2, min_label_groups=1, draws=50)
     together, alone = (compare_classifiers(first, second, "unseen_group", fold=f, intervals=how) for f in (None, 1))
     assert (together.folds, together.fold, alone.folds, alone.fold) == (3, None, 1, "1")
     assert [any("share training groups" in note for note in found.notes) for found in (together, alone)] == [
@@ -291,14 +330,16 @@ def test_scores_of_folds_on_other_scales_are_said_to_lower_the_auroc() -> None:
     ]
     assert said == [True, False]
     labels = [_table(y, (s >= at).astype(int), group=g, fold=fold) for at in (0.5, 0.6)]
-    assert not any("ranked together" in n for n in compare_classifiers(*labels, "unseen_group").notes)
+    assert not any("ranked together" in n for n in compare_classifiers(labels[0], labels[1], "unseen_group").notes)
 
 
 def test_the_comparison_prints_and_is_plain_json() -> None:
     """The text has a p column and no verdict; the settings and the groups are in the JSON and the digest."""
     y, s, g = _cohort()
     first, second = (_table(y, (s >= at).astype(int), group=g) for at in (0.5, 0.7))
-    found = compare_classifiers(first, second, "unseen_group", intervals=Resampling(min_groups=2, draws=100))
+    found = compare_classifiers(
+        first, second, "unseen_group", intervals=Resampling(min_groups=2, min_label_groups=1, draws=100)
+    )
     lines = str(found).splitlines()
     assert lines[0] == f"unseen_group (declared): {len(y)} rows of 30 groups"
     assert lines[2].split() == ["metric", "first", "second", "difference", "interval", "p"]
@@ -306,7 +347,9 @@ def test_the_comparison_prints_and_is_plain_json() -> None:
     plain = json.loads(json.dumps(found.to_dict(), allow_nan=False))
     assert plain["settings"]["draws"] == 100 and plain["groups"] == 30 and plain["notes"]
     assert list(found.to_frame("metrics")["metric"]) == list(found.metrics)
-    again = compare_classifiers(first, second, "unseen_group", intervals=Resampling(min_groups=2, draws=100, seed=1))
+    again = compare_classifiers(
+        first, second, "unseen_group", intervals=Resampling(min_groups=2, min_label_groups=1, draws=100, seed=1)
+    )
     assert again.digest != found.digest
 
 
@@ -318,12 +361,10 @@ def test_weighted_ranking_metrics_are_those_of_scikit_learn() -> None:
         weights = rng.integers(0, 3, size=(5, 60))
         auroc, average = weighted_metrics(score, side, weights)
         for row, a, p in zip(weights, auroc, average, strict=True):
-            assert a == pytest.approx(sklearn_metrics.roc_auc_score(side, score, sample_weight=row), abs=1e-12)
-            assert p == pytest.approx(
-                sklearn_metrics.average_precision_score(side, score, sample_weight=row), abs=1e-12
-            )
+            assert a == pytest.approx(sk.roc_auc_score(side, score, sample_weight=row), abs=1e-12)
+            assert p == pytest.approx(sk.average_precision_score(side, score, sample_weight=row), abs=1e-12)
         placed = placements(score, side)
-        assert placed[side].mean() == pytest.approx(sklearn_metrics.roc_auc_score(side, score), abs=1e-12)
-        assert placed[~side].mean() == pytest.approx(sklearn_metrics.roc_auc_score(side, score), abs=1e-12)
+        assert placed[side].mean() == pytest.approx(sk.roc_auc_score(side, score), abs=1e-12)
+        assert placed[~side].mean() == pytest.approx(sk.roc_auc_score(side, score), abs=1e-12)
     lost = weighted_metrics(score, side, (side * 1.0)[None])
     assert numpy.isnan(lost[0]).all() and numpy.isnan(lost[1]).all()

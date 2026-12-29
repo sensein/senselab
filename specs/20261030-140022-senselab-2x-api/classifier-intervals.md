@@ -20,9 +20,12 @@
 - **AUROC and PR-AUC of a draw** are computed for a block of draws at once in `evaluation/_ranking.py`. scikit-learn's
   functions with `sample_weight` give the same values (tested to 1e-12) but take one draw a call. For 20,000 rows that
   was 5.9 ms a draw, 12 s for 2,000; a whole report takes 1.8 s with the block version.
-- **Not measured.** The minimum of 60 groups and the coverage in the notes were measured for error rates, not for these
-  metrics. Two slow tests are for the cluster: the coverage of 0 without a difference (1,000 datasets, #645's planted
-  data, balanced accuracy) and the parity with #645 at 2,000 draws.
+- **Too few people of a label.** `min_label_groups` is 40, from `benchmarks/evaluation_few_of_a_label.py`; its derivation is
+  in `config-derivations.md`. People are counted, not rows, and a person with rows of two labels counts for both. With
+  more than two labels the rarest one with rows counts; that was not measured.
+- **Not measured.** The minimum of 60 people in all and the coverage in the notes were measured for error rates.
+- **Slow tests.** The coverage of 0 without a difference (1,000 datasets, #645's planted data, balanced accuracy) and the
+  parity with #645 at 2,000 draws. Both passed in review.
 - **Folds.** The models of a cross-validation share training groups, so the predictions of different folds depend on
   each other. A draw of groups takes no account of that, and no unbiased estimate of the variance of a cross-validated
   score exists (Bengio and Grandvalet 2004). The notes and the page say so; there is no correction.

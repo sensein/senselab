@@ -3244,6 +3244,21 @@ The rule, written before the run: the smallest number of groups from which on, i
 errors is at least .90. 40 misses it (.890) and 60 meets it (.911). Nothing in a small sample tells people who are alike from
 people who are not, so the worst case sets the minimum.
 
+### min_label_groups
+
+40, from `benchmarks/evaluation_few_of_a_label.py`: 3000 simulated datasets of 1000 draws per cell. Each has 60 or 200 people with 1 or 5
+rows each, one label per person, and normal scores whose true AUROC is .75, .90, or .97. The intervals are of balanced accuracy, macro-F1,
+MCC, accuracy, F1, AUROC, and PR-AUC, of one classifier, of the difference between two equally good ones, and of that from one with an
+AUROC of .75. The rule is that of `min_groups`: the smallest number of people of the rarer label from which on, in every cell, the share
+of intervals that miss the true value, plus 1.645 standard errors, is at most .10. 30 misses it (.125, one AUROC of .97) and 40 meets
+it (.089). With one number per metric only F1 of the positive label would be lower. The differences alone would need 25; one number is simpler and errs
+on the safe side. The interval of an AUROC near 1 stays the worst one: #1204 has what could be better.
+
+### few_of_a_label
+
+For the table of the reference page: the metric with the most misses in that run, by the people of the rarer label and the true AUROC. The
+column of the difference has the larger share of the equally and the unequally good pair.
+
 ### min_differing
 
 2, from `benchmarks/evaluation_coverage.py differing`: 5000 datasets of 2000 draws per cell. 2 % or 5 % of people fail badly (error

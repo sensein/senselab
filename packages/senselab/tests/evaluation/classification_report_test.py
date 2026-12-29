@@ -273,7 +273,7 @@ def test_a_note_is_printed_only_where_it_holds() -> None:
     ranked, scale = "but auroc and pr_auc, which read its score", "The scores of all 3 folds are ranked together"
     assert [any(ranked in note for note in notes) for notes in (together, alone, undefined)] == [True, True, False]
     assert [any(scale in note for note in notes) for notes in (together, alone, undefined)] == [True, False, False]
-    few = Resampling(min_groups=2, min_differing=0, draws=20, max_undefined=0.9)
+    few = Resampling(min_groups=2, min_label_groups=1, min_differing=0, draws=20, max_undefined=0.9)
     both = classification_report(pooled, "unseen_group", intervals=few).notes
     assert not any("intervals" in note for note in together)
     assert any("share training groups" in note for note in both)
@@ -336,6 +336,7 @@ Notes
 - No prediction for 1 of 6 rows: a miss in every metric but auroc and pr_auc, which read its score. Leaving an answer
   out can score better than a wrong one.
 - The largest group has 2 of 6 rows.
+- Groups with rows of each label: no 3, yes 3. One with rows of two labels counts for both.
 """
 
 

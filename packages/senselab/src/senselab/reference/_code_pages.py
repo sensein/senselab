@@ -31,7 +31,7 @@ from senselab._api.packaged import CATALOGUE
 from senselab._api.sound_files import write_audios
 from senselab.evaluation.conditions import Kind
 from senselab.evaluation.plausibility import FlagRow
-from senselab.evaluation.resampling import rare_failures
+from senselab.evaluation.resampling import DEFAULTS, rare_failures
 from senselab.evaluation.results import AGREEMENT_CAVEAT, DisagreementRow, Estimate, ItemRow, PairRow, ScoreRow
 from senselab.evaluation.robustness import RUNS_CAVEAT, CheckRow
 from senselab.evaluation.tools import ToolRow
@@ -274,8 +274,26 @@ Defaults: {defaults}.
 """
 
 
+def _few_of_a_label() -> str:
+    """Return the table of how often an interval of a classifier misses, by the people of the rarer label."""
+    measured = DEFAULTS["few_of_a_label"]
+    areas = [f"AUROC {area:.2f}" for area in measured["auroc"]]
+    header = [
+        "people of the rarer label",
+        *(f"{what}, {a}" for what in ("one classifier", "difference") for a in areas),
+    ]
+    return table(
+        header,
+        [
+            [str(people), *(f"{100 * share:.1f}" for share in (*one, *measured["difference"][people]))]
+            for people, one in measured["one"].items()
+        ],
+    )
+
+
 def _predictions_text() -> str:
-    """Return the reference of the table, the split check and the classification report."""
+    """Return the reference of the table, the split check, the classification report and the comparison of two."""
+    settings = evaluation.Resampling()
     return f"""## The table
 
 ### `Table`
@@ -319,8 +337,18 @@ def _predictions_text() -> str:
 An interval in `classification_report` or `compare_classifiers` is for the chance in who was in the test set. It says
 how far the value could move with other people and the same predictions, not with a model trained again. In a
 cross-validation every model is trained on most of the same people, so the folds are not independent: an interval over
-several folds can be too narrow and its p-value too small. The settings are those of `Resampling`. That fewer than
-{evaluation.Resampling().min_groups} people give no interval was measured for error rates, not for these metrics.
+several folds can be too narrow and its p-value too small. The settings are those of `Resampling`.
+
+There is no interval below {settings.min_groups} people, or {settings.min_label_groups} with rows of the rarest label. A
+person with rows of two labels counts for both. The value itself is always given. With fewer people of a label an
+interval is too narrow, the more so the better the classifier. This is how often, in %, a nominal 95 % interval missed
+the true value on made-up data with two labels, for the metric with the most misses; it should be 5 %:
+
+{_few_of_a_label()}
+
+To get an interval with fewer people, such as 25 of a label, give
+`intervals=sl.evaluation.Resampling(min_label_groups=25)` and report the error of the table with it. That the minimum of
+{settings.min_groups} people in all is enough was measured for error rates, and more than two labels were not measured.
 
 {_api.entry("senselab.evaluation.compare_classifiers", evaluation.compare_classifiers)}
 ### `ClassifierComparison`

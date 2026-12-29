@@ -1,6 +1,6 @@
 """Percentile bootstrap intervals that resample whole groups, since the recordings of one person are not independent."""
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from importlib import resources
 from typing import Annotated, Any
@@ -23,6 +23,9 @@ class Resampling(Frozen):
         min_groups: The fewest groups an interval is given for.
         min_differing: The fewest groups with another value than the most common one an interval is given for. Where
             most people have no error and a few have many, the interval rests on those few.
+        min_label_groups: The fewest groups with rows of each label that an interval of `classification_report` or
+            `compare_classifiers` is given for. A group with rows of two labels counts for both. `compare` has no
+            labels and does not read it.
         confidence: The nominal coverage.
         draws: How many times the groups are drawn.
         seed: The seed of the draws.
@@ -31,6 +34,7 @@ class Resampling(Frozen):
 
     min_groups: Annotated[int, Field(ge=2)] = DEFAULTS["min_groups"]
     min_differing: Annotated[int, Field(ge=0)] = DEFAULTS["min_differing"]
+    min_label_groups: Annotated[int, Field(ge=1)] = DEFAULTS["min_label_groups"]
     confidence: Annotated[float, Field(gt=0, lt=1)] = DEFAULTS["confidence"]
     draws: Annotated[int, Field(ge=1)] = DEFAULTS["draws"]
     seed: Annotated[int, Field(ge=0)] = DEFAULTS["seed"]
@@ -57,6 +61,8 @@ def differing(values: numpy.ndarray) -> int:
     A group's value can be several numbers, a row of `values`. Values no further apart than `same_value`, or that part
     of the largest one, are one value.
     """
+    if not len(values):
+        return 0
     several = values.reshape(len(values), -1)
     held = several[~numpy.isnan(several).any(axis=1)]
     if not held.size:
@@ -85,11 +91,21 @@ def group_draws(groups: int, settings: Resampling, cells: int = DEFAULTS["block_
         yield rng.integers(0, groups, size=(min(block, settings.draws - start), groups))
 
 
-def refusal(values: numpy.ndarray, settings: Resampling) -> str | None:
-    """Return why groups with these own values, NaN for none, get no interval; None when they do."""
+def refusal(values: numpy.ndarray, settings: Resampling, labels: Mapping[str, int] | None = None) -> str | None:
+    """Return why groups with these own values, NaN for none, get no interval; None when they do.
+
+    `labels` has the number of groups with rows of each label.
+    """
     groups, differ = len(values), differing(values)
     if groups < settings.min_groups:
         return f"{groups} group{'s' * (groups != 1)}, below the minimum of {settings.min_groups}"
+    rarest = min(labels, key=labels.__getitem__) if labels else None
+    if labels and rarest is not None and labels[rarest] < settings.min_label_groups:
+        few, fewest = labels[rarest], settings.min_label_groups
+        return (
+            f"{few} group{'s' * (few != 1)} with the label {rarest!r}, below the minimum of {fewest} "
+            "(the setting min_label_groups)"
+        )
     if differ < settings.min_differing:
         return f"only {differ} of {groups} groups differ from the rest, below the minimum of {settings.min_differing}"
     return None

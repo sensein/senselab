@@ -260,7 +260,13 @@ def _notes(report: ClassificationReport) -> Iterator[str]:
     if ranks and report.folds > 1:
         yield RANKED_TOGETHER.format(folds=report.folds)
     yield f"The largest group has {report.largest_group} of {_count(report.rows, 'row')}."
+    yield _label_groups_note({name: score.groups for name, score in report.labels.items() if score.examples})
     yield from _interval_notes(report.metrics, report.groups, report.folds)
+
+
+def _label_groups_note(groups: Mapping[str, int]) -> str:
+    listed = ", ".join(f"{name} {count}" for name, count in groups.items())
+    return f"Groups with rows of each label: {listed}. One with rows of two labels counts for both."
 
 
 def _interval_notes(scores: Mapping[str, "Score | Difference"], groups: int, folds: int) -> Iterator[str]:
@@ -276,10 +282,10 @@ def _interval_notes(scores: Mapping[str, "Score | Difference"], groups: int, fol
             "The models of the folds share training groups, so their predictions are not independent. The intervals "
             "take no account of that and can be too narrow."
         )
-    yield rare_failures()
+    yield f"Measured for error rates, not for these metrics: {rare_failures()}"
     if groups < DEFAULTS["min_groups"]:
         near, held = worst_coverage(groups)
-        yield f"With {near} groups, 95 % intervals of `compare` held the true value {held:.0%} of the time at worst."
+        yield f"With {near} groups, 95 % intervals of an error rate held the true value {held:.0%} of the time or more."
 
 
 def classification_report(
@@ -327,7 +333,11 @@ def classification_report(
     how = intervals or Resampling()
     scored = _Scored.of(table, protocol, fold)
     metrics = scored.metrics()
-    reasons = {name: refusal(own, how) for name, own in scored.own().items() if metrics[name].value is not None}
+    reasons = {
+        name: refusal(own, how, scored.label_groups)
+        for name, own in scored.own().items()
+        if metrics[name].value is not None
+    }
     drawn = _drawn([scored], how) if None in reasons.values() else [{}]
     for name, reason in reasons.items():
         found = Interval(None, None, reason) if reason else bounds(drawn[0][name], how)
@@ -398,6 +408,7 @@ class ClassifierComparison:
         largest_group: Rows of the group with the most.
         folds: Folds whose test rows are scored together, those of the table with more; 0 without folds.
         fold: The fold scored, when one was asked for.
+        label_groups: The groups with rows of each label; one with rows of two labels counts for both.
         without_prediction: Rows the first and the second classifier gave no label for, each a miss.
         metrics: Each metric's difference by name.
         positive: The positive label, if the tables name one.
@@ -413,6 +424,7 @@ class ClassifierComparison:
     largest_group: int
     folds: int
     fold: str | None
+    label_groups: Mapping[str, int]
     without_prediction: tuple[int, int]
     metrics: Mapping[str, Difference]
     positive: str | None
@@ -433,6 +445,7 @@ class ClassifierComparison:
             *([missed] if first or second else []),
             *([RANKED_TOGETHER.format(folds=self.folds)] if ranks and self.folds > 1 else []),
             f"The largest group has {self.largest_group} of {_count(self.rows, 'row')}.",
+            _label_groups_note(self.label_groups),
             *_interval_notes(self.metrics, self.groups, self.folds),
         )
 
@@ -515,7 +528,7 @@ def compare_classifiers(
             why = "; ".join(f"{at}: {score.reason}" for at, score in (("first", a), ("second", b)) if score.reason)
             found[name] = Difference(a.value, b.value, None, reason=why)
         else:
-            reason = refusal(owns[0][name] - owns[1][name], how)
+            reason = refusal(owns[0][name] - owns[1][name], how, one.label_groups)
             found[name] = Difference(a.value, b.value, a.value - b.value, reason=reason)
     if any(d.value is not None and d.reason is None for d in found.values()):
         drawn = _drawn([one, two], how)
@@ -531,6 +544,7 @@ def compare_classifiers(
         largest_group=one.largest_group,
         folds=max(one.folds, two.folds),
         fold=as_name(fold),
+        label_groups=FrozenMapping(one.label_groups),
         without_prediction=(one.without_prediction, two.without_prediction),
         metrics=FrozenMapping(found),
         positive=first.positive,
@@ -612,6 +626,14 @@ class _Scored:
     def without_prediction(self) -> int:
         """The rows with no predicted label, 0 without the column."""
         return 0 if self.matrix is None else int(self.matrix[:, -1].sum())
+
+    @cached_property
+    def label_groups(self) -> dict[str, int]:
+        """The groups with rows of each label that has rows; a group with rows of two labels counts for both."""
+        held = numpy.unique(numpy.column_stack([self.truth, self.group]), axis=0)[:, 0]
+        return {
+            self.vocabulary[at]: int(count) for at, count in zip(*numpy.unique(held, return_counts=True), strict=True)
+        }
 
     @property
     def largest_group(self) -> int:
