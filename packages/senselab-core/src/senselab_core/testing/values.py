@@ -787,7 +787,7 @@ def _register_kernel_samples() -> None:
     )
     register_samples(
         InputsAgree,
-        lambda: [InputsAgree(ports=("a", "b"), property="clock_id"), InputsAgree(ports=("b", "a"), property="text")],
+        lambda: [InputsAgree(ports=("a", "b"), property="clock_id"), InputsAgree(ports=("b", "a"), property="start")],
         invalid_updates=[{"property": "other"}, {"ports": ("a",)}],
     )
     register_samples(

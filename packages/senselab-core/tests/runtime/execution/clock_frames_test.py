@@ -326,3 +326,65 @@ def test_a_read_of_one_entry_given_by_several_jobs_merges_their_frames() -> None
     assert alone.frame == ClockFrame.of({RATED: other}) and alone.unbound == ()
     clocks = job_clocks(_spec(), {"spans": [InputClocks(read.clocks, read.frame, frozenset(read.unbound))]})
     assert clocks.unbound == {RATED}
+
+
+@pytest.mark.logic
+def test_a_list_given_by_several_jobs_keeps_the_start_its_members_have_in_all_of_them() -> None:
+    """The first clip starts at one time in both jobs; the second does not, so its start is not known."""
+    entry = EntryAddress(checksum="python-" + "2" * 64, fingerprint="3" * 64)
+    clips = ("content:" + "6" * 64, "content:" + "7" * 64)
+
+    def given(record: int, *starts: int) -> ResultRef:
+        anchors = [TimeAnchor(clock_id=c, absolute_start_ns=s) for c, s in zip(clips, starts, strict=True)]
+        return ResultRef(
+            job=JobRef(plan_hash="5" * 64, node="n", element=(record,)),
+            key_digest=entry.checksum,
+            entry=entry,
+            output_identity="output:" + "4" * 64,
+            lineage="9" * 64,
+            port_identities={"p": RATED},
+            port_hashers={"p": EXACT_SLICE},
+            element_clocks={"p": tuple(ValueClocks(names=(c,), recording=c) for c in clips)},
+            element_frames={"p": tuple(ClockFrame.of({a.clock_id: a}) for a in anchors)},
+        )
+
+    read = reads.read_given({r.job: r for r in (given(0, 5, 7), given(1, 5, 9))}, "p", None)
+    assert [c.recording for c in read.item_clocks] == list(clips)
+    first = TimeAnchor(clock_id=clips[0], absolute_start_ns=5)
+    assert read.item_frames == (ClockFrame.of({clips[0]: first}), ClockFrame()) and read.unbound == (clips[1],)
+
+
+STEP = 62_500
+"""One sample at 16 kHz, in ns."""
+
+
+def _started(start: int | None, step: int | None = STEP) -> InputClocks:
+    """Return a stored recording by reference, from `start` in the run."""
+    clocks = ValueClocks(names=(RATED,), recording=RATED, step_ns=step)
+    return InputClocks(clocks, ClockFrame.of({RATED: TimeAnchor(clock_id="device", absolute_start_ns=start)}))
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("starts", "step", "late"),
+    [
+        ((0, STEP // 2), STEP, None),
+        ((0, STEP // 2 + 1), STEP, 1),
+        ((0, 1), None, 1),
+        ((7, 7), None, None),
+        ((None, 5, None, 5 + STEP), STEP, 3),
+        ((None, 5), STEP, None),
+        ((STEP, 0), STEP, 0),
+    ],
+)
+def test_known_starts_more_than_half_a_sample_apart_are_refused(
+    starts: tuple[int | None, ...], step: int | None, late: int | None
+) -> None:
+    """The later one is named; without a known step, as in an entry stored before it was held, any time apart is."""
+    spec = _spec().model_copy(update={"constraints": (InputsAgree(ports=("series", "series"), property="start"),)})
+    given = {"series": [_started(start, step) for start in starts]}
+    if late is None:
+        assert not job_clocks(spec, given).relabel
+        return
+    with pytest.raises(InconsistentInputs, match=f"but value {late} of input 'series' starts"):
+        job_clocks(spec, given)

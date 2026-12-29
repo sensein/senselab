@@ -124,6 +124,8 @@ class StoredInputs:
             length_ns=part.length_ns,
             clocks=part.clocks,
             frame=given.frame,
+            item_clocks=tuple(value_clocks(v) for v in part.value) if isinstance(part.value, list) else (),
+            item_frames=given.item_frames,
         )
         key = InputRef(
             input_identity=part.keyed.identity,
@@ -216,7 +218,9 @@ def reread(placed: Plan, store: Path | None, policy: IdentityPolicy) -> dict[str
             return source
         ref = read.ref
         address = {"checksum": ref.entry.checksum, "fingerprint": ref.entry.fingerprint}
-        given = StoredInput(**address, outputs=ref.outputs, port=ref.port, item=ref.item, frame=ref.frame)
+        given = StoredInput(
+            **address, outputs=ref.outputs, port=ref.port, item=ref.item, frame=ref.frame, item_frames=ref.item_frames
+        )
         return stored.open(given, read.port_type).source
 
     rows: Any = placed.sources.get("rows", ())

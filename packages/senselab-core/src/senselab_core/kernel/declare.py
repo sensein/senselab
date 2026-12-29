@@ -287,16 +287,21 @@ def _check_plain(t: object, where: str, seen: set[type[BaseModel]]) -> None:
         raise NonCanonicalParams(f"{where}: {t!r} has no canonical JSON form; declare a canonical type")
 
 
+BY_REFERENCE = ("clock_id", "start")
+"""The properties of `InputsAgree` that are of a run, not of a value, checked before a job is looked up."""
+
+
 class InputsAgree(Frozen):
     """The two input ports `ports` hold values with equal `property`; one list port named twice, its members.
 
     For `clock_id`, a recording's clock and every clock any other value carries (`clocks_in`) are one live clock in the
-    run, which the runtime checks from references before a job is looked up.
+    run. For `start`, recordings whose absolute start is known start at most half a sample apart; one of unknown start
+    agrees with any.
     """
 
     kind: Literal["inputs_agree"] = "inputs_agree"
     ports: tuple[str, str]
-    property: Literal["clock_id", "text", "sampling_rate", "channels", "frames"]
+    property: Literal["clock_id", "start", "text", "sampling_rate", "channels", "frames"]
 
 
 class ParamsOrdered(Frozen):
@@ -530,13 +535,13 @@ class TaskSpec(Frozen):
         return self
 
     def check_inputs(self, values: Mapping[str, object]) -> None:
-        """Check each `InputsAgree` constraint but clock agreement, which the runtime checks by reference, on `values`.
+        """Check each `InputsAgree` constraint on `values`, but for those of a property `BY_REFERENCE`.
 
         Raises:
             InconsistentInputs: two inputs differ in a property the task declares they share.
         """
         for c in self.constraints:
-            if isinstance(c, InputsAgree) and c.property != "clock_id":
+            if isinstance(c, InputsAgree) and c.property not in BY_REFERENCE:
                 first, second = (getattr(values[p], c.property) for p in c.ports)
                 if first != second:
                     raise InconsistentInputs(
