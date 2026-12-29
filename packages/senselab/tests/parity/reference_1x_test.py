@@ -147,7 +147,7 @@ def test_speech_to_text_decodes_under_the_benchmark_params(
     tmp_path: Path, params: dict[str, Any], expected: dict[str, Any]
 ) -> None:
     """The 1.x call is given the benchmark's language and timestamp mode, not 1.x's own defaults."""
-    tuning = {"max_new_tokens": 64, "chunk_length_s": 30, "batch_size": 2}
+    tuning = {"max_new_tokens": 64, "batch_size": 2}
     document = {
         "task": "audio.speech_to_text",
         "params": params,

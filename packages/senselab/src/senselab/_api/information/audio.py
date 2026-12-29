@@ -49,6 +49,14 @@ ABOUT: dict[str, About] = {
             "disfluencies matter.",
             "Disordered, child or very slow speech is transcribed less accurately.",
             "Whisper models can produce fluent text during silence or noise; check transcripts of quiet stretches.",
+            "`transformers` hears 30 seconds at once. It cuts a longer recording into pieces that do not overlap, each "
+            "at the quietest place of its last `cut_within_s` seconds (5 when not given). Where nobody pauses in "
+            "them, a word can be cut in two and heard wrongly. Each piece has one language: where a recording "
+            "changes from one language to another inside a piece, one of the two can be missing.",
+            "With `transformers` the run warns when times cannot be right: a segment too short for its text or out "
+            "of order with the one beside it, or more than 5 seconds as loud as speech in no segment. It names the "
+            "recordings, and `senselab.doubtful.doubtful_times(results)` gives the places. The other backends do not "
+            "check this.",
             "With `transformers` and `crisperwhisper` a recording fails when 30 seconds of it need more text than the "
             "model may write (`max_new_tokens`), as the rest would be missing. It happens in languages with many "
             "tokens a word, such as Hindi and Telugu, and when the model repeats a phrase. The backend param "
@@ -488,6 +496,10 @@ ABOUT: dict[str, About] = {
             "For more safety, let the span take in the words before and after too, with `expand_to_neighbors` on. In "
             "the same meetings this left 0 and 0.4 %, and when people talked at once 0.1 and 3.6 %; it hides those "
             "words too.",
+            "A segment can have a wrong time, and a name in it is then masked at the wrong place. "
+            "`mask_doubtful_times` finds segments too short for their text, two neighbors out of order, and speech in "
+            "no segment, and masks more there. A segment with a wrong time that is long enough is not found, nor is "
+            "the first of two in a row that were both put too late.",
             "It also masks the silence beside a word, however long, and speech there that has no word times. A "
             "transcript without word times is masked whole, so align it first.",
             "The voice itself still identifies the speaker.",

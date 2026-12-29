@@ -7,6 +7,8 @@ Regenerate with `uv run python scripts/generate_task_api.py`.
 
 import senselab._api.declarations
 import senselab.signal.tasks.resample
+import senselab.signal.tasks.pad
+import senselab.signal.tasks.concatenate
 import senselab.signal.tasks.channels
 import senselab.signal.tasks.mask_by_label
 import senselab.signal.tasks.filter
@@ -34,6 +36,10 @@ import senselab.signal.tasks.impute
 import senselab.signal.tasks.regularize
 import senselab.signal.tasks.peaks
 import senselab.metrics.tasks.wer
+import senselab.metrics.tasks.mer
+import senselab.metrics.tasks.wil
+import senselab.metrics.tasks.wip
+import senselab.metrics.tasks.cer
 import senselab.metrics.tasks.der
 import senselab.metrics.tasks.eer
 import senselab.metrics.tasks.span_f1
@@ -255,6 +261,15 @@ class audio:
             - Disordered, child or very slow speech is transcribed less accurately.
             - Whisper models can produce fluent text during silence or noise; check transcripts of quiet
               stretches.
+            - `transformers` hears 30 seconds at once. It cuts a longer recording into pieces that do not
+              overlap, each at the quietest place of its last `cut_within_s` seconds (5 when not given).
+              Where nobody pauses in them, a word can be cut in two and heard wrongly. Each piece has one
+              language: where a recording changes from one language to another inside a piece, one of the
+              two can be missing.
+            - With `transformers` the run warns when times cannot be right: a segment too short for its text
+              or out of order with the one beside it, or more than 5 seconds as loud as speech in no
+              segment. It names the recordings, and `senselab.doubtful.doubtful_times(results)` gives the
+              places. The other backends do not check this.
             - With `transformers` and `crisperwhisper` a recording fails when 30 seconds of it need more
               text than the model may write (`max_new_tokens`), as the rest would be missing. It happens in
               languages with many tokens a word, such as Hindi and Telugu, and when the model repeats a
@@ -1727,6 +1742,7 @@ class audio:
             fill: Literal["silence", "bleep"],
             bleep_hz: float | None = None,
             expand_to_neighbors: bool = False,
+            mask_doubtful_times: bool = False,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -1737,6 +1753,7 @@ class audio:
                     "fill": fill,
                     "bleep_hz": bleep_hz,
                     "expand_to_neighbors": expand_to_neighbors,
+                    "mask_doubtful_times": mask_doubtful_times,
                 },
                 backend_params,
             )
@@ -1748,6 +1765,7 @@ class audio:
             fill: Literal["silence", "bleep"] = UNSET,
             bleep_hz: float | None = UNSET,
             expand_to_neighbors: bool = UNSET,
+            mask_doubtful_times: bool = UNSET,
         ) -> "audio.Redact":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
@@ -1756,6 +1774,7 @@ class audio:
                     "fill": fill,
                     "bleep_hz": bleep_hz,
                     "expand_to_neighbors": expand_to_neighbors,
+                    "mask_doubtful_times": mask_doubtful_times,
                 },
             )
 
@@ -1815,6 +1834,7 @@ class audio:
         fill: Literal["silence", "bleep"],
         bleep_hz: float | None = None,
         expand_to_neighbors: bool = False,
+        mask_doubtful_times: bool = False,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Mask the audio where the words that `spans` touch are spoken, and return where.
@@ -1843,6 +1863,10 @@ class audio:
             - For more safety, let the span take in the words before and after too, with
               `expand_to_neighbors` on. In the same meetings this left 0 and 0.4 %, and when people talked
               at once 0.1 and 3.6 %; it hides those words too.
+            - A segment can have a wrong time, and a name in it is then masked at the wrong place.
+              `mask_doubtful_times` finds segments too short for their text, two neighbors out of order, and
+              speech in no segment, and masks more there. A segment with a wrong time that is long enough is
+              not found, nor is the first of two in a row that were both put too late.
             - It also masks the silence beside a word, however long, and speech there that has no word
               times. A transcript without word times is masked whole, so align it first.
             - The voice itself still identifies the speaker.
@@ -1867,6 +1891,7 @@ class audio:
             fill=fill,
             bleep_hz=bleep_hz,
             expand_to_neighbors=expand_to_neighbors,
+            mask_doubtful_times=mask_doubtful_times,
             backend_params=backend_params,
         )(audio, spans, transcript)
 
@@ -2951,6 +2976,10 @@ class metrics:
             - The default normalizer is English: a reference in another language is refused, and one that
               names no language is read as English, which the run says. Use `normalise="none"` for other
               languages.
+            - A reference without words is refused, whatever the hypothesis; `jiwer` gives 0 or 1 there.
+            - In a language written without spaces a whole segment is one word: use `metrics.cer` there.
+            - Over several recordings, `senselab.evaluation.compare` gives one rate in which the errors of
+              all are counted together, so a long recording weighs more than a short one.
 
         Args:
             reference: The transcript taken as true.
@@ -2966,6 +2995,496 @@ class metrics:
         return _metrics_Wer(
             model,
             normalise=normalise,
+            backend_params=backend_params,
+        )(reference, hypothesis)
+
+    class Mer(ConfiguredTask):
+        """Score a hypothesis transcript against a reference: the match error rate.
+
+        The configured, immutable task metrics.mer v1 (transform): reference, hypothesis -> metric.
+        `help(senselab.metrics.mer)` says what it takes and gives and where it fails.
+        """
+
+        name = "metrics.mer"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            normalise: Literal["open_asr", "none"] = "open_asr",
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "normalise": normalise,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            normalise: Literal["open_asr", "none"] = UNSET,
+        ) -> "metrics.Mer":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "normalise": normalise,
+                },
+            )
+
+        def call(
+            self,
+            reference: Transcript | str | PathLike[str],
+            hypothesis: Transcript | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def __call__(
+            self,
+            reference: Transcript | str | PathLike[str],
+            hypothesis: Transcript | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("metrics.mer")
+    def mer(
+        reference: Transcript | str | PathLike[str],
+        hypothesis: Transcript | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        normalise: Literal["open_asr", "none"] = "open_asr",
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Score a hypothesis transcript against a reference: the match error rate.
+
+        Limits:
+            - The default normalizer is English: a reference in another language is refused, and one that
+              names no language is read as English, which the run says. Use `normalise="none"` for other
+              languages.
+            - A reference without words is refused, whatever the hypothesis; `jiwer` gives 0 or 1 there.
+            - Words written together count as correct, as in `metrics.wer`: `a white paper` read as `a
+              whitepaper` has no error. `jiwer`, which senselab 1.x used, counts two there: its word and
+              match error rates are 0.67 and its word information lost is 0.83. With `normalise="none"`,
+              without such words, and with spaces alone between words, the results are the same.
+            - In a language written without spaces a whole segment is one word: use `metrics.cer` there.
+            - Several alignments can have the same number of errors and another match error rate. The one
+              counted is that of `jiwer`.
+            - Over several recordings, `senselab.evaluation.compare` gives one rate in which the errors of
+              all are counted together, so a long recording weighs more than a short one.
+
+        Args:
+            reference: The transcript taken as true.
+            hypothesis: The transcript to score.
+
+        Outputs:
+            metric: Match error rate: substituted, deleted and inserted words over the reference's and the
+                inserted words.
+
+        `senselab.describe("metrics.mer")` has every setting, with its default and range.
+
+        Run `metrics.Mer` on the inputs: exactly `metrics.Mer(model, **params)(...)`.
+        """
+        return _metrics_Mer(
+            model,
+            normalise=normalise,
+            backend_params=backend_params,
+        )(reference, hypothesis)
+
+    class Wil(ConfiguredTask):
+        """Score a hypothesis transcript against a reference: the word information lost, from 0 to 1.
+
+        The configured, immutable task metrics.wil v1 (transform): reference, hypothesis -> metric.
+        `help(senselab.metrics.wil)` says what it takes and gives and where it fails.
+        """
+
+        name = "metrics.wil"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            normalise: Literal["open_asr", "none"] = "open_asr",
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "normalise": normalise,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            normalise: Literal["open_asr", "none"] = UNSET,
+        ) -> "metrics.Wil":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "normalise": normalise,
+                },
+            )
+
+        def call(
+            self,
+            reference: Transcript | str | PathLike[str],
+            hypothesis: Transcript | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def __call__(
+            self,
+            reference: Transcript | str | PathLike[str],
+            hypothesis: Transcript | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("metrics.wil")
+    def wil(
+        reference: Transcript | str | PathLike[str],
+        hypothesis: Transcript | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        normalise: Literal["open_asr", "none"] = "open_asr",
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Score a hypothesis transcript against a reference: the word information lost, from 0 to 1.
+
+        Limits:
+            - The default normalizer is English: a reference in another language is refused, and one that
+              names no language is read as English, which the run says. Use `normalise="none"` for other
+              languages.
+            - A reference without words is refused, whatever the hypothesis; `jiwer` gives 0 or 1 there.
+            - Words written together count as correct, as in `metrics.wer`: `a white paper` read as `a
+              whitepaper` has no error. `jiwer`, which senselab 1.x used, counts two there: its word and
+              match error rates are 0.67 and its word information lost is 0.83. With `normalise="none"`,
+              without such words, and with spaces alone between words, the results are the same.
+            - In a language written without spaces a whole segment is one word: use `metrics.cer` there.
+            - Over several recordings, `senselab.evaluation.compare` gives the mean of their values, in
+              which each recording counts the same, however long it is. `jiwer` counts the words of all
+              recordings first, and gives another number.
+
+        Args:
+            reference: The transcript taken as true.
+            hypothesis: The transcript to score.
+
+        Outputs:
+            metric: Word information lost: 1 minus the word information preserved (`metrics.wip`).
+
+        `senselab.describe("metrics.wil")` has every setting, with its default and range.
+
+        Run `metrics.Wil` on the inputs: exactly `metrics.Wil(model, **params)(...)`.
+        """
+        return _metrics_Wil(
+            model,
+            normalise=normalise,
+            backend_params=backend_params,
+        )(reference, hypothesis)
+
+    class Wip(ConfiguredTask):
+        """Score a hypothesis transcript against a reference: the word information preserved, from 0 to 1.
+
+        The configured, immutable task metrics.wip v1 (transform): reference, hypothesis -> metric.
+        `help(senselab.metrics.wip)` says what it takes and gives and where it fails.
+        """
+
+        name = "metrics.wip"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            normalise: Literal["open_asr", "none"] = "open_asr",
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "normalise": normalise,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            normalise: Literal["open_asr", "none"] = UNSET,
+        ) -> "metrics.Wip":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "normalise": normalise,
+                },
+            )
+
+        def call(
+            self,
+            reference: Transcript | str | PathLike[str],
+            hypothesis: Transcript | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def __call__(
+            self,
+            reference: Transcript | str | PathLike[str],
+            hypothesis: Transcript | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("metrics.wip")
+    def wip(
+        reference: Transcript | str | PathLike[str],
+        hypothesis: Transcript | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        normalise: Literal["open_asr", "none"] = "open_asr",
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Score a hypothesis transcript against a reference: the word information preserved, from 0 to 1.
+
+        Limits:
+            - The default normalizer is English: a reference in another language is refused, and one that
+              names no language is read as English, which the run says. Use `normalise="none"` for other
+              languages.
+            - A reference without words is refused, whatever the hypothesis; `jiwer` gives 0 or 1 there.
+            - Words written together count as correct, as in `metrics.wer`: `a white paper` read as `a
+              whitepaper` has no error. `jiwer`, which senselab 1.x used, counts two there: its word and
+              match error rates are 0.67 and its word information lost is 0.83. With `normalise="none"`,
+              without such words, and with spaces alone between words, the results are the same.
+            - In a language written without spaces a whole segment is one word: use `metrics.cer` there.
+            - Over several recordings, `senselab.evaluation.compare` gives the mean of their values, in
+              which each recording counts the same, however long it is. `jiwer` counts the words of all
+              recordings first, and gives another number.
+
+        Args:
+            reference: The transcript taken as true.
+            hypothesis: The transcript to score.
+
+        Outputs:
+            metric: Word information preserved: the share of the reference's words that are correct, times
+                that of the hypothesis's words.
+
+        `senselab.describe("metrics.wip")` has every setting, with its default and range.
+
+        Run `metrics.Wip` on the inputs: exactly `metrics.Wip(model, **params)(...)`.
+        """
+        return _metrics_Wip(
+            model,
+            normalise=normalise,
+            backend_params=backend_params,
+        )(reference, hypothesis)
+
+    class Cer(ConfiguredTask):
+        """Score a hypothesis transcript against a reference: the character error rate.
+
+        The configured, immutable task metrics.cer v1 (transform): reference, hypothesis -> metric.
+        `help(senselab.metrics.cer)` says what it takes and gives and where it fails.
+        """
+
+        name = "metrics.cer"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            normalise: Literal["open_asr", "none"] = "open_asr",
+            count_spaces: bool = True,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "normalise": normalise,
+                    "count_spaces": count_spaces,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            normalise: Literal["open_asr", "none"] = UNSET,
+            count_spaces: bool = UNSET,
+        ) -> "metrics.Cer":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "normalise": normalise,
+                    "count_spaces": count_spaces,
+                },
+            )
+
+        def call(
+            self,
+            reference: Transcript | str | PathLike[str],
+            hypothesis: Transcript | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def __call__(
+            self,
+            reference: Transcript | str | PathLike[str],
+            hypothesis: Transcript | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("metrics.cer")
+    def cer(
+        reference: Transcript | str | PathLike[str],
+        hypothesis: Transcript | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        normalise: Literal["open_asr", "none"] = "open_asr",
+        count_spaces: bool = True,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Score a hypothesis transcript against a reference: the character error rate.
+
+        Limits:
+            - The default normalizer is English: a reference in another language is refused, and one that
+              names no language is read as English, which the run says. Use `normalise="none"` for other
+              languages.
+            - A reference without words is refused, whatever the hypothesis; `jiwer` gives 0 or 1 there.
+            - The space between two words is a character. Segments are joined by a space, so in a language
+              written without spaces a text cut into other segments counts as errors: give
+              `count_spaces=False` there.
+            - A run of spaces counts as one. `jiwer` counts each.
+            - Words written together are an error here, unlike in `metrics.wer`: `white paper` read as
+              `whitepaper` is one error.
+            - Over several recordings, `senselab.evaluation.compare` gives one rate in which the errors of
+              all are counted together, so a long recording weighs more than a short one.
+
+        Args:
+            reference: The transcript taken as true.
+            hypothesis: The transcript to score.
+
+        Outputs:
+            metric: Character error rate: substituted, deleted and inserted characters over the characters
+                of the reference.
+
+        `senselab.describe("metrics.cer")` has every setting, with its default and range.
+
+        Run `metrics.Cer` on the inputs: exactly `metrics.Cer(model, **params)(...)`.
+        """
+        return _metrics_Cer(
+            model,
+            normalise=normalise,
+            count_spaces=count_spaces,
             backend_params=backend_params,
         )(reference, hypothesis)
 
@@ -4117,6 +4636,227 @@ class signal:
         return _signal_Resample(
             model,
             target_rate=target_rate,
+            backend_params=backend_params,
+        )(series)
+
+    class Pad(ConfiguredTask):
+        """A regularly sampled series with zeros added at one end to last `length_s`, and an `Intervals` of the
+        zeros.
+
+        The configured, immutable task signal.pad v1 (transform): series -> padded, added.
+        `help(senselab.signal.pad)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.pad"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            length_s: float,
+            side: Literal["right", "left"] = "right",
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "length_s": length_s,
+                    "side": side,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            length_s: float = UNSET,
+            side: Literal["right", "left"] = UNSET,
+        ) -> "signal.Pad":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "length_s": length_s,
+                    "side": side,
+                },
+            )
+
+        def call(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                },
+            )
+
+        def __call__(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.pad")
+    def pad(
+        series: RegularSeries | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        length_s: float,
+        side: Literal["right", "left"] = "right",
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """A regularly sampled series with zeros added at one end to last `length_s`, and an `Intervals` of the
+        zeros.
+
+        Limits:
+            - Added zeros are silence that was not recorded: leave out `added` when measuring levels or
+              pauses.
+            - With `side="left"` the recording starts later in the result, where `added` ends.
+            - A longer recording is not cut; use `signal.crop`.
+
+        Args:
+            series: The sound or other evenly sampled series to make longer.
+
+        Outputs:
+            padded: The series with zeros added at one end, so that it lasts `length_s`.
+            added: The stretch of added zeros, on the timeline of `padded`; empty when nothing was added.
+
+        `senselab.describe("signal.pad")` has every setting, with its default and range.
+
+        Run `signal.Pad` on the inputs: exactly `signal.Pad(model, **params)(...)`.
+        """
+        return _signal_Pad(
+            model,
+            length_s=length_s,
+            side=side,
+            backend_params=backend_params,
+        )(series)
+
+    class Concatenate(ConfiguredTask):
+        """Regularly sampled series joined in time in the order of the list, and an `Intervals` of where each
+        one is.
+
+        The configured, immutable task signal.concatenate v1 (transform): series -> joined, extents.
+        `help(senselab.signal.concatenate)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.concatenate"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {},
+                backend_params,
+            )
+
+        def with_params(
+            self,
+        ) -> "signal.Concatenate":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {},
+            )
+
+        def call(
+            self,
+            series: object,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                },
+            )
+
+        def __call__(
+            self,
+            series: object,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.concatenate")
+    def concatenate(
+        series: object,
+        *,
+        model: ModelRef | str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Regularly sampled series joined in time in the order of the list, and an `Intervals` of where each
+        one is.
+
+        Limits:
+            - Time that passed between two recordings is not kept: the next one starts right after the last
+              sample.
+            - All inputs have one sampling rate and the same channels; use `signal.resample` or
+              `signal.channels` first.
+            - Sound can jump where two recordings meet, which can be heard as a click.
+
+        Args:
+            series: The sounds or other evenly sampled series to join, in the order they follow one another.
+
+        Outputs:
+            joined: The series one after another, on a new timeline from zero.
+            extents: Where each input is in `joined`, one interval for each in the order given, labeled with
+                its position from 0. In a pipeline over the records of each person (`over="person"`), the
+                inputs are in the order of the record ids sorted as text, not in that of the dataset:
+                `take1`, `take10`, `take2`. Name them `take01`, `take02`, `take10` to have them in the order
+                of the takes. For each `group, _` of `results.groups["person"]`, `group.records[position]`
+                is the record at a position of that person's list.
+
+        `senselab.describe("signal.concatenate")` has every setting, with its default and range.
+
+        Run `signal.Concatenate` on the inputs: exactly `signal.Concatenate(model, **params)(...)`.
+        """
+        return _signal_Concatenate(
+            model,
             backend_params=backend_params,
         )(series)
 
@@ -10274,20 +11014,25 @@ _labels_FloorTransfers = labels.FloorTransfers
 _labels_Membership = labels.Membership
 _labels_Overlaps = labels.Overlaps
 _metrics_AsrAgreement = metrics.AsrAgreement
+_metrics_Cer = metrics.Cer
 _metrics_Der = metrics.Der
 _metrics_Eer = metrics.Eer
 _metrics_EventDetection = metrics.EventDetection
 _metrics_ExpectedWords = metrics.ExpectedWords
 _metrics_IntervalDetection = metrics.IntervalDetection
+_metrics_Mer = metrics.Mer
 _metrics_ResampleError = metrics.ResampleError
 _metrics_SpanF1 = metrics.SpanF1
 _metrics_Wer = metrics.Wer
+_metrics_Wil = metrics.Wil
+_metrics_Wip = metrics.Wip
 _multimodal_Demux = multimodal.Demux
 _signal_AboveBackground = signal.AboveBackground
 _signal_Activity = signal.Activity
 _signal_BackgroundLevel = signal.BackgroundLevel
 _signal_Changes = signal.Changes
 _signal_Channels = signal.Channels
+_signal_Concatenate = signal.Concatenate
 _signal_Crop = signal.Crop
 _signal_DetectPeaks = signal.DetectPeaks
 _signal_Envelope = signal.Envelope
@@ -10296,6 +11041,7 @@ _signal_GroupEmbeddings = signal.GroupEmbeddings
 _signal_Impute = signal.Impute
 _signal_MaskByLabel = signal.MaskByLabel
 _signal_MergeWindows = signal.MergeWindows
+_signal_Pad = signal.Pad
 _signal_Place = signal.Place
 _signal_Qc = signal.Qc
 _signal_Regularize = signal.Regularize

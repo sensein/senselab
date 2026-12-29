@@ -269,6 +269,7 @@ WIRE_INPUTS: Mapping[str, Callable[[str, str], object]] = {
     "Events": _events,
     "Embedding": _embedding,
     "list[Embedding]": lambda item, port: [_embedding(item, f"{port}{i}") for i in range(3)],
+    "list[RegularSeries]": lambda item, port: [_regular_series(item, f"{port}{i}") for i in range(2)],
     "EmbeddingRows": lambda item, port: wire_form(  # one for each row of `_intervals`
         EmbeddingRows(vectors=numpy.array([[digits(item, port), 1.0], [2.0, 1.0]]), missing=(None, None), space="s")
     ),
