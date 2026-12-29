@@ -79,9 +79,11 @@ ABOUT: dict[str, About] = {
                 measures="Intervals or events found in overlapping windows, joined into one result on the whole "
                 "recording's timeline. Spans of one label that overlap or lie at most `gap_s` apart are chained into "
                 "one; a chain of events is one event at its first time; a chain shorter than `min_duration_s` is "
-                "dropped.",
+                "dropped. With `score`, each has a score: `agreement` is the share of the windows over its middle that "
+                "found it, `max` and `mean` join the scores of its pieces.",
                 units="`Intervals` with `start_ns`/`end_ns`, or `Events` with `time_ns` when the elements are events; "
-                "integer nanoseconds on the windows' clock.",
+                "integer nanoseconds on the windows' clock. With `score`, a column `score` (of events, their `value`): "
+                "from 0 to 1 for `agreement`, else in the unit of the pieces' scores.",
                 resolution="The elements' own time step, unchanged (for example the model's grid in the "
                 "`localize_events` pipeline).",
             ),
@@ -94,6 +96,10 @@ ABOUT: dict[str, About] = {
         use="Combining event detections made clip by clip on a long recording into one list.",
         limits=(
             "Spans or instants of one label closer than `gap_s` are merged, so two nearby events may become one.",
+            "`agreement` says how far the windows agree, and is no confidence of a model. It is 1 where one window "
+            "alone covers an event, so it means little where windows do not overlap. A window without a result does "
+            "not count.",
+            "Without `score`, scores of the pieces are left out.",
             "A window without a result adds nothing to `merged`; read `absent` to tell it from a window where nothing "
             "was found.",
         ),
