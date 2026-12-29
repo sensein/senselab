@@ -202,7 +202,7 @@ ABOUT: dict[str, About] = {
             )
         },
         use="Combining speaker turns into talk time, removing one speaker's turns, or merging short gaps.",
-        limits=("All inputs must be on one clock.",),
+        limits=("All inputs must be times of one recording; `signal.place` moves those found in its clips to it.",),
         backends=_NO_MODEL,
         example=CODE_EXAMPLES["signal.spans"],
     ),
