@@ -22,9 +22,9 @@
         "senselab.audio.tasks.forced_alignment.common": "f67ec341bde01a54db3ff1fa06f7f2c8856b2f0d2e85900744a917c7d688298d",
         "senselab.audio.tasks.forced_alignment.ctc": "8d9583bad57726de9c2f8e24a5867a5aea3a393854f6c68043f242fb3ec595fc",
         "senselab.audio.tasks.forced_alignment.mms": "dd53cf4f4fb972ebbc24ad20a21631fa303148eda7639dda0b0b948f3d0d5c15",
-        "senselab.audio.tasks.forced_alignment.mms_backend": "47f3b353535af344d11bda6f75955bded96415ba6ce1a25824f1fd66430d696a",
+        "senselab.audio.tasks.forced_alignment.mms_backend": "cf42a0b1848d4716a067ce0ee2050a1a1accd1790df6fa6286eb98b0bf3c1bea",
         "senselab.audio.tasks.forced_alignment.pasketti_phonetic": "3733c4911d8f8e37db45742148c7f363c7181aa196590d5b1219754a70fc6fcf",
-        "senselab.audio.tasks.forced_alignment.pasketti_phonetic_backend": "3005bb0b73533168025ac7bd65d0aec0fb1e23295a366ed81efc7a8c759e34c9",
+        "senselab.audio.tasks.forced_alignment.pasketti_phonetic_backend": "8b5e8c7e7da42ed7bbf6df2939f39dafcfd4894a66e0fe0afe7aeb42b2868e35",
         "senselab.audio.tasks.forced_alignment.qwen_aligner": "56392d4df57af760c7d5731291676abb73482a807aaab10a0782f0b38b16b04a",
         "senselab.audio.tasks.forced_alignment.qwen_aligner_backend": "c97c208a5cedeac276886b0a64d7e3fea98de41ee9bc4181eae49780b7ffeb0a",
         "senselab.audio.tasks.isolated_host": "af50ba8448cfab3c321eb3868677289fa4f7a3429f729c4f256861e4c7d375e6",
@@ -313,12 +313,12 @@
         "senselab_core.kernel.refused": "87ebd887871443bd28d64c72bc71e6945888155ae0f6e688b2e35010dbcb7445",
         "senselab_core.kernel.results": "864390d92dcd3f1dffa02d7a4c40bd18f12c8c06c89daf982eb3757ee3b34ad5",
         "senselab_core.kernel.schemas": "a6f47b399bb5ce49e257da720611d438e26ee154824a5939b1a78f007a33df15",
-        "senselab_core.kernel.signals": "570d36845e2e4e82e70563f6ce34c808c6fb3b36788d67c63e8063619b41f742",
+        "senselab_core.kernel.signals": "a58ec4adb6288066f04ad78288743a194750faea2993799a8393075c998065f7",
         "senselab_core.kernel.time": "d9dd11f73b42245997d7e506d56fd0bbd81a0c8a221ec1cc7e486afc21853be0",
         "senselab_core.kernel.variations": "c9117ee24d2280a4852bd8d97dae6cb27af15dad4c0716af93f3dd09ec866d50",
         "senselab_core.kernel.wire": "2ea0524a6cc1d8ffa9656bc12ac5137659c09bc3d6a216df8c771a6875f33fd4",
         "senselab_core.kernel.word_agreement": "ae3610344f0ef399e34887200c179e504731569051e8323961161793b927eb7c",
-        "senselab_core.kernel.word_comparison": "b413f778a4c58d01b123ac2ce2fff053187093120611a12fa31b3a701b6aa1f6",
+        "senselab_core.kernel.word_comparison": "d3b4eefa3e441555a6eb98308e2dc3c2e0ad571e4288442165bcdee12330753e",
         "senselab_core.runtime.audio_io": "413ee8b8739cfda9f3df1e8cdf0c76080fe6f4b2dc143e8f15b89163ba2984b7",
         "senselab_core.runtime.bep028": "e85a9691a954eb5615587c440eab2b7a2e0c09d538e47f31793b7252e5a1ec17",
         "senselab_core.runtime.calibration": "8ddc3a12b5986842765fb2c930fcfaf4f90556a860d9c88eae2e7e48e94cf5ff",
@@ -399,7 +399,7 @@
             ]
         },
         "audio.align/mms": {
-            "version": "6",
+            "version": "7",
             "sources": [
                 "senselab.audio.tasks.forced_alignment.common",
                 "senselab.audio.tasks.forced_alignment.ctc",
@@ -423,7 +423,7 @@
             ]
         },
         "audio.align/pasketti-phonetic": {
-            "version": "5",
+            "version": "6",
             "sources": [
                 "senselab.audio.tasks.forced_alignment.common",
                 "senselab.audio.tasks.forced_alignment.ctc",
@@ -447,7 +447,7 @@
             ]
         },
         "audio.align/qwen-aligner": {
-            "version": "5",
+            "version": "6",
             "sources": [
                 "senselab.audio.tasks.forced_alignment.common",
                 "senselab.audio.tasks.forced_alignment.qwen_aligner",
@@ -976,7 +976,7 @@
             ]
         },
         "audio.speech_to_text/qwen-asr": {
-            "version": "5",
+            "version": "6",
             "sources": [
                 "senselab.audio.tasks.forced_alignment.common",
                 "senselab.audio.tasks.forced_alignment.qwen_aligner",
