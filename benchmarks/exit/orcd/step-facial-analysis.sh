@@ -121,7 +121,7 @@ TESTS=("$VIDEO"/{tile_rows,tile_frames,tiles,face_landmarks,gaze,facial_affect,f
   packages/senselab/tests/env_licenses_test.py packages/senselab/tests/worker_modules_test.py
   packages/senselab/tests/api_test.py)
 if [ "$TIER" = gpu ]; then
-  for backend in opencv mediapipe pyfeat; do
+  for backend in opencv video.face_landmarks/mediapipe pyfeat; do
     TESTS+=("packages/senselab/tests/batch_invariance_test.py::test_batch_invariant[test_batch_invariant_$backend]")
   done
 fi
