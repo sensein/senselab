@@ -4250,6 +4250,26 @@ that touch or overlap are joined, as the trial did, since some events lie less t
 56.05 GiB and the KV cache 12.14 GiB. The engine takes a share of the card (`gpu_memory_utilization`), so less may be enough
 for fewer requests at once; no smaller card was tried.
 
+## packages/senselab/src/senselab/data/server_settings/judge_masking_glimmer.yaml
+
+### memory
+
+From vLLM's own lines at the start of Muse Glimmer 1.5 30B on an H100 of 81559 MiB (vLLM 0.36.0rc1, bfloat16, `max_model_len` 16384). `weights_bytes`: "Model loading took 56.05 GiB". `overhead_bytes`: 0.35 GiB held beside the weights, 3.66 GiB reserved for activations, and 0.16 GiB of CUDA graphs. `kv_bytes_per_token`: a KV cache of 11.04 GiB for 222,069 tokens. `kv_requests` 2: a second request of full length costs 1.7 GB only. `unbudgeted_bytes` is that of `pii_spans_vllm.yaml`, not measured for this model.
+
+### settings
+
+`max_model_len` 32768: the prompt of a transcript of 5,000 words has about 7,000 tokens, and a reply with its reasoning is given up to 16,384. The other values are those of `pii_spans_vllm.yaml`.
+
+## packages/senselab/src/senselab/data/server_settings/judge_masking_vllm.yaml
+
+### memory
+
+The figures of `pii_spans_vllm.yaml`: the same model in the same vLLM. `kv_requests` is 1 where that file has 2, as a request here is twice as long: the server needs the same memory. Requests that do not fit together wait.
+
+### settings
+
+`max_model_len` 16384, twice that of `text.pii_spans`: a transcript of several thousand words is judged whole, so that a name is read with all that is said about it. It leaves 12,288 tokens for the prompt, about 9,000 words. A longer text is refused by the server, which counts the tokens. The other values are those of `pii_spans_vllm.yaml`.
+
 ## packages/senselab/src/senselab/data/server_settings/localize_events_glimmer.yaml
 
 ### settings
@@ -4904,6 +4924,24 @@ The whole hour takes as long and as much memory as before.
 ### max_input_tokens
 
 16384: the default `max_length` of `encode_record` in the model's pinned code, which cuts the state to it without a sign. senselab counts first and refuses. The base models take longer inputs; how well the decision head reads them was not measured.
+
+## packages/senselab/src/senselab/data/task_settings/judge_masking.yaml
+
+### task
+
+`instruction`, `kinds`: the wording that found most in `benchmarks/left_identifiers.py`, with six kinds in place of five, named as the categories of `text.pii_spans`; the kind of numbers was split in CONTACT and ID. The wordings of `question` for `clef` are the same words as a question. Saying in the question that placeholders do not count made Clef miss names beside placeholders, so the placeholders are replaced before it reads. `placeholder`: capitals in square brackets, the form that triage writes.
+
+### vllm
+
+`max_new_tokens` 4096: about 100 rows. `template` is empty: with `enable_thinking` Gemma found no more and flagged more clean texts (9 against 4 of 216 without capitals).
+
+### glimmer
+
+`reasoning_effort` high is what was compared. `max_new_tokens` 16384: twice the bound of that comparison, in which no reply was cut off, as a long text can hold more. `current_date` fixes what the template would else fill in with the day of the run. `answer_opens`: the mark of the message to the user in the model's reply; the reasoning before it can hold a draft.
+
+### clef
+
+`least_probability` 0.1 and `piece_words` 100: chosen on 432 short texts of `benchmarks/left_identifiers.py`, where every identifier left gave at least 0.130 and no clean text more than 0.073. A piece of 100 words is not much longer than those texts, so the cut is used at the length it was chosen at; and a row says where to look. `stand_ins`: the neutral words of the comparison, for the names of placeholders that a masking may use.
 
 ## packages/senselab/src/senselab/signal/data/above_background.yaml
 

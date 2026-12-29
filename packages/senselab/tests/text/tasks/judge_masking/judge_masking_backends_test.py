@@ -1,0 +1,130 @@
+"""The backends of `text.judge_masking`: how each model is asked, and what an item gives."""
+
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from senselab.text.tasks.decide.engine import Asked, State
+from senselab.text.tasks.judge_masking import clef, language_model
+from senselab.text.tasks.judge_masking.api import JudgeMaskingParams
+from senselab.text.tasks.judge_masking.clef_backend import JudgeClefParams
+from senselab.text.tasks.judge_masking.language_model_backend import GlimmerParams, VllmParams
+from senselab.text.tasks.pii_spans.profile import packaged_profile
+from senselab_core.kernel.results import TextSpans
+from senselab_core.kernel.signals import PlainText
+from senselab_core.kernel.wire import from_wire_form
+
+pytestmark = pytest.mark.logic
+
+END = 7
+"""The token that ends a reply of the stand-in server's model."""
+
+
+class _Server:
+    """Stands in for a running `VllmServer` that gives one reply, `finish` the reason that it ended."""
+
+    def __init__(self, reply: str, finish: str = "stop") -> None:
+        self.reply, self.finish = reply, finish
+        self.asked: list[tuple[str, dict[str, Any]]] = []
+
+    def chat(self, messages: Any, *, sampling: dict[str, Any]) -> SimpleNamespace:  # noqa: ANN401
+        self.asked.append((messages[0]["content"], sampling))
+        return SimpleNamespace(body={"choices": [{"message": {"content": self.reply}, "finish_reason": self.finish}]})
+
+
+def _spans(form: Any) -> TextSpans:  # noqa: ANN401 - a wire form
+    held = from_wire_form(form)
+    assert isinstance(held, TextSpans)
+    return held
+
+
+def _item(content: str) -> dict[str, Any]:
+    text = PlainText(content=content)
+    return {"id": "a", "inputs": {"text": {"format": "text@1.0", "content": text.content, "identity": text.identity}}}
+
+
+def _params(given: Any) -> dict[str, Any]:  # noqa: ANN401 - backend params
+    return {**JudgeMaskingParams().model_dump(mode="json"), "backend_params": given.model_dump(mode="json")}
+
+
+def _listed(server: _Server, content: str, given: Any) -> dict[str, Any]:  # noqa: ANN401 - as above
+    [result] = language_model.handle(language_model.State(server, (END,)), [_item(content)], _params(given))
+    return result
+
+
+def test_a_language_model_gives_the_place_the_kind_and_the_reason() -> None:
+    """Both outputs have a row for the same place, one with the kind and one with the reason."""
+    reply = '{"left": [{"text": "Zoe", "kind": "PERSON", "reason": "a first name"}]}'
+    server = _Server(reply)
+    outputs = _listed(server, "[NAME] met Zoe.", VllmParams())["outputs"]
+    left, reasons = (_spans(outputs[port]) for port in ("left", "reasons"))
+    assert (left.start.tolist(), left.end.tolist(), left.label.tolist(), left.score) == ([11], [14], ["PERSON"], None)
+    assert (reasons.start.tolist(), reasons.label.tolist()) == ([11], ["a first name"])
+    [(prompt, sampling)] = server.asked
+    assert prompt.endswith("<text>\n[NAME] met Zoe.\n</text>")
+    assert sampling["temperature"] == 0 and sampling["stop_token_ids"] == [END] and sampling["skip_special_tokens"]
+
+
+def test_glimmer_is_told_how_long_to_reason_and_only_its_answer_is_read() -> None:
+    """The reasoning before the answer is not read, whatever it holds."""
+    server = _Server('{"left": 1} is a draft to=user<|message|>{"left": []}<|eot|>')
+    given = GlimmerParams(template={"reasoning_effort": "low"})
+    assert _spans(_listed(server, "Nobody came.", given)["outputs"]["left"]).start.size == 0
+    [(_, sampling)] = server.asked
+    assert sampling["chat_template_kwargs"] == {"reasoning_effort": "low"} and not sampling["skip_special_tokens"]
+
+
+@pytest.mark.parametrize(("reply", "finish"), [("I cannot say.", "stop"), ('{"left": []}', "length")])
+def test_an_answer_that_is_unreadable_or_cut_off_fails_the_item(reply: str, finish: str) -> None:
+    """Neither gives an empty list."""
+    result = _listed(_Server(reply, finish), "Zoe came.", VllmParams())
+    assert "outputs" not in result and "Zoe" not in str(result["error"])
+
+
+def test_a_text_without_a_word_is_not_sent() -> None:
+    """It has nothing left, and the model is not asked."""
+    server = _Server("")
+    assert "outputs" in _listed(server, " \n", VllmParams()) and server.asked == []
+
+
+class _Clef:
+    """Stands in for the decision model: a piece with `Zoe` holds a person, with a probability of 0.3."""
+
+    def __init__(self) -> None:
+        self.read: list[str] = []
+
+    def ask(self, state: str, questions: Any, limit: int) -> Asked:  # noqa: ANN401
+        self.read.append(state)
+        chance = {q["name"]: 0.3 if q["name"] == "PERSON" and "Zoe" in state else 0.02 for q in questions}
+        return Asked({n: {"true": p, "false": 1 - p} for n, p in chance.items()}, 1, 1, limit)
+
+
+def test_clef_gives_the_pieces_that_may_hold_something_with_the_probability() -> None:
+    """The model reads each piece with neutral words for the placeholders; a row is the piece in the text as given."""
+    text, model = "[NAME] came home. Then Zoe left us.", _Clef()
+    [result] = clef.handle(State(model), [_item(text)], _params(JudgeClefParams(piece_words=4)))
+    assert model.read == ["Somebody came home.", "Then Zoe left us."]
+    left = _spans(result["outputs"]["left"])
+    assert [text[a:b] for a, b in zip(left.start, left.end, strict=True)] == ["Then Zoe left us."]
+    assert left.label.tolist() == ["PERSON"] and left.score is not None and left.score.tolist() == [0.3]
+    assert result["outputs"]["reasons"]["cause"] == "no-reasons"
+
+
+def test_every_kind_of_every_piece_is_a_row_when_no_probability_is_asked_for() -> None:
+    """With a least probability of 0 nothing is left out."""
+    given = JudgeClefParams(least_probability=0)
+    [result] = clef.handle(State(_Clef()), [_item("Zoe left.")], _params(given))
+    kinds = [kind.name for kind in JudgeMaskingParams().kinds]
+    assert _spans(result["outputs"]["left"]).label.tolist() == kinds
+
+
+def test_the_kinds_have_the_names_of_the_categories_of_pii_spans() -> None:
+    """A row of `left` is named as `text.pii_spans` names the same thing."""
+    assert {k.name for k in JudgeMaskingParams().kinds} < {c.name for c in packaged_profile().categories}
+
+
+@pytest.mark.parametrize("pattern", ["[", "x*"])
+def test_a_placeholder_that_matches_nothing_or_is_no_pattern_is_refused(pattern: str) -> None:
+    """The pattern is checked when the call is made."""
+    with pytest.raises(ValueError, match="placeholder"):
+        JudgeMaskingParams(placeholder=pattern)

@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from importlib import resources
-from pathlib import Path
+from importlib.resources.abc import Traversable
 
 from senselab_core.kernel.declare import BackendParams, Env, ServerConfig, backend
 from senselab_core.kernel.variations import Variation
@@ -15,8 +15,8 @@ SETTINGS_FILE = "pii_spans_vllm.yaml"
 SETTINGS_FORMAT = "server-settings@3.0"
 
 
-def server_config(source: Path | None = None) -> ServerConfig:
-    """Return the server configuration in `source`, by default the packaged one.
+def server_config(source: Traversable | None = None) -> ServerConfig:
+    """Return the server configuration in `source`, by default the packaged one of `text.pii_spans`.
 
     The settings carry `unbudgeted_bytes`, the memory held outside what vLLM is given, and `device_memory_bytes`, that
     and the file's weights, overhead and `kv_requests` requests of `max_model_len` tokens of KV cache.
@@ -27,9 +27,9 @@ def server_config(source: Path | None = None) -> ServerConfig:
     where = (
         source if source is not None else resources.files("senselab").joinpath("data", "server_settings", SETTINGS_FILE)
     )
-    raw = load_yaml(where, SETTINGS_FILE)
+    raw = load_yaml(where, where.name)
     if raw.get("format") != SETTINGS_FORMAT:
-        raise ValueError(f"{SETTINGS_FILE} is tagged {raw.get('format')!r}, not the {SETTINGS_FORMAT} this build reads")
+        raise ValueError(f"{where.name} is tagged {raw.get('format')!r}, not the {SETTINGS_FORMAT} this build reads")
     memory, settings = raw["memory"], raw["settings"]
     kv_bytes = memory["kv_requests"] * settings["max_model_len"] * memory["kv_bytes_per_token"]
     need = memory["weights_bytes"] + memory["overhead_bytes"] + kv_bytes + memory["unbudgeted_bytes"]
@@ -38,38 +38,42 @@ def server_config(source: Path | None = None) -> ServerConfig:
     )
 
 
-_CONFIG = server_config()
-
-
 def served_backend(  # noqa: PLR0913 - what differs between the tasks the model serves
     task: str,
     worker: str,
     *,
+    name: str = "vllm",
+    version: str = "2",
+    env: str = "vllm-server",
+    model: str = MODEL_ID,
+    server: ServerConfig | None = None,
     params: type[BackendParams] = BackendParams,
     data_sources: tuple[str, ...] = (),
     batch_invariant: bool = True,
     varies: tuple[Variation, ...] = (),
 ) -> Callable[[type], type]:
-    """Return the decorator that declares backend `vllm` of `task`: the served model, asked by the module `worker`.
+    """Return the decorator that declares backend `name` of `task`: the served `model`, asked by the module `worker`.
 
-    One that is not `batch_invariant` is never batched by the pool: it is sent one item per request.
+    `server` is the server's configuration, by default that of `text.pii_spans`, and `env` its env. One that is not
+    `batch_invariant` is never batched by the pool: it is sent one item per request.
     """
+    config = server or server_config()
     return backend(
         task=task,
-        name="vllm",
-        version="2",
+        name=name,
+        version=version,
         stack="vllm",
-        env=Env.server("vllm-server"),
-        models=(MODEL_ID,),
+        env=Env.server(env),
+        models=(model,),
         params=params,
         worker=worker,
         devices=("cuda",),
         varies=varies,
-        precision={"cuda": _CONFIG.settings["dtype"]},
+        precision={"cuda": config.settings["dtype"]},
         recorded_precision=True,
         load_stub={"stub": True, "device": "cpu"},
-        server=_CONFIG,
-        device_memory_bytes=_CONFIG.settings["device_memory_bytes"],
+        server=config,
+        device_memory_bytes=config.settings["device_memory_bytes"],
         batch_invariant=batch_invariant,
         output_affecting=() if batch_invariant else ("batch_formation",),
         data_sources=(f"data/server_settings/{SETTINGS_FILE}", *data_sources),

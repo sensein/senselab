@@ -1,0 +1,27 @@
+format: server-settings@3.0
+# The device memory the server holds, in bytes: the checkpoint's weights, the activations and graphs, and the KV cache
+# of `kv_requests` requests of `max_model_len` tokens, which vLLM is given as a share of the card computed at start,
+# and `unbudgeted_bytes` it holds outside that share.
+memory:
+  weights_bytes: 21238613279
+  overhead_bytes: 4227966630
+  unbudgeted_bytes: 2297094472
+  kv_bytes_per_token: 907479
+  kv_requests: 1
+settings:
+  # The longest prompt plus answer a request holds, in tokens.
+  max_model_len: 16384
+  # The requests the server runs at once.
+  max_num_seqs: 8
+  # The dtype the quantized weights compute in, as the checkpoint's config.json gives it.
+  dtype: bfloat16
+  # The KV cache's dtype; auto is the model's own.
+  kv_cache_dtype: auto
+  # Where generation defaults come from; vllm, so the repository's file does not override greedy sampling.
+  generation_config: vllm
+  # Images per prompt; the task is text only.
+  limit_mm_per_prompt: {image: 0}
+  # Reuse of the shared prefix across requests.
+  enable_prefix_caching: false
+  # FlashInfer's sampler, which needs a compiler the locked env does not carry.
+  flashinfer_sampler: false

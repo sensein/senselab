@@ -1,0 +1,78 @@
+"""The task `text.judge_masking`: the names, dates, and numbers that a masking left in a text."""
+
+import re
+
+from pydantic import Field, field_validator
+from senselab_core.kernel.declare import DeclaredParams, TaskParams, task
+from senselab_core.kernel.results import TextSpans
+from senselab_core.kernel.signals import Text
+
+from senselab.text.tasks.judge_masking.settings import SETTINGS_SOURCE, packaged
+
+
+class LeftKind(DeclaredParams):
+    """One kind of thing that a masking should have replaced."""
+
+    name: str = Field(min_length=1, pattern=r"^[A-Z][A-Z_]*$", description="The label of a row.", examples=["PERSON"])
+    description: str = Field(min_length=1, description="What it covers, as a language model reads it.")
+    question: str = Field(min_length=1, description="The yes-or-no question that `clef` answers.")
+
+
+class JudgeMaskingParams(TaskParams):
+    """Params of `text.judge_masking`: what is looked for, and what a placeholder looks like."""
+
+    instruction: str = Field(
+        default_factory=lambda: packaged()["task"]["instruction"],
+        min_length=1,
+        description="What a language model is told, before the kinds and the text. `clef` does not read it.",
+    )
+    kinds: tuple[LeftKind, ...] = Field(
+        default_factory=lambda: tuple(LeftKind(**kind) for kind in packaged()["task"]["kinds"]),
+        min_length=1,
+        description="The kinds looked for, given whole: each a `name`, a `description`, and a `question`.",
+        examples=[
+            [
+                {
+                    "name": "PERSON",
+                    "description": "The actual name of a person.",
+                    "question": "Does the text state the actual name of a person?",
+                }
+            ]
+        ],
+    )
+    placeholder: str = Field(
+        default_factory=lambda: packaged()["task"]["placeholder"],
+        min_length=1,
+        description="The regular expression that a placeholder of the masking matches. A placeholder is never left.",
+        examples=[r"<[A-Z]+>"],
+    )
+
+    @field_validator("placeholder")
+    @classmethod
+    def _is_a_pattern(cls, value: str) -> str:
+        try:
+            pattern = re.compile(value)
+        except re.error as error:
+            raise ValueError(f"placeholder is not a regular expression: {error}") from error
+        if pattern.search(""):
+            raise ValueError("placeholder matches an empty text; write a pattern that needs a character")
+        return value
+
+
+@task(name="text.judge_masking", version="1", kind="transform", data_sources=(SETTINGS_SOURCE,))
+class JudgeMasking:
+    """Find the names, places, dates, and numbers that a masking left in a text.
+
+    `text` is the masked text, with a placeholder such as `[NAME]` for each thing masked. `left` is a row for each
+    place of something left, labeled with its kind. `reasons` has the same rows, labeled with the model's reason, in
+    which the words found are replaced by `...`. The text is not changed, and nothing says that it is safe: no rows
+    mean that the model found nothing. A reply that cannot be read, or that names something that is not in the text,
+    fails the item.
+
+    The backend `clef` asks about pieces of the text: its rows are whole pieces, with a `score`, the probability that
+    the piece holds that kind, and `reasons` is `Absent` (`no-reasons`).
+    """
+
+    inputs = {"text": Text}
+    outputs = {"left": TextSpans, "reasons": TextSpans}
+    Params = JudgeMaskingParams

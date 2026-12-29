@@ -452,6 +452,42 @@ ABOUT: dict[str, About] = {
             "strictly. `request.max_reply_tokens` there takes the place of `max_new_tokens`.",
         },
     ),
+    "text.judge_masking": About(
+        questions=("private-information",),
+        inputs={
+            "text": "The masked text, with a placeholder such as `[NAME]` for each thing that was masked. The original "
+            "is not needed.",
+        },
+        outputs={
+            "left": Output(
+                measures="Each place where a name, place, organization, date, contact detail, or number of somebody "
+                "is still in the text, with its kind.",
+                units="Character offsets into the text; kinds such as PERSON or LOCATION, named as in "
+                "`text.pii_spans`. With `clef` also a score, the probability that the piece holds that kind.",
+                resolution="The words found; with `clef` a piece of up to 100 words.",
+            ),
+            "reasons": Output(
+                measures="The model's reason for each row of `left`, in a few words. The words found are replaced by "
+                "`...` in it.",
+                units="Character offsets into the text; the reason is the label.",
+                resolution="The rows of `left`, in the same order. Absent with `clef`, which gives no reasons.",
+            ),
+        },
+        use="Looking for what a masking missed before a person reads the text or a rule of yours reads the rows. "
+        "It does not change the text.",
+        limits=(
+            "No rows do not prove that nothing is left, and no row says that a text is safe to share.",
+            "Ages, spans of years, and vague times can be false alarms.",
+            "Needs a GPU.",
+            _GLIMMER_POLICY,
+        ),
+        backends={
+            "vllm": "Gemma 4 31B asked for a list, the default.",
+            "glimmer": "Muse Glimmer 1.5 30B asked for the same list; it reasons first and is slower.",
+            "clef": "Clef (27B) asked one question per kind about each piece: a probability and no reason.",
+        },
+        example=CODE_EXAMPLES["text.judge_masking"],
+    ),
     "text.decide": About(
         questions=("private-information", "what-was-said"),
         inputs={

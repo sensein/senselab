@@ -23,31 +23,31 @@ SAMPLING = {"temperature": 0, "max_tokens": MAX_NEW_TOKENS}
 
 
 class ServerModel:
-    """The served model: answers a prompt with one greedy chat completion of the attested server."""
+    """The served model: answers a prompt with one chat completion of the attested server, greedy unless told."""
 
-    def __init__(self, server: Any) -> None:  # noqa: ANN401 - a `VllmServer`, which a worker module does not import
-        """Hold the running `server`."""
-        self.server = server
+    def __init__(self, server: Any, sampling: Mapping[str, Any] = SAMPLING) -> None:  # noqa: ANN401 - a `VllmServer`, which a worker module does not import
+        """Hold the running `server` and the `sampling`, whose `max_tokens` bounds an answer."""
+        self.server, self.sampling = server, sampling
 
     def generate(self, prompt: str) -> str:
         """Return the server's answer to `prompt`; raises as `answer`.
 
         Raises:
-            ContentFault: the answer was cut off at `MAX_NEW_TOKENS`.
+            ContentFault: the answer was cut off at `max_tokens`.
         """
         text, cut_off = self.answer(prompt)
         if cut_off:
-            raise ContentFault(f"the answer was cut off at {MAX_NEW_TOKENS} tokens; give a shorter text")
+            raise ContentFault(f"the answer was cut off at {self.sampling['max_tokens']} tokens; give a shorter text")
         return text
 
     def answer(self, prompt: str) -> tuple[str, bool]:
-        """Return the server's answer to `prompt`, and whether it was cut off at `MAX_NEW_TOKENS`.
+        """Return the server's answer to `prompt`, and whether it was cut off at `max_tokens`.
 
         Raises:
             ValueError: if the reply has no completion text.
             InfrastructureFault: if the server ended the answer for another reason, such as its own shutdown.
         """
-        reply = self.server.chat([{"role": "user", "content": prompt}], sampling=SAMPLING)
+        reply = self.server.chat([{"role": "user", "content": prompt}], sampling=self.sampling)
         try:
             choice = reply.body["choices"][0]
             text, reason = str(choice["message"]["content"]), choice.get("finish_reason")

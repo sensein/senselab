@@ -1,0 +1,152 @@
+"""The engine of `text.judge_masking`, shared by its backends; imports numpy, `senselab_worker` and `item_faults`.
+
+`build_prompt` and `read_answer` are the two ends of a language model; `pieces` and `neutral` make what Clef is asked
+about. No message made here repeats a text or an answer.
+"""
+
+import json
+import re
+from collections.abc import Callable, Mapping, Sequence
+from typing import Any
+
+import numpy
+from senselab_worker.fake import injected
+from senselab_worker.faults import ContentFault
+
+from senselab.item_faults import absent, per_item
+
+NO_REASONS = absent("no-reasons")
+"""The wire form of `reasons` of a backend that gives a score."""
+TEXT_OPEN, TEXT_CLOSE = "<text>\n", "\n</text>"
+MARKS = re.compile(r"<\||\|>|</?(?:text|bos|eos)>")
+"""What a chat template or the prompt itself opens and closes a part with."""
+WITHHELD = "..."
+_SENTENCE_END = re.compile(r"[.?!]['\")\]]*$")
+_FORMAT = (
+    'Answer with one JSON object and nothing else: {"left": [{"text": <the exact text>, "kind": <one of the kinds>, '
+    '"reason": <why, in a few words, without repeating the text>}, ...]}. The list is empty when nothing is left.'
+)
+
+Row = tuple[int, int, str, str]
+"""The start, end, and kind of something left, and the reason."""
+
+
+def build_prompt(instruction: str, kinds: Sequence[Mapping[str, str]], text: str) -> str:
+    """Return the prompt that asks for everything of the `kinds` left in `text`.
+
+    Raises:
+        ContentFault: `text` holds a mark that could end its place in the prompt (`MARKS`).
+    """
+    if MARKS.search(text):
+        raise ContentFault("the text holds a mark that a prompt is made of, such as <| or </text>, so it is not asked")
+    named = "\n".join(["Kinds:", *(f"- {kind['name']}: {kind['description']}" for kind in kinds)])
+    return "\n\n".join([instruction, named, _FORMAT, f"{TEXT_OPEN}{text}{TEXT_CLOSE}"])
+
+
+def read_answer(
+    reply: str, text: str, kinds: Sequence[str], placeholder: str, *, opens: str | None = None
+) -> list[Row]:
+    """Return a row for every place in `text` of everything a model's `reply` lists, by start.
+
+    The answer is what follows the last `opens` when it is given. A placeholder is not left. The words of what is left
+    are taken out of the reasons.
+
+    Raises:
+        ContentFault: the reply is not the object asked for, a kind is not one of `kinds`, or something it lists is
+            not in `text`.
+    """
+    _, found, answer = reply.rpartition(opens) if opens else ("", "", reply)
+    if opens and not found:
+        raise ContentFault("the model's reply holds no answer after its reasoning")
+    try:
+        held, _ = json.JSONDecoder().raw_decode(answer[max(answer.find("{"), 0) :])
+        listed = [(entry["text"], entry["kind"], entry["reason"]) for entry in held["left"]]
+    except (ValueError, KeyError, TypeError, RecursionError) as exc:
+        raise ContentFault(f"the model's answer is not the object asked for ({type(exc).__name__})") from None
+    if not all(isinstance(part, str) for entry in listed for part in entry):
+        raise ContentFault("the model's answer is not the object asked for (a value is not a text)")
+    withheld = _without([said for said, _, _ in listed])
+    rows: dict[tuple[int, int, str], str] = {}
+    for number, (said, kind, reason) in enumerate(listed, start=1):
+        if kind not in kinds:
+            raise ContentFault(f"entry {number} of the model's answer has a kind that is not one of {list(kinds)}")
+        if said.strip() and not re.sub(placeholder, "", said).strip(" .,;:'\""):
+            continue
+        places = _places(said, text)
+        if not places:
+            raise ContentFault(f"entry {number} ({kind}) of the model's answer is not in the text")
+        for start, end in places:
+            rows.setdefault((start, end, kind), withheld(reason))
+    return [(*place, reason) for place, reason in sorted(rows.items())]
+
+
+def _places(said: str, text: str) -> list[tuple[int, int]]:
+    """Return where `said` stands in `text`: as whole words if it does, and in other capitals if it must."""
+    words = r"\s+".join(map(re.escape, said.split()))
+    if not words:
+        return []
+    for flags in (0, re.IGNORECASE):
+        for pattern in (rf"(?<!\w){words}(?!\w)", words):
+            if places := [m.span() for m in re.finditer(pattern, text, flags)]:
+                return places
+    return []
+
+
+def _without(said: Sequence[str]) -> Callable[[str], str]:
+    words = {re.escape(word) for one in said for word in re.findall(r"\w{3,}", one)}
+    if not words:
+        return str
+    pattern = re.compile(rf"\b(?:{'|'.join(sorted(words))})\b", re.IGNORECASE)
+    return lambda reason: pattern.sub(WITHHELD, reason)
+
+
+def pieces(text: str, words: int) -> list[tuple[int, int]]:
+    """Return the `[start, end)` of consecutive pieces of `text` of at most `words` words.
+
+    A piece ends with the last sentence that ends in it, if one does.
+    """
+    at = [m.span() for m in re.finditer(r"\S+", text)]
+    found = []
+    while at:
+        taken = min(words, len(at))
+        if taken < len(at):
+            ends = [n for n in range(taken, 0, -1) if _SENTENCE_END.search(text[slice(*at[n - 1])])]
+            taken = ends[0] if ends else taken
+        found.append((at[0][0], at[taken - 1][1]))
+        at = at[taken:]
+    return found
+
+
+def neutral(text: str, placeholder: str, stand_ins: Mapping[str, str], other: str) -> str:
+    """Return `text` with a neutral word for each placeholder: that of `stand_ins` for what it holds, or `other`.
+
+    One that starts a sentence gets a capital, unless the text has neither capitals nor ends of sentences.
+    """
+    unmasked = re.sub(placeholder, "", text)
+    cased = unmasked != unmasked.lower() or bool(re.search(r"[.?!]", unmasked))
+
+    def said(match: re.Match[str]) -> str:
+        word = stand_ins.get(match[0].strip("[](){}<>"), other)
+        before = text[: match.start()].rstrip()
+        return word[:1].upper() + word[1:] if cased and (not before or _SENTENCE_END.search(before)) else word
+
+    return re.sub(placeholder, said, text)
+
+
+def spans_of(text: Mapping[str, Any], places: Sequence[tuple[int, int]], labels: Sequence[str]) -> dict[str, Any]:
+    """Return the `text-spans@1.0` wire form of `labels` at `places` of the item's `text@1.0` wire form."""
+    return {
+        "format": "text-spans@1.0",
+        "text": text["identity"],
+        "length": len(text["content"]),
+        "start": numpy.array([start for start, _ in places], dtype=numpy.int64),
+        "end": numpy.array([end for _, end in places], dtype=numpy.int64),
+        "label": numpy.array(list(labels), dtype=str),
+    }
+
+
+def each_text(
+    items: list[dict[str, Any]], params: Mapping[str, Any], judged: Callable[[Mapping[str, Any]], dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Return one `{"outputs": judged(text)}` per item, `text` its wire form, or its typed fault."""
+    return per_item(items, injected(params), lambda item: judged(item["inputs"]["text"]))

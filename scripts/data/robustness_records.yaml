@@ -43,6 +43,7 @@ for_children:
 - signal.track_movement
 - signal.windows
 - text.decide
+- text.judge_masking
 - text.pii_spans
 not_for_children:
 - audio.backchannels

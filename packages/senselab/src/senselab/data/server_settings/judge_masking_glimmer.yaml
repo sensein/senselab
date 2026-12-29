@@ -1,0 +1,19 @@
+format: server-settings@3.0
+# The server of backend `glimmer` of `text.judge_masking`; what each key means is in judge_masking_vllm.yaml. The memory
+# is what vLLM reported at its start. Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md.
+memory:
+  weights_bytes: 60183229235
+  overhead_bytes: 4478207918
+  unbudgeted_bytes: 2297094472
+  kv_bytes_per_token: 53382
+  kv_requests: 2
+settings:
+  # The longest prompt plus answer a request holds, in tokens, its reasoning included.
+  max_model_len: 32768
+  max_num_seqs: 8
+  dtype: bfloat16
+  kv_cache_dtype: auto
+  generation_config: vllm
+  limit_mm_per_prompt: {image: 0}
+  enable_prefix_caching: false
+  flashinfer_sampler: false
