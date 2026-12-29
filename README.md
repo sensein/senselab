@@ -119,8 +119,10 @@ The engine is not to interpret the data or repeat what pydra does.
 - `scripts/release_gate.py dist --build --dev` builds the wheel and sdist of each of the three distributions and checks
   them: one version, exact pins, the tracked files and no other, and that each installs. The version is that of the last
   `v2.*` tag (`hatch_version.py`). CI also installs the wheels outside the checkout and runs them (`2x-build.yaml`).
-- `2x-publish.yaml` uploads each merge into `2x/phase-4` that changes the packages to PyPI, as `2.0.0.devN`, once the tests
-  and the install check of that commit have passed. It is off until the repository variable `PUBLISH_TEST_BUILDS` is `true`.
+- `2x-publish.yaml` uploads a merge into `2x/phase-4` that changed the packages to PyPI, once the tests and the install check
+  of that commit have passed: as `2.0.0.dev1`, `2.0.0.dev2`, and so on, with a tag of that name on the commit. Nobody
+  approves it, so whoever can merge there can publish. The label `skip-release` on the pull request, set before the
+  merge, keeps the change off PyPI until the next merge without the label, even one that changes only documents. All of this is off until the repository variable `PUBLISH_TEST_BUILDS` is `true`.
 - senselab turns off every usage report of the libraries it runs that we know of; `docs_site/network.md` says which, what is
   downloaded and when, and how this is checked.
 - `senselab.evaluation` judges predictions made anywhere. `Table.of` names the columns of a data frame, a mapping or a
