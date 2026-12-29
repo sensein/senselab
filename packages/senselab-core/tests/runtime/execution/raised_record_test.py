@@ -12,6 +12,9 @@ from senselab_worker.faults import error_record
 
 pytestmark = pytest.mark.logic
 
+HUB_TOKEN = "hf_" + "aB3" * 11 + "x"
+"""A made-up token in the form of the Hub's."""
+
 
 def _json_error() -> json.JSONDecodeError:
     try:
@@ -109,6 +112,12 @@ def test_what_a_worker_printed_while_it_ran_an_item_is_not_in_the_record_of_the_
         ("proxy http://zelda:planted@proxy.test:80 refused", "proxy http://<secret>@proxy.test:80 refused"),
         ("cannot open file:///data/zelda/a.so", "cannot open <path>"),
         ("LD_LIBRARY_PATH:/data/zelda/lib gone", "LD_LIBRARY_PATH:<path> gone"),
+        ("403 for url: https://cdn.test/x?Signature=planted", "403 for url: https://cdn.test/x"),
+        ("https://zelda:planted@cdn.test/x?Signature=planted 1", "https://<secret>@cdn.test/x 1"),
+        (f"token={HUB_TOKEN} is not valid", "token=<secret> is not valid"),
+        (f"Bearer {HUB_TOKEN}", "Bearer <secret>"),
+        (f"https://hub.test/{HUB_TOKEN}", "https://hub.test/<secret>"),
+        ("No module named 'hf_transfer'", "No module named 'hf_transfer'"),
         ("KeyError: 'pad_token' at https://a.test/b 1", "KeyError: 'pad_token' at https://a.test/b 1"),
     ],
 )
@@ -118,6 +127,9 @@ def test_secrets_and_paths_in_an_output_are_labels(output: str, shown: str, monk
     monkeypatch.setenv("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
     record = _through_pool(_load_failure(_lost(output)), "load")
     assert record.message.endswith(f"\n{shown}")
+    fault = warm.classify(_load_failure(_lost(output)), "load")
+    latest = QueueHeld("cpu", 1, f"held; the latest, at load: {fault.type}: {fault.message}")
+    assert latest.cause.message.endswith(f"\n{shown}") and "planted" not in str(latest) + latest.reason
     held = QueueHeld("cpu", 1, f"worker class 'cpu' is broken: {output}")
     assert str(held).endswith(shown) and held.reason.endswith(shown)
 

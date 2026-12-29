@@ -177,6 +177,7 @@ Every kind of failure was run with planted names. These can hold a name, a text 
   lines of a worker lost in a call stay out of the pool's record: they can hold words of a recording, and a load's error is
   given to every run of the pool.
 - A worker inherits the Hub's token and the proxies, so a stored message also has `<secret>` for the login in a web address,
-  for what is assigned to a name in capitals that ends as a secret's does (`HF_TOKEN=`), and for the values of such variables
-  here. The message is rendered before it is cut, as the rest of a cut path is not known for one.
+  for a Hub token by its form, for what is assigned to a name in capitals that ends as a secret's does (`HF_TOKEN=`), and
+  for the values of such variables here. The query of a web address, which can hold a signature, is left out. The message
+  is rendered before it is cut, as the rest of a cut path is not known for one.
 - `sl.safe_summary` is still the one form to send on, and reads none of this.

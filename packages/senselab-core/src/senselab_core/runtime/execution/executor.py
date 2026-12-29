@@ -23,7 +23,7 @@ from pydantic import (
     model_serializer,
     model_validator,
 )
-from senselab_worker.faults import FaultClass, error_record, item_error_record, wire_text
+from senselab_worker.faults import FaultClass, error_record, item_error_record, wire_text, without_queries
 
 from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, thawed
 from senselab_core.kernel.absent import Absent
@@ -49,13 +49,20 @@ _OWNER = re.compile(r"owned by \S+ \(uid (\d+)\); as \S+,")
 _SECRET_NAME = r"\w*(?:TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|KEY)S?"
 _SECRET = re.compile(rf"\b({_SECRET_NAME}['\"]?\s*[=:]\s*)(?:'[^'\n]*'|\"[^\"\n]*\"|[^\s'\",;)\]}}]+)")
 _USERINFO = re.compile(r"(?<=://)[^\s/@'\"]+@")
+_HUB_TOKEN = re.compile(r"(?<![A-Za-z0-9])hf_[A-Za-z0-9]{20,}")
+"""A token of the Hugging Face Hub, `hf_` and 34 letters and digits; a package such as `hf_transfer` is shorter."""
 _SWITCH_CHARS = 5
 """The longest value of a switch, `false`: what a variable named for a secret holds when it holds none."""
 
 
 def _without_secrets(message: str) -> str:
-    """Return `message` less the login of a web address, the value given to a variable named for a secret, and ours."""
-    shown = _SECRET.sub(r"\1<secret>", _USERINFO.sub("<secret>@", message))
+    """Return `message` less the secrets in it.
+
+    They are the login and the query of a web address, a Hub token, and the value given to a variable named for a
+    secret, or that such a variable has here.
+    """
+    shown = _USERINFO.sub("<secret>@", without_queries(message))
+    shown = _HUB_TOKEN.sub("<secret>", _SECRET.sub(r"\1<secret>", shown))
     ours = {v for n, v in os.environ.items() if re.fullmatch(_SECRET_NAME, n) and len(v) > _SWITCH_CHARS}
     for value in sorted(ours, key=len, reverse=True):
         shown = shown.replace(value, "<secret>")
