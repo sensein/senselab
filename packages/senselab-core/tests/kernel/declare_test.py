@@ -142,6 +142,15 @@ def test_a_task_that_gives_rows_and_embeddings_says_whether_they_are_of_the_same
 
 
 @pytest.mark.logic
+@pytest.mark.parametrize("counts", [{"": "what it says"}, {"cut_off": " "}])
+def test_a_count_without_a_name_or_a_meaning_is_refused(counts: dict[str, str]) -> None:
+    """A result's note would say nothing with it."""
+    for field in ("reply_changes", "other_counts"):
+        with pytest.raises(ValueError, match="no name or no meaning"):
+            _task(**{field: counts})
+
+
+@pytest.mark.logic
 def test_tasks_of_one_signature_are_admitted() -> None:
     """Tasks of one kind and ports are distinct while their names differ: what a task does is not its signature."""
     registry = Registry()

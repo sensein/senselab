@@ -4,7 +4,7 @@ from senselab_core.kernel.declare import InputsAgree, task
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Intervals
 
-from senselab.video.params import TileParams
+from senselab.video.params import READ_COUNTS, TileParams
 
 
 @task(
@@ -13,6 +13,7 @@ from senselab.video.params import TileParams
     kind="transform",
     constraints=(InputsAgree(ports=("video", "tiles"), property="clock_id"),),
     input_forms={"tiles": "senselab.video.tasks.forms:timed"},
+    other_counts={**READ_COUNTS, "frames_over_num_faces": "frames in which a tile had more faces than `num_faces`"},
 )
 class FaceLandmarks:
     """Measure each face in each tile of a video: head pose, eyes, mouth and expression, frame by frame.

@@ -19,7 +19,7 @@ from senselab_core.runtime.execution.executor import (
     ResultRef,
     UpstreamRef,
 )
-from senselab_core.runtime.execution.fragments import absent_source, upstream_ref
+from senselab_core.runtime.execution.fragments import MergedFrames, absent_source, upstream_ref
 from senselab_core.runtime.execution.lineage import DroppedRead
 from senselab_core.runtime.execution.nodes import joined_ports, port_input
 from senselab_core.runtime.planner import Plan
@@ -179,7 +179,10 @@ def read_given(given: Mapping[JobRef, ResultRef], port: str, item: int | None) -
     found = list(given.values())
     frames = [r.port(port).clocks if item is None else r.element(port, item).clocks for r in found]
     frame, dropped = ClockFrame.merged(frames)
-    return upstream_ref(found[0], port, item, frame, tuple(sorted(dropped)))
+    members = zip(*(r.element_frames.get(port, ()) for r in found), strict=True) if item is None else ()
+    merged = [ClockFrame.merged(one) for one in members]
+    unbound = dropped.union(*(d for _, d in merged))
+    return upstream_ref(found[0], port, item, MergedFrames(frame, tuple(f for f, _ in merged), tuple(sorted(unbound))))
 
 
 def _item(resolved: object) -> int | None:
