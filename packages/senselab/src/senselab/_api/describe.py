@@ -361,6 +361,7 @@ def _pipeline(target: FunctionPipeline, registry: Registry) -> dict[str, Any]:
     return {
         "task": target.name,
         "kind": "pipeline",
+        "description": inspect.getdoc(target.function) or "",
         "inputs": _link_ports(_ports_schema(f"{target.name} inputs", target.inputs), target.inputs, given=True),
         "params": create_model("Settings", __config__=config, **fields).model_json_schema(
             schema_generator=_SettingSchema

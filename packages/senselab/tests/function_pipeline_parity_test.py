@@ -2,6 +2,7 @@
 
 import inspect
 import pydoc
+import re
 from collections.abc import Callable, Iterator
 from operator import attrgetter
 from pathlib import Path
@@ -56,8 +57,15 @@ def _of_result(read: Callable[[Any], object]) -> Use:
 
 
 def _described(target: Any, path: Path) -> object:  # noqa: ANN401, ARG001
-    """Return what `describe` says of the inputs, the outputs, and the settings' names, types, and values."""
+    """Return what `describe` says of the inputs, the outputs, and the settings' names, types, and values.
+
+    A port of a tool has a text of its own before that of its type, which a function has no place for.
+    """
     said = sl.describe(target)
+    for port in said["inputs"]["properties"].values():
+        port["description"] = re.sub(r"^.* Give (.*)\.$", r"\1", port["description"])
+    for port in said["outputs"]["properties"].values():
+        port.pop("description", None)
     settings = {n: p["type"] for n, p in said["params"]["properties"].items()}
     ports = [{n: said[side][n] for n in ("properties", "required", "$defs")} for side in ("inputs", "outputs")]
     return _one_name(said["task"]), settings, ports

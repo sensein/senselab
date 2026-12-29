@@ -123,11 +123,13 @@ def test_describe_gives_the_settings_and_the_steps(tmp_path: Path) -> None:
 
     @sl.pipeline
     def heard(audio: Audio, *, model: str | None = None, seen: range = range(2), rate: int) -> Any:  # noqa: ANN401, ARG001
+        """Who spoke when."""
         return {"turns": sl.audio.diarize(prepared(audio, rate=rate).series, model=model).turns}
 
     said = sl.describe(heard.with_params(rate=16_000))
     settings = said["params"]["properties"]
-    assert (said["task"], said["kind"], settings["rate"]["default"]) == ("heard", "pipeline", 16_000)
+    assert (said["task"], said["kind"], said["description"]) == ("heard", "pipeline", "Who spoke when.")
+    assert settings["rate"]["default"] == 16_000
     assert settings["model"]["anyOf"] == [{"type": "string"}, {"type": "null"}] and "description" in settings["seen"]
     assert {n: s["task"] for n, s in said["steps"].items()} == {
         "prepared__mono": "signal.channels",
