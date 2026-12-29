@@ -7,6 +7,8 @@ Regenerate with `uv run python scripts/generate_task_api.py`.
 
 import senselab._api.declarations
 import senselab.signal.tasks.resample
+import senselab.signal.tasks.pad
+import senselab.signal.tasks.concatenate
 import senselab.signal.tasks.channels
 import senselab.signal.tasks.mask_by_label
 import senselab.signal.tasks.filter
@@ -4114,6 +4116,227 @@ class signal:
         return _signal_Resample(
             model,
             target_rate=target_rate,
+            backend_params=backend_params,
+        )(series)
+
+    class Pad(ConfiguredTask):
+        """A regularly sampled series with zeros added at one end to last `length_s`, and an `Intervals` of the
+        zeros.
+
+        The configured, immutable task signal.pad v1 (transform): series -> padded, added.
+        `help(senselab.signal.pad)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.pad"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            length_s: float,
+            side: Literal["right", "left"] = "right",
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "length_s": length_s,
+                    "side": side,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            length_s: float = UNSET,
+            side: Literal["right", "left"] = UNSET,
+        ) -> "signal.Pad":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "length_s": length_s,
+                    "side": side,
+                },
+            )
+
+        def call(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                },
+            )
+
+        def __call__(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.pad")
+    def pad(
+        series: RegularSeries | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        length_s: float,
+        side: Literal["right", "left"] = "right",
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """A regularly sampled series with zeros added at one end to last `length_s`, and an `Intervals` of the
+        zeros.
+
+        Limits:
+            - Added zeros are silence that was not recorded: leave out `added` when measuring levels or
+              pauses.
+            - With `side="left"` the recording starts later in the result, where `added` ends.
+            - A longer recording is not cut; use `signal.crop`.
+
+        Args:
+            series: The sound or other evenly sampled series to make longer.
+
+        Outputs:
+            padded: The series with zeros added at one end, so that it lasts `length_s`.
+            added: The stretch of added zeros, on the timeline of `padded`; empty when nothing was added.
+
+        `senselab.describe("signal.pad")` has every setting, with its default and range.
+
+        Run `signal.Pad` on the inputs: exactly `signal.Pad(model, **params)(...)`.
+        """
+        return _signal_Pad(
+            model,
+            length_s=length_s,
+            side=side,
+            backend_params=backend_params,
+        )(series)
+
+    class Concatenate(ConfiguredTask):
+        """Regularly sampled series joined in time in the order of the list, and an `Intervals` of where each
+        one is.
+
+        The configured, immutable task signal.concatenate v1 (transform): series -> joined, extents.
+        `help(senselab.signal.concatenate)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.concatenate"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {},
+                backend_params,
+            )
+
+        def with_params(
+            self,
+        ) -> "signal.Concatenate":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {},
+            )
+
+        def call(
+            self,
+            series: object,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                },
+            )
+
+        def __call__(
+            self,
+            series: object,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.concatenate")
+    def concatenate(
+        series: object,
+        *,
+        model: ModelRef | str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Regularly sampled series joined in time in the order of the list, and an `Intervals` of where each
+        one is.
+
+        Limits:
+            - Time that passed between two recordings is not kept: the next one starts right after the last
+              sample.
+            - All inputs have one sampling rate and the same channels; use `signal.resample` or
+              `signal.channels` first.
+            - Sound can jump where two recordings meet, which can be heard as a click.
+
+        Args:
+            series: The sounds or other evenly sampled series to join, in the order they follow one another.
+
+        Outputs:
+            joined: The series one after another, on a new timeline from zero.
+            extents: Where each input is in `joined`, one interval for each in the order given, labeled with
+                its position from 0. In a pipeline over the records of each person (`over="person"`), the
+                inputs are in the order of the record ids sorted as text, not in that of the dataset:
+                `take1`, `take10`, `take2`. Name them `take01`, `take02`, `take10` to have them in the order
+                of the takes. For each `group, _` of `results.groups["person"]`, `group.records[position]`
+                is the record at a position of that person's list.
+
+        `senselab.describe("signal.concatenate")` has every setting, with its default and range.
+
+        Run `signal.Concatenate` on the inputs: exactly `signal.Concatenate(model, **params)(...)`.
+        """
+        return _signal_Concatenate(
+            model,
             backend_params=backend_params,
         )(series)
 
@@ -10142,6 +10365,7 @@ _signal_Activity = signal.Activity
 _signal_BackgroundLevel = signal.BackgroundLevel
 _signal_Changes = signal.Changes
 _signal_Channels = signal.Channels
+_signal_Concatenate = signal.Concatenate
 _signal_Crop = signal.Crop
 _signal_DetectPeaks = signal.DetectPeaks
 _signal_Envelope = signal.Envelope
@@ -10150,6 +10374,7 @@ _signal_GroupEmbeddings = signal.GroupEmbeddings
 _signal_Impute = signal.Impute
 _signal_MaskByLabel = signal.MaskByLabel
 _signal_MergeWindows = signal.MergeWindows
+_signal_Pad = signal.Pad
 _signal_Place = signal.Place
 _signal_Qc = signal.Qc
 _signal_Regularize = signal.Regularize
