@@ -180,7 +180,7 @@ def test_a_pose_of_somebody_else_does_not_hide_a_person_without_one() -> None:
     for other in (far, beside):
         assert parts(labeled((0, HERE)), poses((0, other)), "without_pose") == (1, 1)
         assert parts(labeled((0, HERE)), poses((0, other)), "oks") == (0, 1)
-    assert parts(labeled((0, HERE)), poses((0, beside)), "without_pose", same_person=0.05) == (0, 1)
+    assert parts(labeled((0, HERE)), poses((0, beside)), "without_pose", min_oks_to_match=0.05) == (0, 1)
 
 
 @pytest.mark.logic
@@ -193,6 +193,9 @@ def test_the_record_names_the_labeled_points_that_the_tool_never_gives() -> None
         assert "people_with_absent_nose" not in note["counts"]
     [note] = run(reference, poses((0, {})), measure="oks")["notes"]
     assert not [name for name in note["counts"] if "absent" in name]
+    apart = labeled((0, HERE), (0, THERE), ignore=[0, 1])
+    [note] = run(apart, poses((0, HERE), points=("nose",)), measure="oks")["notes"]
+    assert note["counts"]["people_with_absent_left_wrist"] == 1
 
 
 @pytest.mark.logic
