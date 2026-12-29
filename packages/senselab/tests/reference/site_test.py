@@ -4,6 +4,7 @@ import ast
 import hashlib
 import importlib.util
 import json
+import operator
 import os
 import re
 import subprocess
@@ -129,16 +130,47 @@ def _pages() -> dict[str, _site.Page]:
 
 
 @pytest.mark.contract
-def test_every_task_and_pipeline_says_what_each_output_measures_and_when_to_pick_each_backend() -> None:
-    """`ABOUT` covers exactly the declared tasks, each one's output ports and backends; `PIPELINES` the pipelines."""
+def test_every_task_and_pipeline_says_what_its_ports_hold_and_when_to_pick_each_backend() -> None:
+    """`ABOUT` covers exactly the declared tasks, each one's ports and backends; `PIPELINES` the pipelines."""
     assert set(ABOUT) == {s.name for s in PACKAGED_REGISTRY.tasks()}
     for spec in PACKAGED_REGISTRY.tasks():
         about = ABOUT[spec.name]
-        assert set(about.outputs) == set(spec.outputs), spec.name
+        assert set(about.inputs) == set(spec.inputs) and set(about.outputs) == set(spec.outputs), spec.name
         assert set(about.backends) == {b.name for b in PACKAGED_REGISTRY.backends(spec.name)}, spec.name
     for pipeline in senselab.packaged_pipelines():
         assert set(PIPELINES[pipeline["name"]].outputs) == set(pipeline["outputs"])
     assert set(PIPELINES) == {p["name"] for p in senselab.packaged_pipelines()}
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize("name", [s.name for s in PACKAGED_REGISTRY.tasks()])
+def test_describe_and_help_say_what_a_task_does_takes_gives_and_where_it_fails(name: str) -> None:
+    """`describe` gives the description, the limits and each port's meaning; `help` its short form, of the same text."""
+    described, about = senselab.describe(name), ABOUT[name]
+    assert described["description"] and about.limits and all(about.limits)
+    assert described["limits"] == list(about.limits)
+    function = operator.attrgetter(described["callable"]["function"])(senselab)
+    shown = " ".join(str(function.__doc__).split())
+    limits = " ".join(["Limits:", *(f"- {limit}" for limit in about.limits)])
+    assert shown.startswith(" ".join([*described["description"].split("\n\n")[0].split(), limits]))
+    for port, meaning in about.inputs.items():
+        assert meaning and described["inputs"]["properties"][port]["description"].startswith(meaning)
+        assert f"{port}: {meaning}" in shown
+    for port, output in about.outputs.items():
+        said = described["outputs"]["properties"][port]["description"]
+        assert output.measures in said and output.units in said and output.resolution in said
+        assert f"{port}: {output.measures}" in shown
+
+
+@pytest.mark.contract
+@pytest.mark.parametrize("name", [s.name for s in PACKAGED_REGISTRY.tasks()])
+def test_describe_says_what_each_setting_does_and_its_default(name: str) -> None:
+    """Every param of a task and of its backends has a text, and a default unless it must be given."""
+    described = senselab.describe(name)
+    for schema in (described["params"], *described["backend_params"].values()):
+        for setting, stated in schema.get("properties", {}).items():
+            assert stated.get("description"), setting
+            assert "default" in stated or setting in schema.get("required", ()), setting
 
 
 @pytest.mark.contract

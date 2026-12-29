@@ -3,6 +3,8 @@
 from senselab._api.information.types import About, Output
 
 _NS = "`start_ns`/`end_ns`, integer nanoseconds on the recording's clock"
+_TRANSCRIPT_IN = "The transcript with one segment per turn, as `text.turns` gives it."
+_SPEAKERS_IN = "Who said each segment: the `turns` of `text.turns`."
 _NUMPY = {"numpy": "The only backend: counts and arithmetic, no model."}
 _ENGLISH = (
     "The packaged word lists are for English. A transcript that names no language is read as English, which the run "
@@ -23,6 +25,10 @@ _MEMORY = "The whole transcript is held in memory, so memory use grows with its 
 ABOUT: dict[str, About] = {
     "text.turns": About(
         questions=("who-is-speaking-and-when", "speech-rate-and-pauses"),
+        inputs={
+            "transcript": "The transcript of the conversation, with the time of each word.",
+            "speakers": "Who spoke when: a row per word, or spans such as the speaker turns of `audio.diarize`.",
+        },
         outputs={
             "transcript": Output(
                 measures="The transcript divided into one segment per turn or backchannel, in start order.",
@@ -51,6 +57,10 @@ ABOUT: dict[str, About] = {
     ),
     "text.dialogue_acts": About(
         questions=("what-was-said",),
+        inputs={
+            "transcript": _TRANSCRIPT_IN,
+            "speakers": _SPEAKERS_IN,
+        },
         outputs={
             "acts": _rows(
                 "What each utterance does: asks, states, directs, agrees, thanks and so on, with a confidence.",
@@ -83,6 +93,10 @@ ABOUT: dict[str, About] = {
     ),
     "text.disfluencies": About(
         questions=("speech-rate-and-pauses",),
+        inputs={
+            "transcript": _TRANSCRIPT_IN,
+            "speakers": _SPEAKERS_IN,
+        },
         outputs={
             "disfluencies": _rows(
                 "Each filled pause, repetition, cut-off word and prolongation, with the silence around filled pauses.",
@@ -104,6 +118,10 @@ ABOUT: dict[str, About] = {
     ),
     "text.turn_markers": About(
         questions=("what-was-said",),
+        inputs={
+            "transcript": _TRANSCRIPT_IN,
+            "speakers": _SPEAKERS_IN,
+        },
         outputs={
             "markers": _rows(
                 "Per turn: discourse markers, hedges, pronouns, politeness strategies and the share of content words "
@@ -126,6 +144,9 @@ ABOUT: dict[str, About] = {
     ),
     "labels.floor_transfers": About(
         questions=("who-is-speaking-and-when", "speech-rate-and-pauses"),
+        inputs={
+            "turns": "The speaker turns, labeled by speaker.",
+        },
         outputs={
             "transfers": _rows(
                 "The gap or overlap at every change of speaker between consecutive turns.",
@@ -147,6 +168,9 @@ ABOUT: dict[str, About] = {
     ),
     "labels.overlaps": About(
         questions=("who-is-speaking-and-when", "speech-rate-and-pauses"),
+        inputs={
+            "spans": "Stretches of speech, labeled by speaker, such as those between pauses.",
+        },
         outputs={
             "overlaps": _rows(
                 "Where two speakers' spans overlap, whether the overlap is competitive and who keeps speaking.",
@@ -167,6 +191,10 @@ ABOUT: dict[str, About] = {
     ),
     "labels.entrainment": About(
         questions=("how-the-voice-sounds",),
+        inputs={
+            "turns": "The speaker turns, labeled by speaker, with a value column per measurement, such as the mean "
+            "pitch.",
+        },
         outputs={
             "entrainment": _rows(
                 "Whether a speaker's measurements, such as mean pitch per turn, move toward and with those of the turn "

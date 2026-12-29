@@ -19,6 +19,9 @@ Each task is available three ways:
 - a JSON call, `{"task": "audio.speech_to_text", "inputs": {...}, "params": {...}}`, for agents and scripts.
   `sl.describe(task)` returns its full JSON Schema.
 
+`help(sl.audio.speech_to_text)` says what a task does, what it takes and gives, and where it fails. `sl.describe` says
+the same, with the units of each output and every setting of the task and its backends.
+
 ## Choosing a backend
 
 The model picks the backend: `model=` takes an id and commit as a task page's model table writes them, and runs on a
