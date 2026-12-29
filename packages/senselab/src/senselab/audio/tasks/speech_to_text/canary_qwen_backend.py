@@ -27,9 +27,7 @@ class CanaryQwenParams(BackendParams):
     """Backend params of `canary-qwen`."""
 
     max_new_tokens: int = Field(
-        default=MAX_NEW_TOKENS,
-        ge=1,
-        description="The most tokens generated for a recording; a recording that needs more is refused.",
+        default=MAX_NEW_TOKENS, ge=1, description="The most tokens generated. A recording that needs more is refused."
     )
 
 
