@@ -72,7 +72,7 @@ from senselab_core.kernel.results import (
     TranscriptNode,
     Trials,
 )
-from senselab_core.kernel.signals import ChannelInfo, IrregularGroup, PlainText, Recording
+from senselab_core.kernel.signals import ChannelInfo, IrregularGroup, PlainText, Recording, RegularRecording
 from senselab_core.kernel.time import Span, TimeAnchor
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.blobs import video_ports
@@ -358,6 +358,9 @@ def _timed(item: str, port: str) -> list[object]:
 WIRE_INPUTS: Mapping[str, Callable[[str, str], object]] = {
     "json": lambda item, port: f"{item}:{port}",
     "RegularSeries": _regular_series,
+    "RegularRecording": lambda item, port: wire_form(
+        RegularRecording.from_group(from_wire_form(_regular_series(item, port)))  # type: ignore[arg-type]
+    ),
     "Sequenced": _regular_series,
     "Recording": _recording,
     "Audio": _audio,
