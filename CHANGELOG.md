@@ -8,6 +8,7 @@
 
 #### 🚀 Enhancement
 
+- `senselab.evaluation.box_report` (2.x) scores a tool's boxes on a whole dataset, with the average precision at each overlap and their mean. What counts as found or false is the same as in `metrics.box_detection` ([#1239](https://github.com/sensein/senselab/issues/1239)).
 - `metrics.tracking` (2.x) scores a tracker against labeled people: IDF1, how often a track goes over to another person, how often a person gets a new track, and how many boxes get none. `sl.evaluation.compare` takes it ([#1239](https://github.com/sensein/senselab/issues/1239)).
 - `metrics.pose_similarity` (2.x) scores the body points of a tool against labeled ones, person by person, by COCO's object keypoint similarity, and says how many people got no pose. `sl.evaluation.compare` takes it ([#1239](https://github.com/sensein/senselab/issues/1239)).
 - `metrics.box_detection` (2.x) scores the boxes of a tool, such as faces or people, against labeled ones: how many it found, how many were wrong, and how many false boxes it gives a frame, at an overlap you name. `sl.evaluation.compare` takes it, so face finders are compared in a few lines. Frames a tool did not look at are left out by default, and a comparison prints how many of the labeled frames each tool looked at ([#1239](https://github.com/sensein/senselab/issues/1239)).

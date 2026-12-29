@@ -1,6 +1,6 @@
 """`metrics.box_detection`: the boxes a tool found in the labeled frames of a video, missed, and gave falsely."""
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from typing import Any, Literal, NamedTuple
 
 import numpy
@@ -21,6 +21,7 @@ from senselab.metrics.tasks._boxes import (
     TOLERANCE_S,
     TWO_SIDES,
     Boxes,
+    Frames,
     Overlap,
     Skipped,
     check_seen,
@@ -38,6 +39,8 @@ from senselab.metrics.tasks._detection import prf_metric
 WORKER_MODULE = "senselab.metrics.tasks.box_detection"
 load = _worker.load
 NAME = "box_detection"
+SCORE = "score"
+"""The column a tool's boxes are ranked by, after what the box's columns start with."""
 
 
 class BoxDetectionParams(TaskParams):
@@ -114,7 +117,8 @@ class BoxDetection:
     A labeled box with a value above 0 in a column `ignore`, such as a crowd or a drawing, is not to be found. Any
     number of boxes that find nobody else, and have at least `min_overlap` of their own area in it, count nowhere.
 
-    Each measure but `frames` pools over recordings as counts. Average precision does not, and is not given here. The
+    Each measure but `frames` pools over recordings as counts. Average precision does not:
+    `senselab.evaluation.box_report` gives it for a dataset. The
     result's record, under `senselab:validation`, counts the labeled frames (`labeled_frames`), those the tool did not
     look at (`labeled_frames_not_looked_at`) with the boxes to be found in them (`boxes_in_them`), the tool's frames
     that have no label (`frames_without_a_label`), and its boxes that count nowhere (`boxes_ignored`).
@@ -199,7 +203,7 @@ def _given(theirs: Boxes, params: BoxDetectionParams) -> tuple[numpy.ndarray, nu
         ContentFault: a box has no score, and others have.
         UnsupportedInput: `min_score` is given and there is no score.
     """
-    name = f"{theirs.start}score"
+    name = _score_name(theirs)
     if name not in theirs.rows.value_names and params.min_score is None:
         return theirs.held, numpy.arange(len(theirs.held))
     scores = theirs.column(name, "`min_score`")
@@ -210,8 +214,33 @@ def _given(theirs: Boxes, params: BoxDetectionParams) -> tuple[numpy.ndarray, nu
     return theirs.held if params.min_score is None else theirs.held & (scores >= params.min_score), rank
 
 
-def counts(inputs: Mapping[str, Any], params: BoxDetectionParams) -> Counts:
-    """Return what is found, missed, and false in one recording.
+class Sides(NamedTuple):
+    """The two sides of one recording, and which of their rows count."""
+
+    ours: Boxes
+    theirs: Boxes
+    wanted: numpy.ndarray
+    """The labeled boxes that are to be found."""
+    ignore: numpy.ndarray
+    """The labeled boxes that are to be ignored with what lies in them."""
+    given: numpy.ndarray
+    """The tool's boxes that count."""
+    rank: numpy.ndarray
+    """The rank of each of the tool's rows, the best first."""
+    both: Frames
+
+    def scores(self) -> numpy.ndarray | None:
+        """Return the score of each of the tool's rows, None without that column."""
+        name = _score_name(self.theirs)
+        return self.theirs.column(name, SCORE) if name in self.theirs.rows.value_names else None
+
+
+def _score_name(theirs: Boxes) -> str:
+    return f"{theirs.start}{SCORE}"
+
+
+def read_sides(inputs: Mapping[str, Any], params: BoxDetectionParams) -> Sides:
+    """Return the two sides of one recording.
 
     Raises:
         ContentFault: no frame is labeled, or a box has no score and others have.
@@ -220,23 +249,43 @@ def counts(inputs: Mapping[str, Any], params: BoxDetectionParams) -> Counts:
     ours, theirs = read_both(inputs["reference"], inputs["hypothesis"], params.reference_box, params.hypothesis_box)
     wanted, ignore = _wanted(ours, params)
     given, rank = _given(theirs, params)
-    both = frames(ours.rows, theirs.rows, params.tolerance_s)
-    least = least_overlap(params.min_overlap)
-    labeled = found = false = ignored = 0
+    return Sides(ours, theirs, wanted, ignore, given, rank, frames(ours.rows, theirs.rows, params.tolerance_s))
+
+
+class Judged(NamedTuple):
+    """The tool's boxes in one frame, the best first; one that is neither right nor counts nowhere is false."""
+
+    rows: numpy.ndarray
+    right: numpy.ndarray
+    nowhere: numpy.ndarray
+
+
+def judged(sides: Sides, params: BoxDetectionParams, min_overlap: float | None) -> Iterator[Judged]:
+    """Return the tool's boxes of each frame that was looked at and has some, judged at `min_overlap`."""
+    ours, theirs, wanted, ignore, given, rank, both = sides
+    least = least_overlap(min_overlap)
     for some, all_given in both.paired:
-        labeled += int(wanted[some].sum())
         others = all_given[given[all_given]]
         if not len(others):
             continue
         others, real = others[numpy.argsort(rank[others])], some[ours.held[some] & ~ignore[some]]
         takes = taken(overlaps(theirs.places[others], ours.places[real], params.overlap), wanted[real], least)
         right = numpy.append(wanted[real], False)[takes]
-        apart = (takes >= 0) & ~right
-        apart |= (takes < 0) & ~_in_range(theirs.places[others], params)
-        apart |= (takes < 0) & inside(theirs.places[others], ours.places[some[ignore[some]]], least)
-        found, ignored = found + int(right.sum()), ignored + int(apart.sum())
-        false += len(others) - int(right.sum()) - int(apart.sum())
-    in_skipped = sum(int(wanted[rows].sum()) for rows in both.skipped)
+        nowhere = (takes >= 0) & ~right
+        nowhere |= (takes < 0) & ~_in_range(theirs.places[others], params)
+        nowhere |= (takes < 0) & inside(theirs.places[others], ours.places[some[ignore[some]]], least)
+        yield Judged(others, right, nowhere)
+
+
+def counted(sides: Sides, params: BoxDetectionParams) -> Counts:
+    """Return what is found, missed, and false in one recording."""
+    found = false = ignored = 0
+    for one in judged(sides, params, params.min_overlap):
+        right, apart = int(one.right.sum()), int(one.nowhere.sum())
+        found, ignored, false = found + right, ignored + apart, false + len(one.rows) - right - apart
+    both = sides.both
+    labeled = sum(int(sides.wanted[rows].sum()) for rows, _ in both.paired)
+    in_skipped = sum(int(sides.wanted[rows].sum()) for rows in both.skipped)
     missed = params.skipped == "missed"
     seen, skipped = len(both.paired), len(both.skipped)
     return Counts(
@@ -250,6 +299,15 @@ def counts(inputs: Mapping[str, Any], params: BoxDetectionParams) -> Counts:
         in_skipped,
         both.unlabeled,
     )
+
+
+def counts(inputs: Mapping[str, Any], params: BoxDetectionParams) -> Counts:
+    """Return what is found, missed, and false in one recording.
+
+    Raises:
+        ContentFault, UnsupportedInput: as `read_sides`.
+    """
+    return counted(read_sides(inputs, params), params)
 
 
 def metric(held: Counts, params: BoxDetectionParams) -> Metric:

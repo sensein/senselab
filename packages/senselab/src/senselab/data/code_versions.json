@@ -91,7 +91,7 @@
         "senselab.metrics.tasks._error_rates": "25f75dc9f0c63c00f39b2fd015f3d418bd154b2ffa9cd6e2d430ef704316c850",
         "senselab.metrics.tasks._worker": "597af84225aee34303536efd1967d0b4ea904ed6d5b4a59f4fedbd0900cb51aa",
         "senselab.metrics.tasks.asr_agreement": "52c60a4ccc84982fcdcecc6e367451b86a21232a7095910db5a7ffc957e85011",
-        "senselab.metrics.tasks.box_detection": "8fce620138fab44679f5fd5dddf430bdb2b7ff7b5ecb861a92298ff3016e6ea7",
+        "senselab.metrics.tasks.box_detection": "9f8cb5eb0783b18976d53ed14913e872ee64848f71dcf0542b9b2dee65ecb81b",
         "senselab.metrics.tasks.cer": "b1fa045c43ea5f452861d53c4f09f0474b97bc3e33c73759435629db409168a6",
         "senselab.metrics.tasks.der": "2f5cd45027632a14eeefba388465ed26c5de95185c1ffb653ecacba1cac096aa",
         "senselab.metrics.tasks.eer": "65ed279c54ffec14487693c54db430c1f413bc1cfd16ce2904ae3dee8da4f822",
