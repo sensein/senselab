@@ -8,6 +8,7 @@ Every one is registered unversioned (`versioned=False`).
 """
 
 import functools
+from collections.abc import Iterator
 
 from senselab_worker.digest import identity_digest
 
@@ -27,6 +28,7 @@ from senselab_core.runtime.execution.executor import (
 )
 from senselab_core.vendor.pydra.engine.absent import Absent as PydraAbsent
 from senselab_core.vendor.pydra.utils.digest import register_digest
+from senselab_core.vendor.pydra.utils.hash import register_serializer
 
 SCOPE_TAG = "senselab_scope@1"
 """The registered digest tag of a `GraphScope`."""
@@ -43,6 +45,14 @@ def _keyed(identity: str, span: ClipSpanNs | None, ref: InputRef | PortRef | Ele
 
 def _kernel(value: Frozen) -> str:
     return content_digest(input_identity(value), EXACT_SLICE)
+
+
+def _whole(value: Frozen, cache: object) -> Iterator[bytes]:  # noqa: ARG001 - pydra's serializer signature
+    """Yield every field of `value`, by which pydra tells a workflow's inputs apart; the code of its class is not read.
+
+    pydra calls it for a constructed workflow (`Workflow.construct`), never for a record, which holds the digest.
+    """
+    yield f"{type(value).__name__}:{value.model_dump_json()}".encode()
 
 
 @functools.cache
@@ -62,3 +72,5 @@ def register_identity_digests() -> None:
         digests[kernel] = _kernel
     for type_, digest in digests.items():
         register_digest(type_, digest, replace=True, versioned=False)
+    for held in (GraphScope, InputRef, PortRef, ElementRef):
+        register_serializer(held)(_whole)
