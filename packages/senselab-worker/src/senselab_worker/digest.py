@@ -51,6 +51,7 @@ IDENTITY_TAGS: frozenset[str] = frozenset(
         "contract-probe@1",
         "prov-activity@1",
         "prov-node@1",
+        "prov-job@1",
         "wheel-set@1",
         "conda-set@1",
         "env-lock@1",

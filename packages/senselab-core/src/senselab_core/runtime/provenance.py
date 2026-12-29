@@ -1,9 +1,9 @@
 """A run's provenance in PROV-O JSON-LD (ADR-010): one document per writer, read back as their union by `@id`.
 
 Each writer holds the records it adds (`senselab_core.kernel.prov`) and replaces its own `provenance@3.0` document,
-`<run>/prov/<writer uuid4 hex>.jsonld`, atomically. A reader takes the union of every writer's document; two
-different nodes under one `@id` are refused, every node read is rebuilt through the record builders, and a file of
-another provenance format is refused (`ProvenanceFormatRefused`).
+`<run>/prov/<writer uuid4 hex>.jsonld`, atomically; one about a single job has the job in its name (`document_job`). A
+reader takes the union of every writer's document; two different nodes under one `@id` are refused, every node read is
+rebuilt through the record builders, and a file of another provenance format is refused (`ProvenanceFormatRefused`).
 """
 
 from __future__ import annotations
@@ -13,16 +13,18 @@ import logging
 import os
 import re
 import uuid
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any, TypeVar, cast
 
 from senselab_worker.canonical import jcs_dumps, jcs_loads, require_depth, require_json_depth
+from senselab_worker.digest import identity_digest
 
 from senselab_core.kernel import prov as kprov
 from senselab_core.kernel.formats import (
     FORMAT_PATTERN,
+    PROV_JOB_TAG,
     PROVENANCE_FORMAT,
     RETIRED_PROVENANCE_FORMATS,
     FormatVerdict,
@@ -35,8 +37,8 @@ from senselab_core.runtime.vocabulary import core_vocabulary
 
 logger = logging.getLogger("senselab")
 T = TypeVar("T")
-WRITER_DOCUMENT = re.compile(r"[0-9a-f]{32}\.jsonld")
-"""A writer's document in `<run>/prov/`: its writer uuid4 hex, `.jsonld`."""
+WRITER_DOCUMENT = re.compile(r"([0-9a-f]{32})?[0-9a-f]{32}\.jsonld")
+"""A writer's document in `<run>/prov/`: `document_job` of the one job it is about, if so, its writer uuid4 hex."""
 FILE_LABEL = re.compile(r"file-[1-9][0-9]*")
 """A file's label, `senselab:fileLabel`: `file-` and its number in the run; never a path or a file name."""
 PROV_DIR = "prov"
@@ -250,18 +252,21 @@ class ProvStore:
         """Return the JSON-LD document of every record, nodes in `@id` order."""
         return kprov.document(self.records())
 
-    def write(self, run: str | Path) -> None:
+    def write(self, run: str | Path, job: tuple[str, Sequence[int]] | None = None) -> None:
         """Replace this writer's document, `<run>/prov/<writer>.jsonld`, atomically with `document()` as JCS.
+
+        `job` is the node and element of the one job it is about: `document_job` of it then starts the name.
 
         Raises:
             RunIOError: if the document cannot be written; the error names no path.
         """
         directory = Path(run) / PROV_DIR
         data = jcs_dumps(self.document())
+        about = "" if job is None else document_job(*job)
 
         def write() -> None:
             directory.mkdir(exist_ok=True)
-            write_atomically(directory / f"{self.writer}.jsonld", data)
+            write_atomically(directory / f"{about}{self.writer}.jsonld", data)
 
         pathless("writing the provenance document", write)
 
@@ -285,8 +290,29 @@ class ProvStore:
         return cls.from_documents(cls.read_documents(run), vocabulary)
 
     @staticmethod
-    def read_documents(run: str | Path) -> dict[str, bytes]:
-        """Return `{file name: bytes}` of every document in `<run>/prov/`, temporaries of an interrupted write skipped.
+    def by_job(run: str | Path) -> dict[str, list[str]]:
+        """Return the names of the documents of `run` about one job, by `document_job`, none opened.
+
+        Raises:
+            MalformedDocument: `prov/` cannot be listed.
+        """
+        found: dict[str, list[str]] = {}
+        try:
+            names = sorted(os.listdir(Path(run) / PROV_DIR))
+        except FileNotFoundError:
+            return found
+        except OSError as err:
+            raise MalformedDocument(None, f"{PROV_DIR}/ cannot be read ({type(err).__name__})") from None
+        for name in names:
+            if (named := WRITER_DOCUMENT.fullmatch(name)) is not None and named[1] is not None:
+                found.setdefault(named[1], []).append(name)
+        return found
+
+    @staticmethod
+    def read_documents(run: str | Path, names: Collection[str] | None = None) -> dict[str, bytes]:
+        """Return `{file name: bytes}` of every document in `<run>/prov/`, or of `names` alone.
+
+        Temporaries of an interrupted write are skipped.
 
         Raises:
             MalformedDocument: `prov/` cannot be listed, holds an entry that is not a regular file, or a file that
@@ -296,7 +322,9 @@ class ProvStore:
         documents: dict[str, bytes] = {}
         failure: MalformedDocument | None = None
         try:
-            for path in sorted(directory.iterdir()) if directory.is_dir() else []:
+            if names is None:
+                names = os.listdir(directory) if directory.is_dir() else []
+            for path in (directory / name for name in sorted(names)):
                 if TEMPORARY_NAME.fullmatch(path.name):
                     continue
                 if not path.is_file() or path.is_symlink():
@@ -344,6 +372,11 @@ class ProvStore:
                 if nodes.setdefault(node_id, (raw, writer))[0] != raw:
                     raise ConflictingNode(node_id)
         return cls(_Rebuild(nodes, vocabulary or core_vocabulary()).all())
+
+
+def document_job(node: str, element: Sequence[int]) -> str:
+    """Return what the name of a document about the job `element` of `node` starts with: 32 hex digits."""
+    return identity_digest(PROV_JOB_TAG, {"node": node, "element": list(element)})[:32]
 
 
 _NAME = r"[A-Za-z0-9][A-Za-z0-9._-]*"

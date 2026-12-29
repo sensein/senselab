@@ -316,6 +316,7 @@ PRAAT_UNITS = (
     ("range_ratio_intensity_db", "1"),
     ("mean_hnr_db", "dB"),
     ("std_hnr_db", "dB"),
+    ("hnr_frames_left_out", "1"),
     ("spectral_slope", "dB"),
     ("spectral_tilt", "dB/Hz"),
     ("mean_f1_loc", "Hz"),
@@ -335,12 +336,15 @@ PRAAT_UNITS = (
     ("rap_jitter", "1"),
     ("ppq5_jitter", "1"),
     ("ddp_jitter", "1"),
+    ("jitter_periods_left_out", "1"),
     ("local_shimmer", "1"),
     ("localDB_shimmer", "dB"),
     ("apq3_shimmer", "1"),
     ("apq5_shimmer", "1"),
     ("apq11_shimmer", "1"),
     ("dda_shimmer", "1"),
+    ("shimmer_periods_left_out", "1"),
+    ("time_without_periods", "1"),
 )
 """Each praat summary feature and its unit, written out by hand from what Praat measures."""
 OPENSMILE_UNIT_COUNTS = {"1": 47, "dB": 12, "1/s": 6, "Hz": 6, "semitone": 5, "semitone/s": 4, "dB/Hz": 4, "s": 4}
@@ -1053,3 +1057,31 @@ def _chunked_item() -> numpy.ndarray:
     return numpy.concatenate(
         [voice_signals.voiced(3.0), voice_signals.excursion("120 to 330")[:48000], voice_signals.voiced(3.0)]
     )
+
+
+SHARES = ["jitter_periods_left_out", "shimmer_periods_left_out", "time_without_periods", "hnr_frames_left_out"]
+
+
+def _pulses(spread: float) -> numpy.ndarray:
+    """Return two seconds of decaying pulses at 125 Hz whose periods and amplitudes vary by the share `spread`."""
+    rng = numpy.random.default_rng(3)
+    x, at = numpy.zeros(32000), 0.05
+    decay = numpy.arange(400)
+    pulse = numpy.exp(-decay / 60) * numpy.sin(2 * numpy.pi * 600 * decay / 16000)
+    while at < 1.95:
+        x[int(at * 16000) :][:400] += max(0.05, 1 + 3 * spread * rng.standard_normal()) * pulse
+        at += 0.008 * max(0.4, 1 + spread * rng.standard_normal())
+    return numpy.asarray(0.2 * x / numpy.abs(x).max())
+
+
+@pytest.mark.env
+def test_a_rough_voice_is_measured_on_fewer_of_its_periods_and_the_result_says_how_many(
+    real_worker: RealWorkers,
+) -> None:
+    """Regular pulses are all compared; of irregular ones a share is not, and each share is a number beside it."""
+    regular, rough = (
+        _intervals(_real(real_worker, "praat", _audio(_pulses(spread)), features=SHARES)["features"]).values
+        for spread in (0.0, 0.2)
+    )
+    assert regular is not None and rough is not None
+    assert regular[0, :2].tolist() == [0.0, 0.0] and (rough[0, :3] > regular[0, :3]).all()

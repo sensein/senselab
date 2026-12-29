@@ -1528,6 +1528,18 @@ class audio:
         Limits:
             - Jitter, shimmer and HNR assume a sustained, periodic voice; in connected speech, and in rough
               or breathy disordered voice, they are less reliable and should be read with the recording.
+            - Praat leaves the most irregular periods out of jitter and shimmer, so a very rough voice can
+              get a lower value than a less rough one. `jitter_periods_left_out` and
+              `shimmer_periods_left_out` are the shares that `local_jitter` and `local_shimmer` leave out of
+              the pairs of neighboring periods (a pause counts as one long period). The measures over
+              several periods, such as `ppq5_jitter`, leave out more.
+            - `time_without_periods` is the share of the recording where Praat found no periods: voiceless
+              sounds, pauses, and breaks of the voice alike. Read it with the shares above, which can fall
+              in the roughest voice as fewer periods are found.
+            - HNR leaves out the frames that are quiet beside the loudest part of the recording, and more of
+              them when the voice is breathy, which makes the HNR look better. `hnr_frames_left_out` is
+              their share.
+            - `opensmile` leaves out frames by rules of its own and does not say how many.
             - Measure on the raw recording, not on enhanced audio, and at a consistent microphone distance.
             - `praat` takes mono 16 kHz audio and `opensmile` mono audio; convert other recordings first
               with `signal.channels` and `signal.resample`.
@@ -6544,6 +6556,8 @@ class signal:
 
         Limits:
             - It reports where and how much; deciding what to exclude is yours.
+            - `snr_db` takes the quietest tenth of the frames as noise, so it reads too low for speech
+              without pauses. It ignores silent frames; `snr_frames_left_out` is their share.
 
         Args:
             series: The sound or other evenly sampled series to check.
@@ -6554,8 +6568,8 @@ class signal:
             flatline: Runs of one repeated non-zero value.
             discontinuities: Sudden steps between two samples.
             measures: Per window, the measures named in `measures`: by default the shares of samples out of
-                range and at the range limit; on request the signal-to-noise ratio, mains hum level and
-                clipped share.
+                range and at the range limit; on request the signal-to-noise ratio, the share of frames it
+                ignores, mains hum level and clipped share.
 
         `senselab.describe("signal.qc")` has every setting, with its default and range.
 
