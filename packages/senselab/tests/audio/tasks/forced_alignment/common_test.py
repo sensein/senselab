@@ -1,5 +1,6 @@
 """What the `audio.align` workers share: regions of a transcript and the aligned transcript's wire form."""
 
+import importlib
 from collections.abc import Callable
 from types import ModuleType
 from typing import Any
@@ -9,6 +10,7 @@ import numpy
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
+from senselab._api.packaged import register
 from senselab.audio.tasks.forced_alignment import mms, pasketti_phonetic, qwen_aligner
 from senselab.audio.tasks.forced_alignment.common import (
     MARGIN_SAMPLES,
@@ -25,6 +27,7 @@ from senselab.audio.tasks.forced_alignment.common import (
     serve,
     window,
 )
+from senselab_core.kernel.declare import Registry
 from senselab_core.kernel.results import Transcript
 from senselab_core.kernel.wire import from_wire_form
 from senselab_worker.fake import injected
@@ -509,3 +512,15 @@ def test_an_item_that_would_be_aligned_in_a_wrong_language_is_refused(given: str
 
     result = _serve(fx.segment("a b", (0, fx.NS)), place=place, language=given, spoken=held)
     assert isinstance(result["error"], ContentFault) and says in str(result["error"])
+
+
+@pytest.mark.logic
+def test_every_backend_keeps_the_given_words_unless_it_declares_that_it_replaces_them() -> None:
+    """What a pipeline reads of `replaces_text` is what each backend's worker does."""
+    registry = Registry()
+    register(registry)
+    for backend in registry.backends("audio.align"):
+        worker = importlib.import_module(backend.worker)
+        item = fx.item("a", fx.tone(), fx.segment("one two"))
+        [result] = worker.handle(worker.load({"stub": True}), [item], fx.PARAMS)
+        assert (fx.read(result).content != "one two") is backend.replaces_text, backend.name
