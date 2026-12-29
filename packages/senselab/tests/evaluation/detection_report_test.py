@@ -1,5 +1,6 @@
 """`detection_report`: known answers, 1.x's numbers, order, undefined scores, refusals, and the outputs of tools."""
 
+import cProfile
 import inspect
 import json
 from pathlib import Path
@@ -9,7 +10,7 @@ import numpy
 import pytest
 from hypothesis import assume, given, settings
 from hypothesis import strategies as st
-from senselab.evaluation import DetectionSettings, detection, detection_report
+from senselab.evaluation import DetectionSettings, detection_report
 from senselab.labels.tasks.membership import top_labels
 from senselab.metrics.tasks.interval_detection import matches
 from senselab.signal.tasks.merge_windows import merge
@@ -316,18 +317,13 @@ def test_the_tolerance_is_told_in_seconds() -> None:
         assert any(said in note for note in report.notes), report.notes
 
 
-def test_a_label_is_looked_for_only_in_the_recordings_that_have_it(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Twenty recordings with a label each: one match each for that label, and one each for any label."""
-    calls: list[int] = []
-
-    def counted(*args: Any) -> numpy.ndarray:  # noqa: ANN401
-        calls.append(1)
-        return matches(*args)
-
-    monkeypatch.setattr(detection, "matches", counted)
+def test_a_label_is_looked_for_only_in_the_recordings_that_have_it() -> None:
+    """Twenty recordings with a label each: one match each for that label, for any label, and for the confusion."""
     truth = {f"r{i}": intervals((f"label{i}", 0, 10)) for i in range(20)}
-    detection_report(truth, truth)
-    assert len(calls) == 3 * len(truth)
+    calls = cProfile.Profile()
+    calls.runcall(detection_report, truth, truth)
+    counted = [entry.callcount for entry in calls.getstats() if entry.code is matches.__code__]
+    assert counted == [3 * len(truth)]
 
 
 def test_groups_are_counted() -> None:
