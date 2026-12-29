@@ -49,7 +49,7 @@ from senselab_core.runtime.execution.events import (
     scan_events,
     status_from,
 )
-from senselab_core.runtime.execution.executor import EntryAddress, QueueHeld, RunCancelled
+from senselab_core.runtime.execution.executor import EntryAddress, QueueHeld, Raised, RunCancelled
 from senselab_core.runtime.execution.records import add_plan_entity, record_ignored
 from senselab_core.runtime.execution.results import CutInput, JobReader, ResultSet, cut_inputs_of, read_results
 from senselab_core.runtime.execution.stored_inputs import stored_read
@@ -70,6 +70,8 @@ if TYPE_CHECKING:
 PLAN_FILE = "plan.json"
 IGNORED_SUFFIX = ".ignored"
 """The suffix of the file beside an attempt's placement holding the ignored files its plan acknowledged."""
+JOB_SUFFIX = ".job"
+"""The name of the file of an attempt's Slurm job id under `PRIVATE_DIR`, after its id."""
 ENDED_SUFFIX = ".ended"
 """The suffix of the end mark of an attempt, in the run's private directory: its pool may be gone once it is there."""
 INPUTS_FILE = f"{PRIVATE_DIR}/inputs.json"
@@ -525,10 +527,23 @@ class Run:
         except FileNotFoundError:
             return None
 
+    def held_by(self) -> Raised | None:
+        """Return the class and the place of the latest error that made the pool hold the run's jobs, when stated."""
+        return Raised.of((self._end() or {}).get("raised"))
+
+    def job_id(self, attempt: str) -> str | None:
+        """Return the id of the Slurm job `attempt` was started in, None for none."""
+        try:
+            return (self.run_dir / PRIVATE_DIR / f"{attempt}{JOB_SUFFIX}").read_text("utf-8")
+        except FileNotFoundError:
+            return None
+
     def mark_ended(self) -> None:
         """Write that the attempt started here is over, with the holds of its pool when they ended it."""
         holds = [h.model_dump(mode="json") for h in self.status().holds] if self.held else []
-        mark = {"held": str(self._error) if self.held else None, "holds": holds}
+        cause = self._error.cause.raised if isinstance(self._error, QueueHeld) else None
+        raised = None if cause is None else cause.model_dump(mode="json")
+        mark = {"held": str(self._error) if self.held else None, "holds": holds, "raised": raised}
         _write(_end_file(self.run_dir, cast(str, self.attempt)), mark)
 
     def wait(self, timeout: float | None = None, *, poll: float | None = None) -> RunStatus:
@@ -660,7 +675,7 @@ def _end_file(run_dir: Path, attempt: str) -> Path:
 
 def _end_mark(document: Any) -> dict[str, Any]:  # noqa: ANN401 - any JSON value
     """Return the end mark `document` is, refused by a KeyError or TypeError when it is none."""
-    return {"held": document["held"], "holds": list(document["holds"])}
+    return {"held": document["held"], "holds": list(document["holds"]), "raised": document.get("raised")}
 
 
 def results_root(named: object = None) -> Path:
@@ -747,6 +762,8 @@ def _claim_attempt(run_dir: Path, placement: PlanPlacement) -> tuple[str, int]:
         attempt = base if n == 0 else f"{base}-{n}"
         document = json.dumps(placement.model_dump(mode="json"), sort_keys=True, indent=1).encode()
         if publish(directory / f"{attempt}.json", document):
+            if (job := os.environ.get("SLURM_JOB_ID", "")).isdecimal():
+                publish(run_dir / PRIVATE_DIR / f"{attempt}{JOB_SUFFIX}", job.encode())
             return attempt, _claim_ordinal(run_dir, attempt)
         n += 1
 

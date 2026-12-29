@@ -531,6 +531,7 @@ def test_facade_exposes_discovery_and_the_generated_names() -> None:
         "plan",
         "resume",
         "run",
+        "safe_summary",
         "tasks",
     ]
     facade += [
