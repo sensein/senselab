@@ -154,11 +154,17 @@ Every kind of failure was run with planted names. These can hold a name, a text 
 | Log lines with the text of an error of the system | Paths (read in the code) |
 | `plan.json`; `private/inputs.json`; the logs of workers | Record ids; every input; whatever a tool prints |
 
-- `sl.safe_summary` is the one form to send on. It is made of counts, numbers and names of fixed lists, and reads no
-  message. Rendering texts is not extended for this: no pattern finds every name.
+- `sl.safe_summary` is the one form to send on. It is made of counts, numbers and names of what is shipped, and holds
+  no message. Rendering texts is not extended for this: no pattern finds every name.
 - The names of a user's tools, modules, functions and classes can name a study or a person, so only what senselab and its
-  locked packages ship is named. A distribution is checked where the summary is made, against the env locks and the
-  requirements of senselab, and code in no installed distribution where it is raised.
+  locked packages ship is named. Where code raises, its distribution is the one whose `RECORD` lists its file. Where the
+  summary is made, a name is compared with what is installed here or in an env of senselab: the file must be of the
+  sha256 in `RECORD`, of a distribution from an index or from a URL an env lock names, and hold each name as a word. One
+  that is installed in neither is named without its module. senselab's own modules are those of `data/modules.txt`, as a
+  checkout has no `RECORD`; there an edited file counts as senselab's.
+- The number of a record is drawn at random for the run, as the order of a run is that of the sorted ids, which others can
+  have. `private/record_numbers.json` has the record of each. The counts still tell the size of the study, and a fault in
+  a run of one known recording is about that recording; the page says both.
 - It has no hash: a person with a guess at a file could confirm it.
 - The attempt id is left out, as `SENSELAB_RUN_ID` can be any text. The id of the Slurm job an attempt was started in is
   kept in `private/<attempt>.job`. The jobs of a pool's own workers are not in the summary.

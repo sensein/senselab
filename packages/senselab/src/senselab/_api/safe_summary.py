@@ -1,11 +1,13 @@
 """What failed in a run or a call, in words that hold nothing of the data: `safe_summary`.
 
-A summary is built from counts, numbers, and names of fixed lists: the tasks senselab ships, and the code of senselab,
-of the packages its locks name and of the standard library. No message, path, record id or value is read for it.
+A summary is built from counts, numbers, and the names of what is shipped: the tasks of senselab, and the code of
+senselab, of the packages its locks name and of the standard library (`shipped`). No message, path, record id or value
+is in it.
 """
 
 import functools
 import json
+import random
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping
@@ -16,19 +18,22 @@ from pydantic import AfterValidator, Field, StringConstraints
 from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.graph import INPUT, node_splits
 from senselab_core.kernel.rounds import round_of
-from senselab_core.runtime.envs import lock_pins
 from senselab_core.runtime.execution.events import Event, JobState, chosen_roots, run_dir_of, terminal_events
 from senselab_core.runtime.execution.executor import FaultName, FaultRecord, QueueHeld, Raised
 from senselab_core.runtime.execution.results import ResultSet
 from senselab_core.runtime.execution.run import Run, latest_attempt
 from senselab_core.runtime.planner import Plan
+from senselab_core.runtime.storage import PRIVATE_DIR, publish
 
 from senselab._api.facade import session
+from senselab._api.shipped_code import shipped
 
 OWN_CODE = "own code"
 """Stands for code and classes that neither senselab, its locked packages nor the standard library ships."""
 NOT_STATED = "not stated"
 """Stands for the class of a fault whose record does not state it."""
+NUMBERS = f"{PRIVATE_DIR}/record_numbers.json"
+"""The file in a run's folder with the record each number of its summary stands for."""
 _LISTED_RECORDS = 20
 _DATA = resources.files("senselab").joinpath("data")
 
@@ -40,18 +45,9 @@ def _shipped_tasks() -> frozenset[str]:
     return frozenset(name for name in declared if "/" not in name)
 
 
-@functools.cache
-def _shipped_packages() -> frozenset[str]:
-    """Return the distributions whose code is named: senselab's, those it requires and those of its env locks."""
-    pins = {name for lock in _DATA.joinpath("env_locks").iterdir() for name in lock_pins(lock.read_text("utf-8"))}
-    required = [r for dist in ("senselab", "senselab-core", "senselab-worker") for r in metadata.requires(dist) or ()]
-    names = {re.split(r"[^A-Za-z0-9_.-]", r, maxsplit=1)[0] for r in required}
-    return frozenset({"python", "senselab"} | pins | {re.sub(r"[-_.]+", "-", n).lower() for n in names})
-
-
 def _code(name: str) -> str:
-    """Return `name` when a shipped package has it, else `OWN_CODE`."""
-    return name if name == NOT_STATED or name.partition("/")[0] in _shipped_packages() else OWN_CODE
+    """Return `name` when senselab, its packages or Python ship it (`shipped`), else `OWN_CODE`."""
+    return name if name == NOT_STATED else shipped(name) or OWN_CODE
 
 
 def _task(name: str) -> str:
@@ -124,8 +120,8 @@ class SafeSummary(Frozen):
             lines.append(_fault_line(fault, sorted(set(records))))
         if any(alike.values()):
             lines.append(
-                "Record n is `results[n]`, and row n of `manifest` in `plan.json` in the run's folder, both counted "
-                "from 0. Whoever has the data can look up which recording it is."
+                f"The numbers of the records were drawn at random. Which record each is stands in `{NUMBERS}` in the "
+                "run's folder, for whoever has the data."
             )
         return "\n".join(lines)
 
@@ -150,9 +146,9 @@ def safe_summary(of: ResultSet | Run | Plan | str | BaseException) -> SafeSummar
 
     `of` is the results of a run, the run, its plan or plan hash (looked up as `resume` does), or an exception. The
     summary has the version of senselab, the number of records and attempts, each step's jobs by state, and for each
-    fault its step and record by number, its fault class, the class of the exception, the code that raised it and the
-    Slurm job. Your own tools read `own tool 1`, and your own code `own code`. It holds no message, name, path, text or
-    hash; the messages, the logs, `status()` and the folder of a run do.
+    fault its step, its record by a number drawn at random for the run (`NUMBERS`), its fault class, the class of the
+    exception, the code that raised it and the Slurm job. Your own tools read `own tool 1`, and your own code `own
+    code`. It holds no message, name, path, text or hash; the messages, the logs, `status()` and the folder of a run do.
 
     Raises:
         FileNotFoundError: there is no such run.
@@ -202,6 +198,7 @@ def _of_run(run: Run) -> SafeSummary:
         jobs[numbers[round_of(graph, node)[0]]].update(counts)
     per_record = {numbers[path] for path, splits in node_splits(plan.graph).items() if splits[:1] == (INPUT,)}
 
+    drawn = _drawn(run)
     ends = [e for e in terminal_events(events).values() if e.failure is not None]
     slurm = {attempt: run.job_id(attempt) for attempt in {e.attempt for e in ends}}
 
@@ -211,7 +208,7 @@ def _of_run(run: Run) -> SafeSummary:
         return SafeFault(
             step=step,
             task=tasks[step - 1],
-            record=element[0] if element else None,
+            record=drawn[plan.manifest.rows[element[0]].id] if element else None,
             fault=record.fault,
             **_named(record.raised),
             attempt=event.ordinal,
@@ -231,6 +228,16 @@ def _of_run(run: Run) -> SafeSummary:
         steps=tuple(SafeStep(step=n, task=tasks[n - 1], jobs=dict(jobs[n])) for n in numbers.values()),
         faults=tuple(sorted(faults, key=lambda f: (f.step or 0, f.record or 0))),
     )
+
+
+def _drawn(run: Run) -> dict[str, int]:
+    """Return the number of each record of `run`: drawn at random when first asked for, and kept in its `NUMBERS`."""
+    path = run.run_dir / NUMBERS
+    if not path.is_file():
+        ids = [row.id for row in run.plan.manifest.rows]
+        random.SystemRandom().shuffle(ids)
+        publish(path, json.dumps(dict(enumerate(ids, 1)), indent=1).encode())
+    return {record: int(n) for n, record in json.loads(path.read_text("utf-8")).items()}
 
 
 def _task_names(tasks: Iterable[str]) -> list[str]:

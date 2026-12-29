@@ -64,6 +64,9 @@ def test_a_fault_of_the_pool_or_of_senselab_is_named_by_its_kind() -> None:
     said = "x\n[raised numpy/numpy.zelda at numpy/numpy:marrow:3]"
     found = _through_pool(warm.ItemFailed(FaultRecord.of({"type": "E", "message": said, "fault": "content"})))
     assert found.raised is None and found.message == said
+    for text in ({"kind": "content", "message": said}, {"kind": "resource", "message": said}):  # no record of the pool
+        assert FaultRecord.from_pool(text, "TaskError").raised is None
+    assert QueueHeld("cpu", 1, f"worker class 'cpu' is broken: {said}").cause.raised is None
 
 
 def test_a_held_run_keeps_them_from_the_reason_of_the_pool() -> None:

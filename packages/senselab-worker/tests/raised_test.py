@@ -78,6 +78,15 @@ def test_a_module_named_like_a_standard_one_is_not_taken_for_it(tmp_path: Path) 
     assert _raised(space[MARK]) == ("python/builtins.ValueError", [OWN])  # type: ignore[arg-type]
 
 
+@pytest.mark.parametrize("module", [f"numpy.{MARK}", f"numpy.linalg.{MARK}"])
+def test_a_file_among_a_packages_that_it_was_not_released_with_is_own(module: str) -> None:
+    """A package of the user's under a top-level name of another has files the other's `RECORD` does not list."""
+    file = Path(numpy.__file__).parents[1].joinpath(*module.split(".")).with_suffix(".py")
+    space = {"__name__": module}
+    exec(compile(f"def {MARK}(): raise ValueError('x')", str(file), "exec"), space)  # noqa: S102 - written here
+    assert _raised(space[MARK]) == ("python/builtins.ValueError", [OWN])  # type: ignore[arg-type]
+
+
 def test_a_deep_traceback_names_its_last_places() -> None:
     """At most `PLACES` are kept."""
     deep: object = 0

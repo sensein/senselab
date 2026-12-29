@@ -319,7 +319,9 @@ class FaultRecord(Frozen):
         """
         gap = bool(fault.get("gap", False))
         policy = FaultClass.INFRASTRUCTURE.value if gap else FaultClass.CONTENT.value
-        message, raised = without_raised(str(fault.get("message", "")))
+        message, raised = str(fault.get("message", "")), None
+        if "phase" in fault:  # the pool's own record, whose message `warm.classify` ends
+            message, raised = without_raised(message)
         named = fault.get("type")
         if raised is None and named in POOL_KINDS:
             raised = Raised(error=f"senselab/{named}")
@@ -817,7 +819,7 @@ class QueueHeld(RuntimeError, Refused):
         self.of_call = latest is not None and latest[1] == "call"
         self.own = own or (latest[1] != "call" if latest else _BROKEN.match(reason) is not None)
         kind, message = latest.groups()[1:] if latest else (type(self).__name__, reason)
-        message, raised = without_raised(message)
+        message, raised = without_raised(message) if latest else (message, None)
         if not self.own:
             said = f"{reason[: latest.start()]}; the latest error, {kind}," if latest else "the latest error"
             reason = message = f"{said} may come from another run of the same model; run it by itself to see the error"

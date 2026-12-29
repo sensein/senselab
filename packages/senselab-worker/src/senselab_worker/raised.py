@@ -1,12 +1,15 @@
 """The class of an exception and the code that raised it, by the names of installed code alone.
 
 A name is `<distribution>/<module>...`: `python` for the standard library, `senselab` for the packages of senselab, else
-the distribution a module was installed with. Code and classes of no distribution, such as a user's script or a class
-made while the code runs, are `OWN`, without their name. No message, path or value of an exception is read.
+the distribution that was released with the file of the module. Code and classes of no distribution, such as a user's
+script or a class made while the code runs, are `OWN`, without their name. No message, path or value of an exception is
+read.
 """
 
 import builtins
 import functools
+import json
+import os
 import re
 import sys
 import sysconfig
@@ -22,30 +25,51 @@ SENSELAB = frozenset({"senselab", "senselab_core", "senselab_worker"})
 """The modules that are senselab's own."""
 
 
-@functools.cache
-def _distributions() -> dict[str, str]:
-    """Return the distribution each top-level module was installed with, its name normalized."""
-    return {top: re.sub(r"[-_.]+", "-", names[0]).lower() for top, names in metadata.packages_distributions().items()}
+def normalized(name: str) -> str:
+    """Return the distribution name `name` as package indexes compare it."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def source_url(distribution: metadata.Distribution) -> str | None:
+    """Return the URL `distribution` was installed from, `file:` for a folder; None when an index gave it."""
+    stated = distribution.read_text("direct_url.json")
+    return None if stated is None else str(json.loads(stated)["url"])
+
+
+_packages = functools.cache(metadata.packages_distributions)
 
 
 @functools.cache
-def _within(file: str, *kinds: str) -> bool:
-    """Return whether `file` is in one of this interpreter's folders `kinds` (`sysconfig`)."""
+def _files(top: str) -> dict[str, str]:
+    """Return each file of the distributions with the top-level module `top`, by its distribution; no local build's."""
+    found = [metadata.distribution(name) for name in dict.fromkeys(_packages().get(top, ()))]
+    given = [dist for dist in found if not (source_url(dist) or "").startswith("file:")]
+    named = [(dist, normalized(dist.metadata["Name"])) for dist in given]
+    return {os.path.abspath(str(dist.locate_file(f))): name for dist, name in named for f in dist.files or ()}
+
+
+@functools.cache
+def _of_python(file: str) -> bool:
+    """Return whether `file` is in the standard library of this interpreter, and not in a folder of packages there."""
     path = Path(file).resolve()
-    return any(path.is_relative_to(Path(sysconfig.get_path(kind)).resolve()) for kind in kinds)
+    roots = {Path(sysconfig.get_path(kind)).resolve() for kind in ("stdlib", "platstdlib")}
+    return any(path.is_relative_to(r) and "site-packages" not in path.relative_to(r).parts for r in roots)
 
 
 @functools.cache
 def _distribution(module: str, file: str | None) -> str | None:
-    """Return the distribution of `module`, whose code is in `file` (None for a built-in one); None for no known one."""
+    """Return the distribution of `module`, whose code is in `file` (None for a built-in one); None for no known one.
+
+    A module under one of senselab's packages is `senselab`: that senselab ships it is for the reader to check.
+    """
     top = module.partition(".")[0]
     if top in SENSELAB:
         return "senselab"
     if file is None:
         return "python" if top in sys.builtin_module_names else None
-    if _within(file, "purelib", "platlib"):
-        return _distributions().get(top)
-    return "python" if top in sys.stdlib_module_names and _within(file, "stdlib", "platstdlib") else None
+    if top in sys.stdlib_module_names:
+        return "python" if _of_python(file) else None
+    return _files(top).get(os.path.abspath(file))
 
 
 def _class_name(kind: type[BaseException]) -> str:

@@ -25,12 +25,19 @@ content fault in step 1, own tool 1: python/json.decoder.JSONDecodeError at pyth
 ## What you can send
 
 `sl.safe_summary` holds the version of senselab, counts, the number of each step and record, the kind of each fault, the
-place in the code that raised it, and the number of the Slurm job. Names come from fixed lists: the tasks of senselab,
-and the code of senselab, of the packages it installs, and of Python. Your own tools read `own tool 1`, and your own
-functions, modules, and error classes read `own code`.
+place in the code that raised it, and the number of the Slurm job. It names only what is published: the tasks of
+senselab, and the code of senselab, of the packages it installs, and of Python, each compared with the installed files.
+Your own tools read `own tool 1`, and your own functions, modules, and error classes read `own code`. If you work in a
+checkout of senselab, what you change in its files counts as senselab.
 
-Record 2 is `results[2]`. It is also row 2, counted from 0, of `manifest` in `plan.json` in the run's folder, so you can
-look up which recording it was. Whoever gets the summary cannot.
+The number of a record is drawn at random for the run. Which record each number stands for is in
+`private/record_numbers.json` in the run's folder, so you can look up which recording failed. Keep that file.
+
+Two things a summary does tell:
+
+- **How many recordings you have.** Do not send it when the size of the study is itself private.
+- **That something failed.** When the run was of one recording, or everyone knows which one you ran, the fault is about
+  that recording.
 
 ## What you should never send
 

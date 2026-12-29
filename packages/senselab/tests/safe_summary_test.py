@@ -26,6 +26,13 @@ MARKS = ("zelda", "marrow", "quillfeather")
 """Made-up names, one of which is in every planted text."""
 TEXT = "I am Zelda Marrow and live on Quillfeather Lane"
 FOLDER, FILE = "Kin of Marrow", "zelda tape.wav"
+MORE = {
+    "host": "zelda-node.marrow.example",
+    "model": "/srv/zelda/marrow-model",
+    "language": "quillfeather",
+    "label": "speaker marrow",
+}
+"""What else a message can state: a host, the folder of a local model, a language and a label."""
 WORKER = """
 import json, os, sys
 from senselab_worker.faults import ContentFault, InfrastructureFault
@@ -35,8 +42,8 @@ class ZeldaFault(ContentFault): pass
 def load(init):
     return {}
 
-def zelda_step(how, text, path):
-    if how == "refused": raise ContentFault(f"cannot use {text!r} of {path}")
+def zelda_step(how, text, path, **more):
+    if how == "refused": raise ContentFault(f"cannot use {text!r} of {path} with {more}")
     if how == "own class": raise ZeldaFault(text)
     if how == "bug": raise KeyError(text)
     if how == "library": json.loads("{" + text)
@@ -114,7 +121,7 @@ def data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
 
 
 def _records(folder: Path, *hows: str) -> Any:  # noqa: ANN401 - a dataset
-    given = [{"how": how, "text": TEXT, "path": str(folder / f"no {FILE}")} for how in hows]
+    given = [{"how": how, "text": TEXT, "path": str(folder / f"no {FILE}"), **MORE} for how in hows]
     return sl.Dataset.from_records(
         [{"id": f"Zelda Marrow {h}", "inputs": {"zelda": g}} for h, g in zip(hows, given, strict=True)]
     )
@@ -148,9 +155,9 @@ def test_the_failures_of_items_are_told_by_number(data: Path) -> None:
     summary = sl.safe_summary(results)
     text = _clean(summary)
     assert results.run is not None
-    rows = json.loads((results.run.run_dir / "plan.json").read_text("utf-8"))["manifest"]["rows"]
-    how = [record.id.removeprefix("Zelda Marrow ") for record, _ in results]
-    assert how == [row["id"].removeprefix("Zelda Marrow ") for row in rows]  # as the text says
+    held = json.loads((results.run.run_dir / "private" / "record_numbers.json").read_text("utf-8"))
+    how = {int(n): record.removeprefix("Zelda Marrow ") for n, record in held.items()}
+    assert sorted(how) == list(range(1, len(OF_ITEMS) + 1)) and sorted(how.values()) == sorted(OF_ITEMS)
     kinds = {how[f.record or 0]: (f.fault, f.kind) for f in summary.faults}
     assert kinds == {
         "refused": ("content", "senselab/senselab_worker.faults.ContentFault"),
@@ -165,7 +172,7 @@ def test_the_failures_of_items_are_told_by_number(data: Path) -> None:
     assert library.at[0].startswith("python/json.decoder:raw_decode:") and library.at[-1] == "own code"
     assert {(f.step, f.task, f.attempt, f.job_id) for f in summary.faults} == {(1, "own tool 1", 1, "4321")}
     assert (summary.state, summary.records, summary.attempts) == ("done", len(OF_ITEMS), 1)
-    assert "step 1, own tool 1: 1 done, 7 failed" in text and "manifest" in text
+    assert "step 1, own tool 1: 1 done, 7 failed" in text and "record_numbers.json" in text
     for of in (results.run, results.run.run_dir.name):
         assert sl.safe_summary(of) == summary
 
@@ -206,7 +213,7 @@ def test_a_pipeline_is_told_by_its_steps(data: Path) -> None:
     text = _clean(summary)
     assert [s.task for s in summary.steps] == ["signal.envelope", "own tool 1", "own tool 2", "own tool 2"]
     [fault] = summary.faults
-    assert (fault.step, fault.record, fault.kind) == (3, 0, "python/builtins.KeyError")
+    assert (fault.step, fault.record, fault.kind) == (3, 1, "python/builtins.KeyError")
     assert "step 4, own tool 2: 1 blocked" in text
 
 
@@ -235,9 +242,18 @@ def test_an_exception_before_a_run_is_told_without_its_message(data: Path) -> No
     assert summary.faults[0].kind == "python/builtins.KeyError"
 
 
+FORGED = (
+    *("Zelda", "zelda.marrow:zelda:3", "zelda_marrow.ZeldaFault", "senselab.zelda_marrow:run:3", "json.zelda.Error"),
+    *("numpy.linalg:zelda:3", "numpy.linalg.Zelda", "senselab._api.call:zelda:3", "json.decoder:zelda:3", "json.Zelda"),
+)
+"""Code under the name of a shipped distribution that it does not ship: a module, a class or a function."""
+
+
 def _texts() -> list[object]:
     """Return a planted name in every shape a field can have."""
     texts = [TEXT, FILE, "zelda", "Zelda.Marrow", "audio.zelda_tool", "zelda/marrow.quillfeather:zelda:3", "zelda-1977"]
+    texts += [f"{dist}/{module}" for dist in ("numpy", "senselab", "python") for module in FORGED]
+    texts += [*MORE.values(), f"x\n[raised numpy/zelda.marrow at {texts[-1]}]"]
     return [*texts, *([t] for t in texts), *({t: 1} for t in texts), *({"done": t} for t in texts)]
 
 
