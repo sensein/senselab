@@ -545,8 +545,10 @@ ABOUT: dict[str, About] = {
         use="Screening video recordings for dark, blurred or camera-off stretches.",
         limits=(
             "`laplacian_variance` (sharpness) compares only between frames measured at one size.",
-            "A gap in the frame times has no row; the result's record says where (`held_frames`, under "
-            "`senselab:validation`).",
+            "A gap in the frame times has no row of its own: the row before it lasts until the next frame, so a "
+            "row much longer than the others is a gap. With `fps` the result's record also says where "
+            "(`held_frames`, under `senselab:validation`); without it `held_frames` is 0. `covered_ns` there runs"
+            " from the first frame to the end of the last, gaps included.",
             "The dark-area, bar and camera-off thresholds come from senselab 1.x and are not fitted.",
             "Tiles are not detected: without boxes you give, `tiles` is absent.",
         ),
