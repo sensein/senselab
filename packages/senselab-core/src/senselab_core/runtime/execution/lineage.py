@@ -91,6 +91,8 @@ def read_records(job: Job, dropped: Sequence[DroppedRead], policy: IdentityPolic
     for port, identity in sorted(job.call.inputs.items()):
         if port in job.upstream:
             found += [_record(port, ref) for ref in job.upstream[port].refs]
+        elif port in job.origins:
+            found.append(_record(port, job.origins[port]))
         else:
             found += given_records({port: (identity, job.values[port])}, policy)
         found += [read for read in dropped if read.port == port]

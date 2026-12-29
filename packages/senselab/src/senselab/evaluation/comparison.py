@@ -29,7 +29,7 @@ from senselab.evaluation.results import (
     PairRow,
     ScoreRow,
 )
-from senselab.evaluation.scoring import AnyMetric, Scorer, better, on_clock
+from senselab.evaluation.scoring import AnyMetric, Scorer, better, covers, on_clock
 from senselab.evaluation.splits import _likeness
 from senselab.evaluation.tools import Answer, AnyTool, Reading, Tool, ToolRow, prepare, refuse_unbound
 
@@ -149,7 +149,10 @@ def compare(  # noqa: PLR0913 - the tools, the data, the metric, the references,
         settings=thawed(settings.model_dump(mode="json"))
         | {"group": group.value if isinstance(group, Grouping) else group},
         versions={name: version(name) for name in ("senselab", "senselab-core", "senselab-worker")},
-        notes=_notes(settings.intervals, estimates, references, people, rows, ordered=ordered),
+        notes=(
+            *_covered(metric, _pairs(values, known, between=False)),
+            *_notes(settings.intervals, estimates, references, people, rows, ordered=ordered),
+        ),
     )
 
 
@@ -393,6 +396,21 @@ def _full_agreement(values: Values, scorer: Scorer) -> float | None:
             if isinstance(found, Metric) and found.denominator != 0:
                 return found.value
     return None
+
+
+def _covered(metric: AnyMetric, pairs: Mapping[_Pair, tuple[object, object]]) -> tuple[str, ...]:
+    """Return how much of the labels the scores of each tool are over, where `metric` can leave some out."""
+    found = covers(metric)
+    if found is None or not pairs:
+        return ()
+    over, counts = found
+    held: dict[str, list[Metric]] = {}
+    for pair, one in Scorer(over).score(pairs).items():
+        held.setdefault(pair.output, []).extend([one] if isinstance(one, Metric) else [])
+    shares = [(tool, *parts(ms).sum(axis=0).tolist()) for tool, ms in held.items() if ms]
+    said = ", ".join(f"{tool} {n:g} of {of:g} ({n / of:.0%})".replace("%", " %") for tool, n, of in shares if of)
+    rest = "count as missed" if over.params.model_dump()["skipped"] == "missed" else "are not in the scores"
+    return (f"{counts}: {said}; the others {rest}",) if said else ()
 
 
 def _notes(  # noqa: PLR0913 - what each note reads

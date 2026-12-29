@@ -14,6 +14,7 @@ from senselab.video.tile_rows import box_columns, shared_area, with_box
 SETTINGS_FILE = "metrics/data/boxes.yaml"
 SETTINGS: dict[str, Any] = load_yaml(resources.files("senselab").joinpath(SETTINGS_FILE), "boxes.yaml")
 Overlap = Literal["union", "smaller"]
+ROUNDING = 1e-9  # invariant: an overlap that is the least asked for may read this much less
 
 
 class Boxes(NamedTuple):
@@ -128,3 +129,8 @@ def overlaps(some: numpy.ndarray, others: numpy.ndarray, over: Overlap) -> numpy
     whole: numpy.ndarray = mine + theirs - shared if over == "union" else numpy.minimum(mine, theirs)
     overlap: numpy.ndarray = shared / whole
     return overlap
+
+
+def least_overlap(given: float | None) -> float:
+    """Return the least overlap at which two boxes are one, `given` or else the packaged one, less the rounding."""
+    return float(SETTINGS["min_overlap"] if given is None else given) - ROUNDING

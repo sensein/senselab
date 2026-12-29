@@ -2674,8 +2674,8 @@ has non-commercial terms, so it is refused until allowed: a refusal is seen, a c
 ## packages/senselab/src/senselab/video/data/track.yaml
 
 The tracker is our own, on one more rule than the known ones have: where the next best match is nearly as good as the
-best, both tracks end. All numbers rest on made boxes with known people, of five sets of rules in
-`packages/senselab/tests/video/track_cases_fixture.py`; no real video was tried. The settings were fitted by hand on the
+best, both tracks end. The settings but `margin` were fitted on made boxes with known people, of five sets of rules in
+`packages/senselab/tests/video/track_cases_fixture.py`; `margin` was chosen on recorded videos. They were fitted by hand on the
 first two sets, all but the two of the turn. The third, `home`, was written before that fit, read once after it, and
 used for `usual_rate_hz` alone; its camera only shakes. The other two, `turning` and `seated`, are of a row of people: see `turn_cost`. (The second was meant
 for that: there the first version had 137 swaps at 25 frames a second, against 10 of SORT, as it took wrong boxes far off for
@@ -2698,15 +2698,16 @@ default. Nobody tuned them on these clips, and ours was tuned by hand, which fav
 | BoT-SORT, boxes only | 86/1052/1294 | 138/1791/3681 | 90/1926/5365 | 88/1638/5064 | 21/788/3229 | 8/448/2073 |
 | C-BIoU | 93/905/1098 | 126/1140/1659 | 107/1469/3017 | 123/1447/3516 | 37/894/2776 | 17/506/1952 |
 | Norfair | 88/1883/0 | 145/7023/0 | 83/7099/0 | 107/5748/0 | 37/3143/0 | 24/1772/0 |
-| `margin` 0 | 60/930/0 | 91/1560/0 | 82/2030/0 | 151/2194/0 | 77/2188/0 | 40/1690/0 |
-| `margin` 0.25 | 51/1087/0 | 63/1727/0 | 54/2210/0 | 101/2355/0 | 69/2227/0 | 35/1702/0 |
-| `margin` 0.5 | 67/1207/0 | 61/1895/0 | 50/2331/0 | 90/2450/0 | 60/2267/0 | 32/1712/0 |
+| both margins 0 | 60/930/0 | 91/1560/0 | 82/2030/0 | 151/2194/0 | 77/2188/0 | 40/1690/0 |
+| both margins 0.25 | 51/1087/0 | 63/1727/0 | 54/2210/0 | 101/2355/0 | 69/2227/0 | 35/1702/0 |
+| `margin` 0.1, `turn_margin` 0.5 (packaged) | 53/1081/0 | 66/1728/0 | 59/2183/0 | 108/2322/0 | 73/2219/0 | 37/1699/0 |
+| both margins 0.5 | 67/1207/0 | 61/1895/0 | 50/2331/0 | 90/2450/0 | 60/2267/0 | 32/1712/0 |
 | `margin` 0.5, no turn looked for | 63/1173/0 | 65/1864/0 | 56/2297/0 | 103/2432/0 | 63/2261/0 | 35/1709/0 |
 
-So at 12 a second it swaps least, at 30 a little more than SORT, and from 6 on less than every tracker that gives nearly all
-boxes a track; SORT and OC-SORT swap about as little at 6, and leave a quarter of the boxes out. At 4 and less it is not better
-than they are. In the first set, of people who cross, meet, turn back, hide each other, and leave, at 10 a second:
-14 swaps and 543 breaks; `margin` 0 83 and 168; the known ones 96 to 119 and 169 to 304.
+So as packaged it swaps least at 30 and 12 a second, and at 6 about as little as SORT and OC-SORT, which leave a quarter of
+the boxes out there. At 4 and less the known ones swap less. In the first set, of people who cross,
+meet, turn back, hide each other, and leave, at 10 a second: 27 swaps and 295 breaks; with both margins 0.5 14 and 543, with
+both 0 83 and 168; the known ones 96 to 119 and 169 to 304.
 
 ### lost_s
 
@@ -2715,8 +2716,37 @@ who sits down in the place of another is taken for them. 0.5 s bridges no missed
 
 ### margin
 
-0.5 of the size of a box. In the third set 0.25 is about as good; it swaps more where people meet and turn back (first
-set at 2 to 3 a second, 24 against 11).
+0.1 of the size of a box, chosen on 2026-12-29 on recorded videos: it was 0.5 before, fitted on made clips, and where people
+overlap that ended tracks at almost every step. A swap is worse than a break, as nothing shows it, but tracks of a few boxes
+are of no use either. Swaps, breaks, boxes without a track, and IDF1 (the share of boxes that are right when each person has
+one track, in %), counted by `benchmarks/compare_trackers_recorded.py`:
+
+| Videos and rate | SORT | OC-SORT | ByteTrack | C-BIoU | `margin` 0 | 0.1 | 0.5 |
+|---|---|---|---|---|---|---|---|
+| ChildPlay, 30 | 0/40/910/98.8 | 0/29/900/99.0 | 0/35/904/98.9 | 0/33/50/99.1 | 0/31/0/99.2 | 0/31/0/99.2 | 0/46/0/99.0 |
+| ChildPlay, 10 | 1/70/953/97.7 | 1/37/916/98.4 | 0/37/904/98.5 | 0/32/48/99.1 | 0/35/0/99.2 | 0/35/0/99.2 | 0/45/0/98.9 |
+| ChildPlay, 5 | 4/276/1323/90.7 | 4/162/1182/93.5 | 8/87/988/96.0 | 5/46/69/98.5 | 2/35/0/98.8 | 2/36/0/98.8 | 2/43/0/98.5 |
+| MOT17, 30 | 545/617/771/75.9 | 615/500/629/77.4 | 638/453/571/76.3 | 716/412/403/77.1 | 512/1089/0/69.4 | 475/1166/0/69.0 | 323/2672/0/59.5 |
+| MOT17, 10 | 463/618/989/75.8 | 594/530/885/74.2 | 558/446/687/75.2 | 682/404/502/74.3 | 354/867/0/69.7 | 323/927/0/69.5 | 225/1797/0/59.9 |
+| MOT17, 5 | 398/565/1281/69.3 | 474/482/1161/69.3 | 570/423/868/71.5 | 643/391/653/70.2 | 269/778/0/69.8 | 261/784/0/69.5 | 171/1314/0/58.6 |
+| DanceTrack, 20 | 344/369/643/72.7 | 528/235/506/72.9 | 380/254/529/75.4 | 463/202/252/75.3 | 235/1371/0/57.4 | 147/1975/0/54.6 | 59/19357/0/33.4 |
+| DanceTrack, 10 | 706/496/788/65.1 | 1137/327/616/63.1 | 759/265/542/69.7 | 872/205/257/66.2 | 376/1705/0/53.9 | 223/2330/0/50.4 | 64/14178/0/31.7 |
+| DanceTrack, 5 | 1586/1029/1458/45.1 | 2112/692/1092/47.9 | 1749/416/726/51.9 | 1709/285/345/53.3 | 652/2110/0/48.2 | 461/2766/0/45.2 | 76/10768/0/28.3 |
+
+ChildPlay: 401 clips with the heads of children and adults as labeled. MOT17: seven videos of pedestrians, boxes of the
+detector FRCNN. DanceTrack: 25 videos of dancers with their bodies as labeled, 20 frames a second.
+
+Checked once after that, on videos not used before, the 98 test videos of PersonPath22 at the labels' 5 frames a second:
+
+| Tracker | swaps | breaks | boxes without a track | IDF1 |
+|---|---|---|---|---|
+| SORT | 3525 | 7492 | 16911 | 71.0 |
+| OC-SORT | 4993 | 6158 | 15187 | 71.9 |
+| `margin` 0.1 | 4395 | 16307 | 0 | 63.8 |
+| `margin` 0.5 | 1720 | 41900 | 0 | 51.4 |
+
+There 0.1 is better than 0.5, and SORT better than both: in a crowd the boxes alone say too little for our rule. This result
+was not used to choose again.
 
 ### remembered_s
 
@@ -2765,8 +2795,9 @@ turns, it turns one way along a long row, so that people leave and enter:
 | BoT-SORT, boxes only | 15/355/442 | 313/1501/3734 | 668/1965/5106 | 697/1944/4749 | 481/1715/4652 | 437/1529/3994 |
 | C-BIoU | 7/179/228 | 111/677/812 | 505/1334/2348 | 1065/1770/3325 | 1033/1809/3243 | 952/1602/2829 |
 | `margin` 0.5, no turn looked for | 6/157/0 | 45/856/0 | 822/4299/0 | 1976/4216/0 | 2074/3847/0 | 1714/3392/0 |
-| `margin` 0 | 4/150/0 | 31/564/0 | 374/3637/0 | 1116/4773/0 | 1238/4534/0 | 1257/3725/0 |
-| `margin` 0.5 | 6/157/0 | 14/662/0 | 69/3926/0 | 94/5766/0 | 154/5718/0 | 188/4927/0 |
+| both margins 0 | 4/150/0 | 31/564/0 | 374/3637/0 | 1116/4773/0 | 1238/4534/0 | 1257/3725/0 |
+| `margin` 0.1, `turn_margin` 0.5 (packaged) | 7/155/0 | 14/614/0 | 69/3834/0 | 93/5729/0 | 153/5688/0 | 196/4883/0 |
+| both margins 0.5 | 6/157/0 | 14/662/0 | 69/3926/0 | 94/5766/0 | 154/5718/0 | 188/4927/0 |
 
 `seated`:
 
@@ -2779,11 +2810,12 @@ turns, it turns one way along a long row, so that people leave and enter:
 | BoT-SORT, boxes only | 0/0/12 | 0/0/546 | 67645/1424/1715 |
 | C-BIoU | 0/0/12 | 0/0/546 | 58064/1816/2242 |
 | `margin` 0.5, no turn looked for | 0/0/0 | 0/1/0 | 56066/8329/0 |
-| `margin` 0 | 0/0/0 | 1/105/0 | 16577/27852/0 |
-| `margin` 0.5 | 0/24/0 | 0/723/0 | 12397/34077/0 |
+| both margins 0 | 0/0/0 | 1/105/0 | 16577/27852/0 |
+| `margin` 0.1, `turn_margin` 0.5 (packaged) | 0/24/0 | 0/725/0 | 13045/34485/0 |
+| both margins 0.5 | 0/24/0 | 0/723/0 | 12397/34077/0 |
 
-At 6 frames a second the swaps in `turning` are 0, 24, 83, 157, 251, and 418, against 0, 233, 1339, 1409, 1171, and 1085 where no
-turn is looked for; at 60 degrees that is 418 in 11,057 boxes. A separate check on clips of its own counted 657 in 10,507 in a fast
+At 6 frames a second the swaps in `turning` are 0, 28, 85, 162, 259, and 431 as packaged, against 0, 233, 1339, 1409, 1171, and
+1085 where no turn is looked for and `margin` is 0.5; at 60 degrees that is 431 in 11,057 boxes. A separate check on clips of its own counted 657 in 10,507 in a fast
 turn at 6. So a turn costs fewer swaps, and from 30 or 40 degrees on more breaks. Of the known ones none breaks a track in
 `seated` up to 4 degrees. At 40 degrees there no tracker is of use: each person stands where a neighbor was, and boxes alone do
 not show it ([#1206](https://github.com/sensein/senselab/issues/1206)).
@@ -2793,6 +2825,12 @@ turn is looked for, and 14/658 in `crowd` at 10 against 13/630.
 
 Every shift is tried in each frame, so the time grows fast with the people in one tile: for an hour at 10 frames a second on a
 laptop about 20 s with 5 people, 1 min with 10, and 19 min with 30.
+
+### turn_margin
+
+0.5 of the size of a box, the value `margin` had when the turn was fitted. With 0.1 for both, a track went over 221 times
+instead of 93 in `turning` at 40 degrees a second and 10 frames, and 500 times instead of 196 at 60. It costs breaks where many
+people move together: 2,330 instead of 1,911 in DanceTrack at 10 a second, with 223 swaps instead of 277.
 
 ### turn_tracks
 
@@ -2809,7 +2847,7 @@ camera that only shakes, 39 against 29 in 80 clips at 12 a second and 79 against
 
 ### usual_rate_hz
 
-6. Swaps in 1,000 boxes of the third set: 0.5 at 30 a second, 1.2 at 12, 1.9 at 6, 5.3 at 4, 7.8 at 2, and 8.2 at 1. The step
+6. Swaps in 1,000 boxes of the third set: 0.4 at 30 a second, 1.3 at 12, 2.2 at 6, 6.4 at 4, 9.5 at 2, and 9.5 at 1. The step
 is between 6 and 4.
 
 ## packages/senselab/src/senselab/video/data/face_boxes_mediapipe.yaml
@@ -2841,16 +2879,16 @@ labels of pose. The short-range model, which is inside the Face Landmarker, was 
 of full size: 0, 0, 11, 72, and 88, with 541 wrong boxes. On the repository's own pictures with 1, 3, and 7 faces the
 short-range model found none, the full-range one in parts 1, 3, and 5, and YuNet 1, 3, and 5.
 
-Followed by `video.track` (`margin` 0.5) at every frame of the 25 validation videos of DanceTrack (20 a second, CC BY
+Followed by `video.track` (as packaged, `margin` 0.1) at every frame of the 25 validation videos of DanceTrack (20 a second, CC BY
 4.0 labels of bodies, no labels of faces), a face counts for the one body it lies in:
 
 | Detector | boxes on people | swaps | breaks | IDF1 |
 |---|---|---|---|---|
-| full-range, 2 x 2 parts, 0.5 | 40,488 | 403 | 9,039 | 12.0 |
-| YuNet, 0.8 | 50,127 | 175 | 3,978 | 23.5 |
-| YuNet, 0.6 | 91,633 | 367 | 8,486 | 19.6 |
+| full-range, 2 x 2 parts, 0.5 | 40,488 | 461 | 8,471 | 12.5 |
+| YuNet, 0.8 | 50,127 | 193 | 3,874 | 23.8 |
+| YuNet, 0.6 | 91,633 | 428 | 8,059 | 20.6 |
 
-The faces are small and often turned away. No set with labeled faces of children in videos was tried.
+The faces are small and often turned away. With `margin` 0.5 the order was the same: IDF1 12.0, 23.5, and 19.6. No set with labeled faces of children in videos was tried.
 
 ### max_fps
 
@@ -3542,6 +3580,10 @@ further apart: 1/n and 1/(n + 1) by more than 1e-9 for any n below 30,000 words 
 
 What each metric measures: `wer` and `der` count errors, the others correct finds (precision, recall, F1, average precision). A metric
 whose measures go both ways has a direction for each. One that is not in it, or is a function, is printed without a direction.
+
+### covers
+
+A tool that looks at few frames can find everybody in those. With labels every half second in a video of 29.97 frames a second, a tool at 8 frames a second looks at 67 of 240 labeled frames, and its recall is over these alone. So a comparison prints that share for each tool, by the metric's own measure of it.
 
 ### rare_failures
 

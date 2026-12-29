@@ -350,6 +350,23 @@ def test_two_finders_are_compared_on_labeled_boxes() -> None:
     }
 
 
+def test_a_comparison_says_how_much_of_the_labels_each_tool_looked_at() -> None:
+    """A tool that looked at one labeled frame of three has a recall of 1 on it, and the text says on how many."""
+    a = (0, 0, 10, 10)
+    labeled = {"r0": _boxes((0, a), (1, a)), "r1": _boxes((0, a))}
+    tools = {"often": {"r0": _boxes((0, a), (1, a)), "r1": _boxes((0, a))}, "once": {"r0": _boxes((1, a))}}
+    recordings = sl.Dataset.from_records({"id": i, "inputs": {"payload": i}} for i in labeled)
+    result = compare(tools, recordings, sl.metrics.BoxDetection(measure="recall"), labeled)
+    assert [row.own.value for row in result.scores] == [1.0, 1.0]
+    [said] = [note for note in result.notes if "looked at" in note]
+    assert (
+        said == "labeled frames looked at: often 3 of 3 (100 %), once 1 of 2 (50 %); the others are not in the scores"
+    )
+    assert said in " ".join(str(result).split())
+    frames = compare(tools, recordings, sl.metrics.BoxDetection(measure="frames"), labeled)
+    assert not [note for note in frames.notes if "looked at" in note]
+
+
 NOBODY = (float("nan"),) * 4
 
 

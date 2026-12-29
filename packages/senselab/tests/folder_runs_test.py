@@ -129,7 +129,9 @@ def test_the_lineage_says_which_step_rounded_the_sound(folder: Path) -> None:
     )
     assert f"channels: rounded to 24 bits, a sample moved by at most {held.moved:.1e}" in str(mono.lineage())
     again = sl.signal.channels(cast(Audio, mono.outputs["channels"]), op="mean")
-    assert "rounded" not in str(again.lineage())
+    last, first, *_ = again.lineage().nodes
+    assert isinstance(last, EntryNode) and [r.moved for r in last.roundings] == [0.0]
+    assert isinstance(first, EntryNode) and first.roundings == made.roundings
 
 
 @pytest.mark.usefixtures("stand_in")

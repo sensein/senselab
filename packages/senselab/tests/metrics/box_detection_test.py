@@ -232,6 +232,15 @@ def test_counts_add_up_in_any_order_of_rows(some: list[Any], others: list[Any], 
     assert counted(boxes(*reference), mixed)[:3] == (found, labeled, false)
 
 
+@pytest.mark.logic
+@given(st.lists(st.tuples(*(st.floats(0.1, 2000),) * 4), min_size=1, max_size=5, unique=True))
+def test_the_same_boxes_are_found_at_an_overlap_of_1(places: list[tuple[float, float, float, float]]) -> None:
+    """The areas of equal boxes are equal but for rounding, by either overlap."""
+    same = boxes(*enumerate(places))
+    for overlap in ("union", "smaller"):
+        assert parts(same, same, "recall", min_overlap=1.0, overlap=overlap) == (len(places), len(places))
+
+
 @pytest.mark.contract
 @pytest.mark.parametrize(
     "case",

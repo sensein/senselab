@@ -361,7 +361,7 @@ def test_what_a_job_reads_is_recorded_in_port_order() -> None:
     """`read_records` orders the ports by name, each followed by what it dropped, whatever order the inputs have."""
     identity = "content:" + "6" * 64
     call = SimpleNamespace(inputs={"b": identity, "a": identity})
-    job: Any = SimpleNamespace(call=call, upstream={}, values={"a": "x", "b": "x"})
+    job: Any = SimpleNamespace(call=call, upstream={}, origins={}, values={"a": "x", "b": "x"})
     dropped = [lineage.DroppedRead(port="a", position=0, cause_class="content", cause="unfitted")]
     given = {p: lineage.InputRead(port=p, port_identity=identity) for p in "ab"}
     assert lineage.read_records(job, dropped, RunConfig().identity_policy) == (given["a"], *dropped, given["b"])
