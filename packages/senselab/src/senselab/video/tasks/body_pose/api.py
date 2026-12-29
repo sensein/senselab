@@ -13,6 +13,12 @@ from senselab.video.params import BoxParams
     kind="transform",
     constraints=(InputsAgree(ports=("video", "boxes"), property="clock_id"),),
     input_forms={"boxes": "senselab.video.tasks.forms:boxed"},
+    other_counts={
+        "rows_of_several_frames": "rows that hold several frames, of which the first was measured",
+        "frames_not_measured": "frames in those rows after the first",
+        "rows_without_a_frame": "rows in which no frame starts, so they have no pose",
+        "boxes_in_pixels_not_square": "boxes in a video whose pixels are not square, so people look squeezed or wide",
+    },
 )
 class BodyPose:
     """Measure where the joints of the person in each box are: named points in pixels, each with a score.

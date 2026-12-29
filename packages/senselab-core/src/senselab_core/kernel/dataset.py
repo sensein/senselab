@@ -93,7 +93,7 @@ class StoredInput(Frozen):
     """An input that is output `port` of a stored result, or item `item` of a list there.
 
     `checksum` and `fingerprint` are the address of the result's entry and `outputs` its output identity. `frame` holds
-    the live anchors of the clocks the stored value carries.
+    the live anchors of the clocks the stored value carries, and `item_frames` those of each member of a list.
     """
 
     checksum: NonEmptyStr
@@ -102,6 +102,7 @@ class StoredInput(Frozen):
     port: NonEmptyStr
     item: Annotated[int, Field(ge=0)] | None = None
     frame: ClockFrame = ClockFrame()
+    item_frames: tuple[ClockFrame, ...] = ()
 
 
 InputRef = FileInput | ValueInput | HeldInput | StoredInput

@@ -18,6 +18,7 @@ from senselab_core.runtime.execution.executor import (
     LanguageNote,
     ResultRef,
     Unplaced,
+    Validation,
     ValueClocks,
 )
 from senselab_core.runtime.execution.nodes import ELEMENTS, SCALAR
@@ -39,6 +40,7 @@ from senselab_core.runtime.execution.portable import (
     recorded_notes,
     recorded_output,
     recorded_sections,
+    recorded_validations,
 )
 from senselab_core.vendor.pydra.engine.job import Job
 from senselab_core.vendor.pydra.engine.portable.store import Committed, PortableStore
@@ -135,6 +137,7 @@ def stored_ref(ref: JobRef, key: str, result: Result, fingerprint: str, served: 
         notes = tuple(Unplaced.model_validate(n) for n in recorded_notes(result.context))
         languages = tuple(LanguageNote.model_validate(n) for n in recorded_languages(result.context))
         cuts = tuple(CutFile.model_validate(c) for c in recorded_cuts(result.context))
+        counts = [Validation.model_validate(n).above_zero() for n in recorded_validations(result.context)]
     except ValueError as err:
         return ResultRef(job=ref, key_digest=key, failure=FaultRecord.gap_of("EntryUnrecorded", str(err)))
     summary = dict(result.outputs)
@@ -160,6 +163,7 @@ def stored_ref(ref: JobRef, key: str, result: Result, fingerprint: str, served: 
         notes=notes,
         language=languages,
         cut=cuts,
+        validation=tuple(note for note in counts if note.counts),
         lengths_ns=recorded[LENGTHS],
         element_lengths_ns=recorded[ELEMENT_LENGTHS],
         element_spans_ns={
