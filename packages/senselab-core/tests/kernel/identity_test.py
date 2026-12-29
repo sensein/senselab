@@ -395,7 +395,7 @@ def test_every_policy_member_is_dispatched(policy: ReusePolicy) -> None:
 def test_fingerprint_is_the_context_tagged_digest() -> None:
     """The fingerprint is `identity_digest("context@5", ...)` over all but the recorded-only fields, plus `licensed`."""
     c = _ctx()
-    recorded_only = {"host", "protocol", "model_source", "env_license", "companions", "accepted_licenses"}
+    recorded_only = {"host", "protocol", "model_source", "env_license", "companions", "accepted_licenses", "cpu"}
     fields = {**c.model_dump(exclude=recorded_only), "licensed": c.env_license is not None}
     assert c.fingerprint() == identity_digest("context@5", fields)
     assert c.model_copy(update={"accepted_licenses": {"o/m": "unknown"}}).fingerprint() == c.fingerprint()
@@ -405,6 +405,14 @@ def test_fingerprint_is_the_context_tagged_digest() -> None:
 def test_another_host_is_the_same_context() -> None:
     """A result from another host with an identical context is reused even under `exact`."""
     assert acceptable(_ctx(host="laptop"), _ctx(host="node7"), ReusePolicy.EXACT, backend="b")
+
+
+@pytest.mark.logic
+def test_another_processor_is_the_same_context() -> None:
+    """A result made on another processor, or whose record names none, is reused even under `exact`."""
+    intel, amd = _ctx(cpu={"vendor": "GenuineIntel", "model": "x"}), _ctx(cpu={"vendor": "AuthenticAMD", "model": "y"})
+    for stored in (amd, _ctx(cpu=None)):
+        assert acceptable(stored, intel, ReusePolicy.EXACT, backend="b")
 
 
 @pytest.mark.logic

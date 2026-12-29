@@ -1,11 +1,13 @@
 """Content identity: the digest of a value's canonical form under a type hasher (ADR-006)."""
 
 from collections.abc import Callable, Mapping
+from functools import partial
 from typing import NamedTuple
 
 import numpy
+from senselab_worker.digest import npy_digest
 
-from senselab_core.kernel._base import Frozen, value_digest
+from senselab_core.kernel._base import Frozen, HashedArray, value_digest
 from senselab_core.kernel.identity import (
     EXACT,
     EXACT_SLICE,
@@ -14,10 +16,12 @@ from senselab_core.kernel.identity import (
     IdentityPolicy,
     InputIdentity,
     TypeHasher,
+    buckets,
     field_pattern,
     index_free,
     policy_slice,
     quantised,
+    resolves,
 )
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.signals import PlainText, Recording, RegularGroup, group_content
@@ -92,6 +96,8 @@ def _canonical(  # noqa: PLR0913 - the node, its path, the hasher, what is ignor
     grid = hasher.grid(path, step) if _is_number(node) else None
     if grid is None:
         return node
+    if isinstance(node, numpy.ndarray) and resolves(node, grid):
+        return HashedArray(npy_digest("npy@1", node, partial(buckets, grid=grid)))
     return quantised(node, grid)
 
 
@@ -100,8 +106,8 @@ def canonical_form(value: object, hasher: TypeHasher = EXACT) -> object:
 
     A kernel value is its wire form without what its type is not made of (`Frozen.identity_ignore`), also when it is
     held in a list or mapping; a file-backed one is its source identity, and one no port carries (no wire form) its
-    canonical digest. A leaf matching a precision of `hasher` is its bucket index, a frame precision taken at the
-    value's own `time_step_ns`.
+    canonical digest. A leaf matching a precision of `hasher` is its bucket index, and an array the digest of its
+    bucket indices (`HashedArray`), a frame precision taken at the value's own `time_step_ns`.
     """
     return _canonical(value, "", hasher, ())
 

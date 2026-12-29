@@ -1,5 +1,5 @@
 # Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
-# One peak profile. `null` is a value a dataset fits and gives as `dataset.fitted.peaks.accel_step.<name>`.
+# One peak profile. Each value but the channel type is a param of `signal.detect_peaks` too.
 channel_type: accel
 band:
   low_hz: 0.5
@@ -7,4 +7,3 @@ band:
 wlen_s: 1.25
 refractory_s: 0.25
 max_rate_hz: 3.5
-prominence:
