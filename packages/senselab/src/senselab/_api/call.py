@@ -72,6 +72,11 @@ class ErrorEnvelope(BaseModel):
     suggestions: tuple[str, ...] = ()
 
 
+def _remade(kind: type["ApiError"], args: tuple[object, ...]) -> "ApiError":
+    """Return a pickled error of class `kind` without its envelope, which its state holds."""
+    return kind.__new__(kind, *args)
+
+
 class ApiError(Exception):
     """An error of the task API, carrying its `ErrorEnvelope`."""
 
@@ -81,6 +86,10 @@ class ApiError(Exception):
         """Build the envelope; `str` of the error is its message."""
         super().__init__(message)
         self.envelope = ErrorEnvelope(code=code, message=message, fix=fix, field=field, suggestions=tuple(suggestions))
+
+    def __reduce__(self) -> tuple[Any, ...]:
+        """Pickle the message and the envelope: an error raised in another process is read whole."""
+        return _remade, (type(self), self.args), self.__dict__
 
     def to_dict(self) -> dict[str, Any]:
         """Return the envelope as a JSON-ready mapping."""
@@ -189,15 +198,17 @@ def bound(
         example = ABOUT[name].example if name in ABOUT else ""
         known = [p for p in signature.parameters if p != "self"]
         unknown = next((k for k in kwargs if k not in known), None)
-        missing = next((p for p in known if f"argument: {p!r}" in str(error)), None)
+        named = next((p for p in known if str(error).endswith(repr(p))), None)
+        near = () if unknown is None else closest(unknown, known)
         why = str(error) if unknown is None else f"got an unexpected keyword argument {unknown!r}"
-        shown = f". For example:\n\n{example}" if example else ""
+        meant = f" Did you mean {near[0]!r}?" if near else ""
+        shown = f" For example:\n\n{example}" if example else ""
         raise ApiError(
             "wrong_inputs" if unknown is None else "unknown_param",
-            f"{name}(): {why}{shown}",
+            f"{name}(): {why}{'.' if meant or shown else ''}{meant}{shown}",
             f"it takes {known}",
-            field=unknown or missing,
-            suggestions=() if unknown is None else closest(unknown, known),
+            field=unknown or named,
+            suggestions=near,
         ) from None
 
 
@@ -469,6 +480,9 @@ def _params_error(task: str, model: type[DeclaredParams], given: Mapping[str, An
         )
     first = error.errors()[0] if isinstance(error, ValidationError) and error.errors() else None
     field = str(first["loc"][0]) if first and first["loc"] else None
+    if first and first["type"] == "missing" and len(first["loc"]) == 1:
+        text = f"{task}(): missing a required argument: {field!r}"
+        return ApiError("wrong_inputs", text, f"see `describe({task!r})` for each param", field=field)
     return ApiError(
         "invalid_param",
         f"param {field!r} of task {task!r} is invalid: {first['msg'] if first else error}",

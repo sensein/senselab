@@ -5,6 +5,7 @@ import inspect
 import json
 import operator
 import os
+import pickle
 import pkgutil
 import platform
 import re
@@ -398,15 +399,36 @@ def test_arguments_that_do_not_fit_are_an_api_error(generated: ModuleType) -> No
         lambda: generated.speech.embed(_AUDIO, windw=3),
     ]
     missing = [embed, embed.call, embed.map, lambda: generated.speech.embed(**given), generated.speech.Embed]
+    missing.append(generated.speech.Embed.from_mapping)
     for code, fields, wrong in (
         ("unknown_param", ["windw"] * 4, unknown),
-        ("wrong_inputs", ["audio", "audio", "dataset", "audio", "required"], missing),
+        ("wrong_inputs", ["audio", "audio", "dataset", "audio", "required", "required"], missing),
     ):
         for field, wrongly in zip(fields, wrong, strict=True):
             with pytest.raises(ApiError) as refused:
                 wrongly()
             assert (refused.value.envelope.code, refused.value.envelope.field) == (code, field)
             assert str(refused.value).startswith("speech.embed(): ") and field in str(refused.value)
+    with pytest.raises(ApiError, match="'windw'. Did you mean 'window'\\?"):
+        embed.with_params(windw=3)
+    with pytest.raises(ApiError, match="multiple values for argument 'audio'") as twice:
+        embed(_AUDIO, audio=_AUDIO)
+    assert twice.value.envelope.field == "audio"
+
+
+@pytest.mark.logic
+def test_an_api_error_is_the_same_in_another_process() -> None:
+    """A pickled error has its message, envelope, and class, also a class that is made otherwise."""
+    for error in (ApiError("unknown_param", "no", "yes", "speed", ("rate",)), _Told(3)):
+        again = pickle.loads(pickle.dumps(error))
+        assert (type(again), str(again), again.to_dict()) == (type(error), str(error), error.to_dict())
+
+
+class _Told(ApiError):
+    """An `ApiError` whose constructor takes something else."""
+
+    def __init__(self, times: int) -> None:
+        super().__init__("told", f"told {times} times", "listen")
 
 
 @pytest.mark.logic
