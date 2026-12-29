@@ -269,7 +269,7 @@ class CarriedJob:
     def outside(self) -> list[dict[str, object]]:
         """The address of each entry the job reads that an earlier run stored, as `senselab:externalReads` lists it."""
         reads = [r for up in self.job.upstream.values() if up.outside for r in up.refs if isinstance(r, UpstreamRef)]
-        return [r.entry.model_dump(mode="json") for r in reads]
+        return [r.entry.model_dump(mode="json") for r in (*reads, *self.job.origins.values())]
 
     @property
     def environment(self) -> str | None:

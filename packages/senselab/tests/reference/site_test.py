@@ -445,15 +445,7 @@ def test_every_unit_named_by_a_field_or_column_suffix_is_the_unit_declared() -> 
                     suffix = "_" + column.rsplit("_", 1)[-1].lower()
                     if suffix in SUFFIXES and unit != SUFFIXES[suffix]:
                         disagree[(entry["name"], backend, column)] = unit
-    assert disagree == MISNAMED_COLUMNS
-
-
-MISNAMED_COLUMNS = {("audio.voice_features", "praat", "range_ratio_intensity_db"): "1"}
-"""Columns whose name states one unit while the code declares another, each a known defect of the column's name.
-
-`range_ratio_intensity_db` is the ratio of two intensities in dB, so it has no unit; the name came from 1.x. Renaming
-it changes the task's output and is tracked separately; this entry is removed when it is renamed.
-"""
+    assert disagree == {}
 
 
 @pytest.mark.contract

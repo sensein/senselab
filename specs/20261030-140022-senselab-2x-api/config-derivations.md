@@ -2802,6 +2802,78 @@ camera that only shakes, 39 against 29 in 80 clips at 12 a second and 79 against
 6. Swaps in 1,000 boxes of the third set: 0.5 at 30 a second, 1.2 at 12, 1.9 at 6, 5.3 at 4, 7.8 at 2, and 8.2 at 1. The step
 is between 6 and 4.
 
+## packages/senselab/src/senselab/video/data/face_boxes_mediapipe.yaml
+
+The owner chose this model as the default on 2026-12-29: it needs no permission, and from 64 pixels on it finds about
+as many faces as YuNet does for the same number of wrong boxes. YuNet stays for small and distant faces.
+
+Compared with YuNet on 2026-12-29 by `benchmarks/compare_face_detectors.py`, on the CPU, on pictures of Open Images V7
+(validation and test; the annotations are CC BY 4.0, the pictures listed as CC BY 2.0): 1,490 with faces of children,
+1,486 with faces of adults alone, and 1,493 that people checked to have no face, drawn at random (4,469 of 4,500 could
+be read). They have 4,812 labeled faces, 1,347 of them of children; pictures with a box for a group, and faces that are
+drawings, are left out. A face is found when a box shares at least 0.3 of the area that both cover together. A wrong
+box touches no labeled face; some are faces that nobody labeled. Pictures wider than 960 pixels are scaled down to
+that. Milliseconds are medians on 8 shared cores.
+
+Found, in %, by the height of the face in pixels:
+
+| Detector | <32 | 32-64 | 64-128 | 128-256 | >256 | wrong boxes | ms |
+|---|---|---|---|---|---|---|---|
+| full-range, whole, 0.5 | 0 | 17 | 63 | 81 | 80 | 141 | 10 |
+| full-range, 2 x 2 parts, 0.5 | 6 | 48 | 76 | 84 | 81 | 447 | 38 |
+| full-range, 3 x 3 parts, 0.5 | 11 | 58 | 80 | 84 | 80 | 703 | 68 |
+| YuNet, 0.8 | 29 | 65 | 77 | 82 | 85 | 352 | 34 |
+| YuNet, 0.6 | 51 | 76 | 86 | 88 | 90 | 1,072 | 35 |
+
+Children's faces: full-range in 2 x 2 parts 14, 57, 79, 90, and 88; YuNet at 0.6 57, 79, 87, 91, and 92. Faces from 64
+pixels high that the border cuts (282): full-range in parts 36, YuNet 63 at 0.6 and 52 at 0.8. The pictures have no
+labels of pose. The short-range model, which is inside the Face Landmarker, was tried apart from the script on pictures
+of full size: 0, 0, 11, 72, and 88, with 541 wrong boxes. On the repository's own pictures with 1, 3, and 7 faces the
+short-range model found none, the full-range one in parts 1, 3, and 5, and YuNet 1, 3, and 5.
+
+Followed by `video.track` (`margin` 0.5) at every frame of the 25 validation videos of DanceTrack (20 a second, CC BY
+4.0 labels of bodies, no labels of faces), a face counts for the one body it lies in:
+
+| Detector | boxes on people | swaps | breaks | IDF1 |
+|---|---|---|---|---|
+| full-range, 2 x 2 parts, 0.5 | 40,488 | 403 | 9,039 | 12.0 |
+| YuNet, 0.8 | 50,127 | 175 | 3,978 | 23.5 |
+| YuNet, 0.6 | 91,633 | 367 | 8,486 | 19.6 |
+
+The faces are small and often turned away. No set with labeled faces of children in videos was tried.
+
+### max_fps
+
+2, as `face_embeddings.yaml`.
+
+### tile_width
+
+960, as `face_embeddings.yaml`. The model reads each part at 192 x 192 pixels, so a part of 576 pixels loses nothing by it.
+
+### score_threshold
+
+0.5, MediaPipe's own default. On pictures of full size, in 2 x 2 parts 0.4 finds 84 % of the faces from 64 pixels high with 1,050 wrong boxes, 0.5
+80 % with 434, and 0.6 75 % with 182.
+
+### parts
+
+2. See the table: whole, faces below 64 pixels are mostly missed; 3 takes nearly twice the time of 2 for the smallest
+faces, and has more wrong boxes.
+
+### part_share
+
+0.6, so that two parts overlap by a fifth of the tile: a face up to that size is whole in one of them, and a larger one is
+found in the whole tile.
+
+### face_overlap
+
+0.3, MediaPipe's own default for boxes of one picture, used for those of its parts.
+
+### face_share
+
+0.6. A part can show a piece of a face, whose box lies in that of the whole face and overlaps it by little. It was not
+varied.
+
 ## packages/senselab/src/senselab/video/data/face_embeddings.yaml
 
 Inherited from 1.x's face identity pass and unfitted.
@@ -2858,6 +2930,9 @@ close faces are searched for in a copy (`close_height`).
 ### score_threshold
 
 0.6, 1.x's value, with no reason given. The demo beside the detector's weights has 0.9.
+
+A measure that carries its score can be cut later, and a face never found cannot be brought back, so the low value stays.
+What it costs is counted under `face_boxes_mediapipe.yaml`, `score_threshold`.
 
 ### face_overlap
 
