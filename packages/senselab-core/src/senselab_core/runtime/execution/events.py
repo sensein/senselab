@@ -143,7 +143,7 @@ def _frames_form(v: Mapping[str, tuple[ClockFrame, ...]]) -> dict[str, list[Cloc
 
 
 def _each(value: object) -> object:
-    """Return a `language` of a line before `run-event@11.3`, one note or None, as the notes it is."""
+    """Return a `language` of a line before `run-event@11.4`, one note or None, as the notes it is."""
     if value is None:
         return ()
     return (value,) if isinstance(value, Mapping | LanguageNote) else value
@@ -167,7 +167,7 @@ class Event(Formatted):
     the attempt and `unbound_clocks` the clocks served canonical because its inputs bound them twice, `upstream` the
     nodes whose failed or cancelled jobs a `blocked` or `cancelled` job reads (pydra's `Unrunnable.upstream`),
     `absent` the `Absent` an `absent` job completed with, never sent, `language` what is known of how the language of
-    its item came about (one note in a line before `@11.3`), and `t_ns` the wall-clock nanoseconds of the event.
+    its item came about (one note in a line before `@11.4`), and `t_ns` the wall-clock nanoseconds of the event.
     """
 
     format: FormatTag = RUN_EVENT_FORMAT

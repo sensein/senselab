@@ -29,8 +29,8 @@ aa afar, ab abkhazian, ae avestan, af afrikaans, ak akan, am amharic, an aragone
 ay aymara, az azerbaijani, ba bashkir, be belarusian, bg bulgarian, bi bislama, bm bambara, bn bangla, bn bengali, bo
 tibetan, br breton, bs bosnian, ca catalan, ca valencian, ce chechen, ch chamorro, co corsican, cr cree, cs czech, cu
 church slavic, cv chuvash, cy welsh, da danish, de german, dv divehi, dz dzongkha, ee ewe, el greek, en english, eo
-esperanto, es spanish, es castilian, et estonian, eu basque, fa persian, fa farsi, ff fula, fi finnish, fj fijian, fo
-faroese, fr french, fy western frisian, fy frisian, ga irish, gd scottish gaelic, gd gaelic, gl galician, gn guarani,
+esperanto, es spanish, es castilian, et estonian, eu basque, fa persian, fa farsi, ff fula, fi finnish, fil filipino,
+fj fijian, fo faroese, fr french, fy western frisian, fy frisian, ga irish, gd scottish gaelic, gd gaelic, gl galician, gn guarani,
 gu gujarati, gv manx, ha hausa, haw hawaiian, he hebrew, hi hindi, ho hiri motu, hr croatian, ht haitian creole, ht
 haitian, hu hungarian, hy armenian, hz herero, ia interlingua, id indonesian, ie interlingue, ig igbo, ii sichuan yi,
 ik inupiaq, io ido, is icelandic, it italian, iu inuktitut, ja japanese, jv javanese, ka georgian, kg kongo, ki
@@ -51,7 +51,8 @@ wolof, xh xhosa, yi yiddish, yo yoruba, yue cantonese, za zhuang, zh chinese, zh
 """Each ISO 639 code with an English name of its language, in lower case and without accents."""
 CODES = {name: code for code, name in (" ".join(entry.split()).split(" ", 1) for entry in _NAMES.split(","))}
 """The code of a language by its English name."""
-_FORMER = {"iw": "he", "in": "id", "ji": "yi", "jw": "jv"}
+_OTHER = {"iw": "he", "in": "id", "ji": "yi", "jw": "jv", "cmn": "zh", "zh-yue": "yue"}
+"""Codes in use for a language that is held by another one."""
 LANGUAGE_FORMS = "a code such as `en`, or its English name; of `en-US` only `en` counts"
 """How a language is given to a setting: what `language_code` takes."""
 
@@ -68,11 +69,13 @@ def language_code(given: str) -> str:
     plain = "".join(c for c in folded if not unicodedata.combining(c))
     if plain in CODES:
         return CODES[plain]
-    base = re.split("[-_]", plain, maxsplit=1)[0]
+    base, *more = re.split("[-_]", plain)
+    if more and (language := _OTHER.get(f"{base}-{more[0]}")):
+        return language
     code = CODES.get(base, base)
     if not re.fullmatch("[a-z]{2,3}", code):
         raise ValueError(f"{given!r} is no language senselab knows; give its ISO 639 code, such as 'en'")
-    return SHORT_CODES.get(code) or _FORMER.get(code, code)
+    return SHORT_CODES.get(code) or _OTHER.get(code, code)
 
 
 UNDETERMINED = "und"

@@ -570,7 +570,16 @@ def test_a_transcripts_language_is_an_iso_639_code(language: str) -> None:
 @pytest.mark.parametrize(
     ("given", "held"),
     [("FR", "fr"), ("French", "fr"), ("fr-CA", "fr"), ("fr_CA", "fr"), ("FRA-ca", "fr"), ("zh-Hant-TW", "zh")]
-    + [(" yue ", "yue"), ("Haitian Creole", "ht"), ("M\u0101ori", "mi"), ("jw", "jv")],
+    + [
+        (" yue ", "yue"),
+        ("Haitian Creole", "ht"),
+        ("M\u0101ori", "mi"),
+        ("jw", "jv"),
+        ("zh-yue", "yue"),
+        ("zh_yue_HK", "yue"),
+        ("cmn-Hans-CN", "zh"),
+        ("Filipino", "fil"),
+    ],
 )
 def test_a_language_is_held_by_one_code_however_it_is_given(given: str, held: str) -> None:
     """Case, a region, a name in English, and a former code make no other language, and no other key."""

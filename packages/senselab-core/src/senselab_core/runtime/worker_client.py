@@ -148,6 +148,11 @@ class WorkerFatal(InfrastructureFault):
         """The class and gap of the worker's error object, as `at_load` has them."""
         return at_load(FaultClass(self.error["fault"]), bool(self.error.get("gap", True)))
 
+    @property
+    def carried_raised(self) -> object:
+        """The class and the place the worker's error object states."""
+        return self.error.get("raised")
+
 
 class WorkerTimeout(ResourceFault, TimeoutError):
     """The worker did not load, or answer a request, within its timeout; it was stopped."""

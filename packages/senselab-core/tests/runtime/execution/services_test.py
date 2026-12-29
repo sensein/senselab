@@ -243,10 +243,13 @@ def test_a_server_dying_mid_request_is_unavailable(registry: ServiceRegistry, st
 
 
 def _fault_of(call: Callable[[], Any]) -> tuple[FaultRecord, str]:
-    """Return the record and the type of what `call` raises."""
+    """Return the record, without the lines that raised it, and the type of what `call` raises."""
     with pytest.raises(Exception) as raised:  # noqa: PT011, B017 - whatever the boundary raises, typed
         call()
-    return FaultRecord.from_exception(raised.value), type(raised.value).__name__
+    record = FaultRecord.from_exception(raised.value)
+    assert record.raised is not None
+    placeless = record.raised.model_copy(update={"at": ()})
+    return record.model_copy(update={"raised": placeless}), type(raised.value).__name__
 
 
 @pytest.mark.parametrize(

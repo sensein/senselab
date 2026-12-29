@@ -17,7 +17,7 @@ from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution import runner
 from senselab_core.runtime.execution.events import Event, EventLog, read_events, run_dir_of, status_from
-from senselab_core.runtime.execution.executor import JobRef, LanguageNote, Unplaced
+from senselab_core.runtime.execution.executor import FaultRecord, JobRef, LanguageNote, Raised, Unplaced
 from senselab_core.runtime.execution.providers import open_worker
 from senselab_core.runtime.execution.records import add_plan_entity
 from senselab_core.runtime.licenses import license_record
@@ -187,10 +187,10 @@ def _event(kind: str, **fields: Any) -> Event:  # noqa: ANN401 - the fields of a
 
 @pytest.mark.logic
 def test_an_unplaced_event_carries_its_reason_and_no_other_event_does() -> None:
-    """The kind and the payload come together; the line round-trips as `run-event@11.3`."""
+    """The kind and the payload come together; the line round-trips as `run-event@11.4`."""
     reason = Unplaced(segment=3, backend="mms", fault="content", message="no character")
     event = _event("unplaced", unplaced=reason)
-    assert event.format == "run-event@11.3"
+    assert event.format == "run-event@11.4"
     assert Event.model_validate(event.model_dump(mode="json")) == event
     with pytest.raises(ValueError, match="unplaced event"):
         _event("unplaced")
@@ -219,10 +219,15 @@ def test_an_event_written_before_an_item_had_several_language_notes_is_read() ->
     """Its one note, or none, becomes the notes."""
     entry = {"checksum": "n-" + "1" * 64, "fingerprint": "2" * 64}
     line = _event("finished", key=entry["checksum"], entry=entry).model_dump(mode="json")
-    older = {**line, "format": "run-event@11.2"}
     note = {"backend": "mms", "language_from": "assumed", "languages": ["en"]}
-    assert Event.model_validate({**older, "language": None}).language == ()
-    assert Event.model_validate({**older, "language": note}).language == (LanguageNote.model_validate(note),)
+    for older in ({**line, "format": "run-event@11.2"}, {**line, "format": "run-event@11.3"}):
+        assert Event.model_validate({**older, "language": None}).language == ()
+        assert Event.model_validate({**older, "language": note}).language == (LanguageNote.model_validate(note),)
+    raised = Raised(error="own", at=("own",))
+    failure = FaultRecord.from_exception(ValueError("m")).model_copy(update={"raised": raised})
+    failed = _event("failed", fault=failure.fault, failure=failure).model_dump(mode="json")
+    read = Event.model_validate({**failed, "format": "run-event@11.3", "language": None})
+    assert read.failure is not None and read.failure.raised == raised and read.language == ()
 
 
 @pytest.mark.logic

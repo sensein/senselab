@@ -24,6 +24,7 @@ from senselab_core.runtime.execution.executor import (
     PlanFragment,
     PortRef,
     Producer,
+    Raised,
     ResultRef,
     Rounding,
     Unplaced,
@@ -114,6 +115,14 @@ def register_execution_samples(register: Register) -> None:
             {"fault": "resource", "charged": True},
             {"type": ""},
         ],
+    )
+    register(
+        Raised,
+        lambda: [
+            Raised(error="own"),
+            Raised(error="python/builtins.KeyError", at=("numpy/numpy.linalg._linalg:inv:3", "own")),
+        ],
+        invalid_updates=[{"error": "KeyError"}, {"error": "a b"}, {"at": ("numpy/numpy.linalg",)}],
     )
     register(
         PlanFragment,
