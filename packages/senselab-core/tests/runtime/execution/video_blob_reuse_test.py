@@ -11,7 +11,7 @@ from senselab_core.kernel.graph import Edge, Graph, TaskNode
 from senselab_core.runtime.call import RunConfig, bind_input
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution.events import read_events
-from senselab_core.runtime.execution.portable import BLOBS, ENCODING, JOB
+from senselab_core.runtime.execution.portable import BLOBS, JOB
 from senselab_core.runtime.execution.run import start
 from senselab_core.runtime.planner import plan
 from senselab_core.testing.pools import POOL_PROFILE, entry_contexts, served
@@ -53,7 +53,7 @@ def test_a_job_whose_blob_is_gone_or_truncated_is_run_again(tmp_path: Path) -> N
     """Reuse serves an untouched entry, and a blob deleted or cut short makes its job a miss that is recomputed."""
     kinds, contexts, blobs = _run(tmp_path)
     assert kinds == ["finished", "finished"] and len(blobs) == 2
-    assert all(c[JOB][ENCODING] == [{"mode": "encode", "encoder": "fx"}] for c in contexts)
+    assert all(c[JOB]["encoding"] == [{"mode": "encode", "encoder": "fx"}] for c in contexts)
     named = sorted(b["blob"] for c in contexts for b in c[JOB][BLOBS])
     assert named == sorted(f"{p.parent.name}/{p.name}" for p in blobs)
     assert _run(tmp_path)[0] == ["cache_hit", "cache_hit", "finished", "finished"]
