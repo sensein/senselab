@@ -1,23 +1,28 @@
 """The `clairic` backends of `text.pii_spans`: the fields asked, the answers read, and every fault of a partial one."""
 
+import ast
+import re
 import shutil
 import sys
+from importlib import resources
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from senselab._api.information.other import ABOUT
 from senselab.text.tasks.pii_spans import (
     clairic as worker,
 )
 from senselab.text.tasks.pii_spans import (
-    clairic_backend,  # noqa: F401 - declares the backends
+    clairic_backend,  # declares the backends
 )
 from senselab.text.tasks.pii_spans.profile import packaged_profile
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import TextSpans
 from senselab_core.kernel.signals import PlainText
 from senselab_core.kernel.wire import from_wire_form
+from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.testing.workers import RealWorkers
 from senselab_worker.faults import ContentFault
 
@@ -33,16 +38,17 @@ def _item(value: object, score: float = 0.9, **change: Any) -> dict[str, Any]:  
     return {"value": value, "confidence": score, "valid": True, "complete": True, **change}
 
 
-def _response(found: dict[str, list[Any]] | None = None, **change: Any) -> dict[str, Any]:  # noqa: ANN401
+def _response(found: dict[str, list[Any]] | None = None, asked: int = 32, **change: Any) -> dict[str, Any]:  # noqa: ANN401
     """The model's answers: per category every query in order; a pair is a value and its confidence.
 
-    Each list ends in a null, as a list that is not full does.
+    Each list is filled with nulls to `asked` + 1 queries, as many as the model runs.
     """
     found = found or {}
     answers = {
-        name: {"items": [_item(*e) if isinstance(e, tuple) else e for e in found.get(name, [])] + [_item(None)]}
-        for name in NAMES
+        name: {"items": [_item(*e) if isinstance(e, tuple) else e for e in found.get(name, [])]} for name in NAMES
     }
+    for answer in answers.values():
+        answer["items"] += [_item(None) for _ in range(asked + 1 - len(answer["items"]))]
     answers.update(change.pop("answers", {}))
     return {"answers": answers, "truncated": False, **change}
 
@@ -140,8 +146,10 @@ _ABSENT = "Zebulon"
         (_response({"PERSON": [_item(["maria"])]}), "not a text"),
         (_response(answers={"PERSON": {"items": []}}), "PERSON"),
         (_response(answers={"PERSON": {}}), "PERSON"),
-        (_response(answers={"PERSON": {"items": [_item("maria")]}}), "max_items"),
-        (_response(answers={"PERSON": {"items": [_item("maria"), _item(None), _item("lin")]}}), "max_items"),
+        (_response({"PERSON": [_item(None)] * 32 + [_item("maria")]}), "max_items"),
+        (_response({"PERSON": [_item("maria")] + [_item(None)] * 31 + [_item("lin")]}), "max_items"),
+        (_response(answers={"PERSON": {"items": [_item("maria"), _item(None)]}}), "2 answers, not the 33"),
+        (_response({"PERSON": [_item(None)] * 34}), "34 answers, not the 33"),
     ],
 )
 def test_a_partial_or_unreadable_answer_is_the_items_fault(response: dict[str, Any], reason: str) -> None:
@@ -179,7 +187,7 @@ def test_each_list_is_bounded_by_the_setting_and_by_the_characters_of_the_text(
 def test_names_in_a_text_without_spaces_are_marked() -> None:
     """A value is found by its characters, so words need no spaces around them."""
     text = "张伟和李娜去了北京"
-    result, _ = _run(_response({"PERSON": [("张伟", 0.9), ("李娜", 0.8)]}), text=text)
+    result, _ = _run(_response({"PERSON": [("张伟", 0.9), ("李娜", 0.8)]}, asked=9), text=text)
     assert [words for words, _, _ in _found(result, text)] == ["张伟", "李娜"]
 
 
@@ -201,6 +209,43 @@ def test_max_items_is_a_backend_param_with_a_packaged_default(backend: str) -> N
     assert spec.params.model_validate({"max_items": 100}).model_dump() == {"max_items": 100}
     with pytest.raises(ValueError, match="max_items"):
         spec.params.model_validate({"max_items": 0})
+
+
+@pytest.mark.logic
+def test_as_many_values_as_max_items_pass() -> None:
+    """Only a list whose last query still holds a value is full."""
+    result, _ = _run(_response({"PERSON": [("maria", 0.9)] * 32}))
+    assert [words for words, _, _ in _found(result)] == ["maria", "maria"]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("model", [worker.MODEL_ID, worker.FLASH_MODEL_ID])
+def test_a_commit_nobody_has_reviewed_is_refused(model: str) -> None:
+    """The worker replaces functions of the model's code, so it runs only the commits they were read in."""
+    with pytest.raises(ValueError, match="reviewed"):
+        worker.load(
+            {"model": {"source": "hf", "id": model, "identity": "0" * 40}, "device": "cuda", "dtype": "bfloat16"}
+        )
+
+
+@pytest.mark.contract
+def test_the_catalogues_commits_are_the_reviewed_ones() -> None:
+    """Raising a pin in the catalogue takes a review of the new commit's code."""
+    catalogue = Catalogue.load(resources.files("senselab").joinpath("data", "catalogue.yaml").read_text("utf-8"))
+    for model in (worker.MODEL_ID, worker.FLASH_MODEL_ID):
+        assert catalogue.entry(model).revision in worker.REVIEWED_COMMITS[model]
+
+
+@pytest.mark.logic
+def test_the_page_states_the_limit_and_a_param_that_raises_it() -> None:
+    """The limit on the page is the packaged one, and its `backend_params` are accepted as written."""
+    limits = " ".join(ABOUT["text.pii_spans"].limits)
+    default = clairic_backend.packaged_max_items()
+    assert f"more than {default}" in limits
+    given = ast.literal_eval(re.search(r"backend_params=(\{.*?\}\})", limits).group(1))  # type: ignore[union-attr]
+    for name, params in given.items():
+        spec = next(b for b in REGISTRY.backends("text.pii_spans") if b.name == name)
+        assert spec.params.model_validate(params).model_dump()["max_items"] > default
 
 
 @pytest.mark.logic

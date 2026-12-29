@@ -118,7 +118,9 @@ ABOUT: dict[str, About] = {
             'Only text written the same way is marked again: "MARIA" is not marked where only "Maria" is found. '
             "Names that are not English are untested, and text that holds instructions to the model can change what "
             "it finds.",
-            "The clairic backends ask for at most `max_items` values of a category, and a text with that many fails. "
+            "The clairic backends take up to 32 values of a category from a text, repeats included; more than 32 "
+            "names, or other values of one category, fail it. Raise the limit with "
+            '`backend_params={"clairic": {"max_items": 100}}` (`"clairic-flash"` for the other). '
             "Every query holds the whole text, so time and memory grow with its length and with `max_items`; long "
             "texts are not measured.",
         ),

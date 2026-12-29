@@ -38,6 +38,11 @@ FLASH_MODEL_ID = "Cloudflare/clairic-flash"
 WORKER_MODULE = "senselab.text.tasks.pii_spans.clairic"
 ENTRY = "clairic_model"
 """The module of the model's repository that loads and asks it."""
+REVIEWED_COMMITS = {
+    MODEL_ID: frozenset({"2c161be5cc71bacd6605b99a8c07547e58cfa434"}),
+    FLASH_MODEL_ID: frozenset({"36ad68b999560f56b57ef16a22180f8cb83c6d77"}),
+}
+"""The commits of the model repositories whose code has been read, and whose functions `read_every_query` replaces."""
 _INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 _JIT_CACHES = ("DG_JIT_CACHE_DIR", "TRITON_CACHE_DIR", "FLASHINFER_WORKSPACE_BASE")
 
@@ -94,9 +99,14 @@ class Extractor:
         model's code fetches no compiled kernel from the hub.
 
         Raises:
-            ValueError: no `nvcc` is found (`require_nvcc`).
+            ValueError: the commit is not one of `REVIEWED_COMMITS`, or no `nvcc` is found (`require_nvcc`).
             PrecisionMismatch: the model does not run in `dtype`.
         """
+        if model["identity"] not in REVIEWED_COMMITS.get(str(model["id"]), ()):
+            raise ValueError(
+                f"the code of {model['id']} at {model['identity']} has not been reviewed: it may skip or cut queries "
+                "unseen. Use a commit of REVIEWED_COMMITS, or read the new code and add its commit"
+            )
         require_nvcc()
         from huggingface_hub import snapshot_download  # noqa: PLC0415 - loads when the model is built
 
@@ -134,6 +144,10 @@ class Extractor:
         }
 
 
+def _padded(values: list[str], length: int) -> list[str | None]:
+    return [*values, *[None] * (length - len(values))]
+
+
 class _StubExtractor:
     """The fake stack's model: lists every digit run of the text under `ID`."""
 
@@ -145,10 +159,10 @@ class _StubExtractor:
             name: {
                 "items": [
                     {"value": value, "confidence": 0.5, "valid": True, "complete": True}
-                    for value in [*(runs if name == "ID" else []), None]
+                    for value in _padded(runs if name == "ID" else [], field["max_items"] + 1)
                 ]
             }
-            for name in fields
+            for name, field in fields.items()
         }
         return {"answers": answers, "truncated": False}
 
@@ -182,16 +196,17 @@ def _fields(profile: Mapping[str, Any], family: str | None, max_items: int) -> d
     }
 
 
-def _values(name: str, answer: Mapping[str, Any]) -> list[tuple[str, str, Any]]:
+def _values(name: str, answer: Mapping[str, Any], most: int) -> list[tuple[str, str, Any]]:
     """Return `(value, name, confidence)` of every query of field `name` that lists a value.
 
     Raises:
-        ContentFault: the field has no queries, a query is cut off or has no valid answer or confidence, or the last
-            query lists a value, so the list is full.
+        ContentFault: the field does not have `most` + 1 answers, a query is cut off or has no valid
+            answer or confidence, or the last query lists a value, so the list is full.
     """
     items = answer.get("items")
-    if not items:
-        raise ContentFault(f"field {name} has no answer")
+    if not isinstance(items, list) or len(items) != most + 1:
+        count = len(items) if isinstance(items, list) else 0
+        raise ContentFault(f"field {name} has {count} answers, not the {most + 1} asked")
     values: list[tuple[str, str, Any]] = []
     for place, item in enumerate(items, start=1):
         if not isinstance(item, Mapping) or item.get("complete") is not True:
@@ -212,7 +227,9 @@ def _values(name: str, answer: Mapping[str, Any]) -> list[tuple[str, str, Any]]:
     return values
 
 
-def _spans(response: Mapping[str, Any], text: str, categories: list[str]) -> list[tuple[int, int, str, float]]:
+def _spans(
+    response: Mapping[str, Any], text: str, categories: list[str], most: int
+) -> list[tuple[int, int, str, float]]:
     """Return the spans the response's values mark in `text`, those listed after a null included.
 
     Text listed under more than one category is one span over all of it, with the category and score of the highest
@@ -223,7 +240,7 @@ def _spans(response: Mapping[str, Any], text: str, categories: list[str]) -> lis
             it is truncated.
     """
     answers = response.get("answers", {})
-    entries = [entry for name in categories for entry in _values(name, answers.get(name, {}))]
+    entries = [entry for name in categories for entry in _values(name, answers.get(name, {}), most)]
     found = located(entries, text, categories)
     if response.get("truncated") is not False:
         raise ContentFault("the model says its answer is truncated")
@@ -261,7 +278,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
             response = state.model.ask(text, _fields(profile, params.get("family"), most))
         except getattr(state.model, "refusals", ()) as exc:
             raise ContentFault(f"the model refused the text: {exc}") from exc
-        return _spans(response, text, names)
+        return _spans(response, text, names, most)
 
     return each_text(items, {**params, "backend_params": {}}, spans_of)
 
