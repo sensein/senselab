@@ -122,8 +122,9 @@ def test_a_span_has_its_peak_as_a_value_column_in_the_tracks_units(run: Run) -> 
 def test_a_span_says_how_long_it_took_to_its_peak(run: Run) -> None:
     """`rise_s` is from the span's start to the first sample at its peak, over a gap that was merged too."""
     track = _track([0, 5, 9, 9, 0, 7, 7, 0, 5, 0, 0, 6, 0, 8, 0], units="g")
-    assert _spans(run, track, on_level=6.0, off_level=4.0).values[:, 1] == pytest.approx([0.1, 0.0, 0.0, 0.0])
-    assert _spans(run, track, on_level=6.0, off_level=4.0, min_gap_s=0.1).values[:, 1] == pytest.approx([0.1, 0.2])
+    for min_gap_s, rises in ((0.0, [0.1, 0.0, 0.0, 0.0]), (0.1, [0.1, 0.2])):
+        out = _spans(run, track, on_level=6.0, off_level=4.0, min_gap_s=min_gap_s)
+        assert out.values is not None and out.values[:, 1] == pytest.approx(rises)
 
 
 @pytest.mark.logic
