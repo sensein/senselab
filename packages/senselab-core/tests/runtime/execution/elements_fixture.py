@@ -56,6 +56,7 @@ def _spec(
 SPLIT = _spec("split", {"spans": "json"}, {"segments": "list[Audio]"})
 HEAR = _spec("hear", {"audio": "Audio"}, {"value": "json"})
 COUNTED = _spec("counted", {"counted": "json"}, {"segments": "list[Audio]", "value": "json"})
+COUNTED_BESIDE = _spec("counted_beside", dict(COUNTED.inputs) | {"beside": "json"}, COUNTED.outputs)
 PARTS = _spec("parts", {"parts": "json"}, {"answers": "list[json]"})
 GATE = _spec("gate", {"answer": "json"}, {"ok": "bool"})
 CUT = _spec("cut", {"recording": "Audio"}, {"segments": "list[Audio]"})
@@ -97,6 +98,7 @@ for _task in (
     ADMITTED,
     ADMITTED_LISTS,
     COUNTED,
+    COUNTED_BESIDE,
     ECHO,
     FIRST,
     QUIET,

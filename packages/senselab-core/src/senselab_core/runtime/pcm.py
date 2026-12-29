@@ -18,6 +18,8 @@ LONG: Final = 24
 """The two bit depths: `SHORT` for samples that are 16-bit numbers already, `LONG` for every other."""
 BLOCK: Final = 2**16  # invariant: frames handled at a time, so what a pass holds does not grow with the sound
 
+_FLOAT32 = numpy.finfo(numpy.float32)
+
 
 class Measured(NamedTuple):
     """The highest sample of a sound, sign aside, the share of samples above full scale, and the bits it needs."""
@@ -79,19 +81,49 @@ def fitted_gain(measured: Measured, out_of_range: OutOfRange, what: str) -> floa
     return gain
 
 
-def rounded(samples: numpy.ndarray, bits: int, gain: float = 1.0) -> tuple[numpy.ndarray, float]:
+def fitted_exponent(samples: numpy.ndarray) -> int:
+    """Return the smallest exponent with which `rounded` cuts no sample of `samples` off at `LONG` bits; 0 for silence.
+
+    `samples` are `(channels, frames)` float32 numbers. The exponent stays where every number is a float32 number; at
+    the upper end of float32 the highest one is cut off by half a step.
+
+    Raises:
+        ValueError: a sample is not finite.
+    """
+    highest = lowest = 0.0
+    for block in blocks(samples):
+        held = require_finite(block, "sound samples")
+        highest, lowest = float(held.max(initial=highest)), float(held.min(initial=lowest))
+    if highest == lowest:
+        return 0
+    full = 2 ** (LONG - 1)
+    above = int(numpy.frexp(max(highest, -lowest))[1])
+    smallest = next(
+        e
+        for e in (above - 1, above, above + 1)
+        if _nearest(highest, LONG, e) < full and _nearest(lowest, LONG, e) >= -full
+    )
+    return min(max(smallest, _FLOAT32.minexp), _FLOAT32.maxexp)
+
+
+def rounded(samples: numpy.ndarray, bits: int, gain: float = 1.0, exponent: int = 0) -> tuple[numpy.ndarray, float]:
     """Return `samples` times `gain` as int32 numbers of `bits` bits, and the most a sample moved by it.
 
-    A number `n` stands for `n / 2**(bits - 1)`, as a decoder reads it. A sample above the highest number is cut off;
-    full scale itself, 1, is one step above it.
+    A number `n` stands for `n / 2**(bits - 1) * 2**exponent`; with exponent 0 a decoder reads it so. A sample above
+    the highest number is cut off; `2**exponent` itself is one step above it.
     """
     wanted = samples.astype(numpy.float64) * gain
-    whole = _whole(wanted, bits)
-    moved = numpy.abs(whole / 2 ** (bits - 1) - wanted).max(initial=0.0)
+    whole = _whole(wanted, bits, exponent)
+    moved = numpy.abs(numpy.ldexp(whole, exponent - (bits - 1)) - wanted).max(initial=0.0)
     return whole.astype(numpy.int32), float(moved)
 
 
-def _whole(samples: numpy.ndarray, bits: int) -> numpy.ndarray:
+def _nearest(samples: numpy.ndarray | float, bits: int, exponent: int) -> numpy.ndarray:
+    return numpy.asarray(numpy.rint(numpy.ldexp(samples, bits - 1 - exponent)))
+
+
+def _whole(samples: numpy.ndarray, bits: int, exponent: int = 0) -> numpy.ndarray:
     full = 2 ** (bits - 1)
-    nearest: numpy.ndarray = numpy.clip(numpy.rint(samples * full), -full, full - 1)
+    lowest = -full if exponent < _FLOAT32.maxexp else 1 - full  # `-2**maxexp` is no float32 number
+    nearest: numpy.ndarray = numpy.clip(_nearest(samples, bits, exponent), lowest, full - 1)
     return nearest
