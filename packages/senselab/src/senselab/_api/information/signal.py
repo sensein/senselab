@@ -168,7 +168,8 @@ ABOUT: dict[str, About] = {
         outputs={
             "spans": _spans(
                 "Where a level track (such as an envelope in dB) is above a threshold, with "
-                "hysteresis, and its peak in each span.",
+                "hysteresis, with its highest value in each span (`peak`) and the seconds from the start of the span "
+                "to it (`rise_s`).",
             )
         },
         use="Sound and pause detection from loudness, without a model: number and length of pauses.",
@@ -217,7 +218,7 @@ ABOUT: dict[str, About] = {
         use="How far a sound stands out where the noise changes: give `above` and the spans of the sounds to "
         "`signal.track_movement` and read `highest`, or let `signal.activity` find what is some decibels above it. The "
         "example measures each sound this way. It also finds short knocks and clicks, but only in quiet recordings "
-        "without speech: it found 27 in 21 s of conversation without any knock, and 295 in 132 s of a rocket launch.",
+        "without speech: it found 6 in 21 s of conversation without any knock, and 241 in 132 s of a rocket launch.",
         limits=(
             "`within` says where the background is read. With `signal.windows` over the whole recording a sound that "
             "fills much of the window becomes its own background and seems low. Take the sounds out with "
@@ -232,9 +233,9 @@ ABOUT: dict[str, About] = {
             "can be several dB off for a moment.",
             "A level measured with `rms` falls within its `smooth_s` of digital silence, and those low values do count "
             "as background.",
-            "The knocks of the example are sounds that stand out and are over within a time limit. How fast they rise "
-            "is not asked: bursts of speech, such as a `t`, count too, and with a limit near a quarter of the window "
-            "the start of a louder sound can read as a knock. A knock within `min_gap_s` of another sound joins it.",
+            "The knocks of the example are sounds that stand out, are at their highest within 0.01 s, and are over "
+            "within 0.1 s. The three limits are settings: knocks on wood took up to 0.016 s to their highest, and "
+            "bursts of speech, such as a `t`, can be as fast. A knock within `min_gap_s` of another sound joins it.",
             "It subtracts, so a pitch track in Hz gives a difference in Hz, not in semitones.",
             "For one level for the whole recording, take `signal.background_level`.",
         ),

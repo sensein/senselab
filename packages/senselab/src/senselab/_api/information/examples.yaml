@@ -179,16 +179,18 @@ signal.above_background: |
   )
   heights = one.add(sl.signal.TrackMovement(), track=above.out.above, spans=sounds.out.spans)
 
-  # Knocks and clicks: 15 dB above the half second around them, and over in less than 0.1 s. For quiet recordings
-  # without speech only: it finds 27 such bursts in 21 s of conversation, and 295 in 132 s of a rocket launch.
+  # Knocks and clicks: 15 dB above the half second around them, at their highest within 0.01 s, and over in less than
+  # 0.1 s. For quiet recordings without speech only: it finds 6 such bursts in 21 s of conversation without a knock,
+  # and 241 in 132 s of a rocket launch.
   high = one.add(sl.signal.Filter(kind="highpass", cutoff_hz=[1000.0]), series=audio)
   fast = one.add(sl.signal.Envelope(method="rms", smooth_s=0.002, units="dbfs"), series=high.out.filtered)
   sharp = one.add(
       sl.signal.AboveBackground(window_s=0.5, percentile=50.0), series=fast.out.envelope, within=whole.out.windows
   )
   bursts = one.add(sl.signal.Activity(on_level=15.0, off_level=6.0, min_gap_s=0.03), series=sharp.out.above)
-  longer = one.add(sl.signal.Spans(op="min_duration", duration_s=0.1), spans=[bursts.out.spans])
-  knocks = one.add(sl.signal.Spans(op="subtract"), spans=[bursts.out.spans, longer.out.spans])
+  sudden = one.add(sl.signal.SelectRows(column="rise_s", op="<=", value=0.01, unit="s"), rows=bursts.out.spans)
+  longer = one.add(sl.signal.Spans(op="min_duration", duration_s=0.1), spans=[sudden.out.rows])
+  knocks = one.add(sl.signal.Spans(op="subtract"), spans=[sudden.out.rows, longer.out.spans])
   one.output(heights=heights.out.movement, knocks=knocks.out.spans)
 
   batch = sl.Pipeline("what_stands_out_in_recordings")

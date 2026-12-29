@@ -21,6 +21,8 @@ from senselab.signal.tasks.floor import FLOOR_DBFS, unmeasured
 
 WORKER_MODULE = "senselab.signal.tasks.activity"
 RELATIVE_UNITS = "dB"
+RISE, SECONDS = "rise_s", "s"
+"""The column with the time from a span's start to its peak, and its unit."""
 
 
 class ActivityParams(TaskParams):
@@ -76,17 +78,18 @@ class ActivityParams(TaskParams):
         return self
 
 
-@task(name="signal.activity", version="3", kind="transform")
+@task(name="signal.activity", version="4", kind="transform")
 class Activity:
     """The spans where a one-channel regularly sampled track is up, with hysteresis.
 
     A span is a maximal run of samples at or above `off_level` that holds one at or above `on_level`; spans apart by at
     most `min_gap_s` merge, and spans shorter than `min_duration_s` are dropped. With `relative` the levels are
     offsets above the track's `floor_percentile`. Times are integer nanoseconds from the series' first sample, a span
-    ending at the first sample after its run. The result is one `Intervals` with a value column `peak`, the track's
-    largest value in the span (dB above the floor for a `dBFS` track read `relative`). A `dB` or `dBFS` sample at
-    `FLOOR_DBFS` is unmeasured: it is outside every span and out of the floor, and a track with none measurable is
-    refused. A track of several channels is refused; take their mean with `signal.channels` first.
+    ending at the first sample after its run. The result is one `Intervals` with two value columns: `peak`, the
+    track's largest value in the span (dB above the floor for a `dBFS` track read `relative`), and `rise_s`, the
+    seconds from the span's start to the first sample at its peak, 0 when that is the first one. A `dB` or
+    `dBFS` sample at `FLOOR_DBFS` is unmeasured: it is outside every span and out of the floor, and a track with none
+    measurable is refused. A track of several channels is refused; take their mean with `signal.channels` first.
     """
 
     inputs = {"series": RegularSeries}
@@ -94,7 +97,7 @@ class Activity:
     Params = ActivityParams
 
 
-@series.host_backend("signal.activity", WORKER_MODULE, requirements=("numpy", "scipy"), version="3")
+@series.host_backend("signal.activity", WORKER_MODULE, requirements=("numpy", "scipy"), version="4")
 class Numpy:
     """The hysteresis detector in numpy."""
 
@@ -160,9 +163,14 @@ def _work(inputs: Mapping[str, Any], params: ActivityParams) -> dict[str, Any]:
     level = _levels(series.samples_of(source)[0], unit, params)
     firsts, stops, peaks = active_runs(level, source.sampling_rate, params)
     peak_unit = RELATIVE_UNITS if params.relative and unit == DBFS_UNITS else unit
+    rises = [int(level[a:b].argmax()) / source.sampling_rate for a, b in zip(firsts, stops, strict=True)]
     return {
         "spans": series.intervals_of(
-            source, firsts.tolist(), stops.tolist(), columns=[("peak", peak_unit)], values=peaks.reshape(-1, 1)
+            source,
+            firsts.tolist(),
+            stops.tolist(),
+            columns=[("peak", peak_unit), (RISE, SECONDS)],
+            values=numpy.column_stack([peaks, rises]),
         )
     }
 

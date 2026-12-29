@@ -114,8 +114,16 @@ def merge_gaps(spans: Intervals, gap_s: float) -> Intervals:
 def test_a_span_has_its_peak_as_a_value_column_in_the_tracks_units(run: Run) -> None:
     """Each span's `peak` is the largest sample inside it, in the track's unit."""
     out = _spans(run, _track([0, 5, 9, 5, 0, 7, 0], units="g"), on_level=4.0)
-    assert out.value_names == ("peak",) and out.value_units == ("g",)
+    assert out.value_names == ("peak", "rise_s") and out.value_units == ("g", "s")
     assert out.values is not None and out.values[:, 0].tolist() == [9.0, 7.0]
+
+
+@pytest.mark.logic
+def test_a_span_says_how_long_it_took_to_its_peak(run: Run) -> None:
+    """`rise_s` is from the span's start to the first sample at its peak, over a gap that was merged too."""
+    track = _track([0, 5, 9, 9, 0, 7, 7, 0, 5, 0, 0, 6, 0, 8, 0], units="g")
+    assert _spans(run, track, on_level=6.0, off_level=4.0).values[:, 1] == pytest.approx([0.1, 0.0, 0.0, 0.0])
+    assert _spans(run, track, on_level=6.0, off_level=4.0, min_gap_s=0.1).values[:, 1] == pytest.approx([0.1, 0.2])
 
 
 @pytest.mark.logic
@@ -124,7 +132,7 @@ def test_relative_levels_are_above_the_floor_percentile_of_the_track(run: Run) -
     values = numpy.array([-60.0] * 80 + [-40.0] * 10 + [-60.0] * 10, dtype=numpy.float64)
     track = _track(values, units="dBFS")
     out = _spans(run, track, on_level=12.0, relative=True, floor_percentile=10.0)
-    assert _seconds(out) == [(8.0, 9.0)] and out.value_units == ("dB",)
+    assert _seconds(out) == [(8.0, 9.0)] and out.value_units == ("dB", "s")
     assert out.values is not None and out.values[0, 0] == pytest.approx(20.0)
     assert _spans(run, track, on_level=-40.0).start_ns.tolist() == [8_000_000_000]
 

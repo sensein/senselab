@@ -59,6 +59,17 @@ by as much for a moment: 5 dB at the start of a noise 20 dB louder, and 20 dB at
   a knock. Nine knocks on wood last 48 to 164 ms in a window of 0.5 s, and eight of them less than 0.1 s. With 0.2 s,
   as in 1.x, no limit does both: 0.03 s leaves out the starts and all nine knocks, and 0.06 s keeps both.
 
+- **0.01 s to the highest value.** `signal.activity` gives the time from the start of a span to its highest value as
+  `rise_s`, and `signal.select_rows` keeps the spans up to the limit. The table says why it is not the 5 ms of 1.x. The
+  knocks on wood take 1.8 to 16 ms, and the made ones 1.8 to 3.0 ms.
+
+| Sound | Found without a limit | Up to 5 ms | Up to 10 ms |
+| --- | --- | --- | --- |
+| twelve made knocks | 12 | 12 | 12 |
+| conversation, 21 s, without a knock | 27 | 2 | 6 |
+| knocking on wood, 6 s | 9 | 2 | 7 |
+| Apollo 8 liftoff, 132 s | 295 | 222 | 241 |
+
 ## Compared with 1.x
 
 1.x is branch `alpha` with the profile `adult_clinical_speech`, without the residual signal. The made signals are 16
@@ -80,19 +91,16 @@ Knocks: made ones are a decay of 30 ms at 1500 Hz. The number found, and how man
 | one in quiet, one in a tone | 2 | 2 | 2 |
 | a row of pulses, 83 a second | 0 | 0 | 0 |
 | one in quiet, one in noise 26 dB louder | 2 | 0 | 2 |
-| five in 30 s of radio speech | 5 | 5, 4 true | 13, 5 true |
-| conversation, 21 s, without a knock | 0 | 4 | 27 |
-| knocking on wood, 6 s | not labeled | 11 | 9 |
-| Apollo 8 liftoff, 132 s, as it is | not labeled | 21 | 295 |
+| five in 30 s of radio speech | 5 | 5, 4 true | 8, 5 true |
+| conversation, 21 s, without a knock | 0 | 4 | 6 |
+| knocking on wood, 6 s | not labeled | 11 | 7 |
+| Apollo 8 liftoff, 132 s, as it is | not labeled | 21 | 241 |
 
-- 1.x asks that a knock rises within 5 ms from 3 dB above the background. That leaves out most bursts of speech, and
-  also true knocks in noise. 2.x has no such rule, so in speech and in the noise of a launch most of what it finds is
-  no knock.
-- On wood, both find the same seven knocks and a click at 4.08 s. 1.x has two more within 20 ms of the start and at
-  2.26 s, and misses the knock at 4.64 s; 2.x leaves out the one at 0.76 s, as it reads over 0.1 s long.
-- The time from the start of a span to its highest value tells knocks from speech in part. It is 1.8 to 3.0 ms in the
-  made knocks and 1.8 to 16 ms in those on wood. A limit of 5 ms keeps 2 of the 27 in the conversation, but also 2 of
-  the 9 on wood; 10 ms keeps 6 and 7. In the launch 222 of 295 stay with 5 ms. No tool can apply such a limit yet.
+- In speech and in the noise of a launch most of what 2.x finds is no knock. 1.x measures the rise from 3 dB above the
+  background, in at most 5 ms, and finds less there. It also misses true knocks in noise.
+- On wood, both find the same five knocks and a click at 4.08 s. 1.x has two more within 20 ms of the start and at
+  2.26 s, and misses the knock at 4.64 s. 2.x leaves out the one at 0.76 s, as it reads over 0.1 s long, and those at
+  2.46 and 4.43 s, as they take over 0.01 s to their highest value.
 - No recording has labels, so this says where the two agree and not how well either finds the knocks of a room.
 
 ## Time and memory
@@ -102,5 +110,5 @@ the 230 MB of the track.
 
 ## Left to a pipeline
 
-The limits of 1.x for a clear (16 dB), a faint (10 dB), and an absent event, the frames of knocks that it leaves out
-of an event and of the background, and how fast a knock rises.
+The limits of 1.x for a clear (16 dB), a faint (10 dB), and an absent event, and the frames of knocks that it leaves
+out of an event and of the background.
