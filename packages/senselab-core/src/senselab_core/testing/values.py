@@ -41,7 +41,6 @@ import io
 import operator
 import pickle
 import pkgutil
-import tempfile
 import types
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
@@ -112,6 +111,7 @@ from senselab_core.testing.catalogue_samples import batch_evidence, register_cat
 from senselab_core.testing.dataset_profile_samples import register_dataset_profile_samples
 from senselab_core.testing.dataset_samples import register_dataset_samples
 from senselab_core.testing.execution_samples import register_execution_samples
+from senselab_core.testing.folders import process_folder
 from senselab_core.testing.format_skew import later_minor_ignored
 from senselab_core.testing.graph_samples import register_graph_samples
 from senselab_core.testing.identity_samples import register_identity_samples
@@ -477,14 +477,9 @@ _SHA = "a" * 64
 _STEP_NS = 5  # invariant: a model grid step every sample time lies on
 
 
-_HELD: list[tempfile.TemporaryDirectory[str]] = []
-
-
 @functools.cache
 def _wav_dir() -> Path:
-    holder = tempfile.TemporaryDirectory(prefix="senselab-values-")
-    _HELD.append(holder)
-    return Path(holder.name)
+    return process_folder("senselab-values-")
 
 
 def _wav(name: str, channels: int) -> Path:
