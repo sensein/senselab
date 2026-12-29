@@ -91,6 +91,11 @@ notes:
   signal.activity: >-
     It is given the sound itself, on a scale from -1 to 1, and looks for values of 0.1 or more. The level of its example
     is for a track in dB.
+  signal.select_embeddings: >-
+    It is asked for the rows of the first label of a small made-up value, as no recording gives embeddings by row here.
+  signal.select_rows: >-
+    It is given the turns that the default model of audio.diarize finds, and asked for those of the first speaker, as
+    that model names them. Where nobody speaks no row is left, which is a proper result.
   signal.synchronize: >-
     It is given each recording twice, as its two series, in windows of 1 s, since the recordings are short. It refuses
     a sound that repeats, as a voice does within a window, because several lags fit it equally well; one with several
