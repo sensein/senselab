@@ -68,3 +68,14 @@ def test_two_values_that_differ_in_a_time_or_a_word_are_told_apart() -> None:
     }.items():
         found = compare(wire_form(held), wire_form(held.model_copy(update={name: value})), thresholds)
         assert not found.agree and all(d.path.startswith(name) for d in found.differences), name
+
+
+def test_times_apart_by_less_than_the_threshold_are_the_same() -> None:
+    """A word's end 1 ns later agrees, 2 ms later it does not."""
+    held, thresholds = _held(), RunConfigFile.load().thresholds
+    first = held.span[0]
+    assert first is not None
+    for later_ns, agree in ((1, True), (2_000_000, False)):
+        moved = first.model_copy(update={"end_ns": first.end_ns + later_ns})
+        other = held.model_copy(update={"span": (moved, *held.span[1:])})
+        assert compare(wire_form(held), wire_form(other), thresholds).agree is agree

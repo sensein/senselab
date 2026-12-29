@@ -237,7 +237,7 @@ types:
       status*: exact
       expected*: exact
       said*: exact
-      span.*.start_ns: {close: time_ns}
-      span.*.end_ns: {close: time_ns}
-      span.*.clock_id: exact
+      span*.start_ns: {close: time_ns}
+      span*.end_ns: {close: time_ns}
+      span*.clock_id: exact
       span*: optional

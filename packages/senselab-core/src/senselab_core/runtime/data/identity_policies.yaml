@@ -27,3 +27,5 @@ policies:
       canonical: quantised
     word-agreement@1:
       canonical: quantised
+    word-comparison@1:
+      canonical: quantised
