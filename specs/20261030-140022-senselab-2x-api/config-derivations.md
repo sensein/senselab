@@ -1043,6 +1043,21 @@ Two tests hold what is true: the same item at the same chunking gives identical 
 
 `fcpe_voicing_threshold`, `fcpe_range_low_percentile`, `fcpe_range_high_percentile` and `fcpe_range_margin` are FCPE's (above). `search_floor_hz` 50 and `search_ceiling_hz` 600 are 1.x's wide search and the clip of the FCPE range. `pitch_floor_divisor` 1.5, `pitch_ceiling_quartile_multiplier` 2.5, `pitch_pinned_percentile` 95, `pitch_excursion_multiplier` 1.5 and `pitch_pinned_octave_ratio` 2.0 are 1.x's `DEFAULT_PITCH_*` constants, now the fallback's, taken from Hirst (2011) and the senselab triage derivation (`praat_features` in `specs/20260817-triage-workflow-dag/config-derivations.md`). `max_formants` 5, `maximum_formant_hz` 5000 and `pre_emphasis_from_hz` 50 are 1.x's `measure_f1f2_formants_bandwidths` defaults, Praat's own for an adult voice. The percentiles of the narrowing (5 and 75) and the arguments Praat's own commands take (the 0.0001 s, 0.02 s and 1.3 period limits of jitter and shimmer, the 1.6 amplitude factor, the harmonicity silence threshold 0.1 and 4.5 periods per window, the long-term-average-spectrum and slope bands) are Praat's documented defaults, copied from 1.x and constants of the worker.
 
+### shares left out
+
+`jitter_periods_left_out` and `shimmer_periods_left_out` apply the rules by which Praat chooses the periods it compares (`PERIOD_LIMITS`, `AMPLITUDE_FACTOR`) to Praat's own pulses. Computed on the pairs those rules keep, local jitter equals Praat's, and local shimmer is within 2% of it. On decaying pulses at 125 Hz, whose periods and amplitudes vary by a share, Praat's local jitter falls again when the voice is roughest, as more is left out (praat-parselmouth, one 2 s signal per row):
+
+| Spread of the periods | Local jitter | Periods left out of jitter | Local shimmer | Periods left out of shimmer | Time without periods |
+|---|---|---|---|---|---|
+| 0 | 0.000 | 0.00 | 0.000 | 0.00 | 0.05 |
+| 0.02 | 0.019 | 0.00 | 0.085 | 0.00 | 0.05 |
+| 0.05 | 0.051 | 0.00 | 0.165 | 0.06 | 0.05 |
+| 0.1 | 0.090 | 0.13 | 0.210 | 0.41 | 0.21 |
+| 0.2 | 0.114 | 0.30 | 0.195 | 0.71 | 0.36 |
+| 0.35 | 0.051 | 0.21 | 0.374 | 0.50 | 0.44 |
+
+These are at the default settings; the signal has 0.1 s of silence, the 0.05. `time_without_periods` is there because the share for jitter falls too in the last row, as Praat finds fewer pulses. It is a share of the recording and not of its voiced frames: FCPE takes most frames of the last two rows for unvoiced, so a share of the voiced ones was 0 at 0.2 and undefined at 0.35. No share has a limit above which a value is wrong.
+
 ### minimum input
 
 3 periods of the 50 Hz search floor, 60 ms: Praat's pitch analysis window. `opensmile` takes the same minimum.
@@ -1851,14 +1866,48 @@ A `Transcript` is a `Text`: `content` is its segments' canonical texts joined by
 
 ## packages/senselab/src/senselab/data/pipelines/speech_pii.yaml
 
+The settings were measured with right transcripts (tables below), and with the default recognizer's own transcripts of the six
+recordings under `speech_to_text_pieces.yaml` (jobs 35144334, 35145844, and 35147413). There every word that recognizer and
+reference share was masked alone with the default mask, its words placed by `qwen-aligner`. `audible`: words with more than
+5 ms outside the mask, and wholly outside it. `others`: other words silenced for each word masked.
+
+| times from | words | audible, in part or wholly | wholly | others | mean mask |
+|---|---|---|---|---|---|
+| segments with the fault of #1182 | 8,721 | 240 (2.8 %) | 177 (2.0 %) | 307 | 109 s |
+| **segments now** | 8,880 | 117 (1.3 %) | 68 (0.8 %) | 7.2 | 3.2 s |
+| the same, the aligner searching 1 s further on each side | 8,880 | 270 (3.0 %) | 194 (2.2 %) | 9.3 | 3.9 s |
+| 3 s further | 8,880 | 1,279 (14.4 %) | 1,211 (13.6 %) | 17.9 | 7.1 s |
+| 5 s further | 8,880 | 1,631 (18.4 %) | 1,571 (17.7 %) | 22.3 | 8.8 s |
+| the recognizer's word times, no aligner | 8,874 | 568 (6.4 %) | 65 (0.7 %) | 3.0 | 1.2 s |
+
+The first row is low only because its masks are that long. A wider search and the recognizer's word times leave more audible,
+so neither is a default. Of the 68, 27 were put by the aligner at another place in their segment (median 0.6 s away), 7 were
+spoken outside the segment, and 34 have the same word of the reference at the masked place, so the pairing may be wrong.
+
+Names, with the default identifier: words of the reference that name a person, a place, or a company, listed before the
+results were seen. All mentions of people in the room, 24, were silenced, 2 of them in part, before and after #1182. None of
+the other 14 is a person: countries (Australia, America) 4, a company (Telewest) 2, and characters (Garfield, a T-Rex) 8. The
+instruction leaves these kinds out, and 13 stayed audible, 12 before. So no name of a person was missed, and none of a person
+outside the room was there to be missed. The transcript has 18 of the 38 as the reference spells them. The other 20 are written otherwise or missing; most of
+those in the room were silenced all the same, as the other spelling was marked or a name beside them was.
+Silent in all: 1,185 s of 6,788 before, 153 s after.
+
 ### align_model
 
 `Qwen/Qwen3-ForcedAligner-0.6B`: no catalogue model is the default of `audio.align`, and of the three that serve it this is the one with a permissive license (Apache-2.0; `facebook/mms-1b-all` is CC-BY-NC-4.0, `drivendata/pasketti-phonetic` bigcode-openrail-m) and which takes the default ASR model's 16 kHz and 180 s per segment.
 
 ### mask_doubtful_times
 
-`true`: a wrong time must not leave a name audible (#1182). It costs what `segment_times.yaml` finds, which
-has its own section.
+`true`: speech that no segment holds was searched by nobody, so it may hold a name (#1182). Measured on the same six recordings
+(job 35145844), with every word that recognizer and reference share masked alone:
+
+| segments | wholly audible without | with | silent for speech in no segment |
+|---|---|---|---|
+| with the fault of #1182 | 177 of 8,721 | 160 | 1,077 s of 6,788 |
+| now | 68 of 8,880 | 68 | 58 s of 6,788 |
+
+So for words that were recognized it finds few of the wrong times: a segment that is long enough for its text is not found. Its
+use is the speech that was not recognized. The names of people in the room were silenced equally with and without it.
 
 ### expand_to_neighbors
 
@@ -3390,7 +3439,10 @@ MCC, accuracy, F1, AUROC, and PR-AUC, of one classifier, of the difference betwe
 AUROC of .75. The rule is that of `min_groups`: the smallest number of people of the rarer label from which on, in every cell, the share
 of intervals that miss the true value, plus 1.645 standard errors, is at most .10. 30 misses it (.125, one AUROC of .97) and 40 meets
 it (.089). With one number per metric only F1 of the positive label would be lower. The differences alone would need 25; one number is simpler and errs
-on the safe side. The interval of an AUROC near 1 stays the worst one: #1204 has what could be better.
+on the safe side.
+
+The rule holds up to an AUROC of .97. At .99 (`--auroc 0.99`, the difference also from .95) one classifier misses in .146 with 40 and .109
+with 60, so no number tried meets it there. The minimum stays 40, the page and `help` say so, and #1204 has what could be better.
 
 ### few_of_a_label
 
@@ -3454,6 +3506,16 @@ one tool failing is close, .707 and .905. The note says it in tenths, 7 and 9 of
 ### worst_coverage
 
 The lowest coverage over the cells of the same run, for the note beside an interval that a user asked for below `min_groups`.
+
+### delong
+
+`min_each` is 40 rows of the rarer label, from `benchmarks/evaluation_delong.py`: 3000 simulated datasets per cell of 60, 200, or 1000
+people with one row each, normal scores, and independent or correlated classifiers. The pairs of true AUROCs are .75, .90, .97, and .99 each
+with itself and with .75, .97 with .90, and .99 with .95. The rule is that of `min_groups`: the smallest number from which on, in every
+cell, the share of 95 % bounds that miss the true difference, plus 1.645 standard errors, is at most .10. Up to .97 it gives 40: 20 rows
+miss in .100, 30 in .096 (.105 with the error added), and 40 in .077. With .99 against .95 it gives 60 (.088), and 40 misses in .116.
+The minimum is 40, the same as `min_label_groups`, which holds over the same range, and the page and `help` say what happens at .99. Two
+equally good classifiers need fewer (.086 with 10), so a p-value is safer than the bounds. `missed` holds these shares for the page.
 
 ### detection
 

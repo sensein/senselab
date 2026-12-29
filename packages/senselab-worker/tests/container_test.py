@@ -42,6 +42,7 @@ def test_probe_gives_each_stream_in_nanoseconds_on_the_containers_timeline(monke
         "duration_ns": 1_000_000_000,
         "stored_width": 640,
         "stored_height": 480,
+        "cover": False,
         "rotation": 0,
         "width": 640,
         "height": 480,
@@ -96,6 +97,7 @@ def test_streams_are_read_without_a_decode_and_a_cover_is_never_decoded(monkeypa
     install(monkeypatch, Sealed([cover, Stream(1, "video", codec="h264", width=6, height=8)], []))
     first, second = container.streams(io.BytesIO())
     assert [first["stored_width"], second["stored_width"]] == [2, 6] and "rotation" not in second
+    assert (first["cover"], second["cover"]) == (True, False)
     install(monkeypatch, Sealed([cover], []))
     [found] = container.probe(io.BytesIO())
     assert (found["rotation"], found["width"], found["height"], found["stored_width"]) == (None, None, None, 2)
@@ -409,3 +411,11 @@ def test_a_jump_inside_the_range_is_a_content_fault_and_one_after_it_is_not_read
             container.decode_audio(io.BytesIO(), 0, lambda _: (5 * BLOCK, 7 * BLOCK))
         _reading(monkeypatch, codec, frames)
         assert container.decode_audio(io.BytesIO(), 0, lambda _: (5 * BLOCK, 6 * BLOCK)).samples.shape == (2, BLOCK)
+
+
+def test_a_stream_that_stops_decoding_is_a_fault_of_the_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The bytes are damaged, not the worker."""
+    broken = fake_av.InvalidDataError("Invalid data found when processing input")
+    install(monkeypatch, Container([Stream(0, "audio", codec="aac", sample_rate=RATE)], [Frame(0), broken]))
+    with pytest.raises(ContentFault, match="stream 0 does not decode to its end: Invalid data"):
+        container.decode_audio(io.BytesIO(), 0)

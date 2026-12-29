@@ -3,8 +3,8 @@
 Each person has one label and one row or several. A score is normal, higher by `apart` for the positive people, and a
 part of its variance is the person's; the predicted label is the positive one above the middle of the two means.
 `one` is the interval of one classifier's metric. `equal` is that of the difference of two equally good ones, and
-`unequal` that of its difference from a classifier with the AUROC `OTHER`. A nominal 95 % interval is to miss the true
-value in 5 % of the datasets.
+`unequal` that of its difference from a classifier with the lower AUROC in `AREAS`. A nominal 95 %
+interval is to miss the true value in 5 % of the datasets.
 
 The fewest people of a label an interval may be given for is the smallest number tried from which on, in every cell, the
 share missed plus `ERRORS` standard errors is at most `CEILING`: the rule of `evaluation_coverage.py`, whose floor for
@@ -29,16 +29,17 @@ ERRORS = 1.645
 EACH = (10, 15, 20, 25, 30, 40, 60)
 PEOPLE = (60, 200)
 """The people in all; at most half of them have the rarer label."""
-KINDS = tuple(itertools.product((0.75, 0.90, 0.97), (1, 5)))
-"""The true AUROC, and the rows of a person."""
-OTHER = 0.75
+AREAS = {0.75: 0.75, 0.90: 0.75, 0.97: 0.75, 0.99: 0.95}
+"""The true AUROC, and that of the classifier `unequal` compares it with."""
+ROWS = (1, 5)
+"""The rows of a person."""
 PERSON = 0.5
 """The part of a score's variance that is the person's, and of that what two classifiers share."""
 WHAT = ("one", "equal", "unequal")
 METRICS = ("balanced_accuracy", "macro_f1", "mcc", "accuracy", "f1_positive", "auroc", "pr_auc")
 
 Cell = tuple[int, int, tuple[float, int], int, int, int]
-"""People of the rarer label, people in all, one of `KINDS`, datasets, draws, seed."""
+"""People of the rarer label, people in all, a true AUROC and the rows of a person, datasets, draws, seed."""
 
 
 def of_counts(hits: numpy.ndarray, false: numpy.ndarray, positive: numpy.ndarray, rest: numpy.ndarray) -> numpy.ndarray:
@@ -74,7 +75,7 @@ def drawn_metrics(score: numpy.ndarray, positive: numpy.ndarray, apart: float, t
 def missed(cell: Cell) -> numpy.ndarray:
     """Return the share of datasets missed, `(what, metrics)`."""
     each, people, (area, rows), datasets, draws, seed = cell
-    apart, less = (float(norm.ppf(a)) * 2**0.5 for a in (area, OTHER))
+    apart, less = (float(norm.ppf(a)) * 2**0.5 for a in (area, AREAS[area]))
     rng = numpy.random.default_rng([seed, each, people, int(100 * area), rows])
     positive = numpy.arange(people) < each
     truth, other = (true_values(a, each / people) for a in (apart, less))
@@ -103,11 +104,12 @@ def main() -> None:
     parser.add_argument("--draws", type=int, default=1000)
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--auroc", type=float, nargs="+", choices=AREAS, default=list(AREAS))
     asked = parser.parse_args()
     cells = [
         (each, people, kind, asked.datasets, asked.draws, asked.seed)
         for each in reversed(EACH)
-        for kind in KINDS
+        for kind in itertools.product(asked.auroc, ROWS)
         for people in PEOPLE
         if 2 * each <= people
     ]
