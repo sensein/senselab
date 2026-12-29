@@ -33,7 +33,20 @@ class SpeechToTextParams(TaskParams):
     )
 
 
-@task(name="audio.speech_to_text", version="1", kind="transform", replaces=("speech_to_text",), data_sources=_PROFILE)
+@task(
+    name="audio.speech_to_text",
+    version="1",
+    kind="transform",
+    replaces=("speech_to_text",),
+    data_sources=_PROFILE,
+    reply_changes={"cut_off_windows": "windows whose text ended at `max_new_tokens`, so the rest is missing"},
+    other_counts={
+        "doubtful_times": "places where a time cannot be right, of the three kinds that follow",
+        "crowded_segments": "segments too short for their text",
+        "unordered_segments": "segments out of order with the one beside them",
+        "speech_outside_segments": "stretches of speech that are in no segment",
+    },
+)
 class SpeechToText:
     """Transcribe mono speech to a `Transcript`: segments, each dividing into words when `timestamps` is `word`."""
 
@@ -62,6 +75,7 @@ class AlignParams(TaskParams):
     kind="transform",
     data_sources=_PROFILE,
     constraints=(InputsAgree(ports=("audio", "transcript"), property="clock_id"),),
+    other_counts={"changed_times": "words with a time that is not the model's own"},
 )
 class Align:
     """Place the words of a `Transcript` on its audio: each segment divides into words with spans on the model's grid.
@@ -115,7 +129,14 @@ class EmbeddingsParams(TaskParams):
     )
 
 
-@task(name="audio.embeddings", version="2", kind="transform", replaces=("speaker_embeddings",), data_sources=_PROFILE)
+@task(
+    name="audio.embeddings",
+    version="2",
+    kind="transform",
+    replaces=("speaker_embeddings",),
+    data_sources=_PROFILE,
+    other_counts={"shorter_than_training": "1 for audio shorter than the pieces the model was trained on"},
+)
 class Embeddings:
     """Embed mono speech in the space of the model that produced it.
 
