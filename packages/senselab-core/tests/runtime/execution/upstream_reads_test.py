@@ -31,7 +31,7 @@ from senselab_core.runtime.execution.executor import EntryAddress, JobRef, Resul
 from senselab_core.runtime.execution.nodes import RECORD_FIELD, RECORDS, input_refs, port_input
 from senselab_core.runtime.execution.portable import read_outputs
 from senselab_core.runtime.execution.run import bind_sources
-from senselab_core.runtime.planner import NotRunYet, Plan, plan
+from senselab_core.runtime.planner import Plan, plan
 from senselab_core.testing.pools import POOL_PROFILE, served
 from senselab_core.vendor.pydra.engine.lazy import LazyOutField
 from senselab_core.vendor.pydra.engine.workflow import Workflow
@@ -195,8 +195,13 @@ def test_recorded_reads_come_from_pydras_upstream_mapping() -> None:
     placed, _ = _plan(HEARD, [("b,c", "x"), ("d,e", "y")])
     own, other = _split(placed, 0, "bc"), _split(placed, 1, "de")
     job = SimpleNamespace(task=SimpleNamespace(**{port_input("audio"): own.element("segments", 1)}))
-    named = SimpleNamespace(upstream=lambda _: {port_input("audio"): [("other", (1,))]})
-    refs = {"own": own, "other": other}
+
+    class _Split:
+        name = "split"
+
+    other_job: Any = _Split()
+    named = SimpleNamespace(upstream=lambda _: {port_input("audio"): [(other_job, (1,))]})
+    refs = {"own": own, other_job: other}
     given = reads.Given()
     found = reads.upstream_reads(placed, "hear", named, {(0, 1): job}, refs, given, RunConfig().identity_policy)
     assert found == {(0, 1): {"audio": [fragments.upstream_ref(other, "segments", 1)]}}
@@ -274,7 +279,7 @@ def test_gather_of_an_empty_list_is_an_empty_group(
     assert outcome.done and values[node][(1,)] == empty
 
 
-@pytest.mark.logic
+@pytest.mark.contract
 @pytest.mark.parametrize(
     "edges",
     [
@@ -289,11 +294,10 @@ def test_gather_of_an_empty_list_is_an_empty_group(
     ],
     ids=["siblings", "element-and-record", "chained"],
 )
-def test_gather_over_a_per_element_node_not_split_itself_is_refused(edges: list[tuple[str, str, str]]) -> None:
-    """Its gather copy has no group for a record with no items, so the plan is refused before it runs."""
-    with pytest.raises(NotRunYet, match="not itself split") as raised:
-        _plan(edges, EMPTY)
-    assert raised.value.node == "join"
+def test_gather_over_a_per_element_node_not_split_itself(edges: list[tuple[str, str, str]], tmp_path: Path) -> None:
+    """A record's elements of such a node are its list, in item order, and a record with no items has the empty list."""
+    outcome, values = _run(*_plan(edges, EMPTY), tmp_path)
+    assert outcome.done and values["join"] == {(0,): "+".join(values["both"][(0, i)] for i in range(2)), (1,): ""}
 
 
 @pytest.mark.contract
