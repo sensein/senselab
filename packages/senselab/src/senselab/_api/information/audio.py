@@ -135,8 +135,12 @@ ABOUT: dict[str, About] = {
             "The transcript must match what was said; words that were not spoken are placed anyway.",
             "Each segment is placed within its own span, so a wrong segment span gives wrong word times.",
             "With no `language` the transcript's is used, and English, which the run says, when it names none. A "
-            "transcript whose language is `und` is refused until `language` is given, and one in a language the "
-            "backend does not take always is.",
+            "transcript with words whose language is `und` is refused until `language` is given, and one with words "
+            "in a language the backend does not take always is.",
+            "A transcript without words (no segment or, for `qwen-aligner` and `mms`, only segments without a word) "
+            "gives an empty transcript, whatever its language, and a note that says so.",
+            "`pasketti-phonetic` listens inside segments: with no segment at all it hears nothing, even when there is "
+            "speech.",
             "Words of `mms` start late and end early. In read English the start is 60 ms late at the median and more "
             "than 180 ms in 1 % of words; the end is 40 ms early, and more than 210 ms in 1 %. Before a pause of half "
             "a second or more the end is 90 ms early at the median, more than 180 ms in 5 % and 220 ms in 1 %. Leave "
@@ -154,7 +158,8 @@ ABOUT: dict[str, About] = {
             "With several people speaking at once into a distant microphone, about one word in six of `mms` starts "
             "more than 0.2 seconds off. Speech that the transcript leaves out also moves the words around it.",
             "In very quiet recordings the word times of `mms` still depend a little on the level.",
-            "`pasketti-phonetic` returns the phones it hears, not the given text.",
+            "`pasketti-phonetic` returns the phones it hears, not the given text: a search for names does not find "
+            "them there, so `speech_pii` refuses it.",
         ),
         backends={
             "qwen-aligner": "Qwen3 forced aligner: many languages, segments up to 180 s.",

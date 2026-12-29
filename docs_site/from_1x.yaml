@@ -276,9 +276,9 @@ rows:
   status: renamed or merged
 - area: Voice features
   1x: global_floor_dbfs
-  tasks: []
-  in_2x: audio.noise_floor
-  status: planned
+  tasks: [signal.background_level]
+  status: partial
+  note: The quietest stretch, not a percentile of the recording; `signal.activity` has the percentile inside.
 - area: Voice features
   1x: dynamic_range_normalize
   tasks: []

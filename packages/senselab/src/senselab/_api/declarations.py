@@ -27,6 +27,7 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.signal.tasks.windows_pyav_backend",
     "senselab.signal.tasks.spectrum",
     "senselab.signal.tasks.activity",
+    "senselab.signal.tasks.background_level",
     "senselab.signal.tasks.spans",
     "senselab.signal.tasks.qc",
     "senselab.signal.tasks.summarize",
@@ -143,7 +144,7 @@ class SpeechToText:
 class AlignParams(TaskParams):
     """Params of `audio.align`: `language`, an ISO 639-1 code; none is the transcript's.
 
-    When neither names one, English is assumed, which the run says. A recording whose transcript is in another language
+    When neither names one, English is assumed, which the run says. A transcript with words that is in another language
     than the one given, undetermined, or in one the backend does not take, is refused.
     """
 
@@ -161,7 +162,8 @@ class Align:
     """Place the words of a `Transcript` on its audio: each segment divides into words with spans on the model's grid.
 
     A segment is placed within its own span, read as time from the start of the audio and clipped to it, or within all
-    the audio when it has none; the output is on the audio's clock.
+    the audio when it has none; the output is on the audio's clock. A transcript without words gives an empty one and a
+    note. `pasketti-phonetic` listens inside segments, so with no segment it hears nothing, even when there is speech.
     """
 
     inputs = {"audio": Audio, "transcript": Transcript}
