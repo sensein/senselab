@@ -76,7 +76,9 @@ AMI_TYPES = {
 }
 ROLE_WORDS = frozenset(
     "project manager user interface designer industrial marketing expert specialist coach coaches experimenter "
-    "director boss researcher engineer executive mister missus mr mrs ms dr uid id ui pm me the our".split()
+    "director boss researcher engineer executive mister missus mr mrs ms dr uid id ui pm me the our "
+    "market design designers experts exper supervisor leader developer graphical interf technical product "
+    "program ma secretary admin administrator professor assistant".split()
 )
 _NITE = "{http://nite.sourceforge.net/}"
 
@@ -275,7 +277,9 @@ def ami(annotations: Path) -> tuple[list[Document], Counter[str]]:
         for taken in (meetings[:AMI_MEETINGS], meetings):
             dropped: Counter[str] = Counter()
             read = [(m, *meeting_lines(archive, m, dropped)) for m in sorted(taken)]
-            if sum(c == "PERSON" for _, _, mentions in read for *_, c in mentions) >= AMI_LEAST_NAMES:
+            names = sum(c == "PERSON" for _, _, mentions in read for *_, c in mentions)
+            print(f"ami: {names} person names in {len(taken)} meetings")
+            if names >= AMI_LEAST_NAMES:
                 break
     return [d for m, lines, mentions in read for d in pieces(m, lines, mentions)], dropped
 
