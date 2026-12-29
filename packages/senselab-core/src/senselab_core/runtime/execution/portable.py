@@ -1013,8 +1013,8 @@ def open_store(
         found = _header_identity(Path(root))
         raise StoreIdentityMismatch(
             "identity",
-            f"the results root {root} is a {found} store, not {IDENTITY}: choose another folder with "
-            "sl.use(store=...), or remove that one",
+            f"the results root {root} is a {found} store, not {IDENTITY}: sl.resume computes a run of the cache again; "
+            "else choose another folder with sl.use(store=...), or remove that one if no version of senselab uses it",
         ) from err
 
 
