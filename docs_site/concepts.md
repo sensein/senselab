@@ -41,6 +41,9 @@ and params fixed. The plan's hash is the run's id, and it does not depend on whe
 shows where each job would run on this machine, and `plan.run()` starts it. `sl.run(task, dataset)` plans, runs
 and waits in one call, and returns a `ResultSet` with one row per record.
 
+A `ResultSet` reads each output from the store when you ask for it. It keeps the last one and up to 64 MB of earlier
+ones, so a loop over long recordings does not fill the memory. To hold an output longer, keep it in a variable.
+
 A run keeps its state in `2x/runs/<plan hash>/` under the [cache root](install.html#what-else-is-installed-and-when),
 and its results in the result store beside it. If it stops, for example
 when a job fails or the machine restarts, `sl.resume(plan_hash)` continues it: finished jobs are read from the

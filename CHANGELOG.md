@@ -28,6 +28,7 @@
 
 #### 🐛 Bug Fix
 
+- A loop over the results of a run (2.x) no longer keeps every sound in memory: a value over 64 MB is let go when the next one is read, smaller ones are kept up to 64 MB in all, and what was let go is read again when it is asked for ([#1172](https://github.com/sensein/senselab/issues/1172)).
 - `import senselab` (2.x) on native Windows says that senselab runs on Linux and macOS and that WSL 2 is the way on Windows. Before, it failed with `No module named 'pwd'`, and the install page called Windows partly supported ([#760](https://github.com/sensein/senselab/issues/760))
 - `signal.spans` (2.x) combines the spans that several tools found in one recording in a pipeline, such as windows of the recording and the activity of its envelope. Before, it refused them as on more than one clock. Spans of two recordings are still refused, as are spans of a clip with those of its recording, and the message says what to do. A tool that needs its inputs on one clock now also refuses two recordings on one clock name with different start times ([#1149](https://github.com/sensein/senselab/issues/1149)).
 - `signal.envelope` with `rms` (2.x, version 3) reads digital silence as silence after loud sound. Before, a rest of the loud sound could stay in its running sum: zeros read up to about -132 dBFS after five minutes of loud noise, and sound at -120 dBFS was read wrongly by about 0.06 dB. `signal.activity` (version 2) leaves out digital silence in float64 tracks too ([#1140](https://github.com/sensein/senselab/pull/1140))

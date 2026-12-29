@@ -72,4 +72,7 @@ invariants:
 - path: packages/senselab-core/src/senselab_core/testing/synth_video.py
   name: BITMAP_INFO_HEADER_BYTES
   reason: The size of the BITMAPINFOHEADER of the AVI format, a field of the file.
+- path: packages/senselab-core/src/senselab_core/runtime/execution/results.py
+  name: KEPT_BYTES
+  reason: The most memory a run's results keep of what they read; what was let go is read again, so no value depends on it.
 pending: []
