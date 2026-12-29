@@ -6,7 +6,6 @@ from typing import Any
 from senselab_core.kernel.declare import backend
 
 from senselab.multimodal.backend import worker_sources
-from senselab.video.faces import FACES
 from senselab.video.tile_frames import TILE_FRAMES
 
 
@@ -27,7 +26,7 @@ def tile_backend(
         task=task,
         version=version,
         worker=worker,
-        worker_sources=worker_sources(worker, FACES, *TILE_FRAMES, *imported),
+        worker_sources=worker_sources(worker, *TILE_FRAMES, *imported),
         data_sources=data_sources,
         load_stub={"stub": True, "device": "cpu"},
         batch_invariant=True,

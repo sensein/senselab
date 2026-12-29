@@ -3,7 +3,7 @@
 import platform
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 import faces_per_frame_fixture
 import numpy
@@ -78,7 +78,7 @@ def _item(name: str, rows: Sequence[tuple[str, tuple[int, int], tuple[int, ...]]
 
 def _run(items: list[dict[str, Any]], model: Any = None, **more: Any) -> list[dict[str, Any]]:  # noqa: ANN401
     state = worker.State(worker.StubModel() if model is None else model, StubFrames(), SPACE)
-    params = {"fps": str(AVI_FPS), "face": "all", "backend_params": {"settings": SETTINGS}}
+    params = {"fps": str(AVI_FPS), "backend_params": {"settings": SETTINGS}}
     return worker.handle(state, items, params | more)
 
 
@@ -98,13 +98,13 @@ def _column(faces: Intervals, name: str) -> list[float]:
 
 @logic
 def test_two_faces_in_one_tile_are_two_rows_with_their_own_vectors() -> None:
-    """The largest is first in both outputs, whatever the order they were found in; each vector has length 1."""
+    """They are in the order they were found in, in both outputs; each vector has length 1."""
     small, large = _face(0, 0, 3, 4), _face(4, 4, 6, 8)
     faces, embeddings = _outputs(_run([_item("two", [ONE])], _Model([small, large], [large], [large, small]))[0])
     assert (faces.start_ns // STEP).tolist() == [0, 0, 1, 2, 2]
-    assert _column(faces, "face") == [0, 1, 0, 0, 1] and _column(faces, "n_faces") == [2, 2, 1, 2, 2]
-    assert _column(faces, "face_width") == [6, 3, 6, 6, 3]
-    assert _column(faces, "face_height_read") == [8, 4, 8, 8, 4]
+    assert _column(faces, "n_faces") == [2, 2, 1, 2, 2]
+    assert _column(faces, "face_width") == [3, 6, 6, 6, 3]
+    assert _column(faces, "face_height_read") == [4, 8, 8, 8, 4]
     numpy.testing.assert_allclose(embeddings.vectors[:, :2], [[0.6, 0.8]] * 5, rtol=1e-6)
     assert embeddings.missing == (None,) * 5 and embeddings.space == SPACE
 
@@ -134,7 +134,7 @@ def test_every_vector_is_on_the_row_of_its_face() -> None:
     model = _Model([a], [b, c], [d], [], [e], [], [c, f], [g])
     first, second = (_own_rows(result) for result in _run([_item(n, rows) for n in ("one", "two")], model))
     in_first = [("T0", 0, [1, 7]), ("T1", 1, [4, 7]), ("T1", 1, [3, 7]), ("T0", 1, [6, 7]), ("T1", 2, [])]
-    in_second = [("T0", 0, [7, 5]), ("T1", 1, []), ("T0", 1, [7, 4]), ("T0", 1, [3, 7]), ("T1", 2, [7, 2])]
+    in_second = [("T0", 0, [7, 5]), ("T1", 1, []), ("T0", 1, [3, 7]), ("T0", 1, [7, 4]), ("T1", 2, [7, 2])]
     assert first == in_first and second == in_second
 
 
@@ -173,7 +173,7 @@ def test_a_face_cut_by_the_edge_of_its_tile_keeps_its_box() -> None:
 def test_the_points_are_named_in_the_detectors_order() -> None:
     """Each point goes to its own two columns, in the video's pixels: here twice those read, from (300, 50) on."""
     placed = numpy.arange(14, dtype=numpy.float32)
-    [row], _ = worker.rows_of([worker.Face(placed, 0.5)], (10, 100), (300, 50, 200, 20), "all")
+    [row] = worker.rows_of([worker.Face(placed, 0.5)], (10, 100), (300, 50, 200, 20))
     held = dict(zip(NAMES, row, strict=True))
     points = [n for n in NAMES if n.endswith(("_x", "_y")) and not n.startswith("face")]
     assert points[:4] == ["right_eye_x", "right_eye_y", "left_eye_x", "left_eye_y"] and len(points) == 10
@@ -205,7 +205,7 @@ def test_a_close_face_comes_from_the_copy_in_the_tiles_pixels() -> None:
     """Its box and points are three times those of the copy, its height the one it had there."""
     [face] = worker.find(_Model([_face(90, 60, 390, 400)], [_face(30, 20, 130, 200)]), LARGE, SETTINGS)
     assert face.placed.tolist() == [90, 60, 390, 600, *[285, 360] * 5]
-    [row], _ = worker.rows_of([face], LARGE.shape, (0, 0, 600, 900), "all")
+    [row] = worker.rows_of([face], LARGE.shape, (0, 0, 600, 900))
     assert row[NAMES.index("face_height")] == 600 and row[NAMES.index("face_height_read")] == 200
 
 
@@ -274,35 +274,6 @@ def test_the_copy_has_the_mean_of_each_square() -> None:
 
 
 @logic
-def test_the_largest_alone_is_noted_where_there_were_more() -> None:
-    """With `largest`, a frame with two faces gives one row and is counted in the result's notes; `all` has no note."""
-    two = [_face(0, 0, 3, 4), _face(4, 4, 6, 8)]
-    [result] = _run([_item("one", [ONE])], _Model(two, two[:1], []), face="largest")
-    faces, embeddings = _outputs(result)
-    assert _column(faces, "n_faces") == [2, 1, 0] and embeddings.missing == (None, None, "no-face")
-    assert result["notes"] == [{"backend": "sface", "counts": {"frames_with_several_faces": 1}}]
-    assert "notes" not in _run([_item("one", [ONE])], _Model(two, two, []))[0]
-
-
-@logic
-def test_frames_where_a_face_left_out_scored_higher_are_counted() -> None:
-    """Once per frame and per item, with `largest` alone; the largest is taken all the same."""
-    rows = [("T0", (0, 3 * STEP), (0, 0, 8, 8)), ("T1", (0, 3 * STEP), (8, 0, 8, 8))]
-    small, large = _face(0, 0, 3, 4, 0.93), _face(1, 1, 6, 7, 0.76)
-    alike = _face(0, 0, 3, 4, 0.76)
-    in_both, in_one, in_none = [[small, large], [large, small]], [[large], [large, small]], [[large, alike], []]
-    model = _Model(*in_both, *in_one, *in_none, *in_none, *in_none, *in_none)
-    first, second = _run([_item(n, rows) for n in ("one", "two")], model, face="largest")
-    counts = {"frames_with_several_faces": 3, "frames_where_another_face_scored_higher": 2}
-    assert first["notes"] == [{"backend": "sface", "counts": counts}]
-    assert second["notes"] == [{"backend": "sface", "counts": {"frames_with_several_faces": 3}}]
-    faces, _ = _outputs(first)
-    scores = [round(s, 2) for s in _column(faces, "face_score") if s == s]  # noqa: PLR0124 - not a missing one
-    assert scores == [0.76] * 5
-    assert "notes" not in _run([_item("one", rows)], _Model(*in_both, *in_one, *in_none))[0]
-
-
-@logic
 def test_an_injected_fault_is_its_items_alone() -> None:
     """The item made to fail leaves the other as it was."""
     fault: dict[str, Any] = {FAULT_KEY: {"fail_items": ["a"]}}
@@ -359,11 +330,9 @@ def test_the_model_and_the_detector_are_pinned_and_their_licenses_shown() -> Non
 
 
 @pytest.mark.contract
-@pytest.mark.parametrize(("face", "n_faces"), [("all", [0, 1, 3, 3, 3]), ("largest", [0, 1, 3])])
-def test_a_direct_call_gives_a_vector_for_every_row(
-    face: Literal["all", "largest"], n_faces: list[int], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_direct_call_gives_a_vector_for_every_row(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The real worker, through the public call, on frames with no, one and three faces: the rows match one by one."""
+    n_faces = [0, 1, 3, 3, 3]
     [real], registry = REGISTRY.backends(TASK), Registry()
     registry.add_task(REGISTRY.spec(TASK))
     module = faces_per_frame_fixture.__name__
@@ -385,12 +354,12 @@ def test_a_direct_call_gives_a_vector_for_every_row(
     env = EnvHandle(source_tree_python(), platform.python_version(), "1" * 64, "2" * 64, None)
     empty = Catalogue.load("format: catalogue@2.0\nentries: []\n")
     monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
-    video = synth_video(scratch_directory() / f"fe-direct-{face}.avi", frames=3)
+    video = synth_video(scratch_directory() / "fe-direct.avi", frames=3)
     whole = Intervals(start_ns=[0], end_ns=[3 * STEP], label=["camera"], clock_id=video.anchor.clock_id, time_step_ns=1)
     previous = use_packaged(Packaged(empty, lambda *_: env, registry, mit_lock_records))
     try:
         with served(tmp_path / "pool") as (session, _), sl.use(pool=session, execution=session.profile):
-            outputs = sl.video.face_embeddings(video, whole, fps=str(AVI_FPS), face=face).outputs
+            outputs = sl.video.face_embeddings(video, whole, fps=str(AVI_FPS)).outputs
     finally:
         use_packaged(previous)
     faces, embeddings = outputs["faces"], outputs["embeddings"]

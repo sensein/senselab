@@ -8,7 +8,7 @@ from pydantic import ConfigDict, Field
 from senselab.video.tasks.packaged import SampledSettings, packaged_defaults, video_settings
 
 _FILE = resources.files("senselab").joinpath("video", "data", "face_landmarks.yaml")
-SETTINGS_FORMAT = "face-landmarks-settings@1.0"
+SETTINGS_FORMAT = "face-landmarks-settings@2.0"
 SETTINGS_SOURCE = "video/data/face_landmarks.yaml"
 """The packaged file's path under `senselab`, as a declaration's `data_sources` names it."""
 
@@ -22,11 +22,12 @@ class LandmarksSettings(SampledSettings):
         ge=1,
         description="The width in pixels, about, that each tile is thinned to for `motion_energy`.",
     )
-    num_faces: int = Field(
+    num_faces: int | None = Field(
         ge=1,
-        description=(
-            "The most faces measured in a tile when `face` is `largest` or `all`; `tracked` always follows one."
-        ),
+        description="The most faces measured in a tile; None: every face the model finds. With 1 the model stays on "
+        "the face it found first while that one is seen, and smooths its measures over time: for a tile with one "
+        "person. The result says in how many frames a tile had more faces than that "
+        "(`frames_over_num_faces`).",
     )
     min_face_detection_confidence: float = Field(
         ge=0,

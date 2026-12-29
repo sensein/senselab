@@ -1,4 +1,4 @@
-"""`video.facial_affect` and its backend `pyfeat`: the expression of the largest face in each tile, frame by frame."""
+"""`video.facial_affect` and its backend `pyfeat`: the expression of each face in each tile, frame by frame."""
 
 import importlib.util
 import sys
@@ -47,11 +47,11 @@ def _table(*faces: list[float]) -> numpy.ndarray:
 
 
 @logic
-def test_the_largest_face_is_kept_in_degrees_and_pixels_of_the_video() -> None:
-    """Of two faces the larger box is measured; its angles are degrees and its box is at its place in the video."""
-    [values] = worker.rows_of(_table(_face(2, 2, 0.1), _face(8, 4, 0.5)), (8, 16), (100, 60, 32, 24), "largest")
+def test_a_face_is_given_in_degrees_and_pixels_of_the_video() -> None:
+    """Its angles are degrees and its box is at its place in the video."""
+    [values] = worker.rows_of(_table(_face(8, 4, 0.5)), (8, 16), (100, 60, 32, 24))
     row = dict(zip(NAMES, values, strict=True))
-    assert (row["face_present"], row["n_faces"], row["face"], row["face_score"]) == (1, 2, 0, 0.9)
+    assert (row["face_present"], row["n_faces"], row["face_score"]) == (1, 1, 0.9)
     assert [row[n] for n in ("face_x", "face_y", "face_width", "face_height")] == [108, 66, 16, 12]
     for name in ("head_pitch", "head_yaw", "head_roll", "gaze_pitch", "gaze_yaw"):
         assert row[name] == pytest.approx(numpy.degrees(0.5)) and worker.COLUMNS[name] == "deg"
@@ -67,7 +67,7 @@ def test_each_column_holds_the_measure_it_names() -> None:
         "Surprise": "surprise", "Fear": "fear", "Disgust": "disgust", "Anger": "anger",
     }  # fmt: skip
     given = {n: 0.01 * k for k, n in enumerate(worker.DETECTED, 1)}
-    [values] = worker.rows_of(_table(list(given.values())), (1, 1), (0, 0, 1, 1), "largest")
+    [values] = worker.rows_of(_table(list(given.values())), (1, 1), (0, 0, 1, 1))
     row = dict(zip(NAMES, values, strict=True))
     for name, value in given.items():
         if name.startswith("FaceRect"):
@@ -81,17 +81,16 @@ def test_no_face_is_a_row_of_missing_measures() -> None:
     """The counts are 0, and every measure is missing; the detector's placeholder for no face is no face."""
     placeholder = _table([numpy.nan] * len(worker.DETECTED))
     for found in (_table(), placeholder):
-        for face in ("largest", "all"):
-            [row] = worker.rows_of(found, (8, 16), (0, 0, 16, 8), face)
-            assert row[:2] == [0, 0] and numpy.isnan(row[2:]).all() and len(row) == len(NAMES)
+        [row] = worker.rows_of(found, (8, 16), (0, 0, 16, 8))
+        assert row[:2] == [0, 0] and numpy.isnan(row[2:]).all() and len(row) == len(NAMES)
 
 
 @logic
-def test_every_face_is_a_row_ranked_by_size() -> None:
-    """With `all`, three faces are three rows from the box with the longest side down, whatever its area."""
+def test_every_face_is_a_row_in_the_detectors_order() -> None:
+    """Three faces are three rows, whatever their sizes."""
     faces = _table(_face(2, 2, 0.1), _face(8, 4, 0.5), _face(4, 1, 0.3))
-    rows = [dict(zip(NAMES, r, strict=True)) for r in worker.rows_of(faces, (8, 16), (0, 0, 16, 8), "all")]
-    assert [(r["face"], r["n_faces"], r["AU12"]) for r in rows] == [(0, 3, 0.5), (1, 3, 0.3), (2, 3, 0.1)]
+    rows = [dict(zip(NAMES, r, strict=True)) for r in worker.rows_of(faces, (8, 16), (0, 0, 16, 8))]
+    assert [(r["n_faces"], r["AU12"]) for r in rows] == [(3, 0.1), (3, 0.5), (3, 0.3)]
 
 
 class _Model:
@@ -125,7 +124,7 @@ def _item(name: str, rows: Sequence[tuple[str, tuple[int, int], tuple[int, ...]]
 
 def _run(items: list[dict[str, Any]], model: Any = None, batch: int = 16, **more: Any) -> list[dict[str, Any]]:  # noqa: ANN401
     state = worker.load({"stub": True, "device": "cpu"}) if model is None else worker.State(model, StubFrames())
-    params = {"fps": str(AVI_FPS), "face": "largest", "backend_params": {"settings": SETTINGS | {"batch_size": batch}}}
+    params = {"fps": str(AVI_FPS), "backend_params": {"settings": SETTINGS | {"batch_size": batch}}}
     return worker.handle(state, items, params | more)
 
 
@@ -203,7 +202,7 @@ def test_few_crops_are_held_when_each_has_a_size_of_its_own() -> None:
     out = _affect(_run([_item("grow", rows, frames=12)], model, batch=4)[0])
     held: list[int] = []
     place = Placement("P0", 0, STEP, None, None)
-    batches = worker._Batches(model, SETTINGS | {"batch_size": 4}, "largest")
+    batches = worker._Batches(model, SETTINGS | {"batch_size": 4})
     for i in range(12):
         batches.visit(Sample(place, 0, STEP, i, True, (0, 0, 16, 4 + i)), numpy.zeros((4 + i, 16, 3), numpy.uint8))
         held.append(batches.held())
@@ -211,18 +210,15 @@ def test_few_crops_are_held_when_each_has_a_size_of_its_own() -> None:
 
 
 @logic
-def test_frames_with_several_faces_are_noted_under_the_default() -> None:
-    """Two tiles with two faces in one frame are one frame; `all` gives a row per face and no note."""
+def test_a_frame_has_a_row_for_each_face_of_each_tile() -> None:
+    """The rows keep the order of the frames and the tiles, also across batches."""
     item = _item("a", [(t, (0, 3 * STEP), (0, 0, 8, 16)) for t in ("T0", "T1")])
-    [result] = _run([item], _Model(pairs=[2, 3, 4]))
-    assert result["notes"] == [{"backend": "pyfeat", "counts": {"frames_with_several_faces": 2}}]
-    assert _affect(result).label.size == 6 and "notes" not in _run([item], _Model())[0]
-    [every] = _run([item], _Model(pairs=[2, 3, 4]), batch=4, face="all")
-    out = _affect(every)
-    assert "notes" not in every and out.values is not None
+    [result] = _run([item], _Model(pairs=[2, 3, 4]), batch=4)
+    out = _affect(result)
+    assert "notes" not in result and out.values is not None
     assert out.label.tolist() == ["T0", "T1", "T0", "T0", "T1", "T1", "T0", "T0", "T1"]
     assert (out.start_ns // STEP).tolist() == [0, 0, 1, 1, 1, 1, 2, 2, 2]
-    assert out.values[:, NAMES.index("face")].tolist() == [0, 0, 0, 1, 0, 1, 0, 1, 0]
+    assert out.values[:, NAMES.index("n_faces")].tolist() == [1, 1, 2, 2, 2, 2, 2, 2, 1]
 
 
 @logic

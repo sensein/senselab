@@ -123,13 +123,13 @@ def test_the_example_refuses_a_stretch_with_too_few_faces(measured: int, monkeyp
 
 @logic
 def test_which_face_and_where_it_is_are_kept() -> None:
-    """The count, the rank and the box of the faces are in the gaze, so that its rows can be told apart."""
-    names = (*gaze.READS, "n_faces", "face", "face_x", "face_y", "face_width", "face_height", "jawOpen")
-    row = (1.0, 2.0, 0.0, LEVEL, 2.0, 1.0, 0.1, 0.2, 0.3, 0.4, 0.9)
+    """The count and the box of the faces are in the gaze, so that its rows can be told apart."""
+    names = (*gaze.READS, "n_faces", "face_x", "face_y", "face_width", "face_height", "jawOpen")
+    row = (1.0, 2.0, 0.0, LEVEL, 2.0, 0.1, 0.2, 0.3, 0.4, 0.9)
     out = from_wire_form(_run(_faces([row], names))["outputs"]["gaze"])  # type: ignore[list-item]
     assert isinstance(out, Intervals) and out.values is not None
-    assert out.value_names == ("gaze_pitch", "gaze_yaw", "toward_camera", *names[4:10])
-    assert out.values[0, 3:].tolist() == [2.0, 1.0, 0.1, 0.2, 0.3, 0.4]
+    assert out.value_names == ("gaze_pitch", "gaze_yaw", "toward_camera", *names[4:9])
+    assert out.values[0, 3:].tolist() == [2.0, 0.1, 0.2, 0.3, 0.4]
 
 
 @logic

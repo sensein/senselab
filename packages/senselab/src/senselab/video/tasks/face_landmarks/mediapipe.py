@@ -17,12 +17,12 @@ from typing import Any, NamedTuple, Protocol
 
 import numpy
 from senselab_worker.fake import injected
+from senselab_worker.notes import validation
 from senselab_worker.precision import check_precision
 from senselab_worker.units import NS_PER_S
 
 from senselab.item_faults import init_model, per_item
 from senselab.multimodal.frames import PyAvFrames, StubFrames
-from senselab.video.faces import TRACKED, by_size, several
 from senselab.video.tile_frames import Rows, Sample, Sampling, each
 from senselab.video.tile_rows import Box, in_video
 
@@ -34,6 +34,9 @@ MODEL_ID = "litert-community/MediaPipe-FaceLandmarker"
 MODEL_FILE = "face_landmarker.task"
 DETECTOR_FILE = "face_detector.tflite"
 """The face detector inside `MODEL_FILE`, which the landmarker looks for faces with."""
+PROPOSED = 896  # invariant: the boxes the detector proposes in a picture, so the most faces there can be
+OVER = "frames_over_num_faces"
+"""The note's count: the frames in which some tile had more faces than were measured, as `num_faces` says."""
 MESH = 478  # invariant: the points of the face mesh, iris included
 EYES = ((468, 33, 133), (473, 362, 263))
 """The iris center and the corners at the image's left and right of each eye, as points of the mesh."""
@@ -57,7 +60,7 @@ MEASURES = {
     **dict.fromkeys(BLENDSHAPES, "1"),
 }
 """The columns measured on a face, and their units."""
-COLUMNS = {**dict.fromkeys(("face_present", "n_faces", "face", "motion_energy"), "1"), **MEASURES}
+COLUMNS = {**dict.fromkeys(("face_present", "n_faces", "motion_energy"), "1"), **MEASURES}
 """The columns of `faces` and their units."""
 _INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 Pair = tuple[float, float]
@@ -126,24 +129,18 @@ def thinned(pixels: numpy.ndarray, width: int) -> numpy.ndarray:
     return pixels[::stride, ::stride].mean(axis=2) / numpy.iinfo(pixels.dtype).max
 
 
-def rows_of(faces: Sequence[Face], counted: int, motion: float, face: str, region: Box) -> list[list[float]]:
+def rows_of(faces: Sequence[Face], counted: int, motion: float, region: Box) -> list[list[float]]:
     """Return the rows of `COLUMNS` of a tile, `region` in the video, with `faces` measured and `counted` found.
 
-    With `face` `TRACKED` the row is the first face's, without a rank. Else it is `LARGEST` or `ALL`, as `by_size`.
-    With no face measured, the one row has the counts and the motion alone.
+    The rows are in the model's order. With no face measured, the one row has the counts and the motion alone.
 
     Raises:
         ValueError: when the model's mesh or blendshapes are not the ones the columns name.
     """
     n_faces = float(max(counted, len(faces)))
     if not faces:
-        return [[0.0, n_faces, numpy.nan, motion] + [numpy.nan] * len(MEASURES)]
-    if face == TRACKED:
-        return [[1.0, n_faces, numpy.nan, motion, *_measures(faces[0], region)]]
-    measured = [_measures(f, region) for f in faces]
-    width, height = (list(MEASURES).index(n) for n in ("face_width", "face_height"))
-    order = by_size([(m[width], m[height]) for m in measured], face)
-    return [[1.0, n_faces, float(rank), motion, *measured[i]] for rank, i in enumerate(order)]
+        return [[0.0, n_faces, motion] + [numpy.nan] * len(MEASURES)]
+    return [[1.0, n_faces, motion, *_measures(face, region)] for face in faces]
 
 
 def _measures(face: Face, region: Box) -> list[float]:
@@ -268,7 +265,7 @@ class Landmarker:
         options = vision.FaceLandmarkerOptions(
             base_options=BaseOptions(model_asset_path=self._path),
             running_mode=vision.RunningMode.VIDEO,
-            num_faces=settings["num_faces"],
+            num_faces=settings["num_faces"] or PROPOSED,
             min_face_detection_confidence=settings["min_face_detection_confidence"],
             min_face_presence_confidence=settings["min_face_presence_confidence"],
             min_tracking_confidence=settings["min_tracking_confidence"],
@@ -315,14 +312,15 @@ def load(init: dict[str, Any]) -> State:
 class _Tracks:
     """The trackers of one item, and the row each sample gives."""
 
-    def __init__(self, model: Any, settings: Mapping[str, Any], face: str) -> None:  # noqa: ANN401 - as `State.model`
-        self._model, self._face = model, face
-        self._settings = {**settings, "num_faces": 1} if face == TRACKED else settings
+    def __init__(self, model: Any, settings: Mapping[str, Any]) -> None:  # noqa: ANN401 - as `State.model`
+        self._model, self._settings = model, settings
         self._held: dict[Any, Tracker] = {}
         self._before: dict[Any, tuple[int, numpy.ndarray]] = {}
         self._last_ms = -1
         self._frame_ns = -1
         self.rows = Rows()
+        self.over: set[int] = set()
+        """The times of the frames in which a tile had more faces than `num_faces`, and as many measured."""
 
     def visit(self, sample: Sample, pixels: numpy.ndarray) -> None:
         """Measure one tile in one frame; a frame's time is at least 1 ms after the one before."""
@@ -334,7 +332,9 @@ class _Tracks:
             self._last_ms = max(round(1000 * sample.start_ns / NS_PER_S), self._last_ms + 1)
         faces = self._held[key].detect(pixels, self._last_ms)
         counted = self._held[key].count(pixels)
-        self.rows.add(*rows_of(faces, counted, self._motion(key, sample.at, pixels), self._face, sample.region))
+        self.rows.add(*rows_of(faces, counted, self._motion(key, sample.at, pixels), sample.region))
+        if counted > len(faces) == self._settings["num_faces"]:
+            self.over.add(sample.start_ns)
         if sample.last:
             self._held.pop(key).close()
             del self._before[key]
@@ -355,19 +355,22 @@ class _Tracks:
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"faces": <intervals@3.0 wire form>}}` per item, or its typed fault.
 
-    With `params["face"]` the task's default, `TRACKED`, an item with several faces in a tile has the note `several`.
+    An item in which a tile had more faces than the settings' `num_faces` has a note with the number of such frames.
     """
     settings = params["backend_params"]["settings"]
     sampling = Sampling(params["fps"], settings["max_fps"], settings["tile_width"])
 
+    over: dict[str, int] = {}
+
     def measure(item: dict[str, Any]) -> dict[str, Any]:
         video = item["inputs"]["video"]
-        with contextlib.closing(_Tracks(state.model, settings, params["face"])) as tracks:
+        with contextlib.closing(_Tracks(state.model, settings)) as tracks:
             found = each(state.frames, video, item["inputs"]["tiles"], sampling, tracks.visit)
+        over[item["id"]] = len(tracks.over)
         return {"faces": found.wire(COLUMNS, tracks.rows, video["anchor"]["clock_id"])}
 
     results = per_item(items, injected(params), measure, ("faces",))
-    for result in results:
-        if params["face"] == TRACKED and "outputs" in result and (note := several(BACKEND, result["outputs"]["faces"])):
-            result["notes"] = note
+    for item, result in zip(items, results, strict=True):
+        if "outputs" in result and over[item["id"]]:
+            result["notes"] = [validation(BACKEND, {OVER: over[item["id"]]})]
     return results

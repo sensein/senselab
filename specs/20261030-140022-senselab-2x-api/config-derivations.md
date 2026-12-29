@@ -2466,13 +2466,19 @@ times, as in 1.x.
 
 ### num_faces
 
-2: for `largest` and `all`, a parent and a child in one tile. `tracked` always looks for one face, as 1.x does. More is not
-better: with 3 slots for two faces the second was missed in 4 of 12 frames, with 2 in none (0.10.33, one photograph drawn
-twice in a tile).
+Unset: every face the model finds. The worker then asks for 896, the boxes that the model's detector proposes in a
+picture, which it cannot exceed. The number costs nothing by itself (0.10.33 on four cores of a CPU node, one photograph
+drawn several times in a tile, 12 frames, each moved by a pixel):
 
-With one face looked for, the model smooths its values over time; with more, they are those of a new model at each frame
-(within 4e-5). On one video of one face the change from 1 to 2 moved the yaw by up to 1.3 degrees and one blendshape by 0.39,
-so `tracked` is the default and equals 1.x.
+| Tile | Faces drawn | Asked for | Found in each frame | Time a frame |
+| --- | --- | --- | --- | --- |
+| 640 x 360 | 2, of 170 and 110 px | 1, 2, 3, 896 | 1, 2, 2, 2 | 7, 13, 13, 13 ms |
+| 640 x 640 | 4 | 2, 4, 896 | 2, 4, 4 | 13, 24, 25 ms |
+| 640 x 640 | 9 | 2, 9, 896 | 2, 9, 9 | 13, 50, 56 ms |
+
+With one face looked for, the model smooths its values over time and stays on that face; with more, they are those of a
+new model at each frame (within 4e-5). On one video of one face the change from 1 to 2 moved the yaw by up to 1.3 degrees
+and one blendshape by 0.39. 1.x looks for one: `num_faces: 1` equals it.
 
 `n_faces` comes from the face detector inside the pinned model file, run on its own at `min_face_detection_confidence`: with
 one face looked for, the landmarker itself never reports a second. It took 1.9 ms a frame beside 7.8 for the landmarks (M1). A
@@ -2625,11 +2631,6 @@ close faces are searched for in a copy (`close_height`).
 
 It also says whether a box of the tile and one of its smaller copy are one face, close or not: the same question, so the
 same number.
-
-### max_candidates
-
-50, 1.x's value, with no reason given. The demo has 5000. It bounds the boxes that are joined into faces, several of which
-can be of one face, so in a tile with many people some can be missed.
 
 ### close_height
 

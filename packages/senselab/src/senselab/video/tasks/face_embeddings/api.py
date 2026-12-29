@@ -4,12 +4,12 @@ from senselab_core.kernel.declare import InputsAgree, task
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import EmbeddingRows, Intervals
 
-from senselab.video.params import FaceEmbeddingsParams
+from senselab.video.params import TileParams
 
 
 @task(
     name="video.face_embeddings",
-    version="2",
+    version="3",
     kind="transform",
     constraints=(InputsAgree(ports=("video", "tiles"), property="clock_id"),),
     same_rows=("faces", "embeddings"),
@@ -30,14 +30,12 @@ class FaceEmbeddings:
     embedding, for the cause `no-face`. A face so small that its points lie within one pixel has its row but no
     embedding (`too-small`), and so has one for which the model gives no usable numbers (`invalid-vector`).
 
-    The columns are `face_present`; `n_faces`, the number of faces found in the tile; `face`, the rank of this one by
-    the area of its box, 0 the largest; `face_score`, the detector's score; the face's box, and the points of its
-    `right_eye`, `left_eye`, `nose`, `mouth_right` and `mouth_left`, right and left being the person's, in pixels of the
-    video, as the boxes in `tiles`; and `face_height_read`, the height of the face in the picture it was found in, in
-    pixels of that picture: the tile as it is read, or for a close face a smaller copy. A box within about 1 % of the
-    tile's edge may be that of a face the edge cuts, or of a whole one that touches it. The rank is not a person: two
-    people who change size change rank. `video.facial_affect` and `video.face_landmarks` rank by the longer side, so
-    their largest face can be another one.
+    The columns are `face_present`; `n_faces`, the number of faces found in the tile; `face_score`, the detector's
+    score; the face's box, and the points of its `right_eye`, `left_eye`, `nose`, `mouth_right` and `mouth_left`, right
+    and left being the person's, in pixels of the video, as the boxes in `tiles`; and `face_height_read`, the height of
+    the face in the picture it was found in, in pixels of that picture: the tile as it is read, or for a close face a
+    smaller copy. A box within about 1 % of the tile's edge may be that of a face the edge cuts, or of a whole one that
+    touches it. Nothing says who a face is: the rows of a tile are in no fixed order.
 
     There is no smallest size and no largest turn of the head: every face found is embedded, and its row says how large
     it was and where. Vectors of small, cut, turned or blurred faces are less like others of the same person, and can
@@ -69,22 +67,15 @@ class FaceEmbeddings:
 
     Limit: the comparison of people was tested on 30 photographs of ten adults only, mostly posed and well lit. The
     median cosine was 0.66 for the 31 pairs of pictures of one person and 0.11 for the 404 pairs of different people.
-    The two overlap: from 0.23 to 0.86 for one person, and from -0.16 to 0.36 for different people. In the two
-    lowest pairs of one person, 0.23 and 0.24, one box was a helmet, taken as the largest face. This does not say how
+    The two overlap: from 0.23 to 0.86 for one person, and from -0.16 to 0.36 for different people. In the two lowest
+    pairs of one person, 0.23 and 0.24, one box was a helmet, the largest box of its picture. This does not say how
     often two people are taken for one, or one for two, and gives no value to use as a limit. The people were chosen to
     differ, and to include pairs alike by sex, age and appearance, but ten people show no difference between groups.
     They were photographs, not frames of a moving, compressed video, and of people in public life, whom the model may
     have seen in its training.
 
-    Limit: with `face="largest"` the box taken need not be the person you mean, nor a face at all. In 2 of the 30
-    photographs a box was found that is no face, and in 1 of them it was the largest. With several people in view, or to
-    follow a person, use `all` and look at `face_score`.
-
-    With `largest`, a result's record counts the frames in which another face of a tile had a higher score than the one
-    taken (`frames_where_another_face_scored_higher`, under `senselab:validation`; absent when there are none). It says
-    "look at these frames", not that they are wrong. It also counts good frames, as the scores of two real faces differ
-    a little. It misses a wrong box that is the only one of its tile or has the highest score. To see which frames, and
-    to judge, run `all`: it has a row for each face, with its `face_score`.
+    Limit: a box need not be a face. In 2 of the 30 photographs a box was found that is no face, and in 1 of them it was
+    the largest. Look at `face_score`.
 
     Limit: the cards of both models point to training data with non-commercial terms, so both are refused until you
     allow them. Which data trained this file of SFace is not stated; the authors' repository names CASIA-WebFace,
@@ -95,4 +86,4 @@ class FaceEmbeddings:
 
     inputs = {"video": Video, "tiles": Intervals}
     outputs = {"faces": Intervals, "embeddings": EmbeddingRows}
-    Params = FaceEmbeddingsParams
+    Params = TileParams

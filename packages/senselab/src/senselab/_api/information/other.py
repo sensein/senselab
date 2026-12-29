@@ -80,10 +80,9 @@ _DRIFT = (
     "few seconds; the packaged rate and window length were not measured for this."
 )
 _TWO_PEOPLE = (
-    "With two people in a tile, `video.face_landmarks` follows one face by default and `video.facial_affect` takes the "
-    "largest, so they can measure different people in the same frame. A result's record counts the frames with more "
-    "than one face (`frames_with_several_faces`); do not join the two by tile and time alone there, unless both took "
-    '`face="largest"` and one face is clearly larger: each has the boxes of its own model.'
+    "Several faces in a tile are several rows, in no order that says who is who; to take one, choose by its box. "
+    "Do not join the rows of `video.face_landmarks` and `video.facial_affect` by tile and time alone there: each has "
+    "the boxes of its own model."
 )
 _CAMERAS = (
     "Each tile is one camera's picture, from its own place and with its own lens: do not compare positions or sizes "
@@ -560,11 +559,11 @@ ABOUT: dict[str, About] = {
         outputs={
             "faces": Output(
                 measures="Head pose and position, iris offset, mouth opening, movement and 52 expression scores of "
-                "the face in each tile, with the number of faces the model could find (`n_faces`).",
+                "each face in each tile, with the number of faces the model could find (`n_faces`).",
                 units=f"{_NS} on the video's clock; degrees, cm, pixels of the upright frame, and ratios or "
                 "scores without a unit.",
-                resolution="One row per tile and analyzed frame: 8 frames a second unless you set `fps`, or every "
-                "frame of a slower video.",
+                resolution="One row per face, tile and analyzed frame: 8 frames a second unless you set `fps`, or "
+                "every frame of a slower video.",
                 columns={"mediapipe": "senselab.video.tasks.face_landmarks.mediapipe:COLUMNS"},
             )
         },
@@ -573,8 +572,10 @@ ABOUT: dict[str, About] = {
             "Small faces are neither counted nor measured: one photograph, at five places in tiles of 640 and 320 "
             "pixels, was always found when the face was 12 % of the tile's longer side wide (37 of 320 pixels; 62 of "
             "640 was enough), and never below 8 %.",
-            "`n_faces` is the number of faces the model could find, at most 2 by default: 1 does not mean that one "
-            "person is in view.",
+            "`n_faces` is the number of faces the model could find: 1 does not mean that one person is in view.",
+            "With the backend's `num_faces` 1 the model follows one face and smooths its measures over time, which "
+            "assumes one person in the tile. The result's record counts the frames of a tile with more faces than such "
+            "a limit (`frames_over_num_faces`).",
             _TWO_PEOPLE,
             _CAMERAS,
             "The head's position, in cm from the camera (right in the image, up, and negative in front), and its "
@@ -645,8 +646,8 @@ ABOUT: dict[str, About] = {
             "People were compared on 30 photographs of ten adults only, mostly posed and well lit. The median cosine "
             "was 0.66 for the 31 pairs of pictures of one person and 0.11 for the 404 pairs of different people. The "
             "two overlap: 0.23 to 0.86 for one person, -0.16 to 0.36 for different people. In the two lowest "
-            "pairs of one person, 0.23 and 0.24, one box was a helmet, taken as the largest face. This does not say "
-            "how often two people are taken for one, or one for two, and gives no value to use as a limit or as a "
+            "pairs of one person, 0.23 and 0.24, one box was a helmet, the largest box of its picture. This does not "
+            "say how often two people are taken for one, or one for two, and gives no value to use as a limit or as a "
             "`band`.",
             "The ten people were chosen to differ, and to include pairs alike by sex, age and appearance, but so few "
             "show no difference between groups. The pictures were photographs, not frames of a moving, compressed "
@@ -663,17 +664,8 @@ ABOUT: dict[str, About] = {
             "one, and a face in front that is found in the large picture only is left out, without a sign. A row whose "
             "`face_height_read` is well above 480 is normally a box that the smaller copy did not confirm: look at it.",
             "A face on a poster, a screen or a photograph in the room is a face.",
-            'With `face="largest"` the box taken need not be the person you mean, nor a face at all. In 2 of the 30 '
-            "photographs a box was found that is no face, and in 1 of them it was the largest. With several people in "
-            "view, or to follow a person, use `all` and look at `face_score`.",
-            'With `face="largest"` a result\'s record counts the frames in which another face of a tile had a higher '
-            "score than the one taken (`frames_where_another_face_scored_higher`; absent when there are none). "
-            'It says "look at these frames", not that they are wrong. '
-            "It also counts good frames with two people, whose scores differ a little, and it "
-            "misses a wrong box that is alone in its tile or has the highest score. To see which frames, and to judge, "
-            "run `all`, which has a row for each face with its `face_score`.",
-            "The largest face is that with the largest box by area. `video.facial_affect` and `video.face_landmarks` "
-            "go by the longer side, so theirs can be another face.",
+            "A box need not be a face: in 2 of the 30 photographs one was not, and in 1 of them it was the largest. "
+            "Look at `face_score`.",
             "The cards of both models point to training data with non-commercial terms, so both are refused until you "
             "allow them. The authors of SFace name CASIA-WebFace, VGGFace2 and MS1MV2, sets of photographs collected "
             "from the web; which of them trained this file is not stated.",
@@ -685,12 +677,12 @@ ABOUT: dict[str, About] = {
         questions=("emotion-and-affect",),
         outputs={
             "affect": Output(
-                measures="Seven emotions, valence, arousal, 20 facial action units, head pose and gaze of the largest "
-                "face in each tile, or of every face, with the number of faces found (`n_faces`).",
+                measures="Seven emotions, valence, arousal, 20 facial action units, head pose and gaze of each "
+                "face in each tile, with the number of faces found (`n_faces`).",
                 units=f"{_NS} on the video's clock; probabilities that sum to 1, valence and arousal from -1 to 1, "
                 "action units from 0 to 1, degrees, boxes in pixels of the upright frame.",
-                resolution="One row per tile and analyzed frame: 2 frames a second unless you set `fps`, or every "
-                "frame of a slower video.",
+                resolution="One row per face, tile and analyzed frame: 2 frames a second unless you set `fps`, or "
+                "every frame of a slower video.",
                 columns={"pyfeat": "senselab.video.tasks.facial_affect.pyfeat:COLUMNS"},
             )
         },
