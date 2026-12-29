@@ -138,12 +138,10 @@ def test_a_name_that_asks_for_another_format_is_refused(tmp_path: Path) -> None:
         write_audio(_noise(10, rate=8000.5), tmp_path / "a.flac")
 
 
-def test_a_wav_larger_than_its_header_can_say_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A WAV states its size in 32 bits."""
-    monkeypatch.setattr(sound_files, "WAV_BYTES", 9 * 100 * 4 - 1)
-    write_audio(_whole(100, 9), tmp_path / "whole.wav")
-    with pytest.raises(ValueError, match="4 GB"):
-        write_audio(_noise(100, 9), tmp_path / "a.wav")
+def test_a_wav_holds_less_than_4_gigabytes() -> None:
+    """A WAV states its size in 32 bits, which 2**30 floats and their header are above; 16-bit numbers take half."""
+    assert not sound_files.wav_holds(2**30, "FLOAT") and sound_files.wav_holds(2**30, "PCM_16")
+    assert sound_files.wav_holds(2**30 - 2**10, "FLOAT") and not sound_files.wav_holds(2**31, "PCM_16")
 
 
 def test_a_file_that_is_there_is_kept_unless_asked(tmp_path: Path) -> None:

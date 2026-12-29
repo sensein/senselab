@@ -118,14 +118,14 @@ def prepared(audio: Audio, path: str | os.PathLike[str], *, out_of_range: OutOfR
         subtype, gain = _FLOAT, 1.0
     else:
         subtype, gain = f"PCM_{measured.bits}", pcm.fitted_gain(measured, out_of_range, repr(target.name))
-    if form == WAV and audio.frames * channels * sample_bytes(subtype) > WAV_BYTES:
+    if form == WAV and not wav_holds(audio.frames * channels, subtype):
         raise ValueError(f"{target.name!r}: a WAV file holds 4 GB, and this sound is larger; write it in parts")
     return Writing(target, form, subtype, measured, gain, replace)
 
 
-def sample_bytes(subtype: str) -> int:
-    """Return the bytes one sample takes in `subtype`."""
-    return numpy.dtype(numpy.float32 if subtype == _FLOAT else numpy.int16).itemsize
+def wav_holds(samples: int, subtype: str) -> bool:
+    """Whether a WAV file can state the size of `samples` samples, of all channels, in `subtype`."""
+    return samples * numpy.dtype(numpy.float32 if subtype == _FLOAT else numpy.int16).itemsize <= WAV_BYTES
 
 
 def written(audio: Audio, writing: Writing) -> AudioWriteReport:
