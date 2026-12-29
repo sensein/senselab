@@ -47,6 +47,8 @@ DECLARED = {
     "video.describe_scene/transformers": {"cuda": "bfloat16", "mps": FULL, "cpu": FULL},
     "video.describe_scene/vllm": {"cuda": "bfloat16"},
     "video.facial_affect/pyfeat": CONV,
+    "video.face_boxes/metrika": CONV,
+    "video.face_boxes/retinaface": CONV,
     "video.face_boxes/mediapipe": {"cpu": FULL},
     "video.face_boxes/yunet": {"cpu": FULL},
     "video.face_landmarks/mediapipe": {"cpu": FULL},

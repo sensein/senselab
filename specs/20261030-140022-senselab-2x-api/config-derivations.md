@@ -2714,8 +2714,8 @@ The seven of YuNet in the video's first frame at 1920 are the seven faces. Media
 the Face Landmarker: `n_faces` of `video.face_landmarks` has its count. YuNet's own license is MIT, but its training data
 has non-commercial terms, so it is refused until allowed: a refusal is seen, a count of 0 for three people is not.
 
-The default since #866 is MediaPipe's full-range model, see `face_boxes_mediapipe.yaml`. At its defaults it counts 1, 3,
-0, and in the video, read twice a second, 2 to 5; the Haar cascade counts 1 to 6 there in every 15th frame.
+The default since #866 is Metrika's detector, see `face_boxes_metrika.yaml`. MediaPipe's full-range model, the default
+before it (`face_boxes_mediapipe.yaml`), counts at its packaged settings 1, 3, 0, and in the video, read twice a second, 2 to 5; the Haar cascade counts 1 to 6 there in every 15th frame.
 
 ## packages/senselab/src/senselab/video/data/track.yaml
 
@@ -2898,8 +2898,7 @@ is between 6 and 4.
 
 ## packages/senselab/src/senselab/video/data/face_boxes_mediapipe.yaml
 
-The owner chose this model as the default on 2026-12-29: it needs no permission, and from 64 pixels on it finds about
-as many faces as YuNet does for the same number of wrong boxes. YuNet stays for small and distant faces.
+The default from 2026-12-29 until `metrika` took its place; an option since. It needs no permission.
 
 Compared with YuNet on 2026-12-29 by `benchmarks/compare_face_detectors.py`, on the CPU, on pictures of Open Images V7
 (validation and test; the annotations are CC BY 4.0, the pictures listed as CC BY 2.0): 1,490 with faces of children,
@@ -2967,6 +2966,71 @@ found in the whole tile.
 
 0.6. A part can show a piece of a face, whose box lies in that of the whole face and overlaps it by little. It was not
 varied.
+
+## packages/senselab/src/senselab/video/data/face_boxes_metrika.yaml
+
+The owner chose this model as the default on 2026-12-29: of the detectors compared (discussion #1278), it is the one that
+needs no permission and no sign-up, runs on an ordinary computer, and finds more faces than MediaPipe.
+
+### max_fps
+
+2, as `face_embeddings.yaml`.
+
+### tile_width
+
+960, as `face_embeddings.yaml`.
+
+### score_threshold
+
+0.5, the publisher's and the threshold the comparison of #1278 used.
+
+### parts
+
+1: the tile whole. The model finds small faces without parts; see the discussion #1278.
+
+### part_share
+
+0.6, as `face_boxes_mediapipe.yaml`; used when `parts` is more than 1.
+
+### face_overlap
+
+0.3, as `face_boxes_mediapipe.yaml`.
+
+### face_share
+
+0.6, as `face_boxes_mediapipe.yaml`.
+
+## packages/senselab/src/senselab/video/data/face_boxes_retinaface.yaml
+
+The option for small and turned faces (discussion #1278), refused until allowed.
+
+### max_fps
+
+2, as `face_embeddings.yaml`.
+
+### tile_width
+
+960, as `face_embeddings.yaml`.
+
+### score_threshold
+
+0.8, the threshold the comparison of #1278 used: 2.2 wrong boxes per 100 pictures of COCO val2017.
+
+### parts
+
+1: the tile whole. The model finds small faces without parts; see the discussion #1278.
+
+### part_share
+
+0.6, as `face_boxes_mediapipe.yaml`; used when `parts` is more than 1.
+
+### face_overlap
+
+0.3, as `face_boxes_mediapipe.yaml`.
+
+### face_share
+
+0.6, as `face_boxes_mediapipe.yaml`.
 
 ## packages/senselab/src/senselab/video/data/face_embeddings.yaml
 
@@ -5063,3 +5127,15 @@ slower line sets `UV_LOCK_TIMEOUT`. The wait for a build of the same env covers 
 
 Thirty seconds. Not measured. A wait for a small package ends before it and is not worth a line; a user who sees nothing
 for longer thinks that the program hangs.
+
+## packages/senselab/src/senselab/data/device_memory/face_boxes_metrika.yaml
+
+### device_memory_bytes
+
+As `facial_affect_pyfeat.yaml`, not measured.
+
+## packages/senselab/src/senselab/data/device_memory/face_boxes_retinaface.yaml
+
+### device_memory_bytes
+
+As `facial_affect_pyfeat.yaml`, not measured.

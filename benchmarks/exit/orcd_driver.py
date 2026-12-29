@@ -357,6 +357,7 @@ ENV_IMPORTS = {
     "pii-spans": ("isolated", ["torch", "transformers"]),
     "praat": ("isolated", ["parselmouth"]),
     "pyannote": ("isolated", ["torch", "pyannote.audio"]),
+    "torch-face": ("isolated", ["torch", "onnx2torch", "av"]),
     "pyfeat": ("isolated", ["torch", "feat", "av"]),
     "qwen-asr": ("isolated", ["torch", "qwen_asr"]),
     "speechbrain": ("isolated", ["torch", "speechbrain"]),

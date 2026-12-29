@@ -1070,6 +1070,7 @@ def test_lock_inputs_file_is_read(tmp_path: Path) -> None:
         "opencv-face",
         "mediapipe-face",
         "pyfeat",
+        "torch-face",
         "qwen-asr",
         "maai",
     }

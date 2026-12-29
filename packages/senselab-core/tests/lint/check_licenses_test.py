@@ -67,6 +67,7 @@ def test_the_policy_file_loads_with_a_set_per_distribution() -> None:
         "env-lock/opencv-face",
         "env-lock/mediapipe-face",
         "env-lock/pyfeat",
+        "env-lock/torch-face",
         "env-lock/qwen-asr",
     }
     assert POLICY.on_missing == "raise"
