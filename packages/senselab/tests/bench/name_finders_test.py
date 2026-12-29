@@ -10,8 +10,6 @@ from senselab._api.call import ApiError
 from senselab.text.tasks.pii_spans.clairic import REVIEWED_COMMITS
 from senselab_core.kernel.identity import ModelRef
 
-import senselab as sl
-
 pytestmark = pytest.mark.logic
 
 BENCHMARKS = Path(__file__).resolve().parents[4] / "benchmarks"
@@ -88,11 +86,7 @@ def test_each_named_model_has_a_revision_the_parser_takes_and_the_code_was_read(
 
 def test_a_refused_call_stops_the_run_and_saves_no_row(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A wrong call is not saved as a failed document, which a later run would skip."""
-
-    def refused(*_: object, **__: object) -> None:
-        raise ApiError("bad_model", "no revision", "give one")
-
-    monkeypatch.setattr(sl.text, "pii_spans", refused)
-    with pytest.raises(ApiError, match="no revision"):
+    monkeypatch.setitem(bench.FINDERS, "clairic", "Cloudflare/clairic")
+    with pytest.raises(ApiError, match="explicit revision"):
         bench.run("clairic", [bench.Document("ami", "d", "u", "text", [])], tmp_path, None)
     assert not bench.saved_rows(tmp_path / "clairic.jsonl")
