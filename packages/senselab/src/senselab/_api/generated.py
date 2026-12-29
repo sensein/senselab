@@ -11124,7 +11124,7 @@ class video:
               people of COCO the likeness to the labels, OKS, fell from 0.81 to 0.46, 0.28, and 0.45 with
               `movenet` when the picture was turned by 90, 180, and 270 degrees, and from 0.70 to 0.16,
               0.11, and 0.19 with `mediapipe`. The middle score of `movenet` fell too, from 0.53 to 0.26,
-              0.13, and 0.26; that of `mediapipe` stayed at 0.96 or more. Lying is no trouble in itself:
+              0.13, and 0.25; that of `mediapipe` stayed at 0.96 or more. Lying is no trouble in itself:
               drawn infants on their backs with the head up gave 0.94 with both. Use `rtmw` for the others:
               it fell least, from 0.92 to 0.90, 0.77, and 0.90.
             - The default, `movenet`, is the one most people can use: its license is not refused, it needs
@@ -11136,7 +11136,7 @@ class video:
               poses.
             - Several people: where they overlap, a point can be on the other person. The model card of
               `movenet` says that it is not for pictures of several people. With the boxes of labeled public
-              pictures (COCO val2017), the pose was more like another labeled person's for 17 % of the
+              pictures (COCO val2017), the pose was more like another labeled person's for 16 % of the
               people whose boxes overlap by more than a fifth with `movenet`, for 14 % with `mediapipe`, and
               for 4.5 % with `rtmw`.
             - Hidden limbs get a place too, and it is a guess. The points that people had marked as hidden
