@@ -362,8 +362,8 @@ rows:
   status: renamed or merged
 - area: Preprocessing
   1x: pad_audios and concatenate_audios
-  tasks: []
-  status: not planned yet
+  tasks: [signal.pad, signal.concatenate]
+  status: renamed or merged
 - area: Preprocessing
   1x: segment_audios_at_pauses
   tasks: []

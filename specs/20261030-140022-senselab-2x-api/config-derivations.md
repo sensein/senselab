@@ -66,7 +66,7 @@ measures_roots: `${cache_root}/2x/measures`, where `${cache_root}` is senselab's
 
 ### laptop.lease
 
-Not measured until Task 16, which measures the store root's attribute delay that bounds both values. stale_after_s 300: five times the NFS client's default maximum attribute-cache time (acregmax and acdirmax, 60 s), so a beat directory a live holder made is seen well inside the bound on a shared root. renew_fraction 0.33: the 1.x work pool's rule that a heartbeat is at most a third of the lease, so two missed renewals still leave the lease live. The one place lease settings live: `pool.lease_renew_fraction` and `envs.lease_stale_after_s` were merged here (Task 12), and every lease holder (env build, vLLM start, run manifest, label map) is renewed by pydra's heartbeat every `renew_fraction × stale_after_s`. A beating build needs no bound that covers it, so the env build lease is as stale as any other; a waiter on a build waits stale_after_s plus wait_s (300 + 600 = 900 s). pydra's `LeaseSettings`, which `locks.settings` builds for every lease with missed_beats, refuses a lease where (1 + missed_beats) × renew_fraction × stale_after_s + attribute_delay_s ≥ stale_after_s: the factor allows missed_beats missed beats, and a client may see a beat up to attribute_delay_s late. That is the one bound; the profile's load does not check it (Task 4d-5). attribute_delay_s 0: the laptop profile's roots are on local disk, where a `stat` reads the inode itself and no client attribute cache stands between a beat and a breaker; a floor: a run's leases take the larger of it and the delay pydra's probe measures on the session root and the store root (`warm.check_storage`, Task 4d-5; `locks.measured_delay` for every lease, Task 4d-11). It is also how long the pool keeps the claim of a worker it knows has ended (#962), so that a taker on another host sees what the worker wrote last. 0 is right for a pool used from one computer. The probe runs on one host and does not see the delay between two: on a shared folder it measured 0.0 s where the delay between nodes was 31 s (crossnode-env.md). A pool root on a shared folder that is reopened from another computer may therefore repeat a job whose outcome that computer does not see yet; two live holders never run it. Set 60 for a shared root. missed_beats 1: the beats a live holder may miss without its lease being broken, at least 1. A lease is judged by the age of its newest beat, so a holder whose one beat is late shows an unrefreshed age of two renewal intervals; the bound allows (1 + missed_beats) of them, so 1 survives one missed beat, and a group that wants to survive more sets 2 or more. pydra's lease settings refuse the run when (1 + missed_beats) × renew_fraction × stale_after_s + attribute_delay_s reaches stale_after_s (198 + 60 = 258 < 300 on the slurm template). wait_s 600: how long a taker waits for a live lease, and a floor derived from stale_after_s, not a build time: a taker must outwait a dead holder's lease, which is broken once it is stale_after_s old and may be seen up to attribute_delay_s late, so a wait shorter than that would give up before a break it could make itself, and twice it allows the break and a full retake; 2 × 300 = 600. `JobLease` refuses a wait below stale_after_s + attribute_delay_s at load, and the run's combined lease (a resume under a shorter profile) takes the longest wait_s of its epochs, never less than its combined stale_after_s + attribute_delay_s. The 1.x value, 600, was fitted to one cluster's slowest env build, 590 s (R-254), and is no longer argued from it: a waiter on an env build waits stale_after_s + wait_s, and a group whose builds or server starts take longer, measured by its own ladder (`--measures-root`), raises wait_s. `ExecutionProfile.resolve_s` is the env builds a worker waits on before its ready mark (2) times that wait, 1800 s on these profiles. poll_s 0.05: pydra's `poll_min`, the wait before the second attempt to take a held lease, after which the waits double up to pydra's `POLL_MAX`; any positive value is correct, because it trades only handoff latency against stat load, and a group with many waiters on a metadata-limited file system raises it. The keys map one-to-one to pydra's `LeaseSettings` through `locks.settings` (Task 4d-11): stale_after_s, renew_fraction, attribute_delay_s (the floor of attribute_delay), missed_beats, wait_s (timeout, raised to stale_after_s plus a larger measured delay) and poll_s; dir_mode is the lease's mode and record_attempts a caller's retake count. record_attempts 3: a holder displaced before its write takes the lease again and merges; each displacement merged the displacer's entry, so one repeat per concurrent writer finishes the merge, 3 covers two, and a holder displaced on every attempt raises `LeaseLost`, which says its stale_after_s is shorter than the write: the remedy is that bound, never this count. dir_mode '2770': the mode of a lease directory and of its token directory; the lease is made by one process and removed by another of the same group, so it is group read-write-search, setgid so entries keep the root's group, and closed to others; a root only one user touches may narrow it to 0700. The mode is part of the lease section `lease.json` holds, and a worker whose section differs from the run's refuses to start (`LeaseMismatch`).
+Not measured until Task 16, which measures the store root's attribute delay that bounds both values. stale_after_s 300: five times the NFS client's default maximum attribute-cache time (acregmax and acdirmax, 60 s), so a beat directory a live holder made is seen well inside the bound on a shared root. renew_fraction 0.33: the 1.x work pool's rule that a heartbeat is at most a third of the lease, so two missed renewals still leave the lease live. The one place lease settings live: `pool.lease_renew_fraction` and `envs.lease_stale_after_s` were merged here (Task 12), and every lease holder (env build, vLLM start, run manifest, label map) is renewed by pydra's heartbeat every `renew_fraction × stale_after_s`. A beating build needs no bound that covers it, so the env build lease is as stale as any other; a waiter on a build waits stale_after_s plus wait_s (300 + 600 = 900 s) and the lock waits of uv in that build (ADR-003, 2026-12-29). pydra's `LeaseSettings`, which `locks.settings` builds for every lease with missed_beats, refuses a lease where (1 + missed_beats) × renew_fraction × stale_after_s + attribute_delay_s ≥ stale_after_s: the factor allows missed_beats missed beats, and a client may see a beat up to attribute_delay_s late. That is the one bound; the profile's load does not check it (Task 4d-5). attribute_delay_s 0: the laptop profile's roots are on local disk, where a `stat` reads the inode itself and no client attribute cache stands between a beat and a breaker; a floor: a run's leases take the larger of it and the delay pydra's probe measures on the session root and the store root (`warm.check_storage`, Task 4d-5; `locks.measured_delay` for every lease, Task 4d-11). It is also how long the pool keeps the claim of a worker it knows has ended (#962), so that a taker on another host sees what the worker wrote last. 0 is right for a pool used from one computer. The probe runs on one host and does not see the delay between two: on a shared folder it measured 0.0 s where the delay between nodes was 31 s (crossnode-env.md). A pool root on a shared folder that is reopened from another computer may therefore repeat a job whose outcome that computer does not see yet; two live holders never run it. Set 60 for a shared root. missed_beats 1: the beats a live holder may miss without its lease being broken, at least 1. A lease is judged by the age of its newest beat, so a holder whose one beat is late shows an unrefreshed age of two renewal intervals; the bound allows (1 + missed_beats) of them, so 1 survives one missed beat, and a group that wants to survive more sets 2 or more. pydra's lease settings refuse the run when (1 + missed_beats) × renew_fraction × stale_after_s + attribute_delay_s reaches stale_after_s (198 + 60 = 258 < 300 on the slurm template). wait_s 600: how long a taker waits for a live lease, and a floor derived from stale_after_s, not a build time: a taker must outwait a dead holder's lease, which is broken once it is stale_after_s old and may be seen up to attribute_delay_s late, so a wait shorter than that would give up before a break it could make itself, and twice it allows the break and a full retake; 2 × 300 = 600. `JobLease` refuses a wait below stale_after_s + attribute_delay_s at load, and the run's combined lease (a resume under a shorter profile) takes the longest wait_s of its epochs, never less than its combined stale_after_s + attribute_delay_s. The 1.x value, 600, was fitted to one cluster's slowest env build, 590 s (R-254), and is no longer argued from it: a waiter on an env build waits stale_after_s + wait_s and uv's lock waits, and a group whose builds or server starts take longer, measured by its own ladder (`--measures-root`), raises wait_s. `ExecutionProfile.resolve_s` is the env builds a worker waits on before its ready mark (2) times that wait, 1800 s on these profiles. poll_s 0.05: pydra's `poll_min`, the wait before the second attempt to take a held lease, after which the waits double up to pydra's `POLL_MAX`; any positive value is correct, because it trades only handoff latency against stat load, and a group with many waiters on a metadata-limited file system raises it. The keys map one-to-one to pydra's `LeaseSettings` through `locks.settings` (Task 4d-11): stale_after_s, renew_fraction, attribute_delay_s (the floor of attribute_delay), missed_beats, wait_s (timeout, raised to stale_after_s plus a larger measured delay) and poll_s; dir_mode is the lease's mode and record_attempts a caller's retake count. record_attempts 3: a holder displaced before its write takes the lease again and merges; each displacement merged the displacer's entry, so one repeat per concurrent writer finishes the merge, 3 covers two, and a holder displaced on every attempt raises `LeaseLost`, which says its stale_after_s is shorter than the write: the remedy is that bound, never this count. dir_mode '2770': the mode of a lease directory and of its token directory; the lease is made by one process and removed by another of the same group, so it is group read-write-search, setgid so entries keep the root's group, and closed to others; a root only one user touches may narrow it to 0700. The mode is part of the lease section `lease.json` holds, and a worker whose section differs from the run's refuses to start (`LeaseMismatch`).
 
 ### laptop.faults
 
@@ -160,7 +160,7 @@ measures_roots: `${cache_root}/2x/measures` alone, where `${cache_root}` is sens
 
 ### slurm.lease
 
-Not measured until Task 16, which measures the store root's attribute delay that bounds both values. stale_after_s 300: five times the NFS client's default maximum attribute-cache time (acregmax and acdirmax, 60 s), so a beat directory a live holder made is seen well inside the bound on a shared root. renew_fraction 0.33: the 1.x work pool's rule that a heartbeat is at most a third of the lease, so two missed renewals still leave the lease live. The one place lease settings live: `pool.lease_renew_fraction` and `envs.lease_stale_after_s` were merged here (Task 12), and every lease holder (env build, vLLM start, run manifest, label map) is renewed by pydra's heartbeat every `renew_fraction × stale_after_s`. A beating build needs no bound that covers it, so the env build lease is as stale as any other; a waiter on a build waits stale_after_s plus wait_s (300 + 600 = 900 s). pydra's `LeaseSettings`, which `locks.settings` builds for every lease with missed_beats, refuses a lease where (1 + missed_beats) × renew_fraction × stale_after_s + attribute_delay_s ≥ stale_after_s: the factor allows missed_beats missed beats, and a client may see a beat up to attribute_delay_s late. That is the one bound; the profile's load does not check it (Task 4d-5). attribute_delay_s 60: the NFS client default acdirmax; a floor: a run's leases take the larger of it and the delay pydra's probe measures on the session root and the store root (`warm.check_storage`, Task 4d-5; `locks.measured_delay` for every lease, Task 4d-11). The early takeover of an ended worker's claim (#962) does not apply: the coordinator is not the parent of a Slurm worker, so the claim's age decides. With the defaults, 2 × 0.33 × 300 + 60 = 258 s < 300 s. missed_beats 1: the beats a live holder may miss without its lease being broken, at least 1. A lease is judged by the age of its newest beat, so a holder whose one beat is late shows an unrefreshed age of two renewal intervals; the bound allows (1 + missed_beats) of them, so 1 survives one missed beat, and a group that wants to survive more sets 2 or more. pydra's lease settings refuse the run when (1 + missed_beats) × renew_fraction × stale_after_s + attribute_delay_s reaches stale_after_s (198 + 60 = 258 < 300 on the slurm template). wait_s 600: how long a taker waits for a live lease, and a floor derived from stale_after_s, not a build time: a taker must outwait a dead holder's lease, which is broken once it is stale_after_s old and may be seen up to attribute_delay_s late, so a wait shorter than that would give up before a break it could make itself, and twice it allows the break and a full retake; 2 × 300 = 600. `JobLease` refuses a wait below stale_after_s + attribute_delay_s at load, and the run's combined lease (a resume under a shorter profile) takes the longest wait_s of its epochs, never less than its combined stale_after_s + attribute_delay_s. The 1.x value, 600, was fitted to one cluster's slowest env build, 590 s (R-254), and is no longer argued from it: a waiter on an env build waits stale_after_s + wait_s, and a group whose builds or server starts take longer, measured by its own ladder (`--measures-root`), raises wait_s. `ExecutionProfile.resolve_s` is the env builds a worker waits on before its ready mark (2) times that wait, 1800 s on these profiles. poll_s 0.05: pydra's `poll_min`, the wait before the second attempt to take a held lease, after which the waits double up to pydra's `POLL_MAX`; any positive value is correct, because it trades only handoff latency against stat load, and a group with many waiters on a metadata-limited file system raises it. The keys map one-to-one to pydra's `LeaseSettings` through `locks.settings` (Task 4d-11): stale_after_s, renew_fraction, attribute_delay_s (the floor of attribute_delay), missed_beats, wait_s (timeout, raised to stale_after_s plus a larger measured delay) and poll_s; dir_mode is the lease's mode and record_attempts a caller's retake count. record_attempts 3: a holder displaced before its write takes the lease again and merges; each displacement merged the displacer's entry, so one repeat per concurrent writer finishes the merge, 3 covers two, and a holder displaced on every attempt raises `LeaseLost`, which says its stale_after_s is shorter than the write: the remedy is that bound, never this count. dir_mode '2770': the mode of a lease directory and of its token directory; the lease is made by one process and removed by another of the same group, so it is group read-write-search, setgid so entries keep the root's group, and closed to others; a root only one user touches may narrow it to 0700. The mode is part of the lease section `lease.json` holds, and a worker whose section differs from the run's refuses to start (`LeaseMismatch`).
+Not measured until Task 16, which measures the store root's attribute delay that bounds both values. stale_after_s 300: five times the NFS client's default maximum attribute-cache time (acregmax and acdirmax, 60 s), so a beat directory a live holder made is seen well inside the bound on a shared root. renew_fraction 0.33: the 1.x work pool's rule that a heartbeat is at most a third of the lease, so two missed renewals still leave the lease live. The one place lease settings live: `pool.lease_renew_fraction` and `envs.lease_stale_after_s` were merged here (Task 12), and every lease holder (env build, vLLM start, run manifest, label map) is renewed by pydra's heartbeat every `renew_fraction × stale_after_s`. A beating build needs no bound that covers it, so the env build lease is as stale as any other; a waiter on a build waits stale_after_s plus wait_s (300 + 600 = 900 s) and the lock waits of uv in that build (ADR-003, 2026-12-29). pydra's `LeaseSettings`, which `locks.settings` builds for every lease with missed_beats, refuses a lease where (1 + missed_beats) × renew_fraction × stale_after_s + attribute_delay_s ≥ stale_after_s: the factor allows missed_beats missed beats, and a client may see a beat up to attribute_delay_s late. That is the one bound; the profile's load does not check it (Task 4d-5). attribute_delay_s 60: the NFS client default acdirmax; a floor: a run's leases take the larger of it and the delay pydra's probe measures on the session root and the store root (`warm.check_storage`, Task 4d-5; `locks.measured_delay` for every lease, Task 4d-11). The early takeover of an ended worker's claim (#962) does not apply: the coordinator is not the parent of a Slurm worker, so the claim's age decides. With the defaults, 2 × 0.33 × 300 + 60 = 258 s < 300 s. missed_beats 1: the beats a live holder may miss without its lease being broken, at least 1. A lease is judged by the age of its newest beat, so a holder whose one beat is late shows an unrefreshed age of two renewal intervals; the bound allows (1 + missed_beats) of them, so 1 survives one missed beat, and a group that wants to survive more sets 2 or more. pydra's lease settings refuse the run when (1 + missed_beats) × renew_fraction × stale_after_s + attribute_delay_s reaches stale_after_s (198 + 60 = 258 < 300 on the slurm template). wait_s 600: how long a taker waits for a live lease, and a floor derived from stale_after_s, not a build time: a taker must outwait a dead holder's lease, which is broken once it is stale_after_s old and may be seen up to attribute_delay_s late, so a wait shorter than that would give up before a break it could make itself, and twice it allows the break and a full retake; 2 × 300 = 600. `JobLease` refuses a wait below stale_after_s + attribute_delay_s at load, and the run's combined lease (a resume under a shorter profile) takes the longest wait_s of its epochs, never less than its combined stale_after_s + attribute_delay_s. The 1.x value, 600, was fitted to one cluster's slowest env build, 590 s (R-254), and is no longer argued from it: a waiter on an env build waits stale_after_s + wait_s and uv's lock waits, and a group whose builds or server starts take longer, measured by its own ladder (`--measures-root`), raises wait_s. `ExecutionProfile.resolve_s` is the env builds a worker waits on before its ready mark (2) times that wait, 1800 s on these profiles. poll_s 0.05: pydra's `poll_min`, the wait before the second attempt to take a held lease, after which the waits double up to pydra's `POLL_MAX`; any positive value is correct, because it trades only handoff latency against stat load, and a group with many waiters on a metadata-limited file system raises it. The keys map one-to-one to pydra's `LeaseSettings` through `locks.settings` (Task 4d-11): stale_after_s, renew_fraction, attribute_delay_s (the floor of attribute_delay), missed_beats, wait_s (timeout, raised to stale_after_s plus a larger measured delay) and poll_s; dir_mode is the lease's mode and record_attempts a caller's retake count. record_attempts 3: a holder displaced before its write takes the lease again and merges; each displacement merged the displacer's entry, so one repeat per concurrent writer finishes the merge, 3 covers two, and a holder displaced on every attempt raises `LeaseLost`, which says its stale_after_s is shorter than the write: the remedy is that bound, never this count. dir_mode '2770': the mode of a lease directory and of its token directory; the lease is made by one process and removed by another of the same group, so it is group read-write-search, setgid so entries keep the root's group, and closed to others; a root only one user touches may narrow it to 0700. The mode is part of the lease section `lease.json` holds, and a worker whose section differs from the run's refuses to start (`LeaseMismatch`).
 
 ### slurm.faults
 
@@ -1866,6 +1866,46 @@ A `Transcript` is a `Text`: `content` is its segments' canonical texts joined by
 
 ## packages/senselab/src/senselab/data/pipelines/speech_pii.yaml
 
+The settings were measured with right transcripts (tables below), and with the default recognizer's own transcripts of the six
+recordings under `speech_to_text_pieces.yaml` (jobs 35144334, 35145844, and 35147413). There every word that recognizer and
+reference share was masked alone with the default mask, its words placed by `qwen-aligner`. `audible`: words with more than
+5 ms outside the mask, and wholly outside it. `others`: other words silenced for each word masked.
+
+| times from | words | audible, in part or wholly | wholly | others | mean mask |
+|---|---|---|---|---|---|
+| segments with the fault of #1182 | 8,721 | 240 (2.8 %) | 177 (2.0 %) | 307 | 109 s |
+| **segments now** | 8,880 | 117 (1.3 %) | 68 (0.8 %) | 7.2 | 3.2 s |
+| the same, the aligner searching 1 s further on each side | 8,880 | 270 (3.0 %) | 194 (2.2 %) | 9.3 | 3.9 s |
+| 3 s further | 8,880 | 1,279 (14.4 %) | 1,211 (13.6 %) | 17.9 | 7.1 s |
+| 5 s further | 8,880 | 1,631 (18.4 %) | 1,571 (17.7 %) | 22.3 | 8.8 s |
+| the recognizer's word times, no aligner | 8,874 | 568 (6.4 %) | 65 (0.7 %) | 3.0 | 1.2 s |
+
+The first row is low only because its masks are that long. A wider search and the recognizer's word times leave more audible,
+so neither is a default. Of the 68, 27 were put by the aligner at another place in their segment (median 0.6 s away), 7 were
+spoken outside the segment, and 34 have the same word of the reference at the masked place, so the pairing may be wrong.
+
+That table holds only words written as they were said, in runs of four or more. All words spoken, by the alignment with the
+least word error (job 35152431):
+
+| | words | share |
+|---|---|---|
+| spoken | 14,236 | |
+| written as said | 10,412 | 73.1 % |
+| another word written | 865 | 6.1 % |
+| **nothing written, so never masked** | 2,959 | 20.8 % |
+| of these, spoken while someone else spoke | 1,512 | 10.6 % |
+| of these, neither that nor a sound such as `mm`, `yeah`, `okay` | 1,022 | 7.2 % |
+
+Names, with the default identifier: words of the reference that name a person, a place, or a company, listed before the
+results were seen: 19 mentions, each in two recordings. People in the room, 12 mentions: silent in both recordings for 10, and
+in part in one of the two for 2. None of the other 7 is a person: countries (Australia, America) 2, a company (Telewest) 1,
+and characters (Garfield, a T-Rex) 4. The instruction leaves countries out on purpose and does not ask for the others; they
+stayed audible in 13 of their 14 places, 12 before. So no name of a person was missed, and none of a person outside the room
+was there to be missed. The transcripts have 18 of the 38 places as the reference spells them. The other 20 are written
+otherwise or missing; most of those in the room were silenced all the same, as the other spelling was marked or a name beside
+them was.
+Silent in all: 1,185 s of 6,788 before, 153 s after.
+
 ### align_model
 
 `Qwen/Qwen3-ForcedAligner-0.6B`: no catalogue model is the default of `audio.align`, and of the three that serve it this is the one with a permissive license (Apache-2.0; `facebook/mms-1b-all` is CC-BY-NC-4.0, `drivendata/pasketti-phonetic` bigcode-openrail-m) and which takes the default ASR model's 16 kHz and 180 s per segment.
@@ -2701,8 +2741,8 @@ has non-commercial terms, so it is refused until allowed: a refusal is seen, a c
 ## packages/senselab/src/senselab/video/data/track.yaml
 
 The tracker is our own, on one more rule than the known ones have: where the next best match is nearly as good as the
-best, both tracks end. All numbers rest on made boxes with known people, of five sets of rules in
-`packages/senselab/tests/video/track_cases_fixture.py`; no real video was tried. The settings were fitted by hand on the
+best, both tracks end. The settings but `margin` were fitted on made boxes with known people, of five sets of rules in
+`packages/senselab/tests/video/track_cases_fixture.py`; `margin` was chosen on recorded videos. They were fitted by hand on the
 first two sets, all but the two of the turn. The third, `home`, was written before that fit, read once after it, and
 used for `usual_rate_hz` alone; its camera only shakes. The other two, `turning` and `seated`, are of a row of people: see `turn_cost`. (The second was meant
 for that: there the first version had 137 swaps at 25 frames a second, against 10 of SORT, as it took wrong boxes far off for
@@ -2725,15 +2765,16 @@ default. Nobody tuned them on these clips, and ours was tuned by hand, which fav
 | BoT-SORT, boxes only | 86/1052/1294 | 138/1791/3681 | 90/1926/5365 | 88/1638/5064 | 21/788/3229 | 8/448/2073 |
 | C-BIoU | 93/905/1098 | 126/1140/1659 | 107/1469/3017 | 123/1447/3516 | 37/894/2776 | 17/506/1952 |
 | Norfair | 88/1883/0 | 145/7023/0 | 83/7099/0 | 107/5748/0 | 37/3143/0 | 24/1772/0 |
-| `margin` 0 | 60/930/0 | 91/1560/0 | 82/2030/0 | 151/2194/0 | 77/2188/0 | 40/1690/0 |
-| `margin` 0.25 | 51/1087/0 | 63/1727/0 | 54/2210/0 | 101/2355/0 | 69/2227/0 | 35/1702/0 |
-| `margin` 0.5 | 67/1207/0 | 61/1895/0 | 50/2331/0 | 90/2450/0 | 60/2267/0 | 32/1712/0 |
+| both margins 0 | 60/930/0 | 91/1560/0 | 82/2030/0 | 151/2194/0 | 77/2188/0 | 40/1690/0 |
+| both margins 0.25 | 51/1087/0 | 63/1727/0 | 54/2210/0 | 101/2355/0 | 69/2227/0 | 35/1702/0 |
+| `margin` 0.1, `turn_margin` 0.5 (packaged) | 53/1081/0 | 66/1728/0 | 59/2183/0 | 108/2322/0 | 73/2219/0 | 37/1699/0 |
+| both margins 0.5 | 67/1207/0 | 61/1895/0 | 50/2331/0 | 90/2450/0 | 60/2267/0 | 32/1712/0 |
 | `margin` 0.5, no turn looked for | 63/1173/0 | 65/1864/0 | 56/2297/0 | 103/2432/0 | 63/2261/0 | 35/1709/0 |
 
-So at 12 a second it swaps least, at 30 a little more than SORT, and from 6 on less than every tracker that gives nearly all
-boxes a track; SORT and OC-SORT swap about as little at 6, and leave a quarter of the boxes out. At 4 and less it is not better
-than they are. In the first set, of people who cross, meet, turn back, hide each other, and leave, at 10 a second:
-14 swaps and 543 breaks; `margin` 0 83 and 168; the known ones 96 to 119 and 169 to 304.
+So as packaged it swaps least at 30 and 12 a second, and at 6 about as little as SORT and OC-SORT, which leave a quarter of
+the boxes out there. At 4 and less the known ones swap less. In the first set, of people who cross,
+meet, turn back, hide each other, and leave, at 10 a second: 27 swaps and 295 breaks; with both margins 0.5 14 and 543, with
+both 0 83 and 168; the known ones 96 to 119 and 169 to 304.
 
 ### lost_s
 
@@ -2742,8 +2783,37 @@ who sits down in the place of another is taken for them. 0.5 s bridges no missed
 
 ### margin
 
-0.5 of the size of a box. In the third set 0.25 is about as good; it swaps more where people meet and turn back (first
-set at 2 to 3 a second, 24 against 11).
+0.1 of the size of a box, chosen on 2026-12-29 on recorded videos: it was 0.5 before, fitted on made clips, and where people
+overlap that ended tracks at almost every step. A swap is worse than a break, as nothing shows it, but tracks of a few boxes
+are of no use either. Swaps, breaks, boxes without a track, and IDF1 (the share of boxes that are right when each person has
+one track, in %), counted by `benchmarks/compare_trackers_recorded.py`:
+
+| Videos and rate | SORT | OC-SORT | ByteTrack | C-BIoU | `margin` 0 | 0.1 | 0.5 |
+|---|---|---|---|---|---|---|---|
+| ChildPlay, 30 | 0/40/910/98.8 | 0/29/900/99.0 | 0/35/904/98.9 | 0/33/50/99.1 | 0/31/0/99.2 | 0/31/0/99.2 | 0/46/0/99.0 |
+| ChildPlay, 10 | 1/70/953/97.7 | 1/37/916/98.4 | 0/37/904/98.5 | 0/32/48/99.1 | 0/35/0/99.2 | 0/35/0/99.2 | 0/45/0/98.9 |
+| ChildPlay, 5 | 4/276/1323/90.7 | 4/162/1182/93.5 | 8/87/988/96.0 | 5/46/69/98.5 | 2/35/0/98.8 | 2/36/0/98.8 | 2/43/0/98.5 |
+| MOT17, 30 | 545/617/771/75.9 | 615/500/629/77.4 | 638/453/571/76.3 | 716/412/403/77.1 | 512/1089/0/69.4 | 475/1166/0/69.0 | 323/2672/0/59.5 |
+| MOT17, 10 | 463/618/989/75.8 | 594/530/885/74.2 | 558/446/687/75.2 | 682/404/502/74.3 | 354/867/0/69.7 | 323/927/0/69.5 | 225/1797/0/59.9 |
+| MOT17, 5 | 398/565/1281/69.3 | 474/482/1161/69.3 | 570/423/868/71.5 | 643/391/653/70.2 | 269/778/0/69.8 | 261/784/0/69.5 | 171/1314/0/58.6 |
+| DanceTrack, 20 | 344/369/643/72.7 | 528/235/506/72.9 | 380/254/529/75.4 | 463/202/252/75.3 | 235/1371/0/57.4 | 147/1975/0/54.6 | 59/19357/0/33.4 |
+| DanceTrack, 10 | 706/496/788/65.1 | 1137/327/616/63.1 | 759/265/542/69.7 | 872/205/257/66.2 | 376/1705/0/53.9 | 223/2330/0/50.4 | 64/14178/0/31.7 |
+| DanceTrack, 5 | 1586/1029/1458/45.1 | 2112/692/1092/47.9 | 1749/416/726/51.9 | 1709/285/345/53.3 | 652/2110/0/48.2 | 461/2766/0/45.2 | 76/10768/0/28.3 |
+
+ChildPlay: 401 clips with the heads of children and adults as labeled. MOT17: seven videos of pedestrians, boxes of the
+detector FRCNN. DanceTrack: 25 videos of dancers with their bodies as labeled, 20 frames a second.
+
+Checked once after that, on videos not used before, the 98 test videos of PersonPath22 at the labels' 5 frames a second:
+
+| Tracker | swaps | breaks | boxes without a track | IDF1 |
+|---|---|---|---|---|
+| SORT | 3525 | 7492 | 16911 | 71.0 |
+| OC-SORT | 4993 | 6158 | 15187 | 71.9 |
+| `margin` 0.1 | 4395 | 16307 | 0 | 63.8 |
+| `margin` 0.5 | 1720 | 41900 | 0 | 51.4 |
+
+There 0.1 is better than 0.5, and SORT better than both: in a crowd the boxes alone say too little for our rule. This result
+was not used to choose again.
 
 ### remembered_s
 
@@ -2792,8 +2862,9 @@ turns, it turns one way along a long row, so that people leave and enter:
 | BoT-SORT, boxes only | 15/355/442 | 313/1501/3734 | 668/1965/5106 | 697/1944/4749 | 481/1715/4652 | 437/1529/3994 |
 | C-BIoU | 7/179/228 | 111/677/812 | 505/1334/2348 | 1065/1770/3325 | 1033/1809/3243 | 952/1602/2829 |
 | `margin` 0.5, no turn looked for | 6/157/0 | 45/856/0 | 822/4299/0 | 1976/4216/0 | 2074/3847/0 | 1714/3392/0 |
-| `margin` 0 | 4/150/0 | 31/564/0 | 374/3637/0 | 1116/4773/0 | 1238/4534/0 | 1257/3725/0 |
-| `margin` 0.5 | 6/157/0 | 14/662/0 | 69/3926/0 | 94/5766/0 | 154/5718/0 | 188/4927/0 |
+| both margins 0 | 4/150/0 | 31/564/0 | 374/3637/0 | 1116/4773/0 | 1238/4534/0 | 1257/3725/0 |
+| `margin` 0.1, `turn_margin` 0.5 (packaged) | 7/155/0 | 14/614/0 | 69/3834/0 | 93/5729/0 | 153/5688/0 | 196/4883/0 |
+| both margins 0.5 | 6/157/0 | 14/662/0 | 69/3926/0 | 94/5766/0 | 154/5718/0 | 188/4927/0 |
 
 `seated`:
 
@@ -2806,11 +2877,12 @@ turns, it turns one way along a long row, so that people leave and enter:
 | BoT-SORT, boxes only | 0/0/12 | 0/0/546 | 67645/1424/1715 |
 | C-BIoU | 0/0/12 | 0/0/546 | 58064/1816/2242 |
 | `margin` 0.5, no turn looked for | 0/0/0 | 0/1/0 | 56066/8329/0 |
-| `margin` 0 | 0/0/0 | 1/105/0 | 16577/27852/0 |
-| `margin` 0.5 | 0/24/0 | 0/723/0 | 12397/34077/0 |
+| both margins 0 | 0/0/0 | 1/105/0 | 16577/27852/0 |
+| `margin` 0.1, `turn_margin` 0.5 (packaged) | 0/24/0 | 0/725/0 | 13045/34485/0 |
+| both margins 0.5 | 0/24/0 | 0/723/0 | 12397/34077/0 |
 
-At 6 frames a second the swaps in `turning` are 0, 24, 83, 157, 251, and 418, against 0, 233, 1339, 1409, 1171, and 1085 where no
-turn is looked for; at 60 degrees that is 418 in 11,057 boxes. A separate check on clips of its own counted 657 in 10,507 in a fast
+At 6 frames a second the swaps in `turning` are 0, 28, 85, 162, 259, and 431 as packaged, against 0, 233, 1339, 1409, 1171, and
+1085 where no turn is looked for and `margin` is 0.5; at 60 degrees that is 431 in 11,057 boxes. A separate check on clips of its own counted 657 in 10,507 in a fast
 turn at 6. So a turn costs fewer swaps, and from 30 or 40 degrees on more breaks. Of the known ones none breaks a track in
 `seated` up to 4 degrees. At 40 degrees there no tracker is of use: each person stands where a neighbor was, and boxes alone do
 not show it ([#1206](https://github.com/sensein/senselab/issues/1206)).
@@ -2820,6 +2892,12 @@ turn is looked for, and 14/658 in `crowd` at 10 against 13/630.
 
 Every shift is tried in each frame, so the time grows fast with the people in one tile: for an hour at 10 frames a second on a
 laptop about 20 s with 5 people, 1 min with 10, and 19 min with 30.
+
+### turn_margin
+
+0.5 of the size of a box, the value `margin` had when the turn was fitted. With 0.1 for both, a track went over 221 times
+instead of 93 in `turning` at 40 degrees a second and 10 frames, and 500 times instead of 196 at 60. It costs breaks where many
+people move together: 2,330 instead of 1,911 in DanceTrack at 10 a second, with 223 swaps instead of 277.
 
 ### turn_tracks
 
@@ -2836,7 +2914,7 @@ camera that only shakes, 39 against 29 in 80 clips at 12 a second and 79 against
 
 ### usual_rate_hz
 
-6. Swaps in 1,000 boxes of the third set: 0.5 at 30 a second, 1.2 at 12, 1.9 at 6, 5.3 at 4, 7.8 at 2, and 8.2 at 1. The step
+6. Swaps in 1,000 boxes of the third set: 0.4 at 30 a second, 1.3 at 12, 2.2 at 6, 6.4 at 4, 9.5 at 2, and 9.5 at 1. The step
 is between 6 and 4.
 
 ## packages/senselab/src/senselab/video/data/face_boxes_mediapipe.yaml
@@ -2868,16 +2946,16 @@ labels of pose. The short-range model, which is inside the Face Landmarker, was 
 of full size: 0, 0, 11, 72, and 88, with 541 wrong boxes. On the repository's own pictures with 1, 3, and 7 faces the
 short-range model found none, the full-range one in parts 1, 3, and 5, and YuNet 1, 3, and 5.
 
-Followed by `video.track` (`margin` 0.5) at every frame of the 25 validation videos of DanceTrack (20 a second, CC BY
+Followed by `video.track` (as packaged, `margin` 0.1) at every frame of the 25 validation videos of DanceTrack (20 a second, CC BY
 4.0 labels of bodies, no labels of faces), a face counts for the one body it lies in:
 
 | Detector | boxes on people | swaps | breaks | IDF1 |
 |---|---|---|---|---|
-| full-range, 2 x 2 parts, 0.5 | 40,488 | 403 | 9,039 | 12.0 |
-| YuNet, 0.8 | 50,127 | 175 | 3,978 | 23.5 |
-| YuNet, 0.6 | 91,633 | 367 | 8,486 | 19.6 |
+| full-range, 2 x 2 parts, 0.5 | 40,488 | 461 | 8,471 | 12.5 |
+| YuNet, 0.8 | 50,127 | 193 | 3,874 | 23.8 |
+| YuNet, 0.6 | 91,633 | 428 | 8,059 | 20.6 |
 
-The faces are small and often turned away. No set with labeled faces of children in videos was tried.
+The faces are small and often turned away. With `margin` 0.5 the order was the same: IDF1 12.0, 23.5, and 19.6. No set with labeled faces of children in videos was tried.
 
 ### max_fps
 
@@ -4651,12 +4729,50 @@ recording whose lengths are new to the process (GPU jobs 34954637, 34955331, 349
 With the lock's versions two of three recordings got the same words with and without it, and the third 99% of them. The same
 model and recordings then ran with this code, transformers 5.22.1: 1.1 to 1.7 s without timestamps, new lengths included.
 
+## packages/senselab/src/senselab/audio/data/speech_to_text_pieces.yaml
+
+Whisper hears 30 s at once. The transformers pipeline can cut a longer recording into windows that overlap by 10 s and join
+their texts, but it joins them wrongly (#1182), so the backend cuts it into pieces that do not overlap. The last two pieces
+are of like length, so that no piece is too short to hold a sentence.
+
+Measured with `openai/whisper-large-v3-turbo` on three AMI meetings (ES2004a, IS1009a, and TS3003a; each with the table
+microphone and with the mean of the headsets; 6 recordings, 1.9 h) against the word times of the corpus, which do not come from
+Whisper (jobs 35100365 and 35135560). `outside`: the share of matched words more than 1, 3, and 10 s outside their segment,
+the mean of the recordings.
+
+| | outside, > 1 s | > 3 s | > 10 s | word error rate | time |
+|---|---|---|---|---|---|
+| windows with overlap (before) | 14.5 % | 12.4 % | 10.0 % | 31.1 % | 57 s |
+| windows without overlap, joined by the library | 6.4 % | 2.5 % | 0.1 % | 30.0 % | 48 s |
+| one decode of the whole recording, times from the pipeline | 9.5 % | 3.3 % | 0.1 % | 29.2 % | 59 s |
+| the same decode, times from `generate` | 1.3 % | 0.1 % | 0.0 % | 29.2 % | 59 s |
+| pieces of 30 s | 2.7 % | 0.7 % | 0.1 % | 29.8 % | 65 s |
+| **pieces, `cut_within_s` 5** | 1.3 % | 0.1 % | 0.0 % | 28.9 % | 13 s |
+| pieces, `cut_within_s` 10 | 1.1 % | 0.1 % | 0.1 % | 28.9 % | 22 s |
+| pieces, `cut_within_s` 15 | 1.3 % | 0.3 % | 0.1 % | 29.0 % | 23 s |
+
+The times are of one run each on a shared node with an H100, 24 pieces at once, so upper bounds. One decode of the whole
+recording was not taken: it cannot hear recordings of different length in one batch, it names one language, from the first
+30 s, and it wrote French after English in English.
+
+### cut_within_s
+
+5.0: chosen; 10 and 15 were measured beside it and are no better. More gives shorter pieces, so less context and more
+decodes. 0 cuts every 30 s. In these meetings, where four people talk over each other, the quietest place is no safe place:
+115 of 245 cuts were inside a word of someone, as were 108 of 222 cuts every 30 s. Of the words within 2 s of a cut 71.8 % were
+found, elsewhere 72.7 %.
+
+### quiet_s
+
+0.2: chosen, not fitted. It is longer than the closure of a stop inside a word (about 0.1 s) and shorter than most pauses
+between phrases, so that with one speaker who pauses the quietest 0.2 s are in the pause.
+
 ## packages/senselab/src/senselab/audio/data/speech_to_text.yaml
 
 How the language of a recording is detected when the call names none (#919). `heard_language.window_starts` gives the windows
-in which the transformers pipeline runs Whisper: 30 s every 20 s, with 5 s of context on each side. The pipeline detects a
-language in each; `crisperwhisper` detects in the same ones. A recording gets the label of its likeliest language, the one
-with the greatest sum of squared probabilities, when a window has it at `min_language_probability` or more and no window has another
+of `crisperwhisper`: 30 s every 20 s, with 5 s of context on each side. `transformers` had the same windows when this was
+measured; since #1182 it detects a language in each of its pieces, which do not overlap. A recording gets the label of its
+likeliest language, the one with the greatest sum of squared probabilities, when a window has it at `min_language_probability` or more and no window has another
 at that. Otherwise it is `und`. A wrong label is worse than none: an aligner given it places the words wrongly and says
 nothing, and one given `und` refuses the recording and says what to set.
 
@@ -4919,3 +5035,17 @@ The spans that the knock example keeps with a limit of 10 ms:
 | Apollo 8 liftoff, 132 s | 241 | 248 | 257 |
 
 A track in other units keeps the highest value, as a decibel is no step of theirs.
+
+## packages/senselab-core/src/senselab_core/runtime/data/uv.yaml
+
+### lock_wait_s
+
+An hour. uv's own 300 s were too short for a second install of the same torch build, whose first one had run for more than
+40 minutes on a cluster when it was looked at (#1032). It is a bound, not a measurement of a slow line: a wait ends as soon
+as the other install lets go of the lock, so a larger value costs time only behind an install that hangs. A user with a
+slower line sets `UV_LOCK_TIMEOUT`. The wait for a build of the same env covers it (ADR-003, 2026-12-29).
+
+### say_after_s
+
+Thirty seconds. Not measured. A wait for a small package ends before it and is not worth a line; a user who sees nothing
+for longer thinks that the program hangs.
