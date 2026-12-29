@@ -156,7 +156,7 @@ def test_policy_recorded_in_provenance(tmp_path: Path) -> None:
 
 
 def _wav(path: Path, frequency: float) -> str:
-    soundfile.write(path, numpy.sin(numpy.arange(800) * frequency).astype(numpy.float32), 8000, subtype="FLOAT")
+    soundfile.write(path, numpy.sin(numpy.arange(800) * frequency).astype(numpy.float32), 8000, subtype="PCM_24")
     return str(path)
 
 
@@ -164,7 +164,7 @@ def _wav(path: Path, frequency: float) -> str:
 def test_source_only_job_has_one_key_under_every_policy(tmp_path: Path) -> None:
     """A job fed by files alone has one key under `bytes` and `close`; a job reading a quantised type does not."""
     close = identity_policy("close")
-    assert close.hasher("audio@3") != EXACT
+    assert close.hasher("audio@5") != EXACT
     rows = [{"audio": _wav(tmp_path / f"r{i}.wav", f), "number": "1"} for i, f in enumerate((0.1, 0.2))]
     graph = _graph(
         [("h", HEAR), *EMBEDDED],
@@ -208,7 +208,7 @@ def test_outputs_independent_of_input_anchor(spec: TaskSpec, task: Any, policy: 
     found = set()
     for anchor in _anchors(5):
         audio = held if anchor is None else Audio(groups=held.groups, anchor=anchor)
-        _, stored = as_stored(spec, as_wire(task(presented(audio, {}))))
+        _, stored, _ = as_stored(spec, as_wire(task(presented(audio, {}))), frozenset({held.identity}))
         found.add(tuple(sorted(port_identities(decoded(spec, stored), identity_policy(policy)).items())))
     assert len(found) == 1
 
@@ -292,7 +292,7 @@ def test_source_through_upstream_port_has_exact_slice(tmp_path: Path) -> None:
     held = Audio.from_array(numpy.sin(numpy.arange(400) / 7).astype(numpy.float32), 8000)
     hashers = {}
     for name, value in (("source", source), ("held", held)):
-        _, stored = as_stored(LIKE, as_wire({"audio": value}))
+        _, stored, _ = as_stored(LIKE, as_wire({"audio": value}), frozenset())
         hashers[name] = port_identities(decoded(LIKE, stored), close)["audio"].hasher
     assert hashers["source"] == EXACT_SLICE != hashers["held"]
     identity = "content:" + "0" * 64

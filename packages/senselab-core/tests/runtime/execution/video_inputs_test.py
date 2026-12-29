@@ -99,7 +99,7 @@ def test_a_stored_audio_of_a_video_is_on_the_identity_clock(tmp_path: Path) -> N
     audio = Audio.model_validate(
         Audio.from_array(numpy.zeros(8, dtype=numpy.float32), 8000.0).model_dump() | {"anchor": seen}
     )
-    _, stored = as_stored(LIKE, as_wire({"audio": audio}))
+    _, stored, _ = as_stored(LIKE, as_wire({"audio": audio}), frozenset({video.identity}))
     assert stored["audio"]["anchor"] == {"clock_id": video.identity, "absolute_start_ns": None}  # type: ignore[index]
 
 

@@ -102,7 +102,7 @@ def test_a_nested_type_counts() -> None:
         ("list[Embedding]", {"embedding@1"}),
         ("list[list[Embedding]]", {"embedding@1"}),
         ("Embedded", {"embedding@1", "embedding-rows@1"}),
-        ("Recording", {"recording@3", "audio@3", "accelerometry@1", "regular-recording@1", "regular-group@3"}),
+        ("Recording", {"recording@3", "audio@5", "accelerometry@1", "regular-recording@1", "regular-group@3"}),
         ("json", set()),
     ],
 )
@@ -266,7 +266,7 @@ def test_a_rule_reaches_an_output_only_through_a_type_its_port_declares(
 ) -> None:
     """An output read as a kernel type is of a listed type; one its port does not read is hashed exact by any policy."""
     spec = _spec({"x": "json"}, {"y": declared})
-    types = {"embedding@1": ONE, "audio@3": SAMPLES, "embedding-groups@2": _quantised("similarity", 1.0)}
+    types = {"embedding@1": ONE, "audio@5": SAMPLES, "embedding-groups@2": _quantised("similarity", 1.0)}
     policy = IdentityPolicy(name="p", types=types)
     form = [wire_form(v) for v in value] if isinstance(value, list) else wire_form(cast(Any, value))
     hasher = port_identities(decoded(spec, {"y": form}), policy)["y"].hasher
@@ -278,4 +278,4 @@ def test_a_rule_reaches_an_output_only_through_a_type_its_port_declares(
 @pytest.mark.logic
 def test_hear_reads_audio() -> None:
     """The fixture's `hear` counts what an `Audio` holds, and no type of another task."""
-    assert port_tags(HEAR) == {"absent@1", "audio@3", "regular-group@3"}
+    assert port_tags(HEAR) == {"absent@1", "audio@5", "regular-group@3"}

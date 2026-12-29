@@ -1,10 +1,13 @@
 """Samples as 24-bit whole numbers times a power of two: the smallest power that holds a sound, and the rounding."""
 
+import tracemalloc
+
 import numpy
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 from hypothesis.extra import numpy as arrays
+from senselab_core.kernel._base import is_frozen
 from senselab_core.runtime import pcm
 
 pytestmark = pytest.mark.logic
@@ -43,6 +46,40 @@ def test_rounding_a_rounded_sound_changes_nothing(samples: numpy.ndarray) -> Non
     once = _read(pcm.rounded(samples, pcm.LONG, exponent=exponent)[0], exponent).astype(numpy.float32)
     for part in (once, once[:, 1:4]):
         assert pcm.rounded(part, pcm.LONG, exponent=pcm.fitted_exponent(part))[1] == 0
+
+
+@given(SOUNDS)
+def test_a_held_sound_is_held_as_it_is(samples: numpy.ndarray) -> None:
+    """A stored sound is the rounded one; stored again, whole or a part of it, no bit of it changes."""
+    held = pcm.held(samples)
+    whole, moved = pcm.rounded(samples, pcm.LONG, exponent=held.exponent)
+    numpy.testing.assert_array_equal(held.samples, _read(whole, held.exponent))
+    assert held.samples.dtype == numpy.float32 and held.moved == moved
+    assert held.changed == (held.samples.tobytes() != samples.tobytes())
+    for part in (held.samples, held.samples[:, 1:4]):
+        assert not pcm.held(part).changed
+
+
+def test_a_long_sound_is_held_by_blocks_with_one_exponent() -> None:
+    """The peak in the last block sets the exponent of the first, and the largest movement is that of any block."""
+    samples = numpy.full((1, pcm.BLOCK + 2), 1 / 3, dtype=numpy.float32)
+    samples[0, -1] = 1.0
+    held = pcm.held(samples)
+    assert held.exponent == 1 and held.moved == abs(float(held.samples[0, 0]) - float(samples[0, 0])) > 0
+    assert held.samples[0, -1] == 1 and numpy.unique(held.samples[0, :-1]).size == 1
+
+
+def test_what_holding_a_sound_needs_beside_it_does_not_grow_with_its_length() -> None:
+    """Beside the stored samples, no more than some blocks of 64-bit numbers are held at a time."""
+    samples = numpy.full((1, 100 * pcm.BLOCK), 1 / 3, dtype=numpy.float32)
+    tracemalloc.start()
+    try:
+        held = pcm.held(samples)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak - held.samples.nbytes < 8 * pcm.BLOCK * numpy.dtype(numpy.float64).itemsize < samples.nbytes
+    assert is_frozen(held.samples)  # so a value made of them copies nothing
 
 
 @given(SOUNDS)
