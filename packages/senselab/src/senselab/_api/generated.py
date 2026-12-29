@@ -772,8 +772,8 @@ class audio:
         Limits:
             - Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and
               `signal.resample`.
-            - Emotion models are trained on acted speech in a few categories; their scores are not validated
-              as measures of a person's mood or of any clinical state.
+            - The emotion model is trained on acted English speech in a few categories; its scores are not
+              validated as measures of a person's mood or of any clinical state.
             - Scores are model outputs, not calibrated probabilities across models.
             - The AudioSet model takes at most about 10 s per window.
 
@@ -1973,6 +1973,7 @@ class audio:
             self,
             model: ModelRef | str | None = None,
             *,
+            language: str | None = None,
             backchannel: bool = True,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
@@ -1980,6 +1981,7 @@ class audio:
             super().__init__(
                 model,
                 {
+                    "language": language,
                     "backchannel": backchannel,
                 },
                 backend_params,
@@ -1988,11 +1990,13 @@ class audio:
         def with_params(
             self,
             *,
+            language: str | None = UNSET,
             backchannel: bool = UNSET,
         ) -> "audio.TurnTaking":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
                 {
+                    "language": language,
                     "backchannel": backchannel,
                 },
             )
@@ -2039,6 +2043,7 @@ class audio:
         audio: Audio | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
+        language: str | None = None,
         backchannel: bool = True,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
@@ -2046,8 +2051,8 @@ class audio:
         channel.
 
         Limits:
-            - The models were trained on English conversations; audio in another language is projected all
-              the same. The result records that English was assumed.
+            - The models were trained on English conversations. Give `language` when you know it: another
+              one is refused, and with none given the result records that English was assumed.
             - Needs two channels at 16 kHz, one speaker on each; `signal.resample` changes the rate.
             - The whole recording is read into memory, so memory grows with its length.
             - For now no faster on a GPU than on 8 CPU cores
@@ -2067,6 +2072,7 @@ class audio:
         """
         return _audio_TurnTaking(
             model,
+            language=language,
             backchannel=backchannel,
             backend_params=backend_params,
         )(audio)
@@ -6667,6 +6673,9 @@ class signal:
               NaN.
             - With `over_column`, the rows without a value there are a group of their own, the last, labeled
               `missing`. It is not one person: leave it out with `signal.select_rows` on that column.
+            - It does not know what the rows are of. Boxes, places, and gaze of several tiles of a video
+              call are of several cameras, and a mean over them says nothing: use `over="label"`, one row
+              per tile.
 
         Args:
             measures: The rows to summarize, with their value columns.
@@ -6691,7 +6700,7 @@ class signal:
     class Changes(ConfiguredTask):
         """Find where a value column of intervals changes from one row to the next.
 
-        The configured, immutable task signal.changes v1 (transform): measures -> changes.
+        The configured, immutable task signal.changes v2 (transform): measures -> changes.
         `help(senselab.signal.changes)` says what it takes and gives and where it fails.
         """
 
@@ -6774,6 +6783,8 @@ class signal:
 
         Limits:
             - Rows must be in order of their starts, and the columns compared in one unit.
+            - One thing at a time: rows that start together with different values, such as those of several
+              tiles or faces, are refused. Keep those of one with `signal.select_rows`.
             - A missing reading is passed over.
             - Any difference counts, so use it on flags and counts rather than on continuous measures.
 
@@ -7950,6 +7961,7 @@ class text:
             self,
             model: ModelRef | str | None = None,
             *,
+            language: str | None = None,
             long_text: Literal["window", "truncate"] = "window",
             overlap_tokens: int | None = None,
             backend_params: Mapping[str, Any] | None = None,
@@ -7958,6 +7970,7 @@ class text:
             super().__init__(
                 model,
                 {
+                    "language": language,
                     "long_text": long_text,
                     "overlap_tokens": overlap_tokens,
                 },
@@ -7967,12 +7980,14 @@ class text:
         def with_params(
             self,
             *,
+            language: str | None = UNSET,
             long_text: Literal["window", "truncate"] = UNSET,
             overlap_tokens: int | None = UNSET,
         ) -> "text.Classify":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
                 {
+                    "language": language,
                     "long_text": long_text,
                     "overlap_tokens": overlap_tokens,
                 },
@@ -8020,6 +8035,7 @@ class text:
         text: Text | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
+        language: str | None = None,
         long_text: Literal["window", "truncate"] = "window",
         overlap_tokens: int | None = None,
         backend_params: Mapping[str, Any] | None = None,
@@ -8033,6 +8049,9 @@ class text:
               `j-hartmann/emotion-english-distilroberta-base`, which states no license.
             - A text longer than the model takes (512 tokens for both packaged models) is scored in windows,
               or on the first alone with `long_text="truncate"`.
+            - Both packaged models are for English. A text in another language is refused: one with that
+              `language`, or a transcript that names it. With no language known the result records that
+              English was assumed; with a model of your own, that its languages are not known to senselab.
             - A model whose labels do not exclude each other is refused.
 
         Args:
@@ -8049,6 +8068,7 @@ class text:
         """
         return _text_Classify(
             model,
+            language=language,
             long_text=long_text,
             overlap_tokens=overlap_tokens,
             backend_params=backend_params,
@@ -9323,7 +9343,7 @@ class video:
         """Estimate where each face looks, from head pose and iris offset, and score how near that is to the
         camera.
 
-        The configured, immutable task video.gaze v2 (transform): faces -> gaze.
+        The configured, immutable task video.gaze v3 (transform): faces -> gaze.
         `help(senselab.video.gaze)` says what it takes and gives and where it fails.
         """
 
@@ -9432,6 +9452,8 @@ class video:
               positions or sizes between tiles, and do not conclude that two people look at each other. The
               tiles share the recording's clock, but each picture came with a delay of its own, which is not
               known. A tile is not a person: several can be in it.
+            - Each tile is another camera. With a target, faces of more than one tile are refused; without
+              one, the result's record says how many tiles had a face (`tiles_with_a_face`).
             - The target applies to every row: run the task once per person, and keep the rows of that
               person's face, chosen by its tile and its box, as in the example. A tile can show several
               faces. It runs no model.
