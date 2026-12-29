@@ -15,8 +15,8 @@ from senselab_core.kernel.results import Embedding, Intervals, Transcript, Trans
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.time import Span
 from senselab_core.kernel.wire import from_wire_form, json_form, wire_form
-from senselab_core.runtime.execution import outputs as execution_outputs
 from senselab_core.runtime.execution.executor import EntryAddress, FaultRecord
+from senselab_core.runtime.execution.outputs import OutputTypeMismatch
 from senselab_core.runtime.execution.results import NotRun, Output, ResultSet, read_results
 from senselab_core.runtime.execution.run import Run
 
@@ -127,19 +127,6 @@ def run(tmp_path: Path) -> Run:
     return made.run
 
 
-@pytest.fixture
-def decoded(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """The format of each stored form read from here on."""
-    seen: list[str] = []
-
-    def read(form: Mapping[str, Any]) -> object:
-        seen.append(form["format"])
-        return from_wire_form(form)
-
-    monkeypatch.setattr(execution_outputs, "from_wire_form", read)
-    return seen
-
-
 def _reads(form: Callable[[], object]) -> tuple[list[EntryAddress], Callable[[EntryAddress, str], Any]]:
     """Return the entries read so far and a reader of the store that gives `form` as each output."""
     reads: list[EntryAddress] = []
@@ -151,14 +138,19 @@ def _reads(form: Callable[[], object]) -> tuple[list[EntryAddress], Callable[[En
     return reads, read
 
 
-def test_a_value_is_decoded_when_it_is_asked_for(run: Run, decoded: list[str]) -> None:
-    """Asking for the output of a run reads nothing; one record's is read and decoded alone, once."""
-    reads, read = _reads(lambda: wire_form(Audio.from_array(numpy.zeros((1, 4), numpy.float32), 16_000)))
+def test_a_value_is_read_and_decoded_when_it_is_asked_for(run: Run) -> None:
+    """Asking for the output of a run reads nothing, and a form that is no sound is refused only where it is read."""
+    sound = wire_form(Audio.from_array(numpy.zeros((1, 4), numpy.float32), 16_000))
+    forms = iter([sound, {"format": "audio@5.0"}, sound])
+    reads, read = _reads(lambda: next(forms))
     results = read_results(run.plan, run.events(), read)
     sounds = results.outputs("channels")
-    assert list(sounds) == ["a", "b", "c"] and repr(sounds) == "<output 'channels' of 3: 'a', 'b', 'c'>"
-    assert len(list(results)) == len(reads) and not decoded
-    assert sounds["b"] is sounds["b"] and len(decoded) == 1
+    assert list(sounds) == ["a", "b", "c"] and repr(sounds) == "<output 'channels' of 3: 'a', 'b', 'c'>" and not reads
+    assert sounds["a"] is sounds["a"] and len(reads) == 1
+    assert all(isinstance(given, Output) for _, given in results) and len(reads) == len(sounds)
+    with pytest.raises(OutputTypeMismatch, match="'channels'"):
+        sounds["b"]
+    assert isinstance(sounds["c"], Audio)
     with pytest.raises(KeyError, match="'d'"):
         sounds["d"]
 
