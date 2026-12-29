@@ -515,6 +515,7 @@ ABOUT: dict[str, About] = {
             "placeholders do not count, they said no, but also when the name was left in beside the other "
             "placeholders. This was one short text: do not take a low probability as a sign that nothing personal is "
             "left.",
+            "A text asked again mostly gets the same numbers. In one run of Clef Flash they moved by up to 0.0009.",
             "The model cards state no languages, so none is refused. Only English and one Spanish text were tried.",
             "Text that holds instructions to the model can change its answers. A text with one of the model's control "
             "tokens, such as `<|im_end|>`, is refused.",
