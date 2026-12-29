@@ -241,6 +241,9 @@ def test_a_video_left_out_is_said_and_not_fetched(
     network, version, files = some["perception-test-actions"]
     assert network == "offline" and "video_3.mp4" not in files and len(files) == 67
     assert version != whole["perception-test-actions"][1]
+    _run(monkeypatch, tmp_path, "run", str(tmp_path / "even.py"), "--without", gone, later=GUESS)
+    out = capsys.readouterr().out
+    assert "| even | all, 69 |" in out and "| later | all, 69 |" in out
     with pytest.raises(SystemExit, match="not in the table: video_3"):
         _run(monkeypatch, tmp_path, "fetch", "--without", "video_3")
 
