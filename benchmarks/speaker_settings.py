@@ -17,6 +17,7 @@ from typing import Any
 import numpy
 import pyarrow.parquet
 import soundfile
+from senselab._api.packaged import CATALOGUE
 from senselab_core.kernel.signals import Audio
 from senselab_core.runtime.fetch import DataManifest, default_cache_root, fetch
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -50,7 +51,8 @@ def recordings(names: list[str]) -> Iterator[tuple[str, int, Audio]]:
 def described(audio: Audio, backend: str, given: Mapping[str, float]) -> str:
     """Return the number of speakers, their seconds of speech, and the digest of the turns, as cells of a table."""
     params: dict[str, Any] = {"backend_params": {backend: dict(given)}} if given else {}
-    turns = sl.audio.diarize(audio, model=MODELS[backend], **params).outputs["turns"]
+    model = f"{MODELS[backend]}@{CATALOGUE.entry(MODELS[backend]).revision}"
+    turns = sl.audio.diarize(audio, model=model, **params).outputs["turns"]
     start, end, label = (numpy.asarray(turns.columns[c]) for c in ("start_ns", "end_ns", "label"))
     each = sorted((float((end - start)[label == who].sum()) / 1e9 for who in numpy.unique(label)), reverse=True)
     digest = hashlib.sha256(repr((start.tolist(), end.tolist(), label.tolist())).encode()).hexdigest()[:8]
