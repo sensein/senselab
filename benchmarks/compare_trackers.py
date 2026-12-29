@@ -116,7 +116,7 @@ def main() -> None:
     parser.add_argument("--fps", type=float, nargs="+", help="frames a second; by default those of the written tables")
     asked = parser.parse_args()
     every: dict[str, Tracker] = {name: of_trackers(name, settings) for name, settings in KNOWN.items()}
-    every |= {"Norfair": norfair} | {f"video.track, margin {m}": ours(m) for m in (0.0, 0.25, 0.5)}
+    every |= {"Norfair": norfair} | {f"video.track, margin {m}": ours(m) for m in (0.0, 0.1, 0.25, 0.5)}
     for fps in asked.fps or RATES[asked.set]:
         for what, held in clips(asked.set, fps):
             print(f"{asked.set}, {fps:g} fps{what}: {sum(int((who >= 0).sum()) for _, who in held)} boxes")
