@@ -9,6 +9,7 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
+from itertools import accumulate
 from typing import Any, Literal
 
 import numpy
@@ -22,16 +23,19 @@ from senselab_worker.canonical import canonical_text
 from senselab_worker.faults import ContentFault
 from senselab_worker.units import NS_PER_S
 
+from senselab.audio.tasks.segment_times import TIMES_FILE, Doubts, doubts
 from senselab.signal.tasks import series
 
 WORKER_MODULE = "senselab.audio.tasks.redact.mask"
 Fill = Literal["silence", "bleep"]
 LABEL_SEPARATOR = "+"
 """Joins the labels of spans whose masks merged."""
+UNRECOGNIZED = "UNRECOGNIZED_SPEECH"
+"""The label of a mask over speech that no segment holds."""
 
 
 class RedactParams(TaskParams):
-    """Params of `audio.redact`: how far a mask reaches (`pad_s`, `expand_to_neighbors`) and its `fill`."""
+    """Params of `audio.redact`: how far a mask reaches, its `fill`, and whether doubtful times widen it."""
 
     pad_s: float = Field(
         ge=0,
@@ -59,6 +63,13 @@ class RedactParams(TaskParams):
         "them, widened by `pad_s`. With no such word, the mask goes to the start or the end of the recording.",
         examples=[True],
     )
+    mask_doubtful_times: bool = Field(
+        default=False,
+        description="Mask more where the times of the segments cannot be right. A span in a segment too short for its "
+        "text, or that starts before the one before it, is masked from the end of the segment before to the start of "
+        "the segment after; speech outside every segment is masked whole, as no span can be in it.",
+        examples=[True],
+    )
 
     @model_validator(mode="after")
     def _a_bleep_has_its_frequency(self) -> "RedactParams":
@@ -72,6 +83,7 @@ class RedactParams(TaskParams):
     version="3",
     kind="transform",
     constraints=(InputsAgree(ports=("audio", "transcript"), property="clock_id"),),
+    data_sources=(TIMES_FILE,),
 )
 class Redact:
     """Mask the audio where the words that `spans` touch are spoken, and return where.
@@ -93,6 +105,11 @@ class Redact:
     without words; when no word is left, the mask goes to the start or the end of the recording. So masked words in a
     row are one mask, and a transcript without words is masked whole.
 
+    With `mask_doubtful_times` the times of the segments are checked against the text and the sound (`segment_times`).
+    A span that touches a segment whose time cannot be right is masked from the last segment before it that has a right
+    one to the first after it, or the edge of the recording. A stretch outside every segment that is as loud as speech
+    is masked whole, labeled `UNRECOGNIZED_SPEECH`.
+
     A span that cannot be placed fails its item with no audio: one that touches no letter, a touched place with no
     time, no duration or outside the audio, words whose times do not follow the text, and spans over another text.
     The error names offsets, never text. A transcript on another clock than the audio's is refused before the item
@@ -104,7 +121,7 @@ class Redact:
     Params = RedactParams
 
 
-@series.host_backend("audio.redact", WORKER_MODULE, requirements=("numpy",), version="3")
+@series.host_backend("audio.redact", WORKER_MODULE, requirements=("numpy",), version="3", data_sources=(TIMES_FILE,))
 class Numpy:
     """The mask in numpy."""
 
@@ -250,6 +267,32 @@ def _masks(
     return found
 
 
+def _doubted(
+    rows: Sequence[tuple[int, int, str]], spans: TextSpans, transcript: Transcript, found: Doubts, duration_ns: Fraction
+) -> list[tuple[int, int, str]]:
+    """Return `rows`, one per span, each wide enough for the doubtful segments it touches, and one per unheard span."""
+    wrong = {*found.crowded, *found.unordered}
+    right = {k: s.span for k, s in enumerate(transcript.segments) if s.span is not None and k not in wrong}
+    ends = [
+        0,
+        *accumulate(len(canonical_text(s.text)) + len(Transcript.SEGMENT_SEPARATOR) for s in transcript.segments),
+    ]
+    places = [
+        (
+            ends[k],
+            ends[k + 1],
+            max((w.end_ns for j, w in right.items() if j < k), default=0),
+            min((w.start_ns for j, w in right.items() if j > k), default=math.ceil(duration_ns)),
+        )
+        for k in sorted(wrong)
+    ]
+    wider: list[tuple[int, int, str]] = []
+    for (low, high, label), first, last in zip(rows, spans.start.tolist(), spans.end.tolist(), strict=True):
+        touched = [(a, b) for start, stop, a, b in places if first < stop and start < last]
+        wider.append((min([low, *(a for a, _ in touched)]), max([high, *(b for _, b in touched)]), label))
+    return [*wider, *((a, b, UNRECOGNIZED) for a, b in found.unheard)]
+
+
 def _joined(labels: list[str], more: Sequence[str]) -> list[str]:
     return [*labels, *(x for x in dict.fromkeys(more) if x not in labels)]
 
@@ -305,6 +348,8 @@ def _work(inputs: Mapping[str, Any], params: RedactParams) -> dict[str, Any]:
     step = transcript.time_step_ns or 0
     neighbors = _Neighbors.of(transcript) if params.expand_to_neighbors else None
     rows = _masks(spans, at, duration_ns, neighbors)
+    if params.mask_doubtful_times:
+        rows = _doubted(rows, spans, transcript, doubts(transcript, source, rate), duration_ns)
     widen_ns = series.seconds_ns(params.pad_s) + (step if step > series.step_ns(rate) else 0)
     ranges = _ranges(_merged(rows, widen_ns), rate, frames)
     x = numpy.array(source, dtype=numpy.float32, copy=True)

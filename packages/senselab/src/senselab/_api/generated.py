@@ -256,6 +256,9 @@ class audio:
               Where nobody pauses in them, a word can be cut in two and heard wrongly. Each piece has one
               language: where a recording changes from one language to another inside a piece, one of the
               two can be missing.
+            - With `transformers` the run warns when times cannot be right: a segment too short for its text
+              or before the one before it, or more than 5 seconds as loud as speech in no segment. The other
+              backends do not check this.
             - With `transformers` and `crisperwhisper` a recording fails when 30 seconds of it need more
               text than the model may write (`max_new_tokens`), as the rest would be missing. It happens in
               languages with many tokens a word, such as Hindi and Telugu, and when the model repeats a
@@ -1708,6 +1711,7 @@ class audio:
             fill: Literal["silence", "bleep"],
             bleep_hz: float | None = None,
             expand_to_neighbors: bool = False,
+            mask_doubtful_times: bool = False,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -1718,6 +1722,7 @@ class audio:
                     "fill": fill,
                     "bleep_hz": bleep_hz,
                     "expand_to_neighbors": expand_to_neighbors,
+                    "mask_doubtful_times": mask_doubtful_times,
                 },
                 backend_params,
             )
@@ -1729,6 +1734,7 @@ class audio:
             fill: Literal["silence", "bleep"] = UNSET,
             bleep_hz: float | None = UNSET,
             expand_to_neighbors: bool = UNSET,
+            mask_doubtful_times: bool = UNSET,
         ) -> "audio.Redact":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
@@ -1737,6 +1743,7 @@ class audio:
                     "fill": fill,
                     "bleep_hz": bleep_hz,
                     "expand_to_neighbors": expand_to_neighbors,
+                    "mask_doubtful_times": mask_doubtful_times,
                 },
             )
 
@@ -1796,6 +1803,7 @@ class audio:
         fill: Literal["silence", "bleep"],
         bleep_hz: float | None = None,
         expand_to_neighbors: bool = False,
+        mask_doubtful_times: bool = False,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Mask the audio where the words that `spans` touch are spoken, and return where.
@@ -1824,6 +1832,10 @@ class audio:
             - For more safety, let the span take in the words before and after too, with
               `expand_to_neighbors` on. In the same meetings this left 0 and 0.4 %, and when people talked
               at once 0.1 and 3.6 %; it hides those words too.
+            - A segment can have a wrong time, and a name in it is then masked at the wrong place.
+              `mask_doubtful_times` finds segments too short for their text, segments out of order, and
+              speech in no segment, and masks more there. A segment with a wrong time that is long enough is
+              not found.
             - It also masks the silence beside a word, however long, and speech there that has no word
               times. A transcript without word times is masked whole, so align it first.
             - The voice itself still identifies the speaker.
@@ -1848,6 +1860,7 @@ class audio:
             fill=fill,
             bleep_hz=bleep_hz,
             expand_to_neighbors=expand_to_neighbors,
+            mask_doubtful_times=mask_doubtful_times,
             backend_params=backend_params,
         )(audio, spans, transcript)
 

@@ -916,3 +916,57 @@ def test_each_mask_is_its_word_where_the_words_spell_the_text_and_its_segment_sp
         assert _zeroed(fx.samples(out)).tolist() == list(range(low, high)), (layout, stem)
         assert _rows(masked) == [(low * MS, high * MS, "N")]
         at += len(stem) + 1
+
+
+LONG = "nine more words that were said much too fast"
+
+
+def _minute(*loud: tuple[int, int]) -> Audio:
+    """Return a minute of faint sound that is loud between the seconds of each pair."""
+    x = numpy.full((1, 60 * int(fx.RATE)), 0.001, numpy.float32)
+    for start, end in loud:
+        x[:, start * int(fx.RATE) : end * int(fx.RATE)] = 0.5
+    return fx.audio_of(x)
+
+
+@pytest.mark.logic
+def test_a_name_in_a_segment_too_short_for_its_text_is_masked_to_the_segments_beside_it() -> None:
+    """The name was said somewhere between the segments whose times can be right; the others stay as they are."""
+    heard = fx.segments(("hello there", 0, 5000), (f"{fx.SECRET} {LONG}", 20_000, 20_100), ("good bye", 30_000, 35_000))
+    sound, name = _minute((0, 35)), [fx.over(fx.joined(heard), fx.SECRET, "PERSON")]
+    _, narrow = fx.redact(sound, heard, name, pad_s=0.0)
+    assert _rows(narrow) == [(20_000 * MS, 20_100 * MS, "PERSON")]
+    masked, wide = fx.redact(sound, heard, name, pad_s=0.0, mask_doubtful_times=True)
+    assert _rows(wide) == [(5000 * MS, 30_000 * MS, "PERSON+UNRECOGNIZED_SPEECH")]
+    assert not fx.samples(masked)[:, 5000:30_000].any() and fx.samples(masked)[:, 30_000:].all()
+
+
+@pytest.mark.logic
+def test_a_name_in_a_segment_out_of_order_is_masked_to_the_edge_when_no_segment_is_beside_it() -> None:
+    """The last segment starts before the one before it, so the name can be anywhere after that one."""
+    heard = fx.segments(("hello there", 10_000, 15_000), (fx.SECRET, 2000, 4000))
+    _, wide = fx.redact(
+        _minute((2, 15)), heard, [fx.over(fx.joined(heard), fx.SECRET, "PERSON")], pad_s=0.0, mask_doubtful_times=True
+    )
+    assert _rows(wide) == [(2000 * MS, 60_000 * MS, "PERSON+UNRECOGNIZED_SPEECH")]
+
+
+@pytest.mark.logic
+def test_speech_in_no_segment_is_masked_though_no_span_names_it() -> None:
+    """Nobody searched it for names. Quiet stretches, and all of it without the setting, stay as they are."""
+    heard = fx.segments(("hello there", 0, 5000), ("good bye", 30_000, 35_000))
+    sound = _minute((0, 5), (12, 35))
+    masked, rows = fx.redact(sound, heard, [], pad_s=0.0, mask_doubtful_times=True)
+    assert _rows(rows) == [(5000 * MS, 30_000 * MS, "UNRECOGNIZED_SPEECH")]
+    assert fx.samples(masked)[:, 35_000:].all()
+    assert _rows(fx.redact(sound, heard, [], pad_s=0.0)[1]) == []
+
+
+@pytest.mark.logic
+def test_right_times_give_the_same_mask_with_the_setting() -> None:
+    """A transcript with nothing to doubt is masked as without it."""
+    heard = fx.segments(("hello there", 0, 5000), (fx.SECRET, 6000, 8000))
+    sound, name = _minute((0, 8)), [fx.over(fx.joined(heard), fx.SECRET, "PERSON")]
+    assert _rows(fx.redact(sound, heard, name, pad_s=0.1, mask_doubtful_times=True)[1]) == _rows(
+        fx.redact(sound, heard, name, pad_s=0.1)[1]
+    )

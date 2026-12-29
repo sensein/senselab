@@ -8,7 +8,7 @@ from typing import Any
 
 import numpy
 import pytest
-from limited_whisper_fixture import END, Limited
+from limited_whisper_fixture import END, Late, Limited
 from pydantic import ValidationError
 from senselab.audio.tasks.speech_to_text import huggingface as hf
 from senselab.audio.tasks.speech_to_text.crisperwhisper_backend import CrisperWhisperParams
@@ -901,6 +901,24 @@ def test_only_the_piece_that_lost_text_is_named() -> None:
     [out] = hf.handle(hf.State(pipe, 16000, WHISPER_FRAME_NS), [{"id": "a", "inputs": {"audio": _long(67, 5)}}], params)
     assert pipe.given == [30 * 16000, 296_000, 296_000]
     assert out["notes"][-1]["spans_ns"] == {"cut_off_windows": [[0, 30 * S]]}
+
+
+@pytest.mark.logic
+def test_times_that_cannot_be_right_are_noted_with_where_they_are() -> None:
+    """One segment is too short for its text, and the speech before it is in none; right times give no note."""
+    item = {"id": "a", "inputs": {"audio": _long(20, 10)}}
+    params = {**PARAMS, "timestamps": "segment"}
+    [late] = hf.handle(hf.State(Late(30 * 16000), 16000, WHISPER_FRAME_NS), [item], params)
+    assert late["notes"][-1] == {
+        "backend": "transformers",
+        "counts": {"doubtful_times": 2, "crowded_segments": 1, "speech_outside_segments": 1},
+        "spans_ns": {
+            "crowded_segments": [[199 * S // 10, 20 * S]],
+            "speech_outside_segments": [[0, 199 * S // 10]],
+        },
+    }
+    [right] = hf.handle(hf.State(_Hearing(), 16000, WHISPER_FRAME_NS), [item], params)
+    assert all("doubtful_times" not in n.get("counts", {}) for n in right.get("notes", []))
 
 
 @pytest.mark.logic

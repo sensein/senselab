@@ -953,6 +953,10 @@ PIPELINES: dict[str, PipelineAbout] = {
             "outside their segment ([#1182](https://github.com/sensein/senselab/issues/1182)). In the public video, "
             "words spoken from 49 to 69 s stood in a segment that starts at 68.9 s; the wide mask covered them by "
             "chance. A person should listen to the result before it is shared.",
+            "Where the times of the segments cannot be right, more is masked (`mask_doubtful_times`): a name in a "
+            "segment too short for its text is masked from the segment before to the segment after, and more than 5 s "
+            "as loud as speech in no segment are masked whole, labeled `UNRECOGNIZED_SPEECH`, as nobody searched them "
+            "for names.",
             "[A run config](#settings) changes the mask: `expand_to_neighbors: False` masks a word "
             "only at its own times, widened by `pad_s`, which left 10 % of the masked words in those meetings audible "
             "in part. `pad_s`, `fill` (`silence` or `bleep`, with `bleep_hz`) and `align_model` are set there too. "
