@@ -6,10 +6,15 @@
 
 import functools
 import logging
+import sys
+import threading
+import weakref
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple
+from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
+
+import numpy
 
 from senselab_core.kernel.absent import Absent, AbsentClass, AbsentMode
 from senselab_core.kernel.dataset import Record
@@ -41,6 +46,9 @@ from senselab_core.runtime.planner import Plan
 from senselab_core.runtime.store import output_identity
 
 logger = logging.getLogger("senselab")
+
+KEPT_BYTES: Final = 64 * 2**20  # invariant: a bound on memory that changes how often the store is read and no value
+"""The most of the values read from the store that a run's results keep, beside the one read last."""
 
 if TYPE_CHECKING:
     from senselab_core.runtime.execution.ancestry import Lineage
@@ -179,11 +187,12 @@ GroupEntry = tuple[Group, "Given | Callable[[], Given]"]
 class ResultSet:
     """The results of a run over records: `(record, output, fault or not-run)` in record order, read when asked.
 
-    An entry may be given as a callable, which is called once, on first access; a `Run`'s results read each record's
-    outputs from the result store that way. `shared` holds the graph outputs of nodes that run once for every record
-    (a gather and what follows it); `groups` holds, per grouping key, the graph outputs of its nodes and each group's
-    `(Group, what it gave)` in key value order. `once_failed` holds each job run once that failed, with its fault. `run`
-    is the `Run` they belong to, if any.
+    An entry may be given as a callable, which is called when it is asked for. A `Run`'s results read each record's
+    outputs from the result store that way, and keep the ones read last, up to 64 MB of them and at least one: a loop
+    over long recordings holds one at a time. A value that was let go is read again, so the store must still be there.
+    `shared` holds the graph outputs of nodes that run once for every record (a gather and what follows it); `groups`
+    holds, per grouping key, the graph outputs of its nodes and each group's `(Group, what it gave)` in key value order.
+    `once_failed` holds each job run once that failed, with its fault. `run` is the `Run` they belong to, if any.
     """
 
     def __init__(  # noqa: PLR0913 - what a run gave, by how it is scoped
@@ -210,6 +219,10 @@ class ResultSet:
         self._grouped = {name: key for key, (names, _) in (groups or {}).items() for name in names}
         self._once_failed = list(once_failed)
         self.run = run
+        self._kept: dict[Callable[[], Given], tuple[Given, int]] = {}
+        self._kept_bytes = 0
+        self._alive: weakref.WeakValueDictionary[Callable[[], Given], Given] = weakref.WeakValueDictionary()
+        self._lock = threading.Lock()
         self._traced = traced
         self._unread = unread
 
@@ -221,30 +234,49 @@ class ResultSet:
         size = f"{len(self)} record{'' if len(self) == 1 else 's'}"
         return f"<results of {', '.join([size, *said])}>"
 
+    def _read(self, held: "Given | Callable[[], Given]") -> Given:
+        """Return what `held` is or gives, called again if what it gave was let go and nothing else holds it."""
+        if not callable(held):
+            return held
+        with self._lock:
+            if (known := self._alive.get(held)) is not None:
+                return known
+            while self._kept_bytes > KEPT_BYTES:
+                self._kept_bytes -= self._kept.pop(next(iter(self._kept)))[1]
+        given = held()
+        size = _size(given.outputs) if isinstance(given, Output) else 0
+        with self._lock:
+            given = self._alive.setdefault(held, given)
+            if held not in self._kept:
+                self._kept[held], self._kept_bytes = (given, size), self._kept_bytes + size
+        return given
+
     def _given(self, index: int) -> Item:
         record, held = self._entries[index]
-        if callable(held):
-            held = held()
-            self._entries[index] = (record, held)
-        return record, held
+        return record, self._read(held)
+
+    def _each_group(self) -> Iterator[tuple[Group, Given]]:
+        """Yield each group and what it gave, one at a time."""
+        for group, held in (item for items in self._groups.values() for item in items):
+            yield group, self._read(held)
+
+    def each(self) -> Iterator[tuple[Record | Group | None, Given]]:
+        """Yield what each record gave, then each group, then each output made once (None), one at a time."""
+        yield from self
+        yield from self._each_group()
+        yield from ((None, self._read(held)) for held in self._shared.values())
 
     @property
     def shared(self) -> Mapping[str, Given]:
         """The graph outputs of the nodes that run once, by name."""
-        for name, held in self._shared.items():
-            if callable(held):
-                self._shared[name] = held()
-        return dict(self._shared)  # type: ignore[arg-type]
+        return {name: self._read(held) for name, held in self._shared.items()}
 
     @property
     def groups(self) -> Mapping[str, list[tuple[Group, Given]]]:
         """What each group gave, per grouping key, in key value order."""
         found: dict[str, list[tuple[Group, Given]]] = {}
-        for key, held in self._groups.items():
-            for i, (group, given) in enumerate(held):
-                read = given() if callable(given) else given
-                held[i] = (group, read)
-                found.setdefault(key, []).append((group, read))
+        for group, held in self._each_group():
+            found.setdefault(group.key, []).append((group, held))
         return found
 
     def __iter__(self) -> Iterator[Item]:
@@ -266,15 +298,15 @@ class ResultSet:
         A group whose outputs were computed without a record or an element of it, for an environment cause, is listed
         too, once for each (`ComputedWithout`): `groups` and `outputs` give its result, and another run may take it in.
         """
-        groups = [item for items in self.groups.values() for item in items]
-        failed = [(of, held) for of, held in [*self, *groups] if isinstance(held, FaultRecord)]
-        without = [
-            (group, _without(group, gone))
-            for group, held in groups
-            if isinstance(held, Output)
-            for gone in held.left_out
-            if gone.cause_class == "environment"
-        ]
+        failed: list[tuple[Record | Group | OnceJob, FaultRecord]]
+        failed = [(record, held) for record, held in self if isinstance(held, FaultRecord)]
+        without: list[tuple[Group, FaultRecord]] = []
+        for group, held in self._each_group():
+            if isinstance(held, FaultRecord):
+                failed.append((group, held))
+            elif isinstance(held, Output):
+                gone = (g for g in held.left_out if g.cause_class == "environment")
+                without += [(group, _without(group, g)) for g in gone]
         return [*failed, *without, *self._once_failed]
 
     @property
@@ -294,7 +326,7 @@ class ResultSet:
         several inputs and does not say which it was, the line has the record and the step. What a group went without
         is in its `Output.left_out`.
         """
-        groups = (held for items in self.groups.values() for _, held in items if isinstance(held, Output))
+        groups = (held for _, held in self._each_group() if isinstance(held, Output))
         files, notes = list(self._unread()), [gone for held in groups for gone in held.left_out]
         said = {(gone.record, gone.step, gone.cause) for gone in files}
         found: dict[tuple[object, ...], LeftOut] = {}
@@ -425,6 +457,15 @@ class _Scope:
 
     row: int | None = None
     key: str | None = None
+
+
+def _size(value: object) -> int:
+    """Return about how many bytes of memory the stored outputs `value` take."""
+    if isinstance(value, numpy.ndarray):
+        return value.nbytes
+    if isinstance(value, Mapping):
+        return sum(map(_size, value.values()))
+    return sum(map(_size, value)) if isinstance(value, list | tuple) else sys.getsizeof(value)
 
 
 def _parents(graph: LeafGraph) -> dict[str, set[str]]:
@@ -714,10 +755,12 @@ class JobReader:
         return from_wire_form(held) if isinstance(held, Mapping) else held
 
     def _stored(self, entry: EntryAddress, output: str) -> Mapping[str, object] | None:
-        """Return the stored outputs of `entry`, read once."""
-        if (entry, output) not in self.held:
-            self.held[entry, output] = self.read(entry, output)
-        return self.held[entry, output]
+        """Return the stored outputs of `entry`; only the last ones read are kept, as those of a run may be large."""
+        found = self.held.get((entry, output))
+        if found is None:
+            self.held.clear()
+            found = self.held[entry, output] = self.read(entry, output)
+        return found
 
     def _failure(self, node: str, pattern: Pattern) -> tuple[tuple[int, ...], FaultRecord] | None:
         """Return the first failed job of `node`, by element, that `pattern` matches."""

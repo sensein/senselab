@@ -5,6 +5,13 @@ before any module that may open a file.
 """
 
 import functools
+import sys
+
+if sys.platform == "win32":
+    raise ImportError(
+        "senselab 2.x runs on Linux and macOS, not on native Windows. On Windows, install it in WSL 2: "
+        "https://github.com/sensein/senselab/blob/2x/phase-4/docs_site/install.md#platforms-and-gpus"
+    )
 
 WIRE_VERSION = 3
 

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 from senselab._api.namespaces import generated_attribute
 
 __all__ = [
+    "AboveBackground",
     "Activity",
     "BackgroundLevel",
     "Changes",
@@ -31,7 +32,9 @@ __all__ = [
     "Spectrum",
     "Summarize",
     "Synchronize",
+    "TrackMovement",
     "Windows",
+    "above_background",
     "activity",
     "background_level",
     "changes",
@@ -53,12 +56,14 @@ __all__ = [
     "spectrum",
     "summarize",
     "synchronize",
+    "track_movement",
     "windows",
 ]
 
 if TYPE_CHECKING:
     from senselab._api.generated import signal as _namespace
 
+    AboveBackground = _namespace.AboveBackground
     Activity = _namespace.Activity
     BackgroundLevel = _namespace.BackgroundLevel
     Changes = _namespace.Changes
@@ -80,7 +85,9 @@ if TYPE_CHECKING:
     Spectrum = _namespace.Spectrum
     Summarize = _namespace.Summarize
     Synchronize = _namespace.Synchronize
+    TrackMovement = _namespace.TrackMovement
     Windows = _namespace.Windows
+    above_background = _namespace.above_background
     activity = _namespace.activity
     background_level = _namespace.background_level
     changes = _namespace.changes
@@ -102,6 +109,7 @@ if TYPE_CHECKING:
     spectrum = _namespace.spectrum
     summarize = _namespace.summarize
     synchronize = _namespace.synchronize
+    track_movement = _namespace.track_movement
     windows = _namespace.windows
 
 

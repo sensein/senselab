@@ -138,6 +138,18 @@ def test_an_upright_frame_is_scaled_by_its_width() -> None:
     assert crops == [(32, 16, 3)]
 
 
+def test_a_sample_says_where_in_the_video_its_picture_is() -> None:
+    """The region is in the first frame's pixels, however small the picture is read; without a box it is the frame."""
+    frames = Shown([numpy.full((64, 32, 3), 9, numpy.uint8), numpy.full((32, 16, 3), 9, numpy.uint8)])
+    boxed = _tiles(("T0", (0, 2 * STEP), (8, 16, 16, 24)))
+    whole = {**boxed, "value_names": [], "value_units": [], "values": None}
+    for tiles, region in ((boxed, (8, 16, 16, 24)), (whole, (0, 0, 32, 64))):
+        seen: list[tile_frames.Sample] = []
+        sampling = tile_frames.Sampling(str(AVI_FPS), 8.0, 8)
+        tile_frames.each(frames, _video(2), tiles, sampling, lambda s, _, seen=seen: seen.append(s))  # type: ignore[misc]
+        assert [s.region for s in seen] == [region] * 2
+
+
 def _halves(height: int, width: int) -> numpy.ndarray:
     """A frame whose left half is dark and whose right half is bright."""
     out = numpy.full((height, width, 3), 10, numpy.uint8)

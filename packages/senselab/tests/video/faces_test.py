@@ -26,14 +26,14 @@ def test_both_tasks_take_the_same_face_as_the_largest() -> None:
         points[:, :2] = (x / tile[0], y / tile[1])
         points[1, :2] = ((x + w) / tile[0], (y + h) / tile[1])
         meshes.append(mediapipe.Face(points, None, dict.fromkeys(mediapipe.BLENDSHAPES, 0.5)))
-    [ours] = mediapipe.rows_of(meshes, 2, 0.0, faces.LARGEST, tile)
-    assert ours[list(mediapipe.COLUMNS).index("face_x")] == pytest.approx(300 / 640)
+    [ours] = mediapipe.rows_of(meshes, 2, 0.0, faces.LARGEST, (0, 0, *tile))
+    assert ours[list(mediapipe.COLUMNS).index("face_x")] == pytest.approx(300)
     crops = numpy.full((2, len(pyfeat.DETECTED)), 0.5)
     for crop, (x, y, w, h) in zip(crops, boxes, strict=True):
         side = max(w, h)  # py-feat gives the square its model reads
         crop[1:5] = (x + (w - side) / 2, y + (h - side) / 2, side, side)
-    [theirs] = pyfeat.rows_of(crops, (360, 640), faces.LARGEST)
-    assert theirs[list(pyfeat.COLUMNS).index("face_x")] == pytest.approx((300 - 25) / 640)
+    [theirs] = pyfeat.rows_of(crops, (360, 640), (0, 0, *tile), faces.LARGEST)
+    assert theirs[list(pyfeat.COLUMNS).index("face_x")] == pytest.approx(300 - 25)
 
 
 def test_the_note_counts_the_frames_once() -> None:

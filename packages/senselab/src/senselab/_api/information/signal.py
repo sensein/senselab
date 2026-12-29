@@ -79,9 +79,12 @@ ABOUT: dict[str, About] = {
                 measures="Intervals or events found in overlapping windows, joined into one result on the whole "
                 "recording's timeline. Spans of one label that overlap or lie at most `gap_s` apart are chained into "
                 "one; a chain of events is one event at its first time; a chain shorter than `min_duration_s` is "
-                "dropped.",
+                "dropped. With `score`, each has a score: `agreement` is the number of windows that hold a piece of "
+                "it, divided by the number of windows with a result that cover its middle, at most 1; `max` and `mean` "
+                "join the scores of its pieces, however long each is.",
                 units="`Intervals` with `start_ns`/`end_ns`, or `Events` with `time_ns` when the elements are events; "
-                "integer nanoseconds on the windows' clock.",
+                "integer nanoseconds on the windows' clock. With `score`, a column `score` (of events, their `value`): "
+                "from 0 to 1 for `agreement`, else in the unit of the pieces' scores.",
                 resolution="The elements' own time step, unchanged (for example the model's grid in the "
                 "`localize_events` pipeline).",
             ),
@@ -94,6 +97,10 @@ ABOUT: dict[str, About] = {
         use="Combining event detections made clip by clip on a long recording into one list.",
         limits=(
             "Spans or instants of one label closer than `gap_s` are merged, so two nearby events may become one.",
+            "`agreement` says how far the windows agree, and is no confidence of a model. It is 1 where one window "
+            "alone covers an event, so it means little where windows do not overlap. A long event can score 1 "
+            "although windows over it found nothing, so compare the scores of events no longer than a window.",
+            "Without `score`, scores of the pieces are left out.",
             "A window without a result adds nothing to `merged`; read `absent` to tell it from a window where nothing "
             "was found.",
         ),
@@ -186,13 +193,95 @@ ABOUT: dict[str, About] = {
             "Digital silence is left out only where the track reads the lowest level. Measure the level with `rms`: a "
             "`hilbert` envelope reads other low levels there, and they would be taken for the background.",
             "On a linear track digital silence reads 0.0 and does count as background.",
-            "`signal.summarize` gives the lowest pause with `min`. Ask for `count` too: with a count of 0 no pause was "
-            "as long as `window_s`, and the `min` beside it (-138.47 dBFS) is no measurement.",
+            "`signal.summarize` gives the lowest pause with `min`: NaN, with a `count` of 0, when no pause was as "
+            "long as `window_s`.",
             "The `rms` level falls within `smooth_s` of digital silence, so keep `smooth_s` well below `window_s`.",
             "Full-scale dB depends on recording gain; it is not sound pressure level.",
+            "It is one level for the whole recording. Where the noise changes on the way, take "
+            "`signal.above_background`, which follows it.",
         ),
         backends=_NO_MODEL,
         example=CODE_EXAMPLES["signal.background_level"],
+    ),
+    "signal.above_background": About(
+        questions=("recording-quality",),
+        outputs={
+            "above": Output(
+                measures="How far each sample of a track, such as a level, is above the background around it: the "
+                "percentile you name of the track within the window you name.",
+                units="`dB` for a level in `dBFS`; else the track's units. A level track stays at its lowest level "
+                "(about -138.5), which other tools take for no level, where the sound is digital silence.",
+                resolution="The rate, length, and channels of the track.",
+            )
+        },
+        use="How far a sound stands out where the noise changes: give `above` and the spans of the sounds to "
+        "`signal.track_movement` and read `highest`, or let `signal.activity` find what is some decibels above it. The "
+        "example measures each sound this way. It also finds short knocks and clicks, but only in quiet recordings "
+        "without speech: it found 27 in 21 s of conversation without any knock, and 295 in 132 s of a rocket launch.",
+        limits=(
+            "`within` says where the background is read. With `signal.windows` over the whole recording a sound that "
+            "fills much of the window becomes its own background and seems low. Take the sounds out with "
+            "`signal.spans`, as in the example, or make the window several times as long as a sound.",
+            "The background may be in one part of the window only. For the highest value of a sound it is read around "
+            "its highest moment, not on both sides of its span.",
+            "Nothing holds the background up: in a stretch much quieter than the rest, a faint sound stands far out.",
+            "In a sound longer than the window, the background is a straight line between those before and after it. "
+            "At the start and the end of the track the window is cut short, so the background rests on fewer samples.",
+            "The percentile is taken over about 200 points of the window. On recordings of speech and of "
+            "knocking it was within 0.6 dB (root mean square) of that over every sample. Where the background jumps it "
+            "can be several dB off for a moment.",
+            "A level measured with `rms` falls within its `smooth_s` of digital silence, and those low values do count "
+            "as background.",
+            "The knocks of the example are sounds that stand out and are over within a time limit. How fast they rise "
+            "is not asked: bursts of speech, such as a `t`, count too, and with a limit near a quarter of the window "
+            "the start of a louder sound can read as a knock. A knock within `min_gap_s` of another sound joins it.",
+            "It subtracts, so a pitch track in Hz gives a difference in Hz, not in semitones.",
+            "For one level for the whole recording, take `signal.background_level`.",
+        ),
+        backends=_NO_MODEL,
+        example=CODE_EXAMPLES["signal.above_background"],
+    ),
+    "signal.track_movement": About(
+        questions=("how-the-voice-sounds",),
+        outputs={
+            "movement": Output(
+                measures="How a track, such as a pitch or a level, moves within each span: the largest `rise` from a "
+                "value to a later one, the largest `fall`, the `largest_step` from one reading to the next, and the "
+                "`median`, `lowest`, and `highest` value.",
+                units="The track's units; with `scale='semitones'`, semitones for `rise`, `fall`, and `largest_step`. "
+                "NaN in a span without a reading.",
+                resolution="One row per span, in the order and with the labels of `spans`.",
+            ),
+            "readings": Output(
+                measures="What the movement rests on: `measured`, the share of the track's times in the span that have "
+                "a reading, and with `max_step` also `jumps`, the number of steps over it.",
+                units="`1` for both: a share from 0 to 1, NaN when the track has no time in the span; and a count, "
+                "NaN in a span without a reading.",
+                resolution="One row per span, as `movement`.",
+            ),
+        },
+        use="How a sung or held note goes: how far a glide moves and in which direction, how steady a hold is, and how "
+        "much of it is voiced. The example finds the holds and the breaks from the level, so a rough or breathy voice "
+        "is part of them. It also fits a level or a movement sensor.",
+        limits=(
+            "It says how a track moves, not whether that is good or what was meant: a held note and a failed glide can "
+            "read the same.",
+            "`rise` and `fall` follow the order in time, so they are not the highest less the lowest value. Vibrato "
+            "rises and falls by its width, however many waves there are.",
+            "A movement across a gap counts, as when a voice breaks off low and goes on high: the readings on both "
+            "sides follow one another. To leave gaps out, give each stretch between them as a span of its own.",
+            "A pitch tracker can jump by an octave, and that counts as movement: look for a `largest_step` near 12 "
+            "semitones. `max_step` leaves such steps out and counts them, but also a real leap of the voice, and a "
+            "step across a gap. A tracker that is an octave off throughout does not show.",
+            "With `max_step`, movements add up across a step that is left out. A voice that sinks by 7 semitones, "
+            "jumps back up, and sinks again has a `fall` of 14, so `rise` and `fall` can be more than `highest` less "
+            "`lowest`.",
+            "The example compares the level with the quietest moment, so a note that fills the recording has no hold.",
+            "Without `smooth_s` one wrong reading is a rise and a fall. With it, turns shorter than about half of it "
+            "are lost, so keep it well under a wave of vibrato, about 0.2 s.",
+        ),
+        backends=_NO_MODEL,
+        example=CODE_EXAMPLES["signal.track_movement"],
     ),
     "signal.spans": About(
         questions=("preparing-recordings", "who-is-speaking-and-when"),
@@ -202,7 +291,7 @@ ABOUT: dict[str, About] = {
             )
         },
         use="Combining speaker turns into talk time, removing one speaker's turns, or merging short gaps.",
-        limits=("All inputs must be on one clock.",),
+        limits=("All inputs must be times of one recording; `signal.place` moves those found in its clips to it.",),
         backends=_NO_MODEL,
         example=CODE_EXAMPLES["signal.spans"],
     ),
@@ -296,8 +385,8 @@ ABOUT: dict[str, About] = {
             "many embeddings out as `small-group`, which does not mean that the recordings are bad.",
             "A value is for one model. Centered embeddings and those of another model need their own.",
             "Faces that are small, cut by the edge, turned or blurred can end in another person's group. Leave out the "
-            "small and the cut ones first, by the `face_height_px` and the box that `video.face_embeddings` gives, as "
-            "its example does.",
+            "small and the cut ones first, by the `face_height_read` and the box that `video.face_embeddings` gives, "
+            "as its example does.",
             "The grouping was tested on made-up vectors only, never on real voices or faces, of adults or of children.",
             "People who look or sound alike, such as parents, children and siblings, can end in one group, and no line "
             "says so. A `lowest_similarity` under the first number of `band` says that two members are unlike. That "
@@ -334,12 +423,17 @@ ABOUT: dict[str, About] = {
             "summary": Output(
                 measures="Statistics (mean, median, min, max, standard deviation, ...) of each measure, over all "
                 "rows or per label, such as per speaker.",
-                units="The measure's own unit; counts are unitless.",
+                units="The measure's own unit; a `count` asked for is unitless.",
                 resolution="One row per group.",
-            )
+            ),
+            "counts": Output(
+                measures="How many readings of each measure were measured.",
+                units="`count`.",
+                resolution="One row per group, the same rows as `summary`.",
+            ),
         },
         use="One number per recording or per speaker from frame-by-frame measures.",
-        limits=("Missing readings are left out, so check `count`.",),
+        limits=("Missing readings are left out. `counts` says how many were measured; with 0, a statistic is NaN.",),
         backends=_NO_MODEL,
     ),
     "signal.synchronize": About(

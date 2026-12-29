@@ -66,6 +66,33 @@ def test_co_timed_spans_are_relabelled_onto_the_recordings_identity() -> None:
     assert presented(_windows(RATED), clocks.relabel["spans"]) == _windows(AUDIO.identity)
 
 
+def _envelope(unbound: bool = False) -> InputClocks:
+    """Return a stored copy of the recording on `RATED`, a clip of unknown start, read by reference."""
+    clocks = ValueClocks(names=(RATED,), recording=AUDIO.identity)
+    return InputClocks(clocks, unbound=frozenset({RATED}) if unbound else frozenset())
+
+
+@pytest.mark.logic
+def test_a_copy_of_a_clip_of_unknown_start_stays_on_the_clips_clock() -> None:
+    """The worker sees the copy on its identity; what it finds there agrees with the clip, and with no other."""
+    clip = InputClocks(ValueClocks(names=(RATED,), recording=RATED))
+    found = job_clocks(_spec(), {"series": [_envelope()]})
+    assert found.frame.live_clock(AUDIO.identity) == RATED and not found.unbound
+    spans = InputClocks(ValueClocks(names=(AUDIO.identity,)), found.frame)
+    spec = _spec(("series", "spans"))
+    assert job_clocks(spec, {"series": [clip], "spans": [spans]}).relabel == {"spans": {AUDIO.identity: RATED}}
+    other = InputClocks(ValueClocks(names=("content:" + "2" * 64,), recording="content:" + "2" * 64))
+    with pytest.raises(InconsistentInputs):
+        job_clocks(spec, {"series": [other], "spans": [spans]})
+
+
+@pytest.mark.logic
+def test_a_copy_on_a_clock_left_unbound_is_left_unbound() -> None:
+    """A clock its givers bound to two anchors names no one timeline."""
+    found = job_clocks(_spec(), {"series": [_envelope(unbound=True)]})
+    assert found.frame == ClockFrame() and found.unbound == {RATED, AUDIO.identity}
+
+
 @pytest.mark.logic
 def test_an_agreeing_pair_on_two_live_clocks_is_refused_by_reference() -> None:
     """Stored inputs alike, but the spans independent of the recording in this run: refused before any lookup."""
@@ -89,6 +116,42 @@ def test_one_list_port_named_twice_agrees_among_its_members() -> None:
     assert clocks.relabel == {"more": {"b": "a"}}
     with pytest.raises(InconsistentInputs):
         job_clocks(spec, {"more": [_read("a", SESSION), _read("b", None)]})
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("start", [2**53 + 2, None])
+def test_one_clock_name_with_two_starts_is_two_recordings(start: int | None) -> None:
+    """Recordings a caller put on one clock at two starts, or at one that is not known, share no time."""
+    other = TimeAnchor(clock_id="session", absolute_start_ns=start)
+    for pair in ((SESSION, other), (other, SESSION)):
+        members = [_read(name, anchor) for name, anchor in zip("ab", pair, strict=True)]
+        with pytest.raises(InconsistentInputs, match="different clocks") as refused:
+            job_clocks(_spec(("more", "more")), {"more": members})
+        assert f"session from {SESSION.absolute_start_ns} ns" in str(refused.value)
+        assert ("session from an unknown start" in str(refused.value)) == (start is None)
+
+
+@pytest.mark.logic
+def test_spans_that_name_only_a_clock_agree_with_a_recording_on_it() -> None:
+    """Spans a caller gives hold a clock and no start, so their clock is all there is to compare."""
+    held = AUDIO.model_copy(update={"anchor": SESSION})
+    spans = InputClocks.held(_windows("session"))
+    clocks = job_clocks(_spec(("series", "spans")), {"series": [InputClocks.held(held)], "spans": [spans]})
+    assert clocks.relabel == {"spans": {"session": AUDIO.identity}}
+
+
+@pytest.mark.logic
+def test_a_refusal_says_what_to_do_and_names_place_only_for_what_can_be_placed() -> None:
+    """Times found in a clip can be placed on their recording, a recording cannot; a content clock is cut short."""
+    twins = [_read(RATED, SESSION), _read(RATED, TimeAnchor(clock_id="session", absolute_start_ns=5))]
+    with pytest.raises(AmbiguousClock, match="signal.place") as refused:
+        job_clocks(_spec(("more", "more")), {"more": twins})
+    assert "one recording at a time" in str(refused.value)
+    apart = [InputClocks.held(AUDIO), InputClocks.held(tone(660.0, duration_s=0.01))]
+    with pytest.raises(InconsistentInputs, match="one recording at a time") as two:
+        job_clocks(_spec(("series", "spans")), {"series": apart[:1], "spans": apart[1:]})
+    assert "signal.place" not in str(two.value) and AUDIO.identity not in str(two.value)
+    assert AUDIO.identity[:16] in str(two.value)
 
 
 @pytest.mark.logic

@@ -20,8 +20,10 @@ import senselab.signal.tasks.envelope
 import senselab.signal.tasks.windows
 import senselab.signal.tasks.windows_pyav_backend
 import senselab.signal.tasks.spectrum
+import senselab.signal.tasks.above_background
 import senselab.signal.tasks.activity
 import senselab.signal.tasks.background_level
+import senselab.signal.tasks.track_movement
 import senselab.signal.tasks.spans
 import senselab.signal.tasks.qc
 import senselab.signal.tasks.summarize
@@ -111,7 +113,7 @@ import senselab.text.tasks.valence
 
 from collections.abc import Mapping
 from os import PathLike
-from senselab._api.call import ConfiguredTask, UNSET, with_example
+from senselab._api.call import ConfiguredTask, UNSET, checked
 from senselab.labels.tasks.check_rules import Rule
 from senselab.signal.tasks.qc import QcMeasure
 from senselab.signal.tasks.spectrum import Measure
@@ -219,6 +221,7 @@ class audio:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("audio.speech_to_text")
     def speech_to_text(
         audio: Audio | str | PathLike[str],
         *,
@@ -312,6 +315,7 @@ class audio:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("audio.align")
     def align(
         audio: Audio | str | PathLike[str],
         transcript: Transcript | str | PathLike[str],
@@ -408,6 +412,7 @@ class audio:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("audio.diarize")
     def diarize(
         audio: Audio | str | PathLike[str],
         *,
@@ -503,6 +508,7 @@ class audio:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("audio.embeddings")
     def embeddings(
         audio: Audio | str | PathLike[str],
         *,
@@ -596,6 +602,7 @@ class audio:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("audio.classify")
     def classify(
         audio: Audio | str | PathLike[str],
         *,
@@ -667,7 +674,6 @@ class audio:
                 },
             )
 
-        @with_example("audio.speaker_enrollment")
         def __call__(
             self,
             embeddings: object,
@@ -694,7 +700,7 @@ class audio:
             return self._map(dataset, bind)
 
     @staticmethod
-    @with_example("audio.speaker_enrollment")
+    @checked("audio.speaker_enrollment")
     def speaker_enrollment(
         embeddings: object,
         *,
@@ -783,6 +789,7 @@ class audio:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("audio.speaker_similarity")
     def speaker_similarity(
         left: Embedding | str | PathLike[str],
         right: Embedding | str | PathLike[str],
@@ -836,7 +843,6 @@ class audio:
                 },
             )
 
-        @with_example("audio.embedding_mean")
         def __call__(
             self,
             embeddings: object,
@@ -863,7 +869,7 @@ class audio:
             return self._map(dataset, bind)
 
     @staticmethod
-    @with_example("audio.embedding_mean")
+    @checked("audio.embedding_mean")
     def embedding_mean(
         embeddings: object,
         *,
@@ -946,6 +952,7 @@ class audio:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("audio.embedding_centre")
     def embedding_centre(
         embedding: Embedding | str | PathLike[str],
         centre: Embedding | str | PathLike[str],
@@ -1025,6 +1032,7 @@ class audio:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("audio.enhance")
     def enhance(
         audio: Audio | str | PathLike[str],
         *,
@@ -1103,6 +1111,7 @@ class audio:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("audio.scene_quality")
     def scene_quality(
         audio: Audio | str | PathLike[str],
         *,
@@ -1204,6 +1213,7 @@ class audio:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("audio.voice_features")
     def voice_features(
         audio: Audio | str | PathLike[str],
         *,
@@ -1273,7 +1283,6 @@ class audio:
                 },
             )
 
-        @with_example("audio.word_consensus")
         def __call__(
             self,
             transcripts: object | Absent,
@@ -1300,7 +1309,7 @@ class audio:
             return self._map(dataset, bind)
 
     @staticmethod
-    @with_example("audio.word_consensus")
+    @checked("audio.word_consensus")
     def word_consensus(
         transcripts: object | Absent,
         *,
@@ -1408,6 +1417,7 @@ class audio:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("audio.redact")
     def redact(
         audio: Audio | str | PathLike[str],
         spans: TextSpans | str | PathLike[str],
@@ -1507,6 +1517,7 @@ class audio:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("audio.backchannels")
     def backchannels(
         ipus: Intervals | str | PathLike[str],
         turns: Intervals | str | PathLike[str],
@@ -1595,6 +1606,7 @@ class audio:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("audio.turn_taking")
     def turn_taking(
         audio: Audio | str | PathLike[str],
         *,
@@ -1726,6 +1738,7 @@ class audio:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("audio.turn_taking_events")
     def turn_taking_events(
         frames: Intervals | str | PathLike[str],
         turns: Intervals | str | PathLike[str],
@@ -1836,6 +1849,7 @@ class labels:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("labels.membership")
     def membership(
         scores: Intervals | str | PathLike[str],
         *,
@@ -1923,6 +1937,7 @@ class labels:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("labels.floor_transfers")
     def floor_transfers(
         turns: Intervals | str | PathLike[str],
         *,
@@ -2014,6 +2029,7 @@ class labels:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("labels.overlaps")
     def overlaps(
         spans: Intervals | str | PathLike[str],
         *,
@@ -2111,6 +2127,7 @@ class labels:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("labels.entrainment")
     def entrainment(
         turns: Intervals | str | PathLike[str],
         *,
@@ -2133,7 +2150,7 @@ class labels:
         )(turns)
 
     class CheckRules(ConfiguredTask):
-        """The configured, immutable task labels.check_rules v1 (transform): measures -> answer, evidence."""
+        """The configured, immutable task labels.check_rules v2 (transform): measures -> answer, evidence."""
 
         name = "labels.check_rules"
 
@@ -2180,7 +2197,6 @@ class labels:
                 },
             )
 
-        @with_example("labels.check_rules")
         def __call__(
             self,
             measures: object | Absent,
@@ -2207,7 +2223,7 @@ class labels:
             return self._map(dataset, bind)
 
     @staticmethod
-    @with_example("labels.check_rules")
+    @checked("labels.check_rules")
     def check_rules(
         measures: object | Absent,
         *,
@@ -2305,6 +2321,7 @@ class metrics:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("metrics.wer")
     def wer(
         reference: Transcript | str | PathLike[str],
         hypothesis: Transcript | str | PathLike[str],
@@ -2401,6 +2418,7 @@ class metrics:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("metrics.der")
     def der(
         reference: Intervals | str | PathLike[str],
         hypothesis: Intervals | str | PathLike[str],
@@ -2484,6 +2502,7 @@ class metrics:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("metrics.eer")
     def eer(
         trials: Trials | str | PathLike[str],
         *,
@@ -2566,6 +2585,7 @@ class metrics:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("metrics.span_f1")
     def span_f1(
         reference: TextSpans | str | PathLike[str],
         hypothesis: TextSpans | str | PathLike[str],
@@ -2664,6 +2684,7 @@ class metrics:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("metrics.interval_detection")
     def interval_detection(
         reference: Intervals | str | PathLike[str],
         hypothesis: Intervals | str | PathLike[str],
@@ -2768,6 +2789,7 @@ class metrics:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("metrics.event_detection")
     def event_detection(
         reference: Events | str | PathLike[str],
         hypothesis: Events | str | PathLike[str],
@@ -2857,6 +2879,7 @@ class metrics:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("metrics.resample_error")
     def resample_error(
         reference: RegularSeries | str | PathLike[str],
         hypothesis: RegularSeries | str | PathLike[str],
@@ -2959,6 +2982,7 @@ class metrics:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("metrics.asr_agreement")
     def asr_agreement(
         primary: Transcript | str | PathLike[str],
         secondary: Transcript | str | PathLike[str],
@@ -3021,7 +3045,6 @@ class metrics:
                 },
             )
 
-        @with_example("metrics.expected_words")
         def __call__(
             self,
             said: Transcript | str | PathLike[str],
@@ -3050,7 +3073,7 @@ class metrics:
             return self._map(dataset, bind)
 
     @staticmethod
-    @with_example("metrics.expected_words")
+    @checked("metrics.expected_words")
     def expected_words(
         said: Transcript | str | PathLike[str],
         expected: Text | str | PathLike[str],
@@ -3141,6 +3164,7 @@ class multimodal:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("multimodal.demux")
     def demux(
         video: Video | str | PathLike[str],
         *,
@@ -3232,6 +3256,7 @@ class signal:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("signal.resample")
     def resample(
         series: RegularSeries | str | PathLike[str],
         *,
@@ -3323,6 +3348,7 @@ class signal:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("signal.channels")
     def channels(
         series: RegularSeries | str | PathLike[str],
         *,
@@ -3424,6 +3450,7 @@ class signal:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("signal.mask_by_label")
     def mask_by_label(
         series: RegularSeries | str | PathLike[str],
         spans: Intervals | str | PathLike[str],
@@ -3524,6 +3551,7 @@ class signal:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("signal.filter")
     def filter(
         series: RegularSeries | str | PathLike[str],
         *,
@@ -3601,7 +3629,6 @@ class signal:
                 },
             )
 
-        @with_example("signal.group_embeddings")
         def __call__(
             self,
             embeddings: object | Absent,
@@ -3628,7 +3655,7 @@ class signal:
             return self._map(dataset, bind)
 
     @staticmethod
-    @with_example("signal.group_embeddings")
+    @checked("signal.group_embeddings")
     def group_embeddings(
         embeddings: object | Absent,
         *,
@@ -3722,6 +3749,7 @@ class signal:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("signal.rescale")
     def rescale(
         series: RegularSeries | str | PathLike[str],
         *,
@@ -3813,6 +3841,7 @@ class signal:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("signal.crop")
     def crop(
         series: Sequenced | str | PathLike[str],
         spans: Intervals | str | PathLike[str],
@@ -3870,7 +3899,6 @@ class signal:
                 },
             )
 
-        @with_example("signal.place")
         def __call__(
             self,
             elements: object | Absent,
@@ -3899,7 +3927,7 @@ class signal:
             return self._map(dataset, bind)
 
     @staticmethod
-    @with_example("signal.place")
+    @checked("signal.place")
     def place(
         elements: object | Absent,
         spans: Intervals | str | PathLike[str],
@@ -3927,6 +3955,7 @@ class signal:
             *,
             gap_s: float,
             min_duration_s: float = 0.0,
+            score: Literal["agreement", "max", "mean"] | None = None,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -3935,6 +3964,7 @@ class signal:
                 {
                     "gap_s": gap_s,
                     "min_duration_s": min_duration_s,
+                    "score": score,
                 },
                 backend_params,
             )
@@ -3944,12 +3974,14 @@ class signal:
             *,
             gap_s: float = UNSET,
             min_duration_s: float = UNSET,
+            score: Literal["agreement", "max", "mean"] | None = UNSET,
         ) -> "signal.MergeWindows":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
                 {
                     "gap_s": gap_s,
                     "min_duration_s": min_duration_s,
+                    "score": score,
                 },
             )
 
@@ -3966,7 +3998,6 @@ class signal:
                 },
             )
 
-        @with_example("signal.merge_windows")
         def __call__(
             self,
             elements: object | Absent,
@@ -3995,7 +4026,7 @@ class signal:
             return self._map(dataset, bind)
 
     @staticmethod
-    @with_example("signal.merge_windows")
+    @checked("signal.merge_windows")
     def merge_windows(
         elements: object | Absent,
         windows: Intervals | str | PathLike[str],
@@ -4003,6 +4034,7 @@ class signal:
         model: ModelRef | str | None = None,
         gap_s: float,
         min_duration_s: float = 0.0,
+        score: Literal["agreement", "max", "mean"] | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Run `signal.MergeWindows` on the inputs: exactly `signal.MergeWindows(model, **params)(...)`.
@@ -4013,6 +4045,7 @@ class signal:
             model,
             gap_s=gap_s,
             min_duration_s=min_duration_s,
+            score=score,
             backend_params=backend_params,
         )(elements, windows)
 
@@ -4094,6 +4127,7 @@ class signal:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("signal.envelope")
     def envelope(
         series: RegularSeries | str | PathLike[str],
         *,
@@ -4201,6 +4235,7 @@ class signal:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("signal.windows")
     def windows(
         series: Sequenced | str | PathLike[str],
         *,
@@ -4316,6 +4351,7 @@ class signal:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("signal.spectrum")
     def spectrum(
         series: RegularSeries | str | PathLike[str],
         spans: Intervals | str | PathLike[str],
@@ -4342,8 +4378,107 @@ class signal:
             backend_params=backend_params,
         )(series, spans)
 
+    class AboveBackground(ConfiguredTask):
+        """The configured, immutable task signal.above_background v1 (transform): series, within -> above."""
+
+        name = "signal.above_background"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            window_s: float,
+            percentile: float,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "window_s": window_s,
+                    "percentile": percentile,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            window_s: float = UNSET,
+            percentile: float = UNSET,
+        ) -> "signal.AboveBackground":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "window_s": window_s,
+                    "percentile": percentile,
+                },
+            )
+
+        def call(
+            self,
+            series: RegularSeries | str | PathLike[str],
+            within: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                    "within": within,
+                },
+            )
+
+        def __call__(
+            self,
+            series: RegularSeries | str | PathLike[str],
+            within: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                    "within": within,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.above_background")
+    def above_background(
+        series: RegularSeries | str | PathLike[str],
+        within: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        window_s: float,
+        percentile: float,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `signal.AboveBackground` on the inputs: exactly `signal.AboveBackground(model, **params)(...)`.
+
+        A track less its own running background: at each sample, the `percentile` of the track in the window around it.
+        """
+        return _signal_AboveBackground(
+            model,
+            window_s=window_s,
+            percentile=percentile,
+            backend_params=backend_params,
+        )(series, within)
+
     class Activity(ConfiguredTask):
-        """The configured, immutable task signal.activity v2 (transform): series -> spans."""
+        """The configured, immutable task signal.activity v3 (transform): series -> spans."""
 
         name = "signal.activity"
 
@@ -4432,6 +4567,7 @@ class signal:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("signal.activity")
     def activity(
         series: RegularSeries | str | PathLike[str],
         *,
@@ -4503,7 +4639,6 @@ class signal:
                 },
             )
 
-        @with_example("signal.background_level")
         def __call__(
             self,
             series: RegularSeries | str | PathLike[str],
@@ -4530,7 +4665,7 @@ class signal:
             return self._map(dataset, bind)
 
     @staticmethod
-    @with_example("signal.background_level")
+    @checked("signal.background_level")
     def background_level(
         series: RegularSeries | str | PathLike[str],
         *,
@@ -4547,6 +4682,117 @@ class signal:
             window_s=window_s,
             backend_params=backend_params,
         )(series)
+
+    class TrackMovement(ConfiguredTask):
+        """The configured, immutable task signal.track_movement v1 (transform): track, spans -> movement, readings."""
+
+        name = "signal.track_movement"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            channel: str | None = None,
+            scale: Literal["linear", "semitones"] = "linear",
+            smooth_s: float | None = None,
+            max_step: float | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "channel": channel,
+                    "scale": scale,
+                    "smooth_s": smooth_s,
+                    "max_step": max_step,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            channel: str | None = UNSET,
+            scale: Literal["linear", "semitones"] = UNSET,
+            smooth_s: float | None = UNSET,
+            max_step: float | None = UNSET,
+        ) -> "signal.TrackMovement":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "channel": channel,
+                    "scale": scale,
+                    "smooth_s": smooth_s,
+                    "max_step": max_step,
+                },
+            )
+
+        def call(
+            self,
+            track: Recording | str | PathLike[str],
+            spans: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "track": track,
+                    "spans": spans,
+                },
+            )
+
+        def __call__(
+            self,
+            track: Recording | str | PathLike[str],
+            spans: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "track": track,
+                    "spans": spans,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.track_movement")
+    def track_movement(
+        track: Recording | str | PathLike[str],
+        spans: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        channel: str | None = None,
+        scale: Literal["linear", "semitones"] = "linear",
+        smooth_s: float | None = None,
+        max_step: float | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Run `signal.TrackMovement` on the inputs: exactly `signal.TrackMovement(model, **params)(...)`.
+
+        How far one channel of a track moves up and down within each span, and between which values.
+        """
+        return _signal_TrackMovement(
+            model,
+            channel=channel,
+            scale=scale,
+            smooth_s=smooth_s,
+            max_step=max_step,
+            backend_params=backend_params,
+        )(track, spans)
 
     class Spans(ConfiguredTask):
         """The configured, immutable task signal.spans v2 (transform): spans -> spans."""
@@ -4604,7 +4850,6 @@ class signal:
                 },
             )
 
-        @with_example("signal.spans")
         def __call__(
             self,
             spans: object,
@@ -4631,7 +4876,7 @@ class signal:
             return self._map(dataset, bind)
 
     @staticmethod
-    @with_example("signal.spans")
+    @checked("signal.spans")
     def spans(
         spans: object,
         *,
@@ -4745,6 +4990,7 @@ class signal:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("signal.qc")
     def qc(
         series: RegularSeries | str | PathLike[str],
         *,
@@ -4773,7 +5019,7 @@ class signal:
         )(series)
 
     class Summarize(ConfiguredTask):
-        """The configured, immutable task signal.summarize v2 (transform): measures -> summary."""
+        """The configured, immutable task signal.summarize v3 (transform): measures -> summary, counts."""
 
         name = "signal.summarize"
 
@@ -4846,6 +5092,7 @@ class signal:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("signal.summarize")
     def summarize(
         measures: Intervals | str | PathLike[str],
         *,
@@ -4935,6 +5182,7 @@ class signal:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("signal.changes")
     def changes(
         measures: Intervals | str | PathLike[str],
         *,
@@ -5030,6 +5278,7 @@ class signal:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("signal.synchronize")
     def synchronize(
         reference: RegularSeries | str | PathLike[str],
         other: RegularSeries | str | PathLike[str],
@@ -5132,6 +5381,7 @@ class signal:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("signal.impute")
     def impute(
         series: RegularSeries | str | PathLike[str],
         gaps: Intervals | str | PathLike[str],
@@ -5228,6 +5478,7 @@ class signal:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("signal.regularize")
     def regularize(
         recording: Recording | str | PathLike[str],
         *,
@@ -5291,7 +5542,6 @@ class signal:
                 },
             )
 
-        @with_example("signal.detect_peaks")
         def __call__(
             self,
             series: RegularSeries | str | PathLike[str],
@@ -5318,7 +5568,7 @@ class signal:
             return self._map(dataset, bind)
 
     @staticmethod
-    @with_example("signal.detect_peaks")
+    @checked("signal.detect_peaks")
     def detect_peaks(
         series: RegularSeries | str | PathLike[str],
         *,
@@ -5414,6 +5664,7 @@ class text:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("text.pii_spans")
     def pii_spans(
         text: Text | str | PathLike[str],
         *,
@@ -5523,6 +5774,7 @@ class text:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("text.turns")
     def turns(
         transcript: Transcript | str | PathLike[str],
         speakers: Intervals | str | PathLike[str],
@@ -5627,6 +5879,7 @@ class text:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("text.dialogue_acts")
     def dialogue_acts(
         transcript: Transcript | str | PathLike[str],
         speakers: Intervals | str | PathLike[str],
@@ -5737,6 +5990,7 @@ class text:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("text.disfluencies")
     def disfluencies(
         transcript: Transcript | str | PathLike[str],
         speakers: Intervals | str | PathLike[str],
@@ -5837,6 +6091,7 @@ class text:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("text.turn_markers")
     def turn_markers(
         transcript: Transcript | str | PathLike[str],
         speakers: Intervals | str | PathLike[str],
@@ -5929,6 +6184,7 @@ class text:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("text.classify")
     def classify(
         text: Text | str | PathLike[str],
         *,
@@ -6022,6 +6278,7 @@ class text:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("text.valence")
     def valence(
         scores: TextSpans | str | PathLike[str],
         *,
@@ -6139,6 +6396,7 @@ class video:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("video.standardize")
     def standardize(
         video: Video | str | PathLike[str],
         *,
@@ -6250,6 +6508,7 @@ class video:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("video.embeddings")
     def embeddings(
         video: Video | str | PathLike[str],
         *,
@@ -6383,6 +6642,7 @@ class video:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("video.localize_events")
     def localize_events(
         video: Video | str | PathLike[str],
         audio: Audio | Absent | str | PathLike[str],
@@ -6509,6 +6769,7 @@ class video:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("video.sample_frames")
     def sample_frames(
         video: Video | str | PathLike[str],
         *,
@@ -6626,6 +6887,7 @@ class video:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("video.frame_metrics")
     def frame_metrics(
         video: Video | str | PathLike[str],
         *,
@@ -6743,6 +7005,7 @@ class video:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("video.describe_scene")
     def describe_scene(
         video: Video | str | PathLike[str],
         *,
@@ -6833,6 +7096,7 @@ class video:
             return self._map(dataset, bind)
 
     @staticmethod
+    @checked("video.tiles")
     def tiles(
         video: Video | str | PathLike[str],
         *,
@@ -6849,7 +7113,7 @@ class video:
         )(video)
 
     class FaceLandmarks(ConfiguredTask):
-        """The configured, immutable task video.face_landmarks v1 (transform): video, tiles -> faces."""
+        """The configured, immutable task video.face_landmarks v2 (transform): video, tiles -> faces."""
 
         name = "video.face_landmarks"
 
@@ -6898,7 +7162,6 @@ class video:
                 },
             )
 
-        @with_example("video.face_landmarks")
         def __call__(
             self,
             video: Video | str | PathLike[str],
@@ -6927,7 +7190,7 @@ class video:
             return self._map(dataset, bind)
 
     @staticmethod
-    @with_example("video.face_landmarks")
+    @checked("video.face_landmarks")
     def face_landmarks(
         video: Video | str | PathLike[str],
         tiles: Intervals | str | PathLike[str],
@@ -7008,7 +7271,6 @@ class video:
                 },
             )
 
-        @with_example("video.gaze")
         def __call__(
             self,
             faces: Intervals | str | PathLike[str],
@@ -7035,7 +7297,7 @@ class video:
             return self._map(dataset, bind)
 
     @staticmethod
-    @with_example("video.gaze")
+    @checked("video.gaze")
     def gaze(
         faces: Intervals | str | PathLike[str],
         *,
@@ -7062,7 +7324,7 @@ class video:
         )(faces)
 
     class FaceEmbeddings(ConfiguredTask):
-        """The configured, immutable task video.face_embeddings v1 (transform): video, tiles -> faces, embeddings."""
+        """The configured, immutable task video.face_embeddings v2 (transform): video, tiles -> faces, embeddings."""
 
         name = "video.face_embeddings"
 
@@ -7111,7 +7373,6 @@ class video:
                 },
             )
 
-        @with_example("video.face_embeddings")
         def __call__(
             self,
             video: Video | str | PathLike[str],
@@ -7140,7 +7401,7 @@ class video:
             return self._map(dataset, bind)
 
     @staticmethod
-    @with_example("video.face_embeddings")
+    @checked("video.face_embeddings")
     def face_embeddings(
         video: Video | str | PathLike[str],
         tiles: Intervals | str | PathLike[str],
@@ -7162,7 +7423,7 @@ class video:
         )(video, tiles)
 
     class FacialAffect(ConfiguredTask):
-        """The configured, immutable task video.facial_affect v1 (transform): video, tiles -> affect."""
+        """The configured, immutable task video.facial_affect v2 (transform): video, tiles -> affect."""
 
         name = "video.facial_affect"
 
@@ -7211,7 +7472,6 @@ class video:
                 },
             )
 
-        @with_example("video.facial_affect")
         def __call__(
             self,
             video: Video | str | PathLike[str],
@@ -7240,7 +7500,7 @@ class video:
             return self._map(dataset, bind)
 
     @staticmethod
-    @with_example("video.facial_affect")
+    @checked("video.facial_affect")
     def facial_affect(
         video: Video | str | PathLike[str],
         tiles: Intervals | str | PathLike[str],
@@ -7294,6 +7554,7 @@ _metrics_ResampleError = metrics.ResampleError
 _metrics_SpanF1 = metrics.SpanF1
 _metrics_Wer = metrics.Wer
 _multimodal_Demux = multimodal.Demux
+_signal_AboveBackground = signal.AboveBackground
 _signal_Activity = signal.Activity
 _signal_BackgroundLevel = signal.BackgroundLevel
 _signal_Changes = signal.Changes
@@ -7315,6 +7576,7 @@ _signal_Spans = signal.Spans
 _signal_Spectrum = signal.Spectrum
 _signal_Summarize = signal.Summarize
 _signal_Synchronize = signal.Synchronize
+_signal_TrackMovement = signal.TrackMovement
 _signal_Windows = signal.Windows
 _text_Classify = text.Classify
 _text_DialogueActs = text.DialogueActs

@@ -25,6 +25,7 @@ for_children:
 - metrics.expected_words
 - metrics.resample_error
 - metrics.wer
+- signal.above_background
 - signal.activity
 - signal.background_level
 - signal.channels
@@ -39,6 +40,7 @@ for_children:
 - signal.spectrum
 - signal.summarize
 - signal.synchronize
+- signal.track_movement
 - signal.windows
 - text.pii_spans
 not_for_children:
@@ -134,6 +136,7 @@ producers:
   filtered: {task: signal.filter, output: filtered}
   gaps: {task: signal.qc, output: gaps}
   measures: {task: signal.qc, output: measures}
+  pitch_track: {task: audio.voice_features, output: tracks, params: {output: track, features: [f0_hz]}}
   sound: {task: multimodal.demux, output: audio}
   tiles: {task: video.tiles, output: tiles}
   faces: {task: video.face_landmarks, output: faces}
@@ -181,6 +184,9 @@ ports:
   signal.changes.measures: made
   signal.synchronize.other: recording
   signal.impute.gaps: gaps
+  signal.above_background.within: windows
+  signal.track_movement.track: pitch_track
+  signal.track_movement.spans: windows
   metrics.wer.hypothesis: other_transcript
   metrics.asr_agreement.secondary: other_transcript
   metrics.expected_words.expected: other_transcript

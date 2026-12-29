@@ -305,8 +305,8 @@ def test_faces_from_far_to_close(
     table = [
         {
             "drawn": height,
-            "seen": round(float(held["face_height_px"][row]), 1),
-            "of_drawn": round(float(held["face_height"][row] * down / height), 2),
+            "seen": round(float(held["face_height_read"][row]), 1),
+            "of_drawn": round(float(held["face_height"][row] / height), 2),
             "faces": int(held["n_faces"][row]),
             "score": round(float(held["face_score"][row]), 3),
             "cosine": round(float(embeddings.vectors[row] @ usual), 3),
@@ -331,9 +331,9 @@ def test_a_face_is_there_once_on_both_sides_of_the_border(
     faces, embeddings = _found(real_worker, path, len(heights), [(0, 0, SIDE, SIDE)])
     held = _columns(faces)
     assert held["n_faces"].tolist() == [1] * len(heights)
-    copied = held["face_height_px"] < 0.5 * held["face_height"] * SIDE
+    copied = held["face_height_read"] < 0.5 * held["face_height"]
     assert copied.any() and not copied.all()
-    of_drawn = held["face_height"] * SIDE / heights
+    of_drawn = held["face_height"] / heights
     alike = (embeddings.vectors[1:] * embeddings.vectors[:-1]).sum(axis=1)
     steps = [
         {"drawn": h, "copy": bool(c), "of_drawn": round(float(o), 3), "cosine_with_the_last": round(float(a), 3)}
@@ -357,9 +357,9 @@ def test_a_small_face_beside_or_inside_a_close_one_is_found(
     path = draw((SIDE, SIDE), ["560:300:480,120:860:480", "800:480:480,100:250:760"])
     faces, _ = _found(real_worker, path, 2, [(0, 0, SIDE, SIDE)])
     held = _columns(faces)
-    print("heights:", (held["face_height"] * SIDE).round(1).tolist(), "seen:", held["face_height_px"].round(1).tolist())
+    print("heights:", held["face_height"].round(1).tolist(), "seen:", held["face_height_read"].round(1).tolist())
     assert held["n_faces"].tolist() == [2] * 4
-    assert held["face_height"] * SIDE == pytest.approx([560, 120, 800, 100], rel=0.2)
+    assert held["face_height"] == pytest.approx([560, 120, 800, 100], rel=0.2)
 
 
 @pytest.mark.env
@@ -374,7 +374,7 @@ def test_a_face_that_fills_an_upright_picture_is_there_once(
     faces, _ = _found(real_worker, path, len(heights), [(0, 0, across, down)])
     held, frame = _columns(faces), faces.start_ns * FPS // NS_PER_S
     found = {
-        height: (int((held["face_present"][frame == i]).sum()), (held["face_height"][frame == i] * down).round())
+        height: (int((held["face_present"][frame == i]).sum()), held["face_height"][frame == i].round())
         for i, height in enumerate(heights)
     }
     print("drawn: faces, heights:", *found.items(), sep="\n")
@@ -386,7 +386,7 @@ def test_two_close_faces_side_by_side_are_two(real_worker: RealWorkers, draw: Ca
     """Both are 600 pixels high, the second the mirror image."""
     path = draw((SIDE, SIDE), [f"600:240:{SIDE // 2}:1,-600:720:{SIDE // 2}:1"])
     held = _columns(_found(real_worker, path, 1, [(0, 0, SIDE, SIDE)])[0])
-    print("heights:", (held["face_height"] * SIDE).round(1).tolist(), "from:", held["face_height_px"].round(1).tolist())
+    print("heights:", held["face_height"].round(1).tolist(), "from:", held["face_height_read"].round(1).tolist())
     assert held["n_faces"].tolist() == [2, 2]
 
 
@@ -433,9 +433,9 @@ def test_a_face_that_the_edge_cuts_is_measured(
         row = int(numpy.flatnonzero(frame == i)[0])
         whole = int(numpy.flatnonzero(frame == i - i % 4)[0])
         cosine = float(embeddings.vectors[row] @ embeddings.vectors[whole])
-        left = float(held["face_x"][row] * SIDE)
+        left = float(held["face_x"][row])
         seen = {"faces": held["n_faces"][row], "score": held["face_score"][row], "cosine": cosine}
-        seen |= {"left": left, "right": left + held["face_width"][row] * SIDE, "seen": held["face_height_px"][row]}
+        seen |= {"left": left, "right": left + held["face_width"][row], "seen": held["face_height_read"][row]}
         table[height, percent] = {name: round(float(value), 3) for name, value in seen.items()}
     record_property("cut_faces", str(table))
     print(
@@ -479,8 +479,8 @@ def test_the_faces_and_their_embeddings_are_those_of_1x(  # noqa: PLR0913 - the 
     assert counts == [len(item) for item in golden["items"]] and max(counts) == 2
     theirs = [face for item in golden["items"] for face in item]
     shown = held["face_present"] == 1
-    sides = [golden["size"][k % 2] for k in range(4)]
-    boxes = numpy.stack([held[n][shown] for n in ("face_x", "face_y", "face_width", "face_height")], axis=1) * sides
+    boxes = numpy.stack([held[n][shown] for n in ("face_x", "face_y", "face_width", "face_height")], axis=1)
+    boxes *= golden["size"][0] / size[0]
     far = {
         "box": float(numpy.abs(boxes - [f["box"] for f in theirs]).max()),
         "score": float(numpy.abs(held["face_score"][shown] - [f["score"] for f in theirs]).max()),

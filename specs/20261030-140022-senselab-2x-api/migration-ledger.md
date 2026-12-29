@@ -120,7 +120,7 @@ Phase 4 Task 1 updates this list at each reconciliation; a merge sets the area's
 | #649 | `audio/tasks/ssl_embeddings/` | ported into `audio.embeddings` from the PR head (Phase 4 Task 14); reconciled on merge |
 | #641 | `utils/` venv lock (ppgs) | left on 1.x; Phase 5 |
 | #646, #625 | `video/tasks/` | left on 1.x; Phase 5 |
-| #636 | `video/tasks/event_localization/` | the model call and the windows are `video.localize_events`, `signal.windows` and `signal.merge_windows`; its measures are `metrics.interval_detection`, `metrics.event_detection` and `evaluation.detection_report` (#910); the window-vote score of a merged event and `rasterize` are not ported |
+| #636 | `video/tasks/event_localization/` | the model call and the windows are `video.localize_events`, `signal.windows` and `signal.merge_windows`; its measures are `metrics.interval_detection`, `metrics.event_detection` and `evaluation.detection_report` (#910); the score of a merged event is `score="agreement"` of `signal.merge_windows` (#1152), not rounded; `rasterize` is not ported |
 | #645 | `utils/evaluation/`, `utils/data_structures/events*` | in part: `senselab.evaluation` carries its `Table`, split check and `classification_report` (#898) and its group bootstrap, used by `compare` (#912); intervals in the report, tests between models, making splits and the probe follow (#898, #907, #908); its CLI and export are dropped; events superseded by kernel `Events`/`Intervals` |
 | #643, #640, #622, #623 | `.github/`, `CLAUDE.md`, 1.x lock | not ported |
 
@@ -154,7 +154,7 @@ Modules under `src/senselab/audio/workflows/triage/`:
 |---|---|---|
 | `__init__.py` | pipeline | package entry of the graph |
 | `b2ai_hints.py` | pipeline | reads a Bridge2AI recording's declared task from its BIDS sidecars: a dataset adapter |
-| `background_model.py` | task | stationary floor, mains hum and impulses per recording: measurements |
+| `background_model.py` | task | stationary floor, mains hum and impulses per recording: measurements. Impulses: `signal.above_background`, `signal.activity`, and `signal.spans`, without the rule on the rise (`above-background.md`) |
 | `background_speech.py` | task | another voice read off the enhancement residual with YAMNet |
 | `breath_pattern.py` | task | breath-band envelope and pattern over the narrowband spectrogram |
 | `classifier_ontology.py` | task | maps HeAR labels onto AudioSet nodes; a classifier's label data |
@@ -222,7 +222,7 @@ Modules under `src/senselab/audio/workflows/triage/`:
 | `stimulus.py` | task | consensus words aligned against the declared stimulus |
 | `task_audio.py` | task | streams cut to the task extent |
 | `task_content.py` | task | which transcript words are misreadings of task events |
-| `task_events.py` | task | task events over the background, their evidence and extent |
+| `task_events.py` | task | task events over the background, their evidence and extent. The height of an event over the background around it: `signal.above_background` and `signal.track_movement` (`above-background.md`); its limits stay with a pipeline |
 | `task_extent.py` | task | where a task's extent begins and ends |
 | `task_lexicon.py` | task | a task's own vocabulary |
 | `task_registry.py` | pipeline | what a Bridge2AI task asks, from the study registry: a dataset adapter |
@@ -232,7 +232,7 @@ Modules under `src/senselab/audio/workflows/triage/`:
 | `viewer/__init__.py` | pipeline | browser views over the recording vectors |
 | `viewer/build.py` | pipeline | inlines the viewer into one HTML file |
 | `vocabulary.py` | decision layer | the shared vocabulary and the file-level fold |
-| `voice_phonation.py` | task | phonation attempt off the plain, residual and enhanced streams |
+| `voice_phonation.py` | split on port (task) | holds and breaks by `signal.filter`, `signal.envelope`, `signal.activity`, and `signal.spans`; glides by `signal.track_movement` over the pitch of `audio.voice_features`; [compared](held-note.md). The rules on the declared task, the inhale, speech words, hum, and shutoff are decisions or open |
 | `word_arbitration.py` | task | word timing arbitration across recognizers |
 | `data/` | split on port | the b2ai task registry, task lexicon and classifier ontology go with their tasks; config thresholds, detector, disagreement and recording-vector profiles, cohort conditions and decision reasons are decision layer |
 

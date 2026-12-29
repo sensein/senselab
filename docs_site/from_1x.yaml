@@ -212,6 +212,11 @@ rows:
   status: renamed or merged
   note: output="track".
 - area: Voice features
+  1x: held notes and glides in triage (voice_phonation)
+  tasks: [signal.activity, signal.spans, signal.track_movement]
+  status: partial
+  note: Holds, breaks, and how far the pitch moves; the example of `signal.track_movement` has the steps. The rules on a task that was asked for are not here.
+- area: Voice features
   1x: openSMILE
   tasks: [audio.voice_features]
   status: partial
@@ -279,6 +284,16 @@ rows:
   tasks: [signal.background_level]
   status: partial
   note: The quietest stretch, not a percentile of the recording; `signal.activity` has the percentile inside.
+- area: Voice features
+  1x: how far an event stands out of the background around it in triage (task_events)
+  tasks: [signal.above_background, signal.track_movement]
+  status: partial
+  note: The height in dB; the example of `signal.above_background` has the steps. The limits for a clear, a faint, and an absent event are not here.
+- area: Voice features
+  1x: impulses in triage (background_model)
+  tasks: [signal.above_background, signal.activity, signal.spans]
+  status: partial
+  note: Short knocks and clicks by height and length, without the rule on how fast they rise; the example of `signal.above_background`.
 - area: Voice features
   1x: dynamic_range_normalize
   tasks: []
@@ -399,8 +414,18 @@ rows:
 - area: Input and output
   1x: save_audios
   tasks: []
-  status: not planned yet
-  note: There is no public export of an enhanced or redacted Audio to a file yet.
+  in_2x: sl.write_audios
+  status: renamed or merged
+  note: Takes the results of a run and a folder, and names the files by record and output.
+- area: Input and output
+  1x: Audio.save_to_file, write_audio
+  tasks: []
+  in_2x: sl.write_audio
+  status: partial
+  note: >-
+    Writes FLAC, and WAV only for what FLAC cannot hold; the name ends in .flac or .wav. No other format.
+    16 bits for samples that are 16-bit numbers, else 24, or bits=16 for bits_per_sample=16. out_of_range is as in 1.x. A file that
+    is there already is refused without replace=True.
 - area: Input and output
   1x: Audio
   tasks: []

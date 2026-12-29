@@ -9,7 +9,7 @@ import json
 import os
 import pickle
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -60,8 +60,8 @@ MEMORY_RUNS: tuple[tuple[str, int, tuple[tuple[int, ...], ...], dict[str, int]],
 MEMORY_EVERY = 10
 """How many batches apart the figures within a run are."""
 CLOSE = {
-    "geometry": {"deg": 3e-4, "cm": 0.0, "1": 5e-6, "s": 1e-9},
-    "affect": {"deg": 2e-5, "1": 0.0, "s": 1e-9},
+    "geometry": {"deg": 3e-4, "cm": 0.0, "px": 4e-3, "1": 5e-6, "s": 1e-9},
+    "affect": {"deg": 2e-5, "px": 1e-9, "1": 0.0, "s": 1e-9},
 }
 """How far from 1.x, on the same device, a measure may be, by table and unit: 0, or the rounding of 1.x's float32."""
 NAMES_1X = {
@@ -415,12 +415,15 @@ def _by_tile(found: Intervals) -> Measured:
     }
 
 
-def _from_1x(columns: dict[str, list[float | None]], table: str, sides: tuple[int, int]) -> dict[str, numpy.ndarray]:
-    """1.x's columns of one tile as 2.x has them: its names, and in `affect` its shares, presence and missing score.
+def _from_1x(
+    columns: dict[str, list[float | None]], table: str, sides: tuple[int, int], tile: Sequence[int]
+) -> dict[str, numpy.ndarray]:
+    """1.x's columns of one tile as 2.x has them: its names, its face boxes in the video, the presence and score.
 
-    `sides` are the tile's width and height as the model sees it: 1.x's face boxes of the affect model are in those
-    pixels. 1.x's `eye_vertical` is a share of the tile's height over one of its width; it is made one of pixels, and
-    the gaze is made from it by the packaged settings.
+    `sides` are the tile's width and height as the model sees it, and `tile` its box in the video. 1.x's face boxes are
+    in the first for the affect model and shares of the tile for the landmarks. 1.x's `eye_vertical` is a share of the
+    tile's height over one of its width; it is made one of pixels, and the gaze is made from it by the packaged
+    settings.
     """
     out = {
         NAMES_1X.get(name, name.removeprefix("bs_").removesuffix("_deg")): numpy.array(values, dtype=float)
@@ -430,8 +433,10 @@ def _from_1x(columns: dict[str, list[float | None]], table: str, sides: tuple[in
         score = out["face_score"]
         out["face_present"] = (score > 0).astype(float)
         out["face_score"] = numpy.where(score > 0, score, numpy.nan)
-        for side, names in zip(sides, (("face_x", "face_width"), ("face_y", "face_height")), strict=True):
-            out.update({name: out[name] / side for name in names if name in out})
+    seen = sides if table == "affect" else (1, 1)
+    for k, (corner, length) in enumerate((("face_x", "face_width"), ("face_y", "face_height"))):
+        scale = tile[2 + k] / seen[k]
+        out[corner], out[length] = tile[k] + out[corner] * scale, out[length] * scale
     if table == "geometry":
         out["eye_vertical"] *= sides[1] / sides[0]
         settings = gaze._SETTINGS
@@ -464,7 +469,8 @@ def far_from_1x(
             ours["time_s"] = tables[0].start_ns[tables[0].label == tile] / 1e9
             if table == "geometry":
                 ours["n_faces"] = numpy.minimum(ours["n_faces"], 1)
-            theirs = _from_1x(item[table], table, (round(item["box"][2] * scale), round(item["box"][3] * scale)))
+            sides = (round(item["box"][2] * scale), round(item["box"][3] * scale))
+            theirs = _from_1x(item[table], table, sides, item["box"])
             amiss += [f"{table}.{n}: not in both" for n in (set(ours) - ONLY_2X) ^ (set(theirs) - ONLY_1X[table])]
             for name in (ours.keys() & theirs.keys()) - REDEFINED:
                 key, a, b = f"{table}.{name}", ours[name], theirs[name]
@@ -572,12 +578,12 @@ def test_of_two_faces_in_a_tile_the_one_asked_for_is_measured(real_worker: RealW
             if face == "all":
                 for i in range(PAIR_FRAMES)[both]:
                     assert columns["face"][frame == i].tolist() == [0, 1]
-                    assert middle[frame == i][0] < 0.5 < middle[frame == i][1]
+                    assert middle[frame == i][0] < width / 2 < middle[frame == i][1]
             elif face == "largest":
                 middles[task] = middle
-                assert (middle[both] < 0.5).all() and not columns["face"].any()
+                assert (middle[both] < width / 2).all() and not columns["face"].any()
     landmarks, affect = middles.values()
-    assert numpy.array_equal(landmarks < 0.5, affect < 0.5)
+    assert numpy.array_equal(landmarks < width / 2, affect < width / 2)
 
 
 @pytest.mark.env
