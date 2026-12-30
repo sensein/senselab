@@ -4,7 +4,7 @@ Imports are stdlib, numpy and `senselab_worker`, so a worker's env needs nothing
 """
 
 from collections.abc import Iterable, Mapping, Sequence
-from typing import Any, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 import numpy
 from senselab_worker.faults import UnsupportedInput
@@ -15,10 +15,15 @@ TILE_ROWS = ("senselab.video.tile_rows", "senselab.video.tasks.rows", "senselab.
 """This module and the ones it imports, which a worker that imports it is given the source of."""
 BOX = ("x", "y", "width", "height")
 LABEL_BOX = ("label_x", "label_y", "label_width", "label_height")
+WHOLE_FRAME = "T0"
+"""The label of the one tile of a video looked at whole, which `video.tiles` gives it too."""
 FILL_STRIDE = 8
 """The step, in pixels each way, of the pixels whose mean color a blanked label takes."""
 Box = tuple[int, int, int, int]
 """A rectangle `(x, y, width, height)` in pixels."""
+Overlap = Literal["union", "smaller"]
+TRACK = "track"
+"""The column of the number of each box's track."""
 
 
 class Placement(NamedTuple):
@@ -73,6 +78,25 @@ def shared_area(some: numpy.ndarray, others: numpy.ndarray) -> numpy.ndarray:
     high = numpy.minimum((some[:, :2] + some[:, 2:])[:, None], (others[:, :2] + others[:, 2:])[None])
     area: numpy.ndarray = (high - low).clip(0).prod(axis=2)
     return area
+
+
+def overlaps(some: numpy.ndarray, others: numpy.ndarray, over: Overlap) -> numpy.ndarray:
+    """Return the area each two boxes share, over the area of both together (`union`) or of the `smaller` one."""
+    shared = shared_area(some, others)
+    mine, theirs = some[:, 2:].prod(axis=1)[:, None], others[:, 2:].prod(axis=1)[None]
+    whole: numpy.ndarray = mine + theirs - shared if over == "union" else numpy.minimum(mine, theirs)
+    overlap: numpy.ndarray = shared / whole
+    return overlap
+
+
+def nearest(some: numpy.ndarray, others: numpy.ndarray) -> numpy.ndarray:
+    """Return for each of `some` the position of the nearest of the ascending `others`, of two as near the earlier."""
+    after = numpy.searchsorted(others, some).clip(0, len(others) - 1)
+    before = (after - 1).clip(0)
+    near: numpy.ndarray = numpy.where(
+        numpy.abs(others[before] - some) <= numpy.abs(others[after] - some), before, after
+    )
+    return near
 
 
 def rows_wire(  # noqa: PLR0913 - the columns of the rows, their clock and their time step

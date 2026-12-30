@@ -11,7 +11,7 @@ from typing import Any
 
 import numpy
 from pydantic import Field
-from senselab_core.kernel.declare import TaskParams, task
+from senselab_core.kernel.declare import task
 from senselab_core.kernel.results import Intervals
 from senselab_core.runtime.config import load_yaml
 from senselab_worker.faults import UnsupportedInput
@@ -19,11 +19,10 @@ from senselab_worker.notes import validation
 from senselab_worker.units import NS_PER_S
 
 from senselab.signal.tasks import series
-from senselab.video.tile_rows import box_columns, with_box
+from senselab.video.params import BoxParams
+from senselab.video.tile_rows import TRACK, box_columns, with_box
 
 WORKER_MODULE = "senselab.video.tasks.track"
-TRACK = "track"
-"""The column of the number of each box's track."""
 TRACKS = {TRACK: "1", "boxes": "1", "longest_gap": "s", "ended_unclear": "1"}
 """The columns of `tracks` and their units."""
 SLOW_TILES = "tiles_with_few_boxes_a_second"
@@ -34,15 +33,9 @@ SETTINGS: dict[str, Any] = load_yaml(resources.files("senselab").joinpath(_SETTI
 FAR = 1e6  # invariant: a cost over that of any match, so that as many boxes as can be are matched
 
 
-class TrackParams(TaskParams):
+class TrackParams(BoxParams):
     """Params of `video.track`; `lost_s` and `margin` have the packaged value when None."""
 
-    box: str | None = Field(
-        default=None,
-        description="What the names of the box's columns start with: `face_` for `face_x`, `face_y`, `face_width`, and "
-        "`face_height`, an empty text for `x`, `y`, `width`, and `height`. None: the only box the rows have.",
-        examples=["face_"],
-    )
     min_score: float | None = Field(
         default=None,
         allow_inf_nan=False,
@@ -77,6 +70,7 @@ class TrackParams(TaskParams):
     kind="transform",
     data_sources=(_SETTINGS_FILE,),
     input_forms={"boxes": "senselab.video.tasks.forms:boxed"},
+    other_counts={"tiles_with_few_boxes_a_second": "tiles with too few boxes a second to follow people well"},
 )
 class Track:
     """Give each box a number, the same for the boxes of one person as long as that is clear, by their places alone.

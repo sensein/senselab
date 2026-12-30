@@ -10,6 +10,7 @@ from typing import Any, cast
 import canned_cut_off_fixture
 import canned_late_fixture
 import canned_silent_fixture
+import canned_unheard_fixture
 import numpy
 import pytest
 from senselab._api import doubtful_times
@@ -25,10 +26,11 @@ from senselab.signal.tasks import series
 from senselab.text.tasks.pii_spans import transformers as pii_worker
 from senselab.text.tasks.pii_spans.profile import packaged_profile
 from senselab_core.kernel._base import Frozen
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Record
 from senselab_core.kernel.declare import REGISTRY, TaskSpec
 from senselab_core.kernel.graph import TaskNode
-from senselab_core.kernel.pipeline import PipelineError
+from senselab_core.kernel.pipeline import Pipeline, PipelineError
 from senselab_core.kernel.results import Intervals, Transcript
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
@@ -36,6 +38,7 @@ from senselab_core.runtime import pcm
 from senselab_core.runtime.audio_io import READER
 from senselab_core.runtime.execution.ancestry import EntryNode
 from senselab_core.runtime.execution.job import as_declared
+from senselab_core.runtime.execution.results import ResultSet
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
 from senselab_core.runtime.layers import LoadedProfile, load_profile
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -64,6 +67,7 @@ BURST_AT, BURST_S = 1, 1
 MODEL_STEPS = {
     "audio.speech_to_text": "transformers",
     "audio.align": "qwen-aligner",
+    "audio.diarize": "sortformer",
     "text.pii_spans": "transformers",
 }
 """The backend whose own worker code and stub model do each step that runs a model."""
@@ -108,6 +112,9 @@ def test_the_soundtrack_is_demuxed_mixed_down_resampled_transcribed_aligned_sear
         ("align", "audio.align"),
         ("pii", "text.pii_spans"),
         ("redact", "audio.redact"),
+        ("turns", "audio.diarize"),
+        ("unwritten", "audio.unwritten_speech"),
+        ("mask", "audio.mask_spans"),
     ]
     assert {(e.source, e.target, e.kind) for e in graph.edges} == {
         ("input.video", "demux.video", "plain"),
@@ -120,9 +127,16 @@ def test_the_soundtrack_is_demuxed_mixed_down_resampled_transcribed_aligned_sear
         ("demux.audio", "redact.audio", "plain"),
         ("pii.spans", "redact.spans", "plain"),
         ("align.transcript", "redact.transcript", "plain"),
+        ("rate.series", "turns.audio", "plain"),
+        ("turns.turns", "unwritten.turns", "plain"),
+        ("align.transcript", "unwritten.transcript", "plain"),
+        ("demux.audio", "mask.audio", "plain"),
+        ("redact.masked", "mask.spans", "collect"),
+        ("unwritten.gaps", "mask.spans", "collect"),
+        ("unwritten.overlaps", "mask.spans", "collect"),
     }
     assert dict(graph.inputs) == {"video": "Video"}
-    assert set(graph.outputs) == {"audio", "masked", "spans", "transcript"}
+    assert set(graph.outputs) == {"audio", "gaps", "masked", "overlaps", "spans", "transcript"}
 
 
 @pytest.mark.logic
@@ -142,8 +156,10 @@ def test_speech_pii_has_no_conversion_nodes() -> None:
         ("Transcript", "Transcript"),
         ("Transcript", "Text"),
         ("TextSpans", "TextSpans"),
+        ("Intervals", "Intervals"),
+        ("Intervals", "list[Intervals]"),
     }
-    assert {(a, b) for a, b in joins if a != b and b not in PROTOCOL_PORTS} == set()
+    assert {(a, b) for a, b in joins if a != b and b not in PROTOCOL_PORTS | {f"list[{a}]"}} == set()
     assert {held[f"{n}.{p}"] for n, p in (("mono", "channels"), ("rate", "series"))} == {"Audio"}
     for node in nodes.values():
         spec = _spec(node.task)
@@ -214,6 +230,68 @@ def test_with_no_settings_a_mask_is_wide_and_each_setting_can_be_changed(config:
 
 
 @pytest.mark.logic
+@pytest.mark.parametrize(
+    ("which", "masks"),
+    [("gaps", {"gaps"}), ("overlaps", {"overlaps"}), ("both", {"gaps", "overlaps"})],
+)
+def test_speech_that_was_not_written_is_listed_whole_and_masked_as_set(which: str, masks: set[str]) -> None:
+    """The setting picks the lists that reach the mask, and the pipeline gives both."""
+    graph = speech_pii.build(_config(mask_unwritten=which, unwritten_margin_s=0.5)).graph()
+    nodes = {n.id: n for n in graph.nodes if isinstance(n, TaskNode)}
+    assert (
+        all(graph.outputs[port] == f"unwritten.{port}" for port in ("gaps", "overlaps"))
+        and nodes["unwritten"].params["margin_s"] == 0.5
+    )
+    assert (graph.outputs["audio"], graph.outputs["masked"]) == ("mask.audio", "mask.masked")
+    read = {e.source for e in graph.edges if e.target == "mask.spans"}
+    assert read == {"redact.masked", *(f"unwritten.{port}" for port in masks)}
+    assert (nodes["mask"].params["pad_s"], nodes["mask"].params["fill"]) == (0.0, "silence")
+
+
+@pytest.mark.logic
+def test_another_diarizer_is_named_by_a_setting() -> None:
+    """The turns come from the model of `diarize_model` at its pinned revision, by default one without a sign-up.
+
+    pyannote is told to keep the speech of several people at once, which Sortformer gives without a setting.
+    """
+    packaged = speech_pii.packaged_settings()["diarize_model"]
+    other = "pyannote/speaker-diarization-community-1"
+
+    def turns(**changed: Any) -> Any:  # noqa: ANN401 - settings of the pipeline, its node
+        graph = speech_pii.build(_config(**changed)).graph()
+        return next(n for n in graph.nodes if isinstance(n, TaskNode) and n.id == "turns")
+
+    assert str(turns().model) == f"{packaged}@{CATALOGUE.entry(packaged).revision}"
+    assert not CATALOGUE.entry(packaged).license.gated
+    assert str(turns(diarize_model=other).model) == f"{other}@{CATALOGUE.entry(other).revision}"
+    assert turns(diarize_model=other).backend_params == {"pyannote": {"exclusive": False}}
+
+
+@pytest.mark.logic
+def test_speech_that_nobody_looked_for_is_not_an_empty_list(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """With `none` no diarizer is in the pipeline, the sound is that of `redact`, and neither list was requested."""
+    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(p for p in sys.path if p))
+    built, ports = speech_pii.build(_config(mask_unwritten="none")), ("audio", "gaps", "overlaps")
+    graph = built.graph()
+    assert (graph.outputs["audio"], graph.outputs["masked"]) == ("redact.audio", "redact.masked")
+    assert "audio.diarize" not in {n.task for n in graph.nodes if isinstance(n, TaskNode)}
+    canned = {k: v for k, v in _canned().items() if k != "audio.diarize"}
+    with silent_recording(built, ports, tmp_path, canned_silent_fixture.__name__, canned) as (pipeline, records):
+        results = sl.run(pipeline, records)
+        assert not results.failures, results.failures
+        said = [_output(results, port) for port in ports[1:]]
+    assert [s.cause for s in said if isinstance(s, Absent)] == ["not-requested"] * 2
+
+
+@pytest.mark.logic
+def test_by_default_both_kinds_of_speech_that_was_not_written_are_masked() -> None:
+    """The packaged settings mask gaps from 0.3 s beyond the words, and speech of several people at once."""
+    given = speech_pii.packaged_settings()
+    assert (given["mask_unwritten"], given["unwritten_margin_s"]) == ("both", 0.3)
+
+
+@pytest.mark.logic
 def test_a_run_config_names_the_models_the_language_the_family_and_the_mask() -> None:
     """The slice's models, language and PII family reach their nodes; a bleep carries its frequency."""
     default = CATALOGUE.default("audio.speech_to_text")
@@ -240,21 +318,29 @@ def test_a_run_config_names_the_models_the_language_the_family_and_the_mask() ->
     [
         ({"pad_s": -1.0}, "pad_s"),
         ({"expand_to_neighbors": "wide"}, "expand_to_neighbors"),
+        ({"mask_unwritten": "all"}, "mask_unwritten"),
+        ({"unwritten_margin_s": -1.0}, "margin_s"),
         ({**GIVEN, "window": 3}, "window"),
         ({**GIVEN, "fill": "bleep"}, "bleep_hz"),
         ({**GIVEN, "bleep_hz": 100.0}, "bleep_hz"),
         ({**GIVEN, "asr_model": "nobody/nothing"}, "nobody/nothing"),
         ({**GIVEN, "align_model": 5}, "align_model"),
+        ({"diarize_model": 5}, "diarize_model"),
+        ({"diarize_model": "nobody/nothing"}, "nobody/nothing"),
         ("pad_s", "mapping"),
     ],
     ids=[
         "negative-margin",
         "no-switch",
+        "unknown-kind",
+        "negative-unwritten-margin",
         "unknown-key",
         "bleep-without-hz",
         "hz-without-bleep",
         "unknown-model",
         "not-text",
+        "diarizer-not-text",
+        "unknown-diarizer",
         "mapping",
     ],
 )
@@ -282,7 +368,7 @@ def test_another_profile_kind_is_refused_and_the_listing_has_the_defaults() -> N
         speech_pii.build(load_profile("execution", "laptop"))
     found = {f["name"]: f for f in sl.packaged_pipelines()}
     assert found[speech_pii.NAME]["inputs"] == {"video": "Video"}
-    assert set(found[speech_pii.NAME]["outputs"]) == {"audio", "masked", "spans", "transcript"}
+    assert set(found[speech_pii.NAME]["outputs"]) == {"audio", "gaps", "masked", "overlaps", "spans", "transcript"}
     assert found[speech_pii.NAME]["listing"] == speech_pii.build().listing()
 
 
@@ -659,7 +745,7 @@ def _canned() -> dict[str, dict[str, Any]]:
     canned: dict[str, dict[str, Any]] = {n.task: {} for n in _nodes().values()}
     for task, name in MODEL_STEPS.items():
         [real] = [b for b in REGISTRY.backends(task) if b.name == name]
-        kept = {k: getattr(real, k) for k in ("name", "stack", "models", "recorded_precision")}
+        kept = {k: getattr(real, k) for k in ("name", "stack", "models", "recorded_precision", "params")}
         canned[task] = {**kept, "precision": {"cpu": "bfloat16"}}
     return canned
 
@@ -667,9 +753,9 @@ def _canned() -> dict[str, dict[str, Any]]:
 @pytest.mark.logic
 @pytest.mark.parametrize("changed", [{}, {"pad_s": 1.0, "expand_to_neighbors": False}], ids=["defaults", "changed"])
 def test_a_recording_without_speech_gives_an_empty_transcript_no_spans_and_the_sound_as_stored(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed: dict[str, Any]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, changed: dict[str, Any]
 ) -> None:
-    """The recognizer hears nothing: nothing is found or masked, an event says so.
+    """The recognizer and the diarizer hear nothing: nothing is found or masked; an event and the result say so.
 
     The lineage has the settings, the session's among them.
     """
@@ -682,11 +768,17 @@ def test_a_recording_without_speech_gives_an_empty_transcript_no_spans_and_the_s
         assert results.run is not None and not results.failures, results.failures
         [note] = [e.unplaced for e in results.run.events() if e.kind == "unplaced"]
         made = results.lineage("audio", "a").nodes[0]
-    assert isinstance(made, EntryNode) and made.call.task == "audio.redact"
-    given = {name: made.call.params[name] for name in ("pad_s", "expand_to_neighbors", "fill")}
+    assert isinstance(made, EntryNode) and made.call.task == "audio.mask_spans"
+    [masked_by] = [
+        n for n in results.lineage("audio", "a").nodes if isinstance(n, EntryNode) and n.call.task == "audio.redact"
+    ]
+    given = {name: masked_by.call.params[name] for name in ("pad_s", "expand_to_neighbors", "fill")}
     assert given == {"pad_s": 0.3, "expand_to_neighbors": True, "fill": "silence", **changed}
     assert note is not None and note.message == "no word to place: the transcript has no words"
-    found: dict[str, Any] = {port: from_wire_form(cast(dict[str, Any], results.outputs(port)["a"])) for port in ports}
+    assert repr(results).splitlines()[1].startswith("silenced: 0.0 s in 0 of 1 recording. ")
+    [left] = [r.getMessage() for r in caplog.records if "nothing was silenced" in r.getMessage()]
+    assert "in 1 recording: a." in left and "comes back as it was" in left
+    found: dict[str, Any] = {port: _output(results, port) for port in ports}
     assert found["transcript"].segments == () and not len(found["spans"].start) and not len(found["masked"].start_ns)
     size = (tmp_path / "recording.avi").stat().st_size
     held = pcm.held(canned_cut_off_fixture.tone(size)[None])
@@ -708,10 +800,61 @@ def test_a_transcript_that_was_cut_off_is_not_masked(tmp_path: Path, monkeypatch
     [(record, fault)] = results.failures
     assert isinstance(record, Record) and record.id == "cut" and fault.fault == "content"
     assert fault.message.startswith("the transcript was cut off at 444 tokens, the most the model allows")
-    steps = {f"speech_pii/{step}" for step in ("align", "pii", "redact")}
+    steps = {f"speech_pii/{step}" for step in ("align", "pii", "redact", "unwritten", "mask")}
     assert ended == {("speech_pii/asr", "failed"), *((step, "blocked") for step in steps)}
     audio = results.outputs("audio")
-    assert isinstance(audio["whole"], Mapping) and not isinstance(audio["cut"], Mapping)
+    assert isinstance(audio["whole"], Audio) and audio["cut"] == fault
+
+
+@pytest.mark.logic
+def test_words_where_nobody_was_heard_to_speak_are_warned_of(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Both lists are empty, and the run says that speech without words was not looked for."""
+    monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(p for p in sys.path if p))
+    built, ports = speech_pii.build(_config()), ("gaps", "overlaps")
+    with silent_recording(built, ports, tmp_path, canned_unheard_fixture.__name__, _canned()) as (made, records):
+        results = sl.run(made, records)
+    assert not results.failures, results.failures
+    found = [_output(results, port) for port in ports]
+    assert [len(rows.start_ns) for rows in found if isinstance(rows, Intervals)] == [0, 0]
+    [said] = [r.getMessage() for r in caplog.records if "heard nobody speak" in r.getMessage()]
+    assert "in 1 recording: a." in said and len(repr(results).splitlines()) == 1
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("nested", [False, True], ids=["alone", "in-another"])
+def test_who_may_not_have_the_diarizer_is_told_how_to_run_without_it(tmp_path: Path, nested: bool) -> None:
+    """The plan holds what a refused run says: the setting, and what is then not masked; with `none`, nothing."""
+    video = synth_video(tmp_path / "a.avi", frames=25)
+    records = sl.Dataset.from_records([{"id": "a", "inputs": {"video": str(video.source)}}])
+
+    def said(**changed: Any) -> dict[str, str]:  # noqa: ANN401 - settings of the pipeline
+        built = speech_pii.build(_config(**changed))
+        if nested:
+            outer = Pipeline("outer")
+            outer.output(audio=outer.add(built, video=outer.input("video", "Video")).out.audio)
+            built = outer
+        return dict(sl.plan(built, records, store=tmp_path / "store", hardware=GPU_HOST).without)
+
+    [(node, text)] = said().items()
+    assert node == ("speech_pii/turns" if nested else "turns")
+    assert '"mask_unwritten": "none"' in text and "not masked" in text
+    assert "`diarize_model`" in text and speech_pii.packaged_settings()["diarize_model"] in text
+    assert said(mask_unwritten="none") == {}
+
+
+def _output(results: ResultSet, port: str) -> Any:  # noqa: ANN401 - the value of the port
+    """Return output `port` of record `a`."""
+    return results.outputs(port)["a"]
+
+
+def _covered(rows: Intervals) -> int:
+    """Return how many ns are in a row, each counted once."""
+    points = numpy.unique(numpy.concatenate((rows.start_ns, rows.end_ns)))
+    inside = [((rows.start_ns <= a) & (rows.end_ns > a)).any() for a in points[:-1]]
+    return int(numpy.diff(points)[inside].sum())
 
 
 @pytest.mark.logic
@@ -733,10 +876,16 @@ def test_speech_whose_times_cannot_be_right_is_masked_whole_and_warned_of(
     assert (crowded.record, crowded.kind, unheard.kind) == ("a", "crowded_segments", "speech_outside_segments")
     assert crowded.step == unheard.step == "speech_pii/asr" and unheard.start_ns == 0
     assert unheard.end_ns == crowded.start_ns and crowded.end_ns > crowded.start_ns
-    masked = from_wire_form(cast(dict[str, Any], results.outputs("masked")["a"]))
+    masked = _output(results, "masked")
     assert isinstance(masked, Intervals)
     assert masked.start_ns[0] == 0 and "UNRECOGNIZED_SPEECH" in str(masked.label[0])
-    silent = numpy.asarray(series.samples_of(from_wire_form(cast(dict[str, Any], results.outputs("audio")["a"]))))
+    seconds = _covered(masked) / NS_PER_S
+    assert repr(results).splitlines()[1] == (
+        f"silenced: {seconds:.1f} s in 1 of 1 recording. Part of the speech that was not written, and words that were "
+        "missed, can still be audible: listen before sharing."
+    )
+    assert not [r for r in caplog.records if "nothing was silenced" in r.getMessage()]
+    silent = numpy.asarray(series.samples_of(_output(results, "audio")))
     first = round(masked.end_ns[0] * canned_cut_off_fixture.RATE / NS_PER_S)
     assert first > 5 * canned_cut_off_fixture.RATE and not silent[:, :first].any()
 

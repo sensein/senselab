@@ -55,7 +55,7 @@ def carried_tasks(  # noqa: PLR0913 - the jobs and their tasks, the env, and wha
     for job, task in zip(jobs, tasks, strict=True):
         decoder = job_decoder(job)
         carry = JobCarry(
-            job=replace(job, values={}),
+            job=replace(job, values={}, members={}),
             key_digest=checksum_of(task),
             placement=placement,
             env=env,

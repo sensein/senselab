@@ -13,6 +13,7 @@ from senselab_worker.units import NS_PER_S
 
 from senselab.metrics.tasks import _worker
 from senselab.metrics.tasks._boxes import (
+    BOX_COUNTS,
     HYPOTHESIS_BOX,
     IGNORE,
     MIN_OVERLAP,
@@ -22,19 +23,18 @@ from senselab.metrics.tasks._boxes import (
     SKIPPED,
     TOLERANCE_S,
     TWO_SIDES,
-    Overlap,
     Skipped,
     check_seen,
     frames,
     inside,
     least_overlap,
-    overlaps,
     ratio,
     read_both,
     serve,
 )
 from senselab.metrics.tasks._detection import EMPTY_VALUE
 from senselab.metrics.tasks._detection import SETTINGS_FILE as COUNTS_FILE
+from senselab.video.tile_rows import Overlap, overlaps
 
 WORKER_MODULE = "senselab.metrics.tasks.tracking"
 load = _worker.load
@@ -70,6 +70,7 @@ class TrackingParams(TaskParams):
         "reference": "senselab.video.tasks.forms:numbered",
         "hypothesis": "senselab.video.tasks.forms:numbered",
     },
+    other_counts=BOX_COUNTS,
     **TWO_SIDES,
 )
 class Tracking:

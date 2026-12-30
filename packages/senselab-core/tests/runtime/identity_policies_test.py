@@ -92,6 +92,7 @@ EXACT_UNDER_CLOSE = {
     "recording@3",
     "regular-recording@1",
     "regular-group@3",
+    "reduced-embeddings@1",
 }
 """The types `close` hashes exact though their comparison has a tolerance: their values have no known scale."""
 

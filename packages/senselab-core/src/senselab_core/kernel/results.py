@@ -135,6 +135,16 @@ class Embedding(Formatted):
         return (None,)
 
 
+def check_missing_rows(vectors: numpy.ndarray, missing: tuple[str | None, ...]) -> None:
+    """Refuse `vectors` unless the rows with a cause in `missing` are NaN throughout, and no other has a NaN."""
+    nan = numpy.isnan(vectors)
+    for i, (some, every, cause) in enumerate(zip(nan.any(axis=1), nan.all(axis=1), missing, strict=True)):
+        if some != every:
+            raise ValueError(f"row {i} has some components and lacks others")
+        if every != (cause is not None):
+            raise ValueError(f"row {i} {'has no' if every else 'has an'} embedding and the cause {cause!r}")
+
+
 class EmbeddingRows(Formatted):
     """Embeddings in one `space`, a row of `vectors` for each thing embedded, such as each face of a video.
 
@@ -158,12 +168,7 @@ class EmbeddingRows(Formatted):
     def _check_missing(self) -> "EmbeddingRows":
         if len(self.missing) != len(self.vectors):
             raise ValueError(f"missing has {len(self.missing)} entries for {len(self.vectors)} rows")
-        nan = numpy.isnan(self.vectors)
-        for i, (some, every, cause) in enumerate(zip(nan.any(axis=1), nan.all(axis=1), self.missing, strict=True)):
-            if some != every:
-                raise ValueError(f"row {i} has some components and lacks others")
-            if every != (cause is not None):
-                raise ValueError(f"row {i} {'has no' if every else 'has an'} embedding and the cause {cause!r}")
+        check_missing_rows(self.vectors, self.missing)
         if len(zeros := numpy.flatnonzero(~self.vectors.any(axis=1))):
             raise ValueError(
                 f"row {zeros[0]} is all zeros; one without an embedding is NaN, with its cause in `missing`"
@@ -264,6 +269,11 @@ class Intervals(Formatted):
         | None
     ) = None
 
+    @property
+    def label_scores(self) -> numpy.ndarray | None:
+        """`values`: a column of scores per label in `value_names`."""
+        return self.values
+
     @model_validator(mode="after")
     def _check_columns(self) -> "Intervals":
         _check_lengths(start_ns=self.start_ns, end_ns=self.end_ns, label=self.label)
@@ -340,6 +350,16 @@ class Timed(Protocol):
     @property
     def time_step_ns(self) -> int | None:
         """The resolution of the result's times, in ns; None when it has no timed content."""
+        ...
+
+
+@runtime_checkable
+class LabelScores(Protocol):
+    """A result that can carry scores to rank its labels by."""
+
+    @property
+    def label_scores(self) -> numpy.ndarray | None:
+        """The scores of the labels; None when it carries none."""
         ...
 
 
@@ -454,6 +474,11 @@ class TextSpans(Formatted):
         ]
         | None
     ) = None
+
+    @property
+    def label_scores(self) -> numpy.ndarray | None:
+        """`score`: the score of each row's `label`."""
+        return self.score
 
     @model_validator(mode="after")
     def _check_columns(self) -> "TextSpans":

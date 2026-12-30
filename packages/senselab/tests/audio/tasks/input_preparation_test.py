@@ -10,8 +10,16 @@ import senselab
 AUDIO = Path(senselab.__file__).parent / "audio"
 PREPARERS = ("FeatureExtractor", "Processor")
 """The classes that prepare the input as the checkpoint's `preprocessor_config.json` says, by the end of their name."""
-WITHOUT = {"tasks/speech_to_text/crisperwhisper.py"}
-"""Files that import `transformers` and load no model with it: this one reads a helper of a library that does."""
+WITHOUT = {
+    "tasks/speech_to_text/crisperwhisper.py",
+    "tasks/speaker_roles/vtc.py",
+    "tasks/speaker_roles/whisper_child_adult.py",
+}
+"""Files that import `transformers` and have no extractor of a checkpoint to apply.
+
+The first reads a helper of a library that loads the model. The checkpoints of the others hold weights alone, and their
+scores were compared with those of the originals.
+"""
 
 
 def _uses_transformers(tree: ast.Module) -> bool:

@@ -6,7 +6,6 @@ from typing import Any
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import InputsAgree, backend, task
 from senselab_core.kernel.results import Intervals, RecognizerAgreement, Transcript
-from senselab_worker.faults import ContentFault
 
 from senselab.item_faults import NOT_REQUESTED
 from senselab.languages import ENGLISH, UNDETERMINED, english_only, language_of
@@ -20,24 +19,22 @@ load = _worker.load
 
 @task(
     name="metrics.asr_agreement",
-    version="2",
+    version="3",
     kind="transform",
     constraints=(
         InputsAgree(ports=("primary", "secondary"), property="clock_id"),
         InputsAgree(ports=("primary", "spans"), property="clock_id"),
     ),
-    absent={"spans": "accept"},
     data_sources=(_agreement.DEFAULTS_FILE,),
 )
 class AsrAgreement:
     """Measure how far a `secondary` recognizer's transcript agrees with the `primary` one, without a reference.
 
-    `resolution` `recording` fills the output `recording`, one row over the primary's extent (an empty span on the clock
-    `untimed` when it has none), and reads no `spans`: give an `Absent` of cause `not-requested`. `spans` fills
-    `by_span`, a row for each of `spans`, such as speaker turns, in order and with its label, over the words whose
-    midpoint the half-open span holds; both transcripts then need word times. The other output is `Absent`
-    (`not-requested`). Spans that are `Absent` leave `by_span` that `Absent`, except `not-requested` ones, which are
-    refused. The words are not split by speaker, so for overlapping speech give one speaker's at a time.
+    Without `spans` it fills the output `recording`, one row over the primary's extent (an empty span on the clock
+    `untimed` when it has none). With them it fills `by_span`, a row for each of `spans`, such as speaker turns, in
+    order and with its label, over the words whose midpoint the half-open span holds; both transcripts then need word
+    times. The other output is `Absent` (`not-requested`). The words are not split by speaker, so for overlapping
+    speech give one speaker's at a time.
 
     Each output's `measures` are the word counts; the primary scored against the secondary, `inter_system_wer`; the word
     edits over the longer count, `inter_system_disagreement`; and the primary's word confidences. An undefined value is
@@ -51,7 +48,7 @@ class AsrAgreement:
     Memory grows about linearly with the length of the transcripts.
     """
 
-    inputs = {"primary": Transcript, "secondary": Transcript, "spans": Intervals}
+    inputs = {"primary": Transcript, "secondary": Transcript, "spans": Intervals | None}
     outputs = {"recording": RecognizerAgreement, "by_span": RecognizerAgreement}
     Params = AsrAgreementParams
 
@@ -62,7 +59,7 @@ class AsrAgreement:
     worker=WORKER_MODULE,
     **{
         **_worker.HOST_BACKEND,
-        "version": "2",
+        "version": "3",
         "requirements": ("numpy", "pyyaml"),
         "data_sources": (_agreement.DEFAULTS_FILE,),
     },
@@ -74,14 +71,9 @@ class NumpyAsrAgreement:
 def _work(inputs: Mapping[str, Any], params: AsrAgreementParams) -> dict[str, Any]:
     primary, secondary = (series.series_of(inputs[port]) for port in ("primary", "secondary"))
     outputs: dict[str, Any] = dict.fromkeys(("recording", "by_span"), Absent.model_validate(NOT_REQUESTED))
-    if params.resolution == "recording":
+    if inputs["spans"] is None:
         return outputs | {"recording": _agreement.whole(primary, secondary, params)}
-    spans = series.series_of(inputs["spans"])
-    if not isinstance(spans, Absent):
-        return outputs | {"by_span": _agreement.by_span(primary, secondary, spans, params)}
-    if spans.cause == NOT_REQUESTED["cause"]:
-        raise ContentFault("resolution=spans has no spans to measure over: give spans or use resolution=recording")
-    return outputs | {"by_span": spans}
+    return outputs | {"by_span": _agreement.by_span(primary, secondary, series.series_of(inputs["spans"]), params)}
 
 
 def _notes(inputs: Mapping[str, Any], params: AsrAgreementParams) -> list[dict[str, Any]]:

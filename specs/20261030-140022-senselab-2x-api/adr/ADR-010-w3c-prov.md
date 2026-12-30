@@ -430,3 +430,9 @@ Adds no rule. It records what the Phase 3 head holds, so the amendments above ca
 - `Result.given` is a `GivenToCall`: what the call read and, by port, the call before it. A lineage follows these and not
   what the entry records, because an entry served from the store may have been made from another source of equal content.
 - pydra may carry provenance beside inputs later (#1119); this module and `origins` are then what goes.
+
+## Amendment 2026-12-29: inputs not given (#1142)
+
+- An execution or a reuse whose job left out optional inputs names them in `senselab:notGiven`; `Result.not_given` and
+  `Output.not_given` hold the same. It is not part of `senselab:reads`, so no lineage digest changes. An entry stored
+  before the task had the input says nothing of it; the reuse that serves it does.

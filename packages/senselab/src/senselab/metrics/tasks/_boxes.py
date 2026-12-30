@@ -2,10 +2,11 @@
 
 from collections.abc import Callable, Mapping
 from importlib import resources
-from typing import Any, Literal, NamedTuple, Protocol, TypeVar
+from typing import Any, Final, Literal, NamedTuple, Protocol, TypeVar
 
 import numpy
 from pydantic import Field
+from senselab_core.kernel._base import FrozenMapping
 from senselab_core.kernel.declare import InputsAgree, TaskParams
 from senselab_core.kernel.results import Intervals, Metric
 from senselab_core.runtime.config import load_yaml
@@ -14,11 +15,10 @@ from senselab_worker.notes import validation
 from senselab_worker.units import NS_PER_S
 
 from senselab.metrics.tasks import _worker
-from senselab.video.tile_rows import box_columns, shared_area, with_box
+from senselab.video.tile_rows import box_columns, nearest, shared_area, with_box
 
 SETTINGS_FILE = "metrics/data/boxes.yaml"
 SETTINGS: dict[str, Any] = load_yaml(resources.files("senselab").joinpath(SETTINGS_FILE), "boxes.yaml")
-Overlap = Literal["union", "smaller"]
 Skipped = Literal["left_out", "missed"]
 IGNORE = "ignore"
 """The column of the reference that marks what is neither to be found nor false."""
@@ -80,6 +80,22 @@ TWO_SIDES: dict[str, Any] = {
     "constraints": (InputsAgree(ports=("reference", "hypothesis"), property="clock_id"),),
 }
 """The declaration fields that the metrics of frames share."""
+FRAME_COUNTS: Final[Mapping[str, str]] = FrozenMapping(
+    {
+        "labeled_frames": "frames with a label",
+        "labeled_frames_not_looked_at": "labeled frames that the tool did not look at",
+        "frames_without_a_label": "frames of the tool that have no label, which are not scored",
+    }
+)
+"""What the counts of every metric of frames say, as a task's `other_counts` holds them."""
+BOX_COUNTS: Final[Mapping[str, str]] = FrozenMapping(
+    {
+        **FRAME_COUNTS,
+        "boxes_in_them": "labeled boxes in the frames that the tool did not look at",
+        "boxes_ignored": "boxes of the tool that count neither as right nor as false",
+    }
+)
+"""`FRAME_COUNTS`, and those of the metrics of boxes."""
 
 
 class Counted(Protocol):
@@ -189,16 +205,6 @@ def _of_tile(rows: Intervals, tile: object) -> tuple[numpy.ndarray, list[numpy.n
     return starts, numpy.split(mine, first[1:]) if len(starts) else []
 
 
-def _nearest(some: numpy.ndarray, others: numpy.ndarray) -> numpy.ndarray:
-    """Return for each of `some` the position of the nearest of the ascending `others`, of two as near the earlier."""
-    after = numpy.searchsorted(others, some).clip(0, len(others) - 1)
-    before = (after - 1).clip(0)
-    near: numpy.ndarray = numpy.where(
-        numpy.abs(others[before] - some) <= numpy.abs(others[after] - some), before, after
-    )
-    return near
-
-
 def frames(reference: Intervals, hypothesis: Intervals, tolerance_s: float | None) -> Frames:
     """Pair the frames of each tile that are each other's nearest and at most `tolerance_s` apart, start to start."""
     apart = round((SETTINGS["tolerance_s"] if tolerance_s is None else tolerance_s) * NS_PER_S)
@@ -208,22 +214,13 @@ def frames(reference: Intervals, hypothesis: Intervals, tolerance_s: float | Non
         seen, theirs = _of_tile(hypothesis, tile)
         near = numpy.full(len(labeled), -1)
         if len(labeled) and len(seen):
-            near = _nearest(labeled, seen)
-            same = _nearest(seen, labeled)[near] == numpy.arange(len(labeled))
+            near = nearest(labeled, seen)
+            same = nearest(seen, labeled)[near] == numpy.arange(len(labeled))
             near[~(same & (numpy.abs(seen[near] - labeled) <= apart))] = -1
         paired += [(ours[i], theirs[j]) for i, j in enumerate(near.tolist()) if j >= 0]
         skipped += [ours[i] for i, j in enumerate(near.tolist()) if j < 0]
         unlabeled += len(seen) - int((near >= 0).sum())
     return Frames(paired, skipped, unlabeled)
-
-
-def overlaps(some: numpy.ndarray, others: numpy.ndarray, over: Overlap) -> numpy.ndarray:
-    """Return the area each two boxes share, over the area of both together (`union`) or of the `smaller` one."""
-    shared = shared_area(some, others)
-    mine, theirs = some[:, 2:].prod(axis=1)[:, None], others[:, 2:].prod(axis=1)[None]
-    whole: numpy.ndarray = mine + theirs - shared if over == "union" else numpy.minimum(mine, theirs)
-    overlap: numpy.ndarray = shared / whole
-    return overlap
 
 
 def inside(boxes: numpy.ndarray, areas: numpy.ndarray, least: float) -> numpy.ndarray:

@@ -52,6 +52,11 @@ def covers(metric: AnyMetric) -> tuple[ConfiguredTask, str] | None:
     return cast(Any, metric).with_params(measure=said["measure"]), said["counts"]
 
 
+def of_frames(metric: AnyMetric) -> bool:
+    """Whether `metric` compares labeled frames: an output with no row then says that no frame was looked at."""
+    return isinstance(metric, ConfiguredTask) and metric.spec.name in DEFAULTS["covers"]
+
+
 def points_given(metric: AnyMetric) -> Callable[[object, object], dict[str, bool]] | None:
     """Return the function of a reference and an output that says which labeled points the output has, if any."""
     if not isinstance(metric, ConfiguredTask) or "points" not in (said := DEFAULTS["covers"].get(metric.spec.name, {})):
@@ -225,7 +230,7 @@ def _metric(given: Output | FaultRecord | NotRun, port: str) -> Metric | FaultRe
         return given.because or FaultRecord.gap_of("NotRun", f"the metric's job is {given.kind}")
     if isinstance(given, FaultRecord):
         return given
-    value = kernel_value(given.outputs[port])
+    value = given.outputs[port]
     if isinstance(value, Metric):
         return value
     return FaultRecord.gap_of("NoMetric", f"the metric gave a {type(value).__name__}")

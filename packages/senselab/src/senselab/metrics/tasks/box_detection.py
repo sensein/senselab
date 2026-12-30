@@ -11,6 +11,7 @@ from senselab_worker.faults import ContentFault
 
 from senselab.metrics.tasks import _worker
 from senselab.metrics.tasks._boxes import (
+    BOX_COUNTS,
     HYPOTHESIS_BOX,
     IGNORE,
     MIN_OVERLAP,
@@ -22,19 +23,18 @@ from senselab.metrics.tasks._boxes import (
     TWO_SIDES,
     Boxes,
     Frames,
-    Overlap,
     Skipped,
     check_seen,
     frames,
     inside,
     least_overlap,
-    overlaps,
     ratio,
     read_both,
     serve,
 )
 from senselab.metrics.tasks._detection import SETTINGS_FILE as COUNTS_FILE
 from senselab.metrics.tasks._detection import prf_metric
+from senselab.video.tile_rows import Overlap, overlaps
 
 WORKER_MODULE = "senselab.metrics.tasks.box_detection"
 load = _worker.load
@@ -98,6 +98,7 @@ class BoxDetectionParams(TaskParams):
         "reference": "senselab.video.tasks.forms:boxed",
         "hypothesis": "senselab.video.tasks.forms:boxed",
     },
+    other_counts=BOX_COUNTS,
     **TWO_SIDES,
 )
 class BoxDetection:

@@ -9,6 +9,7 @@ from typing import Any
 
 from pydantic import BaseModel
 from senselab_core.kernel._base import Frozen
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import Env
 from senselab_core.kernel.results import Metric
 from senselab_core.kernel.wire import from_wire_form, wire_form
@@ -30,8 +31,8 @@ HOST_BACKEND: dict[str, Any] = {
 }
 """The declaration fields every metric backend shares; each adds `task`, `name` and `worker`."""
 
-Scorer = Callable[[Mapping[str, Any], Any], Metric]
-"""A metric: the item's inputs by port and the validated params, to the `Metric`."""
+Scorer = Callable[[Mapping[str, Any], Any], Metric | Absent]
+"""A metric: the item's inputs by port and the validated params, to the `Metric`, or why there is none."""
 
 Notes = Callable[[Mapping[str, Any], Any], list[dict[str, Any]]]
 """The item's inputs and the params, to the notes that stand beside its metric; it may refuse the item."""
@@ -72,7 +73,9 @@ def serve(  # noqa: PLR0913 - the request, the metric's params model, its scorer
     return results
 
 
-def _kernel(value: object) -> Frozen:
+def _kernel(value: object) -> Any:  # noqa: ANN401 - a kernel value, or a list of them
+    if isinstance(value, list):
+        return [_kernel(v) for v in value]
     return value if isinstance(value, Frozen) else from_wire_form(value)  # type: ignore[arg-type]
 
 

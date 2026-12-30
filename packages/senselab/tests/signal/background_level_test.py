@@ -220,6 +220,20 @@ def _lowest_of_pauses(run: Run, track: Any, pauses: Intervals) -> float:  # noqa
 
 
 @pytest.mark.logic
+def test_no_stretch_holds_a_sample_of_a_span_left_out(run: Run) -> None:
+    """The quietest stretch outside the spans, not across one, in each channel; with nothing left it reads NaN."""
+    values = [-80.0] * 4 + [-60.0] * 2 + [-90.0] + [-60.0] * 2 + [-50.0] * 3
+    track = _track(values, values)
+    spans = series_helpers.intervals_of(track, [0, 6], [4, 7])
+    out = run(background_level, {"window_s": WINDOW_S}, series=track, leave_out=spans)["background"]
+    [first, second] = _rows(out)
+    assert first == second and first[:2] == (0.7, 1.0) and first[2] == pytest.approx(-170.0 / 3)
+    everything = series_helpers.intervals_of(track, [0], [len(values)])
+    nothing = run(background_level, {"window_s": WINDOW_S}, series=track, leave_out=everything)["background"]
+    assert all(math.isnan(level) and measured == 0 for _, _, level, measured in _rows(nothing))
+
+
+@pytest.mark.logic
 def test_with_no_pause_as_long_as_the_window_the_lowest_is_missing(run: Run) -> None:
     """Two pauses of two samples, for a stretch of three: no number that could be read as a quiet recording."""
     valid = numpy.array([True] * 2 + [False] * 5 + [True] * 2)

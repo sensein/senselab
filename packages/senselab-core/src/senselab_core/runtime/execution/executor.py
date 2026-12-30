@@ -172,6 +172,10 @@ class Validation(Frozen):
             data.pop("spans_ns", None)
         return data
 
+    def above_zero(self) -> "Validation":
+        """Return its counts above zero, without their spans."""
+        return Validation(backend=self.backend, counts={name: n for name, n in self.counts.items() if n})
+
 
 class LanguageNote(Frozen):
     """How the language of a job's item came about when its call named none: `detected` by a model, or `assumed`.
@@ -444,12 +448,14 @@ class ValueClocks(Frozen):
     """The clocks a stored value carries: their ids (`clocks_in`), and its identity when it is a recording or video.
 
     `origin` is, for a recording on a clock of its own (a clip), the input recording's identity and the offset in ns
-    of its zero from that recording's: a fact of content, from which a run re-applies its absolute start.
+    of its zero from that recording's: a fact of content, from which a run re-applies its absolute start. `step_ns` is
+    the time between two samples of a recording sampled at one rate.
     """
 
     names: tuple[NonEmptyStr, ...] = ()
     recording: NonEmptyStr | None = None
     origin: tuple[NonEmptyStr, int] | None = None
+    step_ns: Annotated[int, Field(ge=1)] | None = None
 
 
 class Producer(Frozen):
@@ -487,7 +493,8 @@ class UpstreamRef(Frozen):
     and `port_hashers`, or `element_identities` and `element_hashers` for an item); `length_ns` is the span of the
     port's value when it is a recording (`ResultRef.lengths_ns`), else None. `clocks` are the clocks the stored value
     carries and `frame` the producing job's live anchor of each of them in this run, unkeyed; `unbound` the clocks
-    the jobs that gave the value bind differently, served canonical.
+    the jobs that gave the value bind differently, served canonical. For a list read whole, `item_clocks` and
+    `item_frames` are those of each of its members, which has a start of its own in the run.
     """
 
     entry: EntryAddress
@@ -501,6 +508,8 @@ class UpstreamRef(Frozen):
     clocks: ValueClocks = ValueClocks()
     frame: ClockFrame = ClockFrame()
     unbound: tuple[NonEmptyStr, ...] = ()
+    item_clocks: tuple[ValueClocks, ...] = ()
+    item_frames: tuple[ClockFrame, ...] = ()
 
     @property
     def producer(self) -> Producer:
@@ -528,8 +537,14 @@ class AbsentRead(Frozen):
         return self
 
 
-Read = UpstreamRef | AbsentRead
-"""What a job reads for one value of an upstream input: a stored port or item, or an accepted `Absent` itself."""
+class GivenRead(Frozen):
+    """A graph input read as one member of a list: the identity the plan's manifest gives it."""
+
+    port_identity: InputIdentity
+
+
+Read = UpstreamRef | AbsentRead | GivenRead
+"""What a job reads for one value: a stored port or item, an accepted `Absent` itself, or a graph input in a list."""
 
 
 class ElementRef(Frozen):
@@ -643,13 +658,15 @@ order for a gather."""
 
 
 class PlanFragment(Formatted):
-    """A `plan-fragment@12.1` document: jobs of one node of one plan, their input identities, the placement.
+    """A `plan-fragment@12.2` document: jobs of one node of one plan, their input identities, the placement.
 
     `inputs` holds one mapping per job, in the order of `jobs`; every job names `plan_hash` and `node`. `reads` holds,
     per job in the same order, where each upstream input's value is stored, by its producer's entry, or the accepted
-    `Absent` it is (`AbsentRead`): one read for a plain edge or for an element of a list port (with its `item`), whose
+    `Absent` it is (`AbsentRead`), or the graph input it is in a list (`GivenRead`): one read for a plain edge or for
+    an element of a list port (with its `item`), whose
     `port_identity` is the input's identity, and the gathered reads in position order for a `gather:` input, whose
-    identity is `gather_identity` over theirs; `reads` is empty when no job reads an upstream node. A `gather:` input
+    identity is `gather_identity` over theirs; `reads` is empty when no job reads an upstream node
+    or has graph inputs in a list. A `gather:` input
     with no reads is a graph input given as a list.
     """
 
@@ -715,7 +732,8 @@ class ResultRef(Frozen):
     port (None for an item that is not a clip), and `port_spans_ns` that of each other port's value; `scalars` holds the
     value of each `bool` port; `lengths_ns` holds the span of each recording output, by port; `absent` holds the
     `Absent` of each port whose whole value is one, `notes` each segment its item left unplaced, and `language` how the
-    language of its item came about, None when the call named it or none matters; `cut` holds each cut file it read.
+    language of its item came about, None when the call named it or none matters; `cut` holds each cut file it read;
+    `validation` the counts above zero its backend noted, without their spans.
     `port_clocks` and `element_clocks` hold the clocks each stored port and item carries. All are taken when the result
     was given.
     `port_frames` and `element_frames` are the live anchors each port and each item is served on in this run, and
@@ -760,6 +778,7 @@ class ResultRef(Frozen):
     notes: tuple[Unplaced, ...] = ()
     language: tuple[LanguageNote, ...] = ()
     cut: tuple[CutFile, ...] = ()
+    validation: tuple[Validation, ...] = ()
     port_clocks: Annotated[Mapping[str, ValueClocks], AfterValidator(FrozenMapping), PlainSerializer(dict)] = (
         FrozenMapping({})
     )

@@ -14,6 +14,7 @@ from pydantic import ValidationError
 from senselab_core.kernel.declare import Registry, TaskParams, TaskSpec, kernel_types, task
 from senselab_core.kernel.graph import (
     LOOP_OUTPUTS,
+    Edge,
     Graph,
     GraphFormatRetired,
     LeafEdge,
@@ -22,8 +23,6 @@ from senselab_core.kernel.graph import (
     branches,
     collected,
     grouping_issues,
-    hoisted_nodes,
-    leaf_graph,
     mapped_nodes,
     node_splits,
     order,
@@ -32,6 +31,7 @@ from senselab_core.kernel.graph import (
 )
 from senselab_core.kernel.graph_form import canonical, graph_digest, graph_schema, read_graph
 from senselab_core.kernel.identity import gather_identity
+from senselab_core.kernel.leaves import hoisted_nodes, leaf_graph
 from senselab_core.kernel.rounds import at_round, edges_into, round_of
 from senselab_core.kernel.signals import Audio
 
@@ -84,9 +84,12 @@ def _node(node_id: str, task: str, version: str = "1") -> dict[str, Any]:
     return {"id": node_id, "task": task, "task_version": version}
 
 
-def _graph(inputs: dict[str, str], nodes: list[dict[str, Any]], edges: list[tuple[str, str, str]]) -> Graph:
+def _graph(
+    inputs: dict[str, str], nodes: list[dict[str, Any]], edges: list[tuple[str, str, str]], **more: object
+) -> Graph:
     return Graph.model_validate(
         {
+            **more,
             "inputs": inputs,
             "nodes": nodes,
             "edges": [{"source": s, "target": t, "kind": k} for s, t, k in edges],
@@ -202,6 +205,77 @@ def test_ports_types_tasks_and_bindings_are_checked() -> None:
     assert _codes(unbound) == [("unbound_input", "e", "audio")]
 
 
+def _floored() -> Registry:
+    registry = _registry()
+    note = {"inputs": {"series": "Audio", "floor": "Audio"}, "optional": ("floor",), "outputs": {"note": "Annotation"}}
+    registry.add_task(TaskSpec(name="signal.floored", version="1", kind="transform", params=TaskParams, **note))
+    return registry
+
+
+@pytest.mark.logic
+def test_an_input_is_optional_only_as_the_graph_declares() -> None:
+    """The declaration names inputs, is in the document only when it names one, and an optional port needs no edge."""
+    ports = {"series": "Audio", "floor": "Audio"}
+    edges = [(f"input.{p}", f"f.{p}", "plain") for p in ports]
+    declared = _graph(ports, [_node("f", "signal.floored")], edges, optional=("floor",))
+    required = _graph(ports, [_node("f", "signal.floored")], edges)
+    assert validate(declared, _floored()) == [] == validate(required, _floored())
+    assert (declared.optional, required.optional) == (("floor",), ())
+    assert "optional" not in canonical(required) and canonical(declared)["optional"] == ["floor"]
+    assert read_graph(declared.model_dump_json()) == declared
+    assert validate(_graph({"series": "Audio"}, [_node("f", "signal.floored")], edges[:1]), _floored()) == []
+    with pytest.raises(ValueError, match="'ground', which is not a graph input"):
+        _graph(ports, [_node("f", "signal.floored")], edges, optional=("ground",))
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "edges",
+    [
+        [("input.x", "f.series", "plain")],
+        [("input.x", "f.floor", "plain"), ("input.x", "f.series", "plain")],
+    ],
+    ids=["required port", "both ports"],
+)
+def test_an_optional_input_that_a_port_needs_is_refused(edges: list[tuple[str, str, str]]) -> None:
+    """The issue names the input, the step and the port."""
+    graph = _graph({"x": "Audio"}, [_node("f", "signal.floored")], edges, optional=("x",))
+    [issue] = validate(graph, _floored())
+    assert (issue.code, issue.node, issue.port) == ("optional_input_needed", "f", "series")
+    assert all(word in issue.message for word in ("'x'", "'f'", "'series'"))
+
+
+@pytest.mark.logic
+def test_an_optional_input_is_no_member_of_a_list() -> None:
+    """A list holds no None, so no input that may be left out is one of its members, mapped or not."""
+    for kind, inputs in (("collect", "Embedding"), ("map", "list[Embedding]")):
+        edge = Edge(source="input.x", target="p.embeddings", kind=kind, position=0)
+        graph = Graph(inputs={"x": inputs}, optional=("x",), nodes=(_node("p", "speech.pool"),), edges=(edge,))
+        assert [(i.code, i.node, i.port) for i in validate(graph, _registry())] == [
+            ("optional_input_needed", "p", "embeddings")
+        ], kind
+
+
+@pytest.mark.logic
+def test_a_nested_pipeline_declares_its_optional_inputs() -> None:
+    """A port of a nested graph may be left unbound, or fed by an optional input, only as that graph declares it."""
+    ports = {"series": "Audio", "floor": "Audio"}
+    edges = [(f"input.{p}", f"f.{p}", "plain") for p in ports]
+    for declared in ((), ("floor",)):
+        inner = _graph(ports, [_node("f", "signal.floored")], edges, optional=declared)
+        held = {"id": "p", "kind": "pipeline", "graph": inner.model_dump(mode="json")}
+        unbound = _graph({"series": "Audio"}, [held], [("input.series", "p.series", "plain")])
+        fed = _graph(ports, [held], [(f"input.{n}", f"p.{n}", "plain") for n in ports], optional=("floor",))
+        refused = [] if declared else [("unbound_input", "p", "floor")]
+        assert [(i.code, i.node, i.port) for i in validate(unbound, _floored())] == refused
+        refused = [] if declared else [("optional_input_needed", "p", "floor")]
+        assert [(i.code, i.node, i.port) for i in validate(fed, _floored())] == refused
+    wrong = _graph(ports, [_node("f", "signal.floored")], edges, optional=("series",))
+    held = {"id": "p", "kind": "pipeline", "graph": wrong.model_dump(mode="json")}
+    [issue] = validate(_graph({"series": "Audio"}, [held], [("input.series", "p.series", "plain")]), _floored())[:1]
+    assert (issue.code, issue.node, issue.port) == ("optional_input_needed", "p/f", "series")
+
+
 @pytest.mark.logic
 def test_a_protocol_port_takes_an_implementing_type() -> None:
     """An `Audio` source satisfies a `RegularSeries` port; an `Embedding` does not."""
@@ -260,7 +334,7 @@ def test_graph_round_trips_json() -> None:
     )
     back = Graph.model_validate_json(graph.model_dump_json())
     assert back == graph and back.model_dump() == graph.model_dump()
-    assert json.loads(graph.model_dump_json())["format"] == "graph@2.0"
+    assert json.loads(graph.model_dump_json())["format"] == "graph@2.1"
     assert graph_digest(back) == graph_digest(graph)
 
 
@@ -518,13 +592,13 @@ def _examples() -> dict[str, Graph]:
 
 @pytest.mark.logic
 def test_graph_1_refused_naming_migration() -> None:
-    """A `graph@1` document is refused by `read_graph` with a typed error naming `graph@2.0`, and by the model."""
+    """A `graph@1` document is refused by `read_graph` with a typed error naming `graph@2.1`, and by the model."""
     document = {"format": "graph@1.0", "nodes": [_node("e", "speech.embed")]}
     for given in (document, json.dumps(document)):
-        with pytest.raises(GraphFormatRetired, match=r"graph@1\.0 is retired.*graph@2\.0") as raised:
+        with pytest.raises(GraphFormatRetired, match=r"graph@1\.0 is retired.*graph@2\.1") as raised:
             read_graph(given)
         assert raised.value.found == "graph@1.0"
-    with pytest.raises(ValidationError, match=r"graph@2\.0"):
+    with pytest.raises(ValidationError, match=r"graph@2\.1"):
         Graph.model_validate(document)
     current = {**document, "format": "graph@2.0"}
     assert read_graph(current) == read_graph(json.dumps(current)) == Graph.model_validate(current)
@@ -682,10 +756,39 @@ def test_collect_identity_changes_with_order() -> None:
 
 @pytest.mark.logic
 def test_two_plain_edges_into_one_port_refused() -> None:
-    """Several edges may share a port only when every one is `collect`."""
+    """Several edges may share a port only when every one has a position."""
     edges = [{"source": "a.embedding", "target": "p.embeddings"}, {"source": "b.embedding", "target": "p.embeddings"}]
-    with pytest.raises(ValidationError, match="only collect edges share a port"):
+    with pytest.raises(ValidationError, match="only edges with a position share a port"):
         Graph.model_validate({"edges": edges})
+
+
+@pytest.mark.logic
+def test_a_map_edge_with_a_position_shares_a_port_with_collect_edges() -> None:
+    """The positions of a port are `0..n-1` over both kinds of edge, and an element is a member of the list."""
+    mapped = {"source": "input.clips", "target": "p.embeddings", "kind": "map"}
+    whole_value = _collect("input.all", "p.embeddings", 0)
+    document = {
+        "inputs": {"clips": "list[Embedding]", "all": "Embedding"},
+        "nodes": [_node("p", "speech.pool")],
+        "edges": [{**mapped, "position": 1}, whole_value],
+    }
+    graph = Graph.model_validate(document)
+    assert _codes(graph) == [] and collected(graph, "p.embeddings") == ("input.all", "map input.clips")
+    for position in (0, 2):
+        with pytest.raises(ValidationError, match="have positions"):
+            Graph.model_validate({**document, "edges": [{**mapped, "position": position}, whole_value]})
+    with pytest.raises(ValidationError, match="only edges with a position share a port"):
+        Graph.model_validate({**document, "edges": [mapped, whole_value]})
+    whole = {**document, "inputs": {"clips": "Embedding", "all": "Embedding"}}
+    assert ("type_mismatch", "p", "embeddings") in _codes(Graph.model_validate(whole))
+
+
+@pytest.mark.logic
+def test_only_collect_and_map_edges_have_a_position() -> None:
+    """A plain or gather edge with a position, and a collect edge without one, are refused."""
+    for kind, position in (("plain", 0), ("gather", 0), ("collect", None)):
+        with pytest.raises(ValidationError, match="a collect edge has a position"):
+            Edge(source="a.x", target="b.y", kind=kind, position=position)
 
 
 @pytest.mark.logic
@@ -1085,17 +1188,34 @@ def test_hoisted_nodes_are_split_less_than_their_pipeline() -> None:
 
 
 @pytest.mark.logic
+def test_leaf_graph_inlines_pipelines_to_any_depth() -> None:
+    """A node of a pipeline in a pipeline is at its whole path, fed by what feeds the pipelines around it."""
+    outer = _INNER
+    for name in ("q", "p"):
+        pipeline = {"id": name, "kind": "pipeline", "graph": outer}
+        outer = {
+            "inputs": {"x": "json"},
+            "nodes": [pipeline],
+            "edges": [{"source": "input.x", "target": f"{name}.x"}],
+            "outputs": {"y": f"{name}.y"},
+        }
+    leaves = leaf_graph(Graph.model_validate(outer))
+    assert [n.id for n in leaves.nodes] == ["p/q/a", "p/q/b"]
+    assert {(e.source, e.target) for e in leaves.edges} == {("input.x", "p/q/a.x"), ("p/q/a.y", "p/q/b.x")}
+    assert dict(leaves.outputs) == {"y": "p/q/b.y"}
+
+
+@pytest.mark.logic
 @pytest.mark.parametrize(
     "inner",
     [
         {**_INNER, "edges": [{"source": "input.x", "target": "a.x", "kind": "map"}, _INNER["edges"][1]]},
         {**_INNER, "outputs": {"y": "input.x"}},
-        {**_INNER, "nodes": [{"id": "a", "kind": "pipeline", "graph": _INNER}, _node("b", "t")]},
     ],
-    ids=["map-from-input", "input-passed-through", "pipeline-in-pipeline"],
+    ids=["map-from-input", "input-passed-through"],
 )
 def test_leaf_graph_refuses_what_it_does_not_inline(inner: dict[str, Any]) -> None:
-    """A pipeline mapping its own input, passing it through, or holding a pipeline is refused, typed."""
+    """A pipeline mapping its own input, or passing it through, is refused, typed."""
     graph = Graph.model_validate(
         {
             "inputs": {"x": "json"},

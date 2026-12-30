@@ -234,6 +234,20 @@ def test_items_are_never_batched_together_and_an_injected_fault_is_its_items_alo
 
 
 @logic
+def test_without_tiles_the_whole_frame_is_one_tile() -> None:
+    """Left out, `tiles` is the whole frame from the start to past the last frame, as a row without columns gives it."""
+    item = _item("a", [])
+    whole = rows_wire(
+        ["T0"], [(0, 1 << 62)], {}, numpy.zeros((1, 0)), item["inputs"]["video"]["anchor"]["clock_id"], STEP
+    )
+    given, left_out = (
+        _affect(_run([{"id": "a", "inputs": {**item["inputs"], "tiles": tiles}}])[0]) for tiles in (whole, None)
+    )
+    assert left_out.label.size and set(left_out.label.tolist()) == {"T0"}
+    assert wire_form(left_out).keys() == wire_form(given).keys() and left_out == given
+
+
+@logic
 def test_no_tile_and_no_rate() -> None:
     """An empty `tiles` runs no model and has every column; with no rate it is at most 2 of 25 a second, every 13th."""
     model = _Model()

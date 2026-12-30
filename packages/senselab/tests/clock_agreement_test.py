@@ -5,7 +5,7 @@ from collections.abc import Mapping
 import pytest
 from senselab_core.kernel.declare import InputsAgree, TaskSpec
 from senselab_core.kernel.media import Video
-from senselab_core.kernel.signals import Recording
+from senselab_core.kernel.signals import Audio, Recording
 from senselab_core.kernel.time import ClockFrame, TimeAnchor, clocks_in
 from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.call import packaged
@@ -14,7 +14,9 @@ from senselab_core.runtime.execution.outputs import InputClocks, job_clocks, val
 from senselab_core.testing.wire_inputs import WIRE_INPUTS
 
 CLOCK_AGNOSTIC = {
+    "audio.reverberate": "an impulse response is of a room or a device, not of the recording's time",
     "labels.check_rules": "reads each measure's rows alone; its evidence is untimed",
+    "signal.activity": "takes one level from the floor track, whose times it does not read",
     "signal.place": "maps each element's own clock onto the spans'",
     "signal.merge_windows": "maps each window's elements from their own clocks onto the windows'",
     "video.localize_events": "cuts the audio by the clip's span from the source's zero; that the audio is the clip's "
@@ -93,6 +95,9 @@ def test_a_task_of_clocked_inputs_declares_their_agreement_or_compares_no_clock(
         for port, found in reads.items()
     }
     named = set().union(*(seen[p] for p in (agreeing or seen)))
+    if agreeing:  # recordings keep their own names; the runtime checks that their live clock is one
+        recorded = {found.clocks.recording for values in reads.values() for found in values} - {None}
+        named = {"recording" if n in recorded else n for n in named}
     assert (len(named) == 1) == bool(agreeing), (spec.name, named)
 
 
@@ -100,5 +105,7 @@ def test_a_task_of_clocked_inputs_declares_their_agreement_or_compares_no_clock(
 def test_value_clocks_of_a_generated_recording_name_its_anchor() -> None:
     """The clocks a stored recording carries are its anchor's, and its identity is named beside them."""
     audio = _value("Audio", "audio")
-    assert isinstance(audio, Recording)
-    assert value_clocks(audio) == ValueClocks(names=(audio.anchor.clock_id,), recording=audio.identity)
+    assert isinstance(audio, Audio)
+    assert value_clocks(audio) == ValueClocks(
+        names=(audio.anchor.clock_id,), recording=audio.identity, step_ns=round(1_000_000_000 / audio.sampling_rate)
+    )

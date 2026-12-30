@@ -13,6 +13,7 @@ from senselab_worker.faults import ContentFault, UnsupportedInput
 
 from senselab.metrics.tasks import _worker
 from senselab.metrics.tasks._boxes import (
+    FRAME_COUNTS,
     IGNORE,
     SKIPPED,
     TOLERANCE_S,
@@ -103,6 +104,12 @@ class PoseSimilarityParams(TaskParams):
     input_forms={
         "reference": "senselab.video.tasks.forms:pointed",
         "hypothesis": "senselab.video.tasks.forms:pointed",
+    },
+    other_counts={
+        **FRAME_COUNTS,
+        "people_in_them": "people to be scored in the frames that the tool did not look at",
+        "people_without_a_labeled_point": "labeled rows with an area and no point, which are not scored",
+        **{f"people_with_absent_{p}": f"people labeled with `{p}`, which the tool lacks" for p in SETTINGS["spread"]},
     },
     **TWO_SIDES,
 )
