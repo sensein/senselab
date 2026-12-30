@@ -144,7 +144,8 @@
         "senselab.signal.tasks.pad": "15ca59b364f3b15a4ae5a21e90afe19cb55345dad522107515b16949727f0e5a",
         "senselab.signal.tasks.peaks": "b7d7c5b79823d6c513af85836c223528ea94d30deaa14f9c161c8eb5e8994c71",
         "senselab.signal.tasks.place": "63b663484c59b439de32d86a261a374289c6803bf7b5bee4db03538747955afa",
-        "senselab.signal.tasks.qc": "56b3453474cbd8b8c3f9c8f790f110e3c02c5c7045b04cdf09f4a89a8f7b05fd",
+        "senselab.signal.tasks.qc": "9b868d0277dc34ee762242250414175f323760d70e4ecc056018c27c760e29fb",
+        "senselab.signal.tasks.qc_measures": "9c2462f24e4a5182a0068f025401f0b77bd76f27ff775c11e257d8cac880a8b0",
         "senselab.signal.tasks.regularize": "4e47cae515a92ea151d00647ef72445bceb9dfc9c87d0425a3a22bddd00d309e",
         "senselab.signal.tasks.resample": "127c7a46dee7bf551eea3796de121ffb2d67814fa5d651fb4d68d02f5e9ad435",
         "senselab.signal.tasks.rescale": "315a398b3fba0ea25a1e03084a4b99fa391a8468a1068a6641362a7df4e76f36",
@@ -309,7 +310,7 @@
         "senselab/signal/data/mask.yaml": "aee65418d501131ea7c489e3db32798693a7f48c6edfbce6a3b07101149120c8",
         "senselab/signal/data/peak_profiles/accel_step.yaml": "9f61ac7127fc83e1ce3d5270a4feeb4a098b819f660fce30878b8ff47b31e289",
         "senselab/signal/data/peak_profiles/ecg_rpeak.yaml": "060a618a814bae309d081aafd5d7d04a060ce6a4784997084dcd2128b402d2dd",
-        "senselab/signal/data/qc.yaml": "ee5189daa82c6dcf7f361329ec495171dec6414632699875e46e67f10c191506",
+        "senselab/signal/data/qc.yaml": "c7ae8b362ef70b1a77fa93d04fa571ab00132cf5359e65db7041d221b35774ee",
         "senselab/signal/data/resample.yaml": "2b83ba82fb44671c1a30f97e528cc2c9eee75111cc643385967bd6a996359082",
         "senselab/signal/data/spectrum.yaml": "37dbcb8da8f091715f4c194b00e3aea0c7ab173c3e7f4351e452690b9f2d9dea",
         "senselab/signal/data/synchronize.yaml": "34c615d3dbf2e98c55105a0109b611cd0d48cad1154e5147f3e98390d299e9ce",
@@ -3552,10 +3553,11 @@
             ]
         },
         "signal.qc": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.signal.tasks.floor",
                 "senselab.signal.tasks.qc",
+                "senselab.signal.tasks.qc_measures",
                 "senselab.signal.tasks.rescale",
                 "senselab.signal.tasks.series",
                 "senselab.signal.tasks.windowing",
@@ -3583,10 +3585,11 @@
             ]
         },
         "signal.qc/numpy": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.signal.tasks.floor",
                 "senselab.signal.tasks.qc",
+                "senselab.signal.tasks.qc_measures",
                 "senselab.signal.tasks.rescale",
                 "senselab.signal.tasks.series",
                 "senselab.signal.tasks.windowing",

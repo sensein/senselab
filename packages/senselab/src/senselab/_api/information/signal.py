@@ -527,19 +527,26 @@ ABOUT: dict[str, About] = {
             "flatline": _spans("Runs of one repeated non-zero value."),
             "discontinuities": _spans("Sudden steps between two samples."),
             "measures": Output(
-                measures="Per window, the measures named in `measures`: by default the shares of "
-                "samples out of range and "
-                "at the range limit; on request the signal-to-noise ratio, the "
-                "share of frames it ignores, mains hum level and clipped share.",
-                units="dB or a fraction from 0 to 1, per column.",
+                measures="Per window, the measures named in `measures`: by default out-of-range and at-range shares; "
+                "on request SNRs (frame, spectral-gating and peak), mains hum, clipped shares, silence shares and "
+                "lead and tail, headroom, RMS, variance, dynamic range, mean absolute, mean absolute deviation, "
+                "crest factor, skew, kurtosis, entropy, interquartile range, zero-crossing rate, modulation depth, "
+                "and `phase_correlation`, one column per window rather than per channel.",
+                units="dB, bit, a unitless number, or the channel's own unit (squared for variance), per column.",
                 resolution="One row per window.",
             ),
         },
         use="Screening recordings for technical faults before analysis, and reporting data quality.",
         limits=(
             "It reports where and how much; deciding what to exclude is yours.",
-            "`snr_db` takes the quietest tenth of the frames as noise, so it reads too low for speech without pauses. "
-            "It ignores silent frames; `snr_frames_left_out` is their share.",
+            "`snr_db` takes the quietest tenth of its frames as noise, so it reads low without pauses. "
+            "Silent frames are left out; `snr_frames_left_out` is their share.",
+            "A measure undefined on a window, such as a crest factor of silence, reads NaN, not 0; "
+            "a decibel measure with no usable peak or noise reads the floor.",
+            "Silence and clipped-at-threshold measures are refused off audio. "
+            "`clipped_fraction` is audio only too, and `clipping` is absent, not empty, on other types.",
+            "`line_noise_db` needs `line_hz`, and its band must lie below Nyquist.",
+            "Variance, skew and kurtosis are population values.",
         ),
         backends=_NO_MODEL,
     ),

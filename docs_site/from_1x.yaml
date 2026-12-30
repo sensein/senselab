@@ -393,7 +393,7 @@ rows:
   1x: the 21 qc_* measures
   tasks: [signal.qc]
   status: partial
-  note: Five measures so far; the rest are planned.
+  note: Twenty of the 21 qc_* measures are `signal.qc` measures now; qc_voice_activity_detection stays planned, as do primary_speaker_ratio_metric and voice_signal_to_noise_power_ratio_metric, which need a diarization and voice activity respectively. 1.x's sample variance, clipped plateau, headroom raising, empty windows returning 0 or 1, crest factor returning infinity for silence, modulation depth returning 0 for silence, peak SNR's time-domain peak, and Pearson correlation called phase correlation were corrected. `phase_correlation` of one channel, read as 1 by 1.x, reads NaN. Each measure is per window and per channel, not one value over the whole audio as in 1.x.
 - area: Quality control
   1x: check_quality and evaluate_dataset
   tasks: []
