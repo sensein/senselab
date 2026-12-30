@@ -20,6 +20,7 @@ TEXT_CLASSIFY_MODELS = (
     "j-hartmann/emotion-english-distilroberta-base",
 )
 PHASE_4_MODELS = ("facebook/wav2vec2-base", "openai/whisper-large-v3")
+AFFECT_MODEL = "3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes"
 VIDEO_MODELS = ("facebook/vjepa2-vitl-fpc64-256", "facebook/vjepa2-vitg-fpc64-256")
 LOCALIZE_MODEL = "Qwen/Qwen3-Omni-30B-A3B-Instruct"
 GLIMMER_MODEL = "meta-models/Muse-Glimmer-1.5-30B"
@@ -78,7 +79,15 @@ def test_packaged_catalogue_loads() -> None:
         + VIDEO_MODELS
         + CLASSIFY_MODELS
         + TEXT_CLASSIFY_MODELS
-        + (ENHANCE_MODEL, SCENE_QUALITY_MODEL, LOCALIZE_MODEL, GLIMMER_MODEL, DESCRIBE_MODEL, PEOPLE_MODEL)
+        + (
+            ENHANCE_MODEL,
+            SCENE_QUALITY_MODEL,
+            LOCALIZE_MODEL,
+            GLIMMER_MODEL,
+            DESCRIBE_MODEL,
+            PEOPLE_MODEL,
+            AFFECT_MODEL,
+        )
         + FACE_MODELS
         + POSE_MODELS
         + NEMO_MODELS
@@ -129,6 +138,7 @@ def test_packaged_catalogue_loads() -> None:
     assert catalogue.default("audio.speaker_roles").id == ROLE_MODELS[0]
     assert [catalogue.entry(m).license.commercial_use for m in ROLE_MODELS] == ["yes", "no"]
     assert catalogue.sources() == (
+        "3loi",
         "AlexXu811",
         "Cloudflare",
         "MIT",

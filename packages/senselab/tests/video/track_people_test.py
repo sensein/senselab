@@ -334,6 +334,7 @@ def test_a_speck_does_not_make_the_box_larger_and_a_person_behind_a_pole_stays_w
 @logic
 def test_a_part_that_fails_is_not_lost() -> None:
     """The model's code catches the error and goes on without; the follower raises it."""
+    pytest.importorskip("torch")
     parts = worker.Parts()
     with pytest.raises(AttributeError):
         parts.cc_2d(None, get_counts=True)

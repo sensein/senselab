@@ -5,7 +5,9 @@
 LABELS is a file of COCO's annotations, BOXES one of COCO's results (`image_id`, `bbox`, `score`). An annotation with
 `iscrowd` is one to ignore. All categories count as one. For each file, at three overlaps, with and without a lowest
 score and a lowest height, it prints the labeled boxes and those found, false, and ignored, as both count them, and how
-many of the comparisons differ. `pycocotools` is no dependency of senselab.
+many of the comparisons differ. Then it prints the average precision of `senselab.evaluation.box_report` at each overlap
+and COCO's, which reads the precision at 101 places of the curve (`coco`), and at 100,001 (`coco_fine`).
+`pycocotools` is no dependency of senselab.
 """
 
 import argparse
@@ -13,12 +15,14 @@ import contextlib
 import io
 import json
 from collections import defaultdict
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import numpy
 from pycocotools.coco import COCO
 from pycocotools.cocoeval import COCOeval
+from senselab.evaluation import box_report
 from senselab.metrics.tasks.box_detection import BoxDetectionParams, counts
 from senselab_core.kernel.results import Intervals
 
@@ -45,8 +49,10 @@ def rows(pictures: list[int], found: Found, column: str) -> Intervals:
     )
 
 
-def by_coco(pictures: list[int], labels: Found, boxes: Found, least: float, fewer: dict[str, float]) -> list[int]:
-    """Return the labeled, the found, the false, and the ignored boxes as COCO counts them, sizes being heights."""
+def coco_counter(
+    pictures: list[int], labels: Found, boxes: Found, overlaps: Sequence[float], fewer: dict[str, float]
+) -> COCOeval:
+    """Return COCO's counter after it has judged each picture at `overlaps`, sizes being heights."""
     made: list[dict[str, Any]] = []
     for picture in pictures:
         for *box, ignore in labels[picture]:
@@ -68,15 +74,30 @@ def by_coco(pictures: list[int], labels: Found, boxes: Found, least: float, fewe
         for one in results.dataset["annotations"]:
             one["area"] = one["bbox"][3]
         counter = COCOeval(held, results, "bbox")
-        counter.params.iouThrs, counter.params.maxDets = numpy.array([least]), [len(given)]
+        counter.params.iouThrs, counter.params.maxDets = numpy.array(overlaps), [len(given)]
         counter.params.areaRng, counter.params.areaRngLbl = [[fewer.get("min_height", 0), numpy.inf]], ["all"]
         counter.evaluate()
+    return counter
+
+
+def by_coco(pictures: list[int], labels: Found, boxes: Found, least: float, fewer: dict[str, float]) -> list[int]:
+    """Return the labeled, the found, the false, and the ignored boxes as COCO counts them."""
+    counter = coco_counter(pictures, labels, boxes, [least], fewer)
     total = numpy.zeros(4, dtype=int)
     for one in filter(None, counter.evalImgs):
         apart, right = one["dtIgnore"][0].astype(bool), one["dtMatches"][0] > 0
         labeled = (numpy.array(one["gtIgnore"]) == 0).sum()
         total += [labeled, (right & ~apart).sum(), (~right & ~apart).sum(), apart.sum()]
     return [int(n) for n in total]
+
+
+def coco_ap(counter: COCOeval, places: int) -> list[float]:
+    """Return COCO's average precision at each overlap, the precision being read at `places` of the curve."""
+    counter.params.recThrs = numpy.linspace(0, 1, places)
+    with contextlib.redirect_stdout(io.StringIO()):
+        counter.accumulate(counter.params)
+    ap: list[float] = counter.eval["precision"][:, :, 0, 0, 0].mean(axis=1).tolist()
+    return ap
 
 
 def main() -> None:
@@ -107,6 +128,20 @@ def main() -> None:
                 compared, different = compared + 1, different + (ours != theirs)
                 said = {"boxes": path.name, "overlap": least, **fewer, "senselab": ours, "coco": theirs}
                 print(json.dumps(said | {"equal": ours == theirs}), flush=True)
+        report = box_report({"all": sides["hypothesis"]}, {"all": sides["reference"]})
+        counter = coco_counter(pictures, labels, boxes, report.settings["thresholds"], {})
+        ap = {"senselab": report.ap or (), "coco": coco_ap(counter, 101), "coco_fine": coco_ap(counter, 100_001)}
+        mean = {side: round(float(numpy.mean(values)), 5) for side, values in ap.items()}
+        apart = {
+            side: float(numpy.abs(numpy.subtract(ap["senselab"], ap[side])).max()) for side in ("coco", "coco_fine")
+        }
+        at = {
+            f"ap_{round(100 * overlap)}": {
+                side: round(values[report.settings["thresholds"].index(overlap)], 5) for side, values in ap.items()
+            }
+            for overlap in (0.5, 0.75)
+        }
+        print(json.dumps({"boxes": path.name, "mean_ap": mean, **at, "most_apart": apart}), flush=True)
     print(json.dumps({"compared": compared, "different": different}))
 
 

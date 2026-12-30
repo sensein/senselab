@@ -89,7 +89,8 @@ the first release: use WSL 2 there.
   CSV and Parquet files open as series (`open_series`), regular ones stamped and read lazily, timed ones held with
   their timestamps. `audio.classify` scores each window of a recording against a model's labels (AST and emotion
   models on the host, YAMNet in its own TensorFlow env), and `labels.membership` keeps the top labels of each
-  window, or of each span of text scores; changing `top_k` never reruns the model. `text.classify` scores a text against a model's labels
+  window, or of each span of text scores; changing `top_k` never reruns the model. `audio.vocal_affect` scores the valence,
+  arousal, and dominance heard in a voice, window by window, in the whole recording or in spans you give. `text.classify` scores a text against a model's labels
   (sentiment and English emotion models on the host), in overlapping windows when it is longer than the model takes, and
   `text.decide` gives the probability of each answer to typed questions about a text (Clef, in its own env), and
   `text.valence` reduces sentiment scores to one signed number per span. `audio.enhance` returns speech with its noise suppressed in the

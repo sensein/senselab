@@ -14,11 +14,12 @@ WITHOUT = {
     "tasks/speech_to_text/crisperwhisper.py",
     "tasks/speaker_roles/vtc.py",
     "tasks/speaker_roles/whisper_child_adult.py",
+    "tasks/vocal_affect/network.py",
 }
 """Files that import `transformers` and have no extractor of a checkpoint to apply.
 
-The first reads a helper of a library that loads the model. The checkpoints of the others hold weights alone, and their
-scores were compared with those of the originals.
+The first reads a helper of a library that loads the model. The checkpoints of the others hold no
+extractor (the last has its scaling in `config.json`), and their scores were compared with those of the originals.
 """
 
 

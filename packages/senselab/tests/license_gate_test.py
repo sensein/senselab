@@ -35,6 +35,7 @@ NON_COMMERCIAL = {
 }
 ENCODER = "https://dl.fbaipublicfiles.com/librilight/CPC_checkpoints/60k_epoch4-d0f474de.pt"
 UNKNOWN = {
+    "3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes",
     "Tau-J/RTMPose",
     "akhaliq/RetinaFace-R50",
     "j-hartmann/emotion-english-distilroberta-base",
@@ -56,6 +57,7 @@ DEFAULTS = {
     "audio.enhance",
     "audio.scene_quality",
     "audio.turn_taking",
+    "audio.vocal_affect",
     "video.face_embeddings",
     "video.facial_affect",
     "video.track_people",

@@ -50,7 +50,8 @@ QUESTIONS = (
         question="What emotion or affect is expressed?",
         answer="Scores for categorical emotion labels from a speech emotion model, window by window, and the top "
         "labels per window; from a transcript's words, sentiment or emotion scores and a signed valence; from a face "
-        "in a video, emotions, valence, arousal and action units. Voice "
+        "in a video, emotions, valence, arousal and action units; from how a voice sounds, valence, arousal, "
+        "and dominance. Voice "
         "measures such as pitch and loudness variability are under the voice question.",
     ),
     Question(
@@ -121,6 +122,7 @@ SAMPLES: dict[str, dict[str, str]] = {
     "audio.speaker_roles": {"audio": _READ},
     "audio.embeddings": {"audio": _READ},
     "audio.classify": {"audio": _NOISY},
+    "audio.vocal_affect": {"audio": _READ},
     "audio.enhance": {"audio": _NOISY},
     "audio.scene_quality": {"audio": _NOISY},
     "audio.voice_features": {"audio": _READ},

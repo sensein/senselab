@@ -120,6 +120,26 @@ entries:
     verified: {date: 2026-12-15, how: hf-card}
     gated: false
   unclear: its card names the training data IEMOCAP, whose release form allows internal research only and no commercial use (https://sail.usc.edu/iemocap/Data_Release_Form_IEMOCAP.pdf)
+- id: 3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes
+  revision: 00d0e12ba9bf957f5aeea36e8663c8c61cb50ac9
+  tasks: [audio.vocal_affect]
+  backends: [transformers]
+  stacks: [transformers]
+  default_for: [audio.vocal_affect]
+  why_default:
+    audio.vocal_affect:
+      why: Its card gives MIT and it needs no sign-up, but its training data has non-commercial terms; no other model here does this task.
+  unused: [pipeline_utils.py, pytorch_model.bin]
+  languages: [en]
+  max_input: {samples: 192000, sampling_rate: 16000}
+  input:
+    audio_rate: {value: 16000, source: {file: config.json, key: sampling_rate}}
+  license:
+    expression: MIT
+    source: 3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes README.md at 00d0e12ba9bf957f5aeea36e8663c8c61cb50ac9 (license mit)
+    verified: {date: 2026-12-30, how: hf-card}
+    gated: false
+  unclear: its card names the training data MSP-Podcast, whose academic license allows internal non-commercial research only (https://lab-msp.com/MSP/publications/Busso-FDPDTUA-MSP-Podcast-v4.pdf)
 - id: cardiffnlp/twitter-roberta-base-sentiment-latest
   revision: 3216a57f2a0d9c45a2e6c20157c20c49fb4bf9c7
   tasks: [text.classify]
