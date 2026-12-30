@@ -57,6 +57,11 @@ ABOUT: dict[str, About] = {
             "Refused until you allow it, as the license of SAM 3 is its own: research and commercial use, but no "
             "military, weapons, nuclear, or espionage use, and a publication names SAM 3. "
             '`sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"facebook/sam3"})))` allows it.',
+            "On a public test video of this repository (5 seconds: a filmed laptop screen with a video call of seven "
+            "adults), it found the 7 people of a hand count, each with one number in all 52 frames looked at. "
+            "`video.face_boxes` with `video.track` gave 7 tracks there, one from 1.7 seconds on. It is one short, "
+            "easy scene: nobody crosses or leaves. It took 71 seconds with loading the model, and 4 gigabytes of an "
+            "A100.",
             "Masks are not kept: the output has boxes. Someone hidden where two pieces of the video meet can get a new "
             "number.",
             _CAMERAS,

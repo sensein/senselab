@@ -3159,6 +3159,11 @@ The catalogue entry of `facebook/sam3` states `unclear`, so the default license 
 (last updated 2025-11-19, read on 2026-12-29) is not a standard open license and forbids military, weapons, nuclear,
 and espionage use, and the Hub gates the model with manual approval (read on 2026-12-30).
 
+A run of the public function on `src/tests/data_for_testing/video_48khz_stereo_16bits.mp4` (129 frames at 25 a second,
+1920 x 1080, a filmed video call of seven adults), on an A100 on 2026-12-30: 7 tracks of 52 boxes each, as a hand count
+of 12 frames has 7 people; 71 s with the load of the model and 4,003 MiB of the card at most. `video.face_boxes`
+(MediaPipe) at 10 frames a second and `video.track` gave 7 tracks, six of 52 boxes and one of 34, from 1.7 s on.
+
 ### max_fps
 
 10. Trackers do worse at fewer (see `track.yaml`), and the time grows with each frame.
