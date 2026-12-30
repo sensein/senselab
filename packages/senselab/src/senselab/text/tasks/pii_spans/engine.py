@@ -14,8 +14,12 @@ from typing import Any
 import numpy
 from senselab_worker.fake import injected
 from senselab_worker.faults import ContentFault
+from senselab_worker.notes import validation
 
 from senselab.item_faults import raise_injected
+
+TWO_CATEGORIES = "two_categories"
+"""The count, in an item's note, of spans joined to a span of another category."""
 
 MODEL_ID = "google/gemma-4-31B-it-qat-w4a16-ct"
 """The catalogue model of the backends that write their answer from a prompt."""
@@ -61,15 +65,16 @@ def text_of(prompt: str) -> str:
     return prompt.split(TEXT_OPEN, 1)[1].rsplit(TEXT_CLOSE, 1)[0]
 
 
-def parse_completion(completion: str, text: str, categories: Sequence[str]) -> list[tuple[int, int, str, float]]:
+def parse_completion(
+    completion: str, text: str, categories: Sequence[str], counts: dict[str, int] | None = None
+) -> list[tuple[int, int, str, float]]:
     """Return `(start, end, category, score)` for every occurrence in `text` of every span the answer quotes.
 
-    Spans are in code points, ordered by start; overlapping spans of one
-    category merge to their union at the higher score.
+    Spans are in code points, ordered by start and `joined`, which counts in `counts`.
 
     Raises:
         ContentFault: if the answer holds no JSON object of the format, a span's category is not in `categories`,
-            its score is not a number, its quote does not occur in `text`, or spans of two categories overlap.
+            its score is not a number, or its quote does not occur in `text`.
     """
     start = completion.find("{")
     if start < 0:
@@ -79,7 +84,7 @@ def parse_completion(completion: str, text: str, categories: Sequence[str]) -> l
         entries = [(str(s["quote"]), str(s["category"]), s["score"]) for s in answer["spans"]]
     except (ValueError, KeyError, TypeError) as exc:
         raise ContentFault(f"the answer is not the span object asked for ({type(exc).__name__}: {exc})") from exc
-    return _merged(located(entries, text, categories))
+    return joined(located(entries, text, categories), categories, counts)
 
 
 def located(
@@ -107,16 +112,25 @@ def located(
     return sorted(found)
 
 
-def _merged(found: list[tuple[int, int, str, float]]) -> list[tuple[int, int, str, float]]:
+def joined(
+    found: Sequence[tuple[int, int, str, float]], categories: Sequence[str], counts: dict[str, int] | None = None
+) -> list[tuple[int, int, str, float]]:
+    """Return the spans of `found`, which are ordered by start, with those that overlap joined into one.
+
+    The joined span is over all their text, with the category and score of the highest score, the first in
+    `categories` on a tie. Each span joined to one of another category adds 1 to `counts[TWO_CATEGORIES]`.
+    """
     kept: list[tuple[int, int, str, float]] = []
-    for start, end, category, score in found:
+    for start, end, name, score in found:
         if not kept or start >= kept[-1][1]:
-            kept.append((start, end, category, score))
+            kept.append((start, end, name, score))
             continue
-        last = kept[-1]
-        if category != last[2]:
-            raise ContentFault(f"spans at {last[0]}-{last[1]} ({last[2]}) and {start}-{end} ({category}) overlap")
-        kept[-1] = (last[0], max(last[1], end), category, max(last[3], score))
+        first, last, other, held = kept[-1]
+        if name != other and counts is not None:
+            counts[TWO_CATEGORIES] = counts.get(TWO_CATEGORIES, 0) + 1
+        if score > held or (score == held and categories.index(name) < categories.index(other)):
+            other, held = name, score
+        kept[-1] = (first, max(last, end), other, held)
     return kept
 
 
@@ -153,9 +167,10 @@ class StubModel:
 
 @dataclass(frozen=True)
 class State:
-    """A loaded backend: the model, a stub or the generator."""
+    """A loaded backend: the model, a stub or the generator, and the backend's name in its notes."""
 
     model: Any  # noqa: ANN401 - a StubModel or a Generator
+    backend: str = "transformers"
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
@@ -170,19 +185,23 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     profile = params["profile"]
     names = [c["name"] for c in profile["categories"]]
 
-    def spans_of(text: str) -> list[tuple[int, int, str, float]]:
+    def spans_of(text: str, counts: dict[str, int]) -> list[tuple[int, int, str, float]]:
         completion = state.model.generate(build_prompt(profile, text, params.get("family")))
-        return parse_completion(completion, text, names)
+        return parse_completion(completion, text, names, counts)
 
-    return each_text(items, params, spans_of)
+    return each_text(items, params, spans_of, state.backend)
 
 
 def each_text(
     items: list[dict[str, Any]],
     params: dict[str, Any],
-    spans_of: Callable[[str], Sequence[tuple[int, int, str, float]]],
+    spans_of: Callable[[str, dict[str, int]], Sequence[tuple[int, int, str, float]]],
+    backend: str,
 ) -> list[dict[str, Any]]:
-    """Return one result per item from `spans_of` of its text, as `handle` states it; what it raises is the item's."""
+    """Return one result per item from `spans_of` of its text, as `handle` states it; what it raises is the item's.
+
+    What `spans_of` counts for an item is its note, of `backend`.
+    """
     if params.get("backend_params"):
         raise ValueError(f"unknown backend params {sorted(params['backend_params'])}; known: []")
     faults = injected(params)
@@ -191,8 +210,10 @@ def each_text(
         try:
             raise_injected(item["id"], faults)
             text = item["inputs"]["text"]
-            spans = spans_of(text["content"]) if text["content"].strip() else []
-            results.append({"outputs": {"spans": spans_wire_form(text, spans)}})
+            counts: dict[str, int] = {}
+            spans = spans_of(text["content"], counts) if text["content"].strip() else []
+            noted = {"notes": [validation(backend, counts)]} if counts else {}
+            results.append({"outputs": {"spans": spans_wire_form(text, spans)}, **noted})
         except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's typed fault
             results.append({"error": exc})
     return results

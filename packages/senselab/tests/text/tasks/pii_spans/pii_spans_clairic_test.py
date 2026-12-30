@@ -110,6 +110,7 @@ def test_text_listed_under_two_categories_is_one_span_of_both_extents() -> None:
     """Fields are answered apart, so two may list the same words: all of them stay marked, under the higher score."""
     result, _ = _run(_response({"LOCATION": [("salem then", 0.4)], "ORGANIZATION": [("in salem", 0.6)]}))
     assert _found(result) == [("in salem then", "ORGANIZATION", 0.6)]
+    assert result["notes"] == [{"backend": "clairic", "counts": {"two_categories": 1}}]
 
 
 @pytest.mark.logic

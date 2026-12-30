@@ -20,7 +20,7 @@ from senselab_worker.faults import ContentFault
 from senselab_worker.precision import check_module
 
 from senselab.item_faults import init_model
-from senselab.text.tasks.pii_spans.engine import digit_runs, each_text, guidance_of, located
+from senselab.text.tasks.pii_spans.engine import digit_runs, each_text, guidance_of, joined, located
 
 __all__ = [
     "MODEL_ID",
@@ -228,12 +228,11 @@ def _values(name: str, answer: Mapping[str, Any], most: int) -> list[tuple[str, 
 
 
 def _spans(
-    response: Mapping[str, Any], text: str, categories: list[str], most: int
+    response: Mapping[str, Any], text: str, categories: list[str], most: int, counts: dict[str, int]
 ) -> list[tuple[int, int, str, float]]:
     """Return the spans the response's values mark in `text`, those listed after a null included.
 
-    Text listed under more than one category is one span over all of it, with the category and score of the highest
-    score, the first in the profile's order on a tie.
+    Overlapping spans are `joined`, which counts in `counts`.
 
     Raises:
         ContentFault: a field is not read whole (`_values`), a value does not occur in the text, or the response says
@@ -244,16 +243,7 @@ def _spans(
     found = located(entries, text, categories)
     if response.get("truncated") is not False:
         raise ContentFault("the model says its answer is truncated")
-    kept: list[tuple[int, int, str, float]] = []
-    for start, end, name, score in found:
-        if not kept or start >= kept[-1][1]:
-            kept.append((start, end, name, score))
-            continue
-        first, last, other, held = kept[-1]
-        if score > held or (score == held and categories.index(name) < categories.index(other)):
-            other, held = name, score
-        kept[-1] = (first, max(last, end), other, held)
-    return kept
+    return joined(found, categories, counts)
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
@@ -272,15 +262,15 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     if set(given) != {"max_items"}:
         raise ValueError(f"backend params {sorted(given)} are not ['max_items']")
 
-    def spans_of(text: str) -> list[tuple[int, int, str, float]]:
+    def spans_of(text: str, counts: dict[str, int]) -> list[tuple[int, int, str, float]]:
         try:
             most = min(int(given["max_items"]), sum(not c.isspace() for c in text))
             response = state.model.ask(text, _fields(profile, params.get("family"), most))
         except getattr(state.model, "refusals", ()) as exc:
             raise ContentFault(f"the model refused the text: {exc}") from exc
-        return _spans(response, text, names, most)
+        return _spans(response, text, names, most, counts)
 
-    return each_text(items, {**params, "backend_params": {}}, spans_of)
+    return each_text(items, {**params, "backend_params": {}}, spans_of, "clairic")
 
 
 def load(init: dict[str, Any]) -> State:
