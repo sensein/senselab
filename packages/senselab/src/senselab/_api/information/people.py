@@ -55,8 +55,9 @@ ABOUT: dict[str, About] = {
             "The frames of a piece are held in ordinary memory, for each tile: 11 seconds, which is about 0.6 "
             "gigabytes for a 16:9 tile at 10 frames a second, and more in proportion at a higher `fps` (1.8 gigabytes "
             "at 30). A tile under 1792 pixels wide takes less.",
-            "If the GPU runs out of memory, follow shorter pieces: "
-            '`backend_params={"settings": {"piece_s": 5}}`. Fewer of those who come back then keep their number.',
+            'If the GPU runs out of memory, follow shorter pieces: `backend_params={"transformers": {"settings": '
+            '{"piece_s": 5}}}`. On a 51 second public video of many pedestrians, the most memory held fell from '
+            "18 to 13 gigabytes, with 142 numbers instead of 122.",
             "A cut within a tile is not looked for, and a track can go over it. `video.sample_frames` finds cuts; give "
             "each shot as a tile with a name of its own.",
             "Children were not measured in videos. In 2,100 pictures of Open Images V7 it found 94 % of 1,004 "
@@ -66,13 +67,16 @@ ABOUT: dict[str, About] = {
             "laws among them, and trade controls; no military, weapons, nuclear, or espionage use; no reverse "
             "engineering; a publication names SAM 3. "
             '`sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"facebook/sam3"})))` allows it.',
-            "On a public test video of this repository (5 seconds: a filmed laptop screen with a video call of seven "
-            "adults), it found the 7 people of a hand count, each with one number in all 52 frames looked at. "
-            "`video.face_boxes` with `video.track` gave 7 tracks there, one from 1.7 seconds on. It is one short, "
-            "easy scene: nobody crosses or leaves, and it is shorter than a piece, so no two were joined. It took 71 "
-            "seconds with loading the model, and 4 gigabytes of an A100.",
-            "Masks are not kept: the output has boxes. Someone hidden where two pieces of the video meet can get a new "
-            "number.",
+            "On a public test video of this repository (5 seconds: a video call of seven adults), it found the 7 "
+            "people of a hand count, each with one number in all 52 frames looked at; `video.face_boxes` with "
+            "`video.track` gave 7 tracks, one from 1.7 seconds on. Nobody crosses or leaves, and it is shorter "
+            "than a piece. It took 71 seconds with loading the model, and 4 gigabytes of an A100.",
+            "Numbers change most where two pieces meet. Counted by program on the function as packaged, in MP4 "
+            "copies of 12 videos of dancers, a person's number changed from one piece to the next about 1 time in "
+            "8 (53 of 416), and from one frame to the next within a piece about 1 in 170. So check a track again "
+            "11, 21, and 31 seconds after its tile appears, and so on. It found 94 % of the labeled bodies there, "
+            "with an IDF1 of 72.3 % (75.1 counted on the frames themselves).",
+            "Masks are not kept. Someone hidden where two pieces of the video meet can get a new number.",
             CAMERAS,
         ),
         backends={

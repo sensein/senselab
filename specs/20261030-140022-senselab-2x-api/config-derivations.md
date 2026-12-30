@@ -3161,13 +3161,30 @@ conditions on use (applicable laws, privacy and data protection among them; Trad
 nuclear, or espionage use; no reverse engineering), as the OpenRAIL licenses do, so the license table marks all of them
 `use_conditions`. The Hub gates the model with manual approval.
 
-The counts above were made while a join ranked pairs by the mean overlap; it now ranks them by the summed one, which
-differs only where two pairs compete for one person.
+The counts above were made while a join ranked pairs by the mean overlap; the run below compares that with the summed one.
 
 A run of the public function on `src/tests/data_for_testing/video_48khz_stereo_16bits.mp4` (129 frames at 25 a second,
 1920 x 1080, a filmed video call of seven adults), on an A100 on 2026-12-30: 7 tracks of 52 boxes each, as a hand count
 of 12 frames has 7 people; 71 s with the load of the model and 4,003 MiB of the card at most. `video.face_boxes`
 (MediaPipe) at 10 frames a second and `video.track` gave 7 tracks, six of 52 boxes and one of 34, from 1.7 s on.
+
+`video.track_people` as packaged, on 2026-12-30 on an A100, on the 12 DanceTrack videos written as MP4 files (libx264,
+crf 12, the labels of every second frame), a change of a labeled person's number counted as at a join when the first
+frame of a new piece (11 s, 21 s, ...) lies between the two boxes compared:
+
+| | at a join | within a piece |
+|---|---|---|
+| times a person was compared | 416 | 43,292 |
+| to another person's number | 13 | 214 |
+| to a new number | 40 | 43 |
+
+In all 227 swaps, 83 new numbers, IDF1 72.3, 94.2 % of the labeled bodies found, 102 of 105 people found at all. 51 of
+the 257 changes within a piece came in the 0.5 s after a join. Ranking the pairs of a join by the mean overlap (commit
+1654738c3b) or by the summed one gave the same totals. The research script above, on the frames themselves, counted 257,
+71, and 75.1; the difference was not looked into.
+
+On the PersonPath22 video with the most labeled people (`uid_vid_00098`, 510 analyzed frames), the card's memory in use
+was at most 18,023 MiB in pieces of 10 s (122 numbers) and 13,395 MiB in pieces of 5 s (142 numbers).
 
 ### max_fps
 
