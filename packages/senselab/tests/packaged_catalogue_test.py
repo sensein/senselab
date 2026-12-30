@@ -32,10 +32,18 @@ FACE_MODELS = (
     "opencv/face_detection_yunet",
     "opencv/face_recognition_sface",
 )
-POSE_MODELS = ("litert-community/MediaPipe-PoseLandmarker-Heavy", "Tau-J/RTMPose")
+POSE_MODELS = (
+    "https://www.kaggle.com/api/v1/models/google/movenet/TfLite/singlepose-thunder-tflite-float16/1/download/4.tflite",
+    "litert-community/MediaPipe-PoseLandmarker-Heavy",
+    "Tau-J/RTMPose",
+)
 ENHANCE_MODEL = "speechbrain/sepformer-wham16k-enhancement"
 SCENE_QUALITY_MODEL = "pyannote/brouhaha"
-NEMO_MODELS = ("nvidia/diar_sortformer_4spk-v1", "nvidia/canary-qwen-2.5b")
+NEMO_MODELS = (
+    "nvidia/diar_sortformer_4spk-v1",
+    "nvidia/diar_streaming_sortformer_4spk-v2",
+    "nvidia/canary-qwen-2.5b",
+)
 NEMO_TOKENIZER = "Qwen/Qwen3-1.7B"
 TURN_TAKING_MODEL, BACKCHANNEL_MODEL = "maai-kyoto/vap_en_kyoto", "maai-kyoto/vap_bc_en"
 JAPANESE_SPLITTER = "nagisa==0.2.11/nagisa/data/nagisa_v001.model"
@@ -43,6 +51,7 @@ FACE_CASCADE = "opencv-python-headless==4.14.0.94/cv2/data/haarcascade_frontalfa
 PITCH_MODEL = "torchfcpe==0.0.4/torchfcpe/assets/fcpe_c_v001.pt"
 TURN_TAKING_ENCODER = "https://dl.fbaipublicfiles.com/librilight/CPC_checkpoints/60k_epoch4-d0f474de.pt"
 QWEN_MODELS = ("Qwen/Qwen3-ASR-1.7B", "drivendata/pasketti-word")
+CLEF_MODELS = ("Cloudflare/clef", "Cloudflare/clef-flash")
 ROLE_MODELS = ("AlexXu811/whisper-child-adult", "coml/VTC-2")
 ALIGN_MODELS = (
     "Qwen/Qwen3-ForcedAligner-0.6B",
@@ -72,6 +81,7 @@ def test_packaged_catalogue_loads() -> None:
         + (NEMO_TOKENIZER,)
         + (TURN_TAKING_MODEL, BACKCHANNEL_MODEL, TURN_TAKING_ENCODER, PITCH_MODEL, JAPANESE_SPLITTER, FACE_CASCADE)
         + QWEN_MODELS
+        + CLEF_MODELS
         + ALIGN_MODELS
         + ROLE_MODELS
     )
@@ -113,6 +123,7 @@ def test_packaged_catalogue_loads() -> None:
     assert [catalogue.entry(m).license.commercial_use for m in ROLE_MODELS] == ["yes", "no"]
     assert catalogue.sources() == (
         "AlexXu811",
+        "Cloudflare",
         "MIT",
         "Qwen",
         "Tau-J",
@@ -135,6 +146,7 @@ def test_packaged_catalogue_loads() -> None:
         "pyannote",
         "speechbrain",
         "superb",
+        "www.kaggle.com",
     )
 
 

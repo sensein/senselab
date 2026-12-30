@@ -67,7 +67,7 @@ BURST_AT, BURST_S = 1, 1
 MODEL_STEPS = {
     "audio.speech_to_text": "transformers",
     "audio.align": "qwen-aligner",
-    "audio.diarize": "pyannote",
+    "audio.diarize": "sortformer",
     "text.pii_spans": "transformers",
 }
 """The backend whose own worker code and stub model do each step that runs a model."""
@@ -251,14 +251,16 @@ def test_speech_that_was_not_written_is_listed_whole_and_masked_as_set(which: st
 
 @pytest.mark.logic
 def test_another_diarizer_is_named_by_a_setting() -> None:
-    """The turns come from the model of `diarize_model` at its catalogue revision, and by default from the task's."""
-    other = "nvidia/diar_sortformer_4spk-v1"
+    """The turns come from the model of `diarize_model` at its pinned revision, by default one without a sign-up."""
+    packaged = speech_pii.packaged_settings()["diarize_model"]
+    other = "pyannote/speaker-diarization-community-1"
 
     def turns(**changed: Any) -> Any:  # noqa: ANN401 - settings of the pipeline, its node
         graph = speech_pii.build(_config(**changed)).graph()
         return next(n for n in graph.nodes if isinstance(n, TaskNode) and n.id == "turns")
 
-    assert turns().model is None
+    assert str(turns().model) == f"{packaged}@{CATALOGUE.entry(packaged).revision}"
+    assert not CATALOGUE.entry(packaged).license.gated
     assert str(turns(diarize_model=other).model) == f"{other}@{CATALOGUE.entry(other).revision}"
 
 
@@ -836,7 +838,7 @@ def test_who_may_not_have_the_diarizer_is_told_how_to_run_without_it(tmp_path: P
     [(node, text)] = said().items()
     assert node == ("speech_pii/turns" if nested else "turns")
     assert '"mask_unwritten": "none"' in text and "not masked" in text
-    assert "`diarize_model`" in text and "nvidia/diar_sortformer_4spk-v1" in text
+    assert "`diarize_model`" in text and speech_pii.packaged_settings()["diarize_model"] in text
     assert said(mask_unwritten="none") == {}
 
 

@@ -22,7 +22,7 @@ from senselab.item_faults import init_model, mono_samples
 
 WORKER_MODULE = "senselab.audio.tasks.speaker_diarization.sortformer"
 MODEL_ID = "nvidia/diar_sortformer_4spk-v1"
-NEMO_FILE = "diar_sortformer_4spk-v1.nemo"
+STREAMING_MODEL_ID = "nvidia/diar_streaming_sortformer_4spk-v2"
 EXPECTED_RATE = 16_000
 MEL_HOP_SAMPLES = 160
 """The model's mel hop in samples, 10 ms at `EXPECTED_RATE`: its `preprocessor.window_stride`."""
@@ -37,6 +37,20 @@ _INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 _HINTS = ("num_speakers", "min_speakers", "max_speakers")
 THRESHOLDS = {"onset": 0.5, "offset": 0.5}
 """The settings of a turn's start and end, and NeMo's own values for them."""
+STREAMING_SETTINGS = ("chunk_len", "chunk_right_context", "fifo_len", "spkcache_update_period", "spkcache_len")
+"""The settings of a model that reads a recording chunk by chunk, in model frames."""
+STREAMING = {
+    "chunk_len": 340,
+    "chunk_right_context": 40,
+    "fifo_len": 40,
+    "spkcache_update_period": 300,
+    "spkcache_len": 188,
+}
+"""Their defaults: the model card's "very high latency" configuration, for recorded files."""
+SETTINGS_NOT_USED = "streaming_settings_not_used"
+"""The count of streaming settings changed from their defaults for a model that reads a recording whole."""
+PERIOD_NOT_USED = "update_period_not_used"
+"""The count, 1, of a `spkcache_update_period` outside `update_periods`, which acts as the nearer end."""
 MAX_SPEAKERS = 4
 """The most speakers the model can tell apart."""
 AT_SPEAKER_LIMIT = "at_speaker_limit"
@@ -47,6 +61,27 @@ _STUB_SPEAKERS = 2
 def model_step_ns(subsampling: int, window_stride_s: float) -> int:
     """Return the model frame, `subsampling` mel hops of `window_stride_s` seconds, in ns."""
     return round(Fraction(subsampling) * Fraction(str(window_stride_s)) * NS_PER_S)
+
+
+def update_periods(chunk_len: int, fifo_len: int) -> tuple[int, int]:
+    """Return the least and greatest `spkcache_update_period` that differ in effect."""
+    greatest = (fifo_len // chunk_len + 1) * chunk_len
+    return greatest - fifo_len, greatest
+
+
+def _unused(streaming_mode: bool, streaming: Mapping[str, int]) -> dict[str, int]:
+    """Return the counts of the given `streaming` settings that the model does not use."""
+    if not streaming_mode:
+        changed = sum(value != STREAMING[name] for name, value in streaming.items())
+        return {SETTINGS_NOT_USED: changed} if changed else {}
+    given = {**STREAMING, **streaming}
+    least, greatest = update_periods(given["chunk_len"], given["fifo_len"])
+    return {} if least <= given["spkcache_update_period"] <= greatest else {PERIOD_NOT_USED: 1}
+
+
+def nemo_file(model_id: str) -> str:
+    """Return the name of the `.nemo` file of the hub model `model_id`: its repository's name."""
+    return f"{model_id.partition('/')[2]}.nemo"
 
 
 def turns_from_lines(lines: Sequence[str]) -> Turns:
@@ -70,8 +105,14 @@ class StubModel:
     """The fake stack's model: `_STUB_SPEAKERS` consecutive turns over the audio, from its samples."""
 
     time_step_ns = FRAME_STEP_NS
+    streaming_mode = False
 
-    def diarize(self, samples: numpy.ndarray, thresholds: Mapping[str, float]) -> Turns:  # noqa: ARG002 - it has none
+    def diarize(
+        self,
+        samples: numpy.ndarray,
+        thresholds: Mapping[str, float],  # noqa: ARG002 - it has none
+        streaming: Mapping[str, int],  # noqa: ARG002 - as above
+    ) -> Turns:
         """Return one turn per speaker over equal shares of `samples`, none for empty audio."""
         seconds = samples.size / EXPECTED_RATE
         offset = hashlib.sha256(samples.astype(numpy.float32).tobytes()).digest()[0] % _STUB_SPEAKERS
@@ -96,7 +137,7 @@ class Model:
         from huggingface_hub import hf_hub_download  # noqa: PLC0415 - as above
         from nemo.collections.asr.models import SortformerEncLabelModel  # noqa: PLC0415 - as above
 
-        path = hf_hub_download(str(model["id"]), NEMO_FILE, revision=str(model["identity"]))
+        path = hf_hub_download(str(model["id"]), nemo_file(str(model["id"])), revision=str(model["identity"]))
         loaded = SortformerEncLabelModel.restore_from(restore_path=path, map_location=torch.device(device)).eval()
         check_module(loaded, dtype, str(model["id"]))
         step = model_step_ns(int(loaded._cfg.encoder.subsampling_factor), float(loaded._cfg.preprocessor.window_stride))  # noqa: SLF001
@@ -109,8 +150,27 @@ class Model:
         self.model = loaded
         self.time_step_ns = step
 
-    def diarize(self, samples: numpy.ndarray, thresholds: Mapping[str, float]) -> Turns:
-        """Return the turns of `samples`: each speaker's activity, overlapping where speakers do."""
+    @property
+    def streaming_mode(self) -> bool:
+        """Whether the restored model reads a recording chunk by chunk."""
+        return bool(self.model.streaming_mode)
+
+    def diarize(self, samples: numpy.ndarray, thresholds: Mapping[str, float], streaming: Mapping[str, int]) -> Turns:
+        """Return the turns of `samples`: each speaker's activity, overlapping where speakers do.
+
+        A streaming model reads them with `streaming`, its `STREAMING_SETTINGS`; another takes no notice of them.
+
+        Raises:
+            ValueError: a streaming model, and a setting is missing or one NeMo refuses.
+        """
+        if self.streaming_mode:
+            missing = [name for name in STREAMING_SETTINGS if name not in streaming]
+            if missing:
+                raise ValueError(f"the streaming model needs `backend_params` {missing}")
+            modules = self.model.sortformer_modules
+            for name in STREAMING_SETTINGS:
+                setattr(modules, name, streaming[name])
+            modules._check_streaming_parameters()  # noqa: SLF001 - as the model's card does after setting them
         from nemo.collections.asr.parts.mixins.diarization import DiarizeConfig  # noqa: PLC0415 - loads with the model
         from nemo.collections.asr.parts.utils.vad_utils import load_postprocessing_from_yaml  # noqa: PLC0415 - as above
 
@@ -148,16 +208,19 @@ def load(init: dict[str, Any]) -> State:
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"turns": <intervals@3.0 wire form>}}` per item, or its typed fault.
 
-    `params` holds `backend_params`, those of `THRESHOLDS`. A result with `MAX_SPEAKERS` has a note with the count
-    `AT_SPEAKER_LIMIT`.
+    `params` holds `backend_params`, those of `THRESHOLDS` and `STREAMING_SETTINGS`. A result's note counts
+    `AT_SPEAKER_LIMIT` when it has `MAX_SPEAKERS`, and `SETTINGS_NOT_USED` or `PERIOD_NOT_USED`.
 
     Raises:
         ValueError: on an unknown backend param, or a speaker hint: the model takes none.
     """
-    unknown = sorted(set(params.get("backend_params", {})) - set(THRESHOLDS))
+    known = [*THRESHOLDS, *STREAMING_SETTINGS]
+    given_params = params.get("backend_params", {})
+    unknown = sorted(set(given_params) - set(known))
     if unknown:
-        raise ValueError(f"unknown backend params {unknown}; known: {list(THRESHOLDS)}")
-    thresholds = {name: float(v) for name, v in {**THRESHOLDS, **params.get("backend_params", {})}.items()}
+        raise ValueError(f"unknown backend params {unknown}; known: {known}")
+    thresholds = {name: float(given_params.get(name, default)) for name, default in THRESHOLDS.items()}
+    streaming = {name: int(given_params[name]) for name in STREAMING_SETTINGS if name in given_params}
     given = [name for name in _HINTS if params.get(name) is not None]
     if given:
         raise ValueError(f"sortformer takes no speaker count, got {given[0]}")
@@ -166,13 +229,16 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     for item in items:
         try:
             samples, clock_id = mono_samples(item, faults, EXPECTED_RATE, "sortformer", MIN_INPUT_NS)
-            turns = state.model.diarize(samples, thresholds)
+            turns = state.model.diarize(samples, thresholds, streaming)
             duration_ns = round(samples.size / EXPECTED_RATE * NS_PER_S)
             result: dict[str, Any] = {
                 "outputs": {"turns": intervals(turns, clock_id, duration_ns, state.model.time_step_ns)}
             }
+            counts = _unused(state.model.streaming_mode, streaming)
             if len({label for label, _, _ in turns}) >= MAX_SPEAKERS:
-                result["notes"] = [validation("sortformer", {AT_SPEAKER_LIMIT: 1})]
+                counts[AT_SPEAKER_LIMIT] = 1
+            if counts:
+                result["notes"] = [validation("sortformer", counts)]
             results.append(result)
         except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's typed fault
             results.append({"error": exc})

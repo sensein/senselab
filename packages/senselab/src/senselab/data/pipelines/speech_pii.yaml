@@ -2,6 +2,8 @@
 format: pipeline-settings@1.0
 # The model that places the words of the ASR's segments before redaction; no catalogue model is the default of audio.align.
 align_model: Qwen/Qwen3-ForcedAligner-0.6B
+# The model that finds who speaks when, for speech that was not written. It needs no sign-up.
+diarize_model: nvidia/diar_streaming_sortformer_4spk-v2
 # Whether a mask runs from the end of the word before to the start of the word after, and not over the word's own times.
 expand_to_neighbors: true
 # Whether a mask is wider where the times of the segments cannot be right, and covers speech in no segment.

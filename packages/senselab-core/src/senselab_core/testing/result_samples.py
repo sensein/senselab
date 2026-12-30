@@ -6,6 +6,7 @@ import numpy
 
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.embedding_groups import EmbeddingGroups, GroupPair
+from senselab_core.kernel.option_probabilities import OptionProbabilities
 from senselab_core.kernel.results import EmbeddingRows, Intervals, LayerEmbeddings, RecognizerAgreement
 from senselab_core.kernel.time import Span
 from senselab_core.kernel.word_agreement import WordAgreement
@@ -25,6 +26,7 @@ def register_result_samples(register: Register) -> None:
     _register_word_comparison(register)
     _register_agreement(register)
     _register_groups(register)
+    _register_option_probabilities(register)
 
 
 def _register_rows(register: Register) -> None:
@@ -41,6 +43,22 @@ def _register_rows(register: Register) -> None:
             {"vectors": numpy.array([[1, 2], [1, numpy.nan], [2, 1]])},
             {"missing": (None, None, None)},
             {"missing": (None, "too-short")},
+        ],
+    )
+
+
+def _register_option_probabilities(register: Register) -> None:
+    def sample(yes: float) -> OptionProbabilities:
+        return OptionProbabilities(question=("a", "a"), option=("yes", "no"), probability=numpy.array([yes, 1 - yes]))
+
+    register(
+        OptionProbabilities,
+        lambda: [sample(0.75), sample(0.5)],
+        invalid_updates=[
+            {"question": ("a",)},
+            {"option": ("yes", "yes")},
+            {"probability": numpy.array([0.75, numpy.nan])},
+            {"probability": numpy.array([1.75, 0.0])},
         ],
     )
 

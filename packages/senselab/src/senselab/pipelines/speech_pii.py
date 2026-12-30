@@ -11,8 +11,8 @@ masked and by those of `gaps` and `overlaps` that `mask_unwritten` picks. With `
 both are absent (`not-requested`). The run config's `pipelines.speech_pii` mapping may give `mask_unwritten`
 (`gaps`, `overlaps`, `both` or `none`), `unwritten_margin_s`, `pad_s`, `expand_to_neighbors`, `mask_doubtful_times`,
 `fill`, `bleep_hz` (with `fill` `bleep`), `language`, `family`, `asr_model`, `diarize_model` and `align_model`.
-`data/pipelines/speech_pii.yaml` has the defaults of the mask and of the aligner, and the catalogue those of the ASR and
-the diarization model. With no `language` the words are aligned in the one the ASR model detects, and a recording with
+`data/pipelines/speech_pii.yaml` has the defaults of the mask, the aligner, and the diarization model, and the catalogue
+that of the ASR model. With no `language` the words are aligned in the one the ASR model detects, and a recording with
 words whose language could not be told, or that is in more than one, fails until `language` is given. When the ASR model
 hears nothing, `align` notes that it had no word to place, and all speech is in `gaps`; when the diarization model hears
 nothing either, the sound comes back as it was. The execution profile picks each
@@ -56,8 +56,8 @@ MASKED: dict[str, tuple[str, ...]] = {
 }
 """The outputs of `audio.unwritten_speech` that each value of `mask_unwritten` masks."""
 WITHOUT_TURNS = (
-    "Or name another diarizer in `diarize_model` of `pipelines.speech_pii`, as nvidia/diar_sortformer_4spk-v1: no "
-    "sign-up, not for commercial use, and less speech found. "
+    "Or name a diarizer without a sign-up in `diarize_model` of `pipelines.speech_pii`, as the packaged "
+    "nvidia/diar_streaming_sortformer_4spk-v2. "
     'Or, to run without a diarizer, set `mask_unwritten` to "none": sl.use(config=sl.RunConfig(settings='
     '{"pipelines": {"speech_pii": {"mask_unwritten": "none"}}})), then build the pipeline again. Speech that the '
     "recognizer did not write, and speech of several people at once, is then not looked for and not masked: names in "
@@ -69,7 +69,7 @@ SETTINGS_FORMAT = "pipeline-settings@1.0"
 
 
 def packaged_settings() -> dict[str, Any]:
-    """Return the packaged settings: the defaults of the mask and the aligner.
+    """Return the packaged settings: the defaults of the mask, the aligner, and the diarizer.
 
     Raises:
         ValueError: if the file is not a `pipeline-settings@1.0`; the message names the tag it has.
@@ -157,7 +157,7 @@ def build(config: Config = None) -> Pipeline:
     asr, asr_id = _model(given.get("asr_model"), "asr_model")
     align, align_id = _model(given["align_model"], "align_model")
     _refuse_replacing(align_id)
-    diarize, _ = _model(given.get("diarize_model"), "diarize_model")
+    diarize, _ = _model(given["diarize_model"], "diarize_model")
     rate = _rate(asr_id, align_id)
     try:
         redact = sl.audio.Redact(

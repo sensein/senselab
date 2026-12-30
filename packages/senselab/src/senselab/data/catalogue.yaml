@@ -226,6 +226,17 @@ entries:
     source: nvidia/diar_sortformer_4spk-v1 README.md at 2617bffbd820aa29d8f1fb6ab6f9ed7f0adbc996 (license cc-by-nc-4.0)
     verified: {date: 2026-12-15, how: hf-card}
     gated: false
+- id: nvidia/diar_streaming_sortformer_4spk-v2
+  revision: 84edd514b8ef68004c10086918cd62f2148cbd59
+  tasks: [audio.diarize]
+  backends: [sortformer]
+  stacks: [nemo]
+  default_for: []
+  license:
+    expression: CC-BY-4.0
+    source: nvidia/diar_streaming_sortformer_4spk-v2 README.md at 84edd514b8ef68004c10086918cd62f2148cbd59 (license cc-by-4.0)
+    verified: {date: 2026-12-29, how: hf-card}
+    gated: false
 - id: nvidia/canary-qwen-2.5b
   revision: b1469e1bba1cfe140205529c79c434ca47180960
   tasks: [audio.speech_to_text]
@@ -266,6 +277,28 @@ entries:
     expression: Apache-2.0
     source: google/gemma-4-31B-it-qat-w4a16-ct README.md at 52f3f65bc7a02d555763bc923bd1d9094898219d
     verified: {date: 2026-11-01, how: hf-card}
+    gated: false
+- id: Cloudflare/clef  # languages: not stated on the card
+  revision: 171287b2571042abec9e7b99752aee58216b0ed0
+  tasks: [text.decide]
+  backends: [clef]
+  stacks: [transformers]
+  default_for: [text.decide]
+  license:
+    expression: Apache-2.0
+    source: Cloudflare/clef README.md and LICENSE at 171287b2571042abec9e7b99752aee58216b0ed0
+    verified: {date: 2026-12-29, how: hf-card}
+    gated: false
+- id: Cloudflare/clef-flash  # languages: not stated on the card
+  revision: 22b75507981345858dd152fbd9a6f8c0c4068b0a
+  tasks: [text.decide]
+  backends: [clef-flash]
+  stacks: [transformers]
+  default_for: []
+  license:
+    expression: Apache-2.0
+    source: Cloudflare/clef-flash README.md and LICENSE at 22b75507981345858dd152fbd9a6f8c0c4068b0a
+    verified: {date: 2026-12-29, how: hf-card}
     gated: false
 - id: Qwen/Qwen3-ASR-1.7B
   revision: 7278e1e70fe206f11671096ffdd38061171dd6e5
@@ -426,12 +459,23 @@ entries:
     source: litert-community/MediaPipe-FaceLandmarker README.md at cfb66f449dc5cb9f8dada3d52174d4cdae1c9ef1 (license apache-2.0, stated as the license of the bundled Google model cards; the repository ships no license file)
     verified: {date: 2026-12-26, how: hf-card}
     gated: false
+- id: https://www.kaggle.com/api/v1/models/google/movenet/TfLite/singlepose-thunder-tflite-float16/1/download/4.tflite
+  revision: 41641538679ec79b07d4101e591dda47d098c09af29607674b2a40b8a3798dd3
+  tasks: [video.body_pose]
+  backends: [movenet]
+  stacks: [body-pose]
+  default_for: [video.body_pose]
+  license:
+    expression: Apache-2.0
+    source: Google's MoveNet model card (https://storage.googleapis.com/movenet/MoveNet.SinglePose%20Model%20Card.pdf) says 'Licensed Under Apache License, Version 2.0'; the file is Google's own, from https://www.kaggle.com/models/google/movenet, fetched without sign-up. The card names as training data the COCO Keypoint Dataset Training Set 2017 and 'Images sampled from YouTube fitness videos', and states no terms for the latter. The maintainers accepted this on 2026-12-29, so the model is not refused
+    verified: {date: 2026-12-29, how: manual}
+    gated: false
 - id: litert-community/MediaPipe-PoseLandmarker-Heavy
   revision: 8a9deee6a176119dbaf22006b4a1db71fd889d82
   tasks: [video.body_pose]
   backends: [mediapipe]
   stacks: [body-pose]
-  default_for: [video.body_pose]
+  default_for: []
   license:
     expression: Apache-2.0
     source: litert-community/MediaPipe-PoseLandmarker-Heavy README.md at 8a9deee6a176119dbaf22006b4a1db71fd889d82 (license apache-2.0, stated as the license of the bundled Google model card; the repository ships no license file)

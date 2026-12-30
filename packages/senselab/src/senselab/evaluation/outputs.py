@@ -7,6 +7,7 @@ from typing import Any
 import numpy
 from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.embedding_groups import EmbeddingGroups
+from senselab_core.kernel.option_probabilities import OptionProbabilities
 from senselab_core.kernel.results import EmbeddingRows, Events, Intervals, Metric, TextSpans, Transcript
 from senselab_core.kernel.signals import BlobStamp, IrregularGroup, PlainText, Recording, RegularGroup
 from senselab_core.kernel.word_agreement import WordAgreement
@@ -23,6 +24,7 @@ ABOUT_INPUT = frozenset({"extent", "length", "text", "time_step_ns"})
 
 ROWS: Mapping[type[Frozen], tuple[str, ...]] = {
     IrregularGroup: ("timestamps_ns",),
+    OptionProbabilities: ("question",),
     TextSpans: ("start",),
     WordAgreement: ("agreement",),
     WordComparison: ("status",),

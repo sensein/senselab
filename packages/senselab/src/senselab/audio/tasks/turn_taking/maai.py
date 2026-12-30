@@ -14,19 +14,18 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from multiprocessing.connection import Connection
 from multiprocessing.process import BaseProcess
-from pathlib import Path
 from typing import Any, Final, Literal, NamedTuple, get_args
 
 import numpy
 from senselab_worker.fake import FakeFaults, injected
 from senselab_worker.faults import ContentFault, InfrastructureFault
 from senselab_worker.precision import PrecisionMismatch, check_module
-from senselab_worker.stage import stage_url, write_blocks
 from senselab_worker.units import NS_PER_S
 
 from senselab.audio.tasks.classify.common import scores_wire
 from senselab.item_faults import init_companion, init_model, raise_injected, wire_audio
 from senselab.stand_ins import stand_in
+from senselab.url_files import staged as staged_url
 
 WORKER_MODULE = "senselab.audio.tasks.turn_taking.maai"
 MODEL_ID = "maai-kyoto/vap_en_kyoto"
@@ -62,15 +61,6 @@ _UNUSED_IMPORTS = ("pyaudio", "pygame")
 """What `maai.input` imports for microphones and playback; the env leaves them out."""
 
 
-def download(url: str, target: Path) -> None:
-    """Write what `url` serves to `target` with the hub's HTTP client: its trust roots, proxy and download timeout."""
-    from huggingface_hub import constants, get_session  # noqa: PLC0415 - loads when a file is fetched
-
-    with get_session().stream("GET", url, timeout=constants.HF_HUB_DOWNLOAD_TIMEOUT) as reply:
-        reply.raise_for_status()
-        write_blocks(reply.iter_bytes(), target)
-
-
 class StubModel:
     """The fake stack's model: probabilities seeded by the digest of the samples."""
 
@@ -97,8 +87,7 @@ def staged(
         for name, file in VAP_FILES.items()
     }
     files[BACKCHANNEL_FILE] = hf_hub_download(backchannel["id"], BACKCHANNEL_FILE, revision=backchannel["identity"])
-    cache = Path(constants.HF_HOME) / "senselab"
-    kept = stage_url(encoder["id"], encoder["identity"], cache, download, offline=constants.HF_HUB_OFFLINE)
+    kept = staged_url(encoder["id"], encoder["identity"])
     constants.HF_HUB_OFFLINE = True
     return files, str(kept)
 

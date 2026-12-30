@@ -33,7 +33,7 @@ def speech_pii(  # noqa: PLR0913 - its settings
     family: str | None = None,
     asr_model: str | None = None,
     align_model: str = PACKAGED["align_model"],
-    diarize_model: str | None = None,
+    diarize_model: str = PACKAGED["diarize_model"],
 ) -> Any:  # noqa: ANN401
     """Return a video's sound with the identifying speech masked, where it was masked, and what was found in what.
 

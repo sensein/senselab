@@ -107,6 +107,7 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.video.tasks.face_boxes.yunet_backend",
     "senselab.video.tasks.body_pose.api",
     "senselab.video.tasks.body_pose.mediapipe_backend",
+    "senselab.video.tasks.body_pose.movenet_backend",
     "senselab.video.tasks.body_pose.rtmw_backend",
     "senselab.video.tasks.facial_affect.api",
     "senselab.video.tasks.facial_affect.pyfeat_backend",
@@ -129,6 +130,8 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.text.tasks.conversation.turn_markers",
     "senselab.text.tasks.classify.api",
     "senselab.text.tasks.classify.transformers_backend",
+    "senselab.text.tasks.decide.api",
+    "senselab.text.tasks.decide.clef_backend",
     "senselab.text.tasks.valence",
 )
 """Importable modules whose classes are decorated as tasks and backends, in declaration order.

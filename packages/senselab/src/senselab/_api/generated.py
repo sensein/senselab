@@ -111,6 +111,7 @@ import senselab.video.tasks.face_boxes.mediapipe_backend
 import senselab.video.tasks.face_boxes.yunet_backend
 import senselab.video.tasks.body_pose.api
 import senselab.video.tasks.body_pose.mediapipe_backend
+import senselab.video.tasks.body_pose.movenet_backend
 import senselab.video.tasks.body_pose.rtmw_backend
 import senselab.video.tasks.facial_affect.api
 import senselab.video.tasks.facial_affect.pyfeat_backend
@@ -133,6 +134,8 @@ import senselab.text.tasks.conversation.disfluencies
 import senselab.text.tasks.conversation.turn_markers
 import senselab.text.tasks.classify.api
 import senselab.text.tasks.classify.transformers_backend
+import senselab.text.tasks.decide.api
+import senselab.text.tasks.decide.clef_backend
 import senselab.text.tasks.valence
 
 from collections.abc import Mapping
@@ -142,6 +145,7 @@ from senselab.labels.tasks.check_rules import Rule
 from senselab.signal.tasks.qc import QcMeasure
 from senselab.signal.tasks.spectrum import Measure
 from senselab.signal.tasks.summarize import Stat
+from senselab.text.tasks.decide.questions import Question
 from senselab.text.tasks.pii_spans.profile import PiiProfile
 from senselab.video.tasks.describe_scene.api import ScenePrompt
 from senselab.video.tasks.frame_metrics.api import Bars, CameraOff, NearBlack
@@ -297,9 +301,9 @@ class audio:
               speech and children who are native speakers of English were not tried, so give `language` when
               you know it.
             - On cuda, `transformers`, `qwen-asr` and `canary-qwen` may not be reproducible: another run may
-              answer the same input differently, which was not measured.
+              answer the same input differently, by how much is not known.
             - On mps, `crisperwhisper` may not be reproducible: another run may answer the same input
-              differently, which was not measured.
+              differently, by how much is not known.
             - `results.reply_notes` counts what was left out of the model's replies, or changed in them:
               `cut_off_windows`, windows whose text ended at `max_new_tokens`, so the rest is missing.
             - The result's record, under `senselab:validation`, counts: `doubtful_times`, places where a
@@ -591,11 +595,24 @@ class audio:
               10 seconds: `window_voices`, and those too short to help find the speakers
               (`window_voices_not_grouped`). They count voices per window, not people: one person is counted
               again in each window, and windows overlap.
-            - Sortformer tells at most four speakers apart. The record has `at_speaker_limit` when it found
-              four, as there may be more.
+            - Sortformer tells at most four speakers apart. With more, some of them are given the label of
+              another, and the record may have `at_speaker_limit`.
+            - The streaming model of Sortformer reads a long recording in chunks of about 27 seconds and
+              remembers the voices between them, so it takes longer recordings than version 1, which reads a
+              recording whole and runs out of memory on long ones.
+            - On a CPU (8 cores of a Xeon Platinum 8462Y+), the streaming model took 94 seconds per hour of
+              sound, after loading, and 1.9 GiB of memory on one recording of 3 minutes, and gave the turns
+              it gave on a GPU.
             - How many speakers there are depends on settings of the backends, such as `speaker_penalty` of
               pyannote and `onset` of Sortformer. Their effect on children, disordered voices, recordings at
               home, and languages other than English was not measured.
+            - The result's record, under `senselab:validation`, counts: `window_voices`, pyannote's voices
+              over all windows of 10 seconds: not people; `window_voices_not_grouped`, those of
+              `window_voices` too short to help find the speakers; `at_speaker_limit`, 1 when Sortformer
+              found four speakers, the most it can, so there may be more; `streaming_settings_not_used`,
+              streaming settings changed for Sortformer version 1, which uses none of them;
+              `update_period_not_used`, 1 when `spkcache_update_period` was past the values that differ in
+              effect, and acted as the nearer end of them.
 
         Args:
             audio: The speech of one or more people, one channel.
@@ -9721,8 +9738,8 @@ class text:
             - The rules, word lists and sentence-final marks are for English. A transcript that names no
               language is read as English, which the run says; `rules` refuses one in another language, and
               `vllm` until `lexicon` gives its lists.
-            - On cuda, `vllm` may not be reproducible: another run may answer the same input differently,
-              which was not measured.
+            - On cuda, `vllm` may not be reproducible: another run may answer the same input differently, by
+              how much is not known.
             - `results.reply_notes` counts what was left out of the model's replies, or changed in them:
               `invalid_replies`, replies that were not the answer asked for, whose utterances have no act;
               `cut_off`, those of them that ended at the token limit.
@@ -10133,6 +10150,149 @@ class text:
             overlap_tokens=overlap_tokens,
             backend_params=backend_params,
         )(text)
+
+    class Decide(ConfiguredTask):
+        """Answer typed questions about a text, or about several named texts, with a probability for each
+        answer.
+
+        The configured, immutable task text.decide v1 (transform): texts -> probabilities, answers, levels, size.
+        `help(senselab.text.decide)` says what it takes and gives and where it fails.
+        """
+
+        name = "text.decide"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            questions: tuple[Question, ...],
+            names: tuple[str, ...] | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "questions": questions,
+                    "names": names,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            questions: tuple[Question, ...] = UNSET,
+            names: tuple[str, ...] | None = UNSET,
+        ) -> "text.Decide":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "questions": questions,
+                    "names": names,
+                },
+            )
+
+        def call(
+            self,
+            texts: object,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "texts": texts,
+                },
+            )
+
+        def __call__(
+            self,
+            texts: object,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "texts": texts,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("text.decide")
+    def decide(
+        texts: object,
+        *,
+        model: ModelRef | str | None = None,
+        questions: tuple[Question, ...],
+        names: tuple[str, ...] | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Answer typed questions about a text, or about several named texts, with a probability for each
+        answer.
+
+        Limits:
+            - Nothing is decided and no reason is given: the model writes no text.
+            - The probabilities were not measured on speech transcripts. Measure them on texts whose answers
+              you know before a rule reads them.
+            - All questions are answered together: another question, or another order, can change the
+              probabilities.
+            - An input over 16,384 tokens, texts and questions together, is refused and never cut. To take
+              more, give `backend_params={"clef": {"max_input_tokens": 32768}}` (`"clef-flash"` for the
+              other); how well a longer text is answered is not known.
+            - The wording of a question matters. Asked whether a text holds a name, address, or phone
+              number, both models said yes to a text where each was replaced by a placeholder such as
+              `[NAME]`. Told that placeholders do not count, they said no, but also when the name was left
+              in beside the other placeholders. This was one short text: do not take a low probability as a
+              sign that nothing personal is left.
+            - Needs a GPU with about 62 GB (`clef`) or 23 GB (`clef-flash`) of memory; they were run on an
+              H100. A higher `max_input_tokens` needs more.
+            - A text asked again mostly gets the same numbers. Clef gave the same ones for five texts in two
+              runs, and Clef Flash in three; in another run of Clef Flash they moved by up to 0.0009.
+            - The model cards state no languages, so none is refused. How well a text that is not English is
+              answered was not measured: single texts in Spanish, Chinese, and Icelandic got an answer, and
+              nobody checked it.
+            - Text that holds instructions to the model can change its answers. A text with one of the
+              model's control tokens, such as `<|im_end|>`, is refused.
+            - On cuda, `clef-flash` is not reproducible: probabilities up to 0.0009 apart in one of several
+              runs.
+            - On cuda, `clef` may not be reproducible: another run may answer the same input differently, by
+              how much is not known.
+
+        Args:
+            texts: The text the questions are about, in a list of one; or several texts, such as an original
+                and its masked copy, with a name for each in `names`.
+
+        Outputs:
+            probabilities: How probable each option is as the answer to its question. Those of a question
+                sum to 1.
+            answers: The most probable option of each question. Options that share the highest probability
+                are a row each, so a question with two rows has no single answer.
+            levels: The `expected_level` of each `score`: the mean of its levels weighted by their
+                probabilities. Without a `score` there are no rows.
+            size: The tokens of the texts, the tokens of the whole input, and the most that are taken.
+
+        `senselab.describe("text.decide")` has every setting, with its default and range.
+
+        Run `text.Decide` on the inputs: exactly `text.Decide(model, **params)(...)`.
+        """
+        return _text_Decide(
+            model,
+            questions=questions,
+            names=names,
+            backend_params=backend_params,
+        )(texts)
 
     class Valence(ConfiguredTask):
         """Reduce each scored span of a text to one signed number: its positive less its negative score, in
@@ -10706,7 +10866,7 @@ class video:
             - Muse Glimmer comes with a use policy besides its license: read the model's entry in the
               catalogue first.
             - On cuda, `vllm` and `glimmer` may not be reproducible: another run may answer the same input
-              differently, which was not measured.
+              differently, by how much is not known.
             - `results.reply_notes` counts what was left out of the model's replies, or changed in them:
               `unparsed`, replies that could not be read, so events may be missing; `salvaged`, replies cut
               off in their list, of which the whole events were kept; `cut_off`, replies that did not end by
@@ -11169,9 +11329,9 @@ class video:
             - On cuda, `transformers` with `deterministic=False` is not reproducible: 10 of 16 frames,
               chosen as hard to decide, did not get one reply in four runs.
             - On mps, `transformers` may not be reproducible: another run may answer the same input
-              differently, which was not measured.
-            - On cuda, `vllm` may not be reproducible: another run may answer the same input differently,
-              which was not measured.
+              differently, by how much is not known.
+            - On cuda, `vllm` may not be reproducible: another run may answer the same input differently, by
+              how much is not known.
             - `results.reply_notes` counts what was left out of the model's replies, or changed in them:
               `invalid_replies`, replies that were no valid description; `repaired`, frames whose second
               reply, a correction, was taken; `cut_off`, replies that ended at `max_new_tokens`.
@@ -12313,30 +12473,39 @@ class video:
         """Measure where the joints of the person in each box are: named points in pixels, each with a score.
 
         Limits:
-            - `mediapipe` needs the head up in the picture. Where the body lies across it or is upside down,
-              or the video is turned without saying so, its points are wrong while its scores stay high: for
-              500 upright people of COCO the likeness to the labels, OKS, fell from 0.70 to 0.16, 0.11, and
-              0.19 when the picture was turned by 90, 180, and 270 degrees, with middle scores of 0.96 or
-              more. Lying is no trouble in itself: drawn infants on their backs with the head up gave 0.94.
-              Use `rtmw` for the others: it fell least, from 0.92 to 0.90, 0.77, and 0.90, so upside down it
-              is worse too.
+            - `movenet` and `mediapipe` need the head up in the picture. Where the body lies across it or is
+              upside down, or the video is turned without saying so, their points are wrong. For 500 upright
+              people of COCO the likeness to the labels, OKS, fell from 0.81 to 0.46, 0.28, and 0.45 with
+              `movenet` when the picture was turned by 90, 180, and 270 degrees, and from 0.70 to 0.16,
+              0.11, and 0.19 with `mediapipe`. The middle score of `movenet` fell too, from 0.53 to 0.26,
+              0.13, and 0.25; that of `mediapipe` stayed at 0.96 or more. Lying is no trouble in itself:
+              drawn infants on their backs with the head up gave 0.94 with both. Use `rtmw` for the others:
+              it fell least, from 0.92 to 0.90, 0.77, and 0.90.
+            - The default, `movenet`, is the one most people can use: its license is not refused, it needs
+              no sign-up, and it runs on an ordinary computer. It is not the most accurate: `rtmw` came much
+              closer to the labels.
+            - Google's model card of `movenet` names pictures from YouTube among those it was trained on,
+              and states no terms for them.
             - Every box gets a pose, also a box with nobody in it. Boxes that a finder got wrong give wrong
               poses.
-            - Several people: where they overlap, a point can be on the other person. With the boxes of
-              labeled public pictures (COCO val2017), the pose was more like another labeled person's for 14
-              % of the people whose boxes overlap by more than a fifth with `mediapipe`, and for 4.5 % with
-              `rtmw`.
+            - Several people: where they overlap, a point can be on the other person. The model card of
+              `movenet` says that it is not for pictures of several people. With the boxes of labeled public
+              pictures (COCO val2017), the pose was more like another labeled person's for 16 % of the
+              people whose boxes overlap by more than a fifth with `movenet`, for 14 % with `mediapipe`, and
+              for 4.5 % with `rtmw`.
             - Hidden limbs get a place too, and it is a guess. The points that people had marked as hidden
-              were off by 18 % of the box in the middle case with `mediapipe`, against 3 % for those in
-              view; with `rtmw` by 4 % against 1.3 %. The scores do not tell them apart well: `mediapipe`
-              gave the hidden ones 0.98 and the others 1.00.
-            - Small people are measured less well. On COCO's scale from 0 to 1, `mediapipe` reached 0.52 for
-              everybody and 0.38 for people under 100 pixels high, and `rtmw` 0.87 and 0.83.
+              were off by 10 % of the box in the middle case with `movenet`, against 2 % for those in view;
+              with `mediapipe` by 18 % against 3 %, and with `rtmw` by 4 % against 1.3 %. The scores tell
+              them apart only in part: `movenet` gave the hidden ones 0.24 and the others 0.52, `mediapipe`
+              0.98 and 1.00.
+            - Small people are measured less well. On COCO's scale from 0 to 1, `movenet` reached 0.69 for
+              everybody and 0.59 for people under 100 pixels high, `mediapipe` 0.52 and 0.38, and `rtmw`
+              0.87 and 0.83.
             - Hardly tested on young children: 12 babies and toddlers and 79 older children of COCO were
               measured about as well as adults of like size. Not tested on people with a movement disorder,
               in a wheelchair, or with a prosthesis.
-            - The scores of `rtmw` are no probabilities, and those of neither backend are fitted to how
-              often a point is right.
+            - The scores of no backend are fitted to how often a point is right, and each has a scale of its
+              own.
             - The meters of `mediapipe` are the model's guess from one picture, not a measurement, and were
               not tested.
             - Each frame is measured on its own, so points shake from frame to frame. Smooth the series
@@ -12581,6 +12750,7 @@ _signal_Synchronize = signal.Synchronize
 _signal_TrackMovement = signal.TrackMovement
 _signal_Windows = signal.Windows
 _text_Classify = text.Classify
+_text_Decide = text.Decide
 _text_DialogueActs = text.DialogueActs
 _text_Disfluencies = text.Disfluencies
 _text_PiiSpans = text.PiiSpans
