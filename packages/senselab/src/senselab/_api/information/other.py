@@ -594,6 +594,61 @@ ABOUT: dict[str, About] = {
         backends={"numpy": "The only backend: geometry, no model."},
         example=CODE_EXAMPLES["video.gaze"],
     ),
+    "video.body_pose": About(
+        questions=("events-in-video",),
+        inputs={
+            "video": "The video that shows the people.",
+            "boxes": "Who to measure and when: a row for each person in each frame, with columns for the `x`, `y`, "
+            "`width`, and `height` of a box around the whole body, in pixels. They come from a tool that finds people, "
+            "from `video.track` over its rows, or from your own marks. The task finds nobody itself.",
+        },
+        outputs={
+            "poses": Output(
+                measures="The rows given, with the place of each named point of the body and the model's score for it.",
+                units=f"{_NS} on the video's clock; places in pixels of the upright frame; scores without a unit; the "
+                "`_world_` columns of `mediapipe` in meters from the middle of the hips.",
+                resolution="The rows given, in their order, each measured in the first frame that starts in it.",
+                columns={
+                    "mediapipe": "senselab.video.tasks.body_pose.mediapipe:COLUMNS",
+                    "rtmw": "senselab.video.tasks.body_pose.rtmw:COLUMNS",
+                },
+            )
+        },
+        use="Following how a person moves, sits, or holds the arms, as series over time.",
+        limits=(
+            "`mediapipe` needs the head up in the picture. Where the body lies across it or is upside down, or the "
+            "video is turned without saying so, its points are wrong while its scores stay high: for 500 upright "
+            "people of COCO the likeness to the labels, OKS, fell from 0.70 to 0.16, 0.11, and 0.19 when the picture "
+            "was turned by 90, 180, and 270 degrees, with middle scores of 0.96 or more. Lying is no trouble "
+            "in itself: drawn infants on their backs with the head up gave 0.94. Use `rtmw` for the others: it fell "
+            "least, from 0.92 to 0.90, 0.77, and 0.90, so upside down it is worse too.",
+            "Every box gets a pose, also a box with nobody in it. Boxes that a finder got wrong give wrong poses.",
+            "Several people: where they overlap, a point can be on the other person. With the boxes of labeled public "
+            "pictures (COCO val2017), the pose was more like another labeled person's for 14 % of the people whose "
+            "boxes overlap by more than a fifth with `mediapipe`, and for 4.5 % with `rtmw`.",
+            "Hidden limbs get a place too, and it is a guess. The points that people had marked as hidden were off by "
+            "18 % of the box in the middle case with `mediapipe`, against 3 % for those in view; with `rtmw` by 4 % "
+            "against 1.3 %. The scores do not tell them apart well: `mediapipe` gave the hidden ones 0.98 and the "
+            "others 1.00.",
+            "Small people are measured less well. On COCO's scale from 0 to 1, `mediapipe` reached 0.52 for everybody "
+            "and 0.38 for people under 100 pixels high, and `rtmw` 0.87 and 0.83.",
+            "Hardly tested on young children: 12 babies and toddlers and 79 older children of COCO were measured about "
+            "as well as adults of like size. Not tested on people with a movement disorder, in a wheelchair, or with a "
+            "prosthesis.",
+            "The scores of `rtmw` are no probabilities, and those of neither backend are fitted to how often a point "
+            "is right.",
+            "The meters of `mediapipe` are the model's guess from one picture, not a measurement, and were not tested.",
+            "Each frame is measured on its own, so points shake from frame to frame. Smooth the series before you take "
+            "a speed from them.",
+        ),
+        backends={
+            "mediapipe": "33 points of the body, also in meters, by the network of Google's Pose Landmarker. Wrong, "
+            "with high scores, where the head is not up in the picture: use `rtmw` there.",
+            "rtmw": "133 points of body, feet, face, and hands, and closer to the labels than `mediapipe`. Refused "
+            "until you allow it: labels it was trained on are for research and non-commercial use only.",
+        },
+        example=CODE_EXAMPLES["video.body_pose"],
+    ),
     "video.track": About(
         questions=("events-in-video",),
         inputs={
