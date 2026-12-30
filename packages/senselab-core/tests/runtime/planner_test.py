@@ -66,7 +66,9 @@ CLUSTER = (
 )
 
 TOY = "toyorg/toy"
+OTHER = "toyorg/open"
 PIN = "a" * 40
+OTHER_PIN = "b" * 40
 MOVED = "c" * 40
 
 
@@ -173,6 +175,7 @@ REGISTRY.add_backend(
 REGISTRY.add_backend(_backend("big", BIG, devices=("cuda", "cpu")).model_copy(update={"device_memory_bytes": 2**37}))
 REGISTRY.add_backend(_backend("boxed", ISOLATED, env=Env.isolated("boxed")))
 REGISTRY.add_backend(_backend("capped", CAPPED).model_copy(update={"supports": {"w": (1,)}}))
+REGISTRY.add_backend(_backend("open", CAPPED))
 
 CATALOGUE = Catalogue.load(
     f"""
@@ -188,6 +191,17 @@ entries:
   license:
     expression: MIT
     source: toy card
+    verified: {{date: 2026-11-01, how: hf-card}}
+    gated: false
+- id: {OTHER}
+  revision: {OTHER_PIN}
+  tasks: [{CAPPED.name}]
+  backends: [open]
+  stacks: [open]
+  default_for: []
+  license:
+    expression: MIT
+    source: open card
     verified: {{date: 2026-11-01, how: hf-card}}
     gated: false
 """
@@ -757,8 +771,13 @@ def test_a_refused_backend_param_reads_without_the_validators_words() -> None:
 
 @pytest.mark.logic
 def test_unsupported_param_value_refused_at_plan() -> None:
-    """A param value the placed backend does not support is refused at plan time, naming the node and the backend."""
-    with pytest.raises(UnsupportedParams, match=r"node 'call'.*'capped'.*w=2 \(supports 1\)"):
+    """A param value the placed backend does not support is refused at plan time, naming the node and the backend.
+
+    The refusal also names a model of a backend that takes the value, when there is one.
+    """
+    with pytest.raises(
+        UnsupportedParams, match=r"node 'call'.*'capped'.*w=2 \(supports 1\).*name a model.*toyorg/open"
+    ):
         _plan(_call(CAPPED, params={"w": 2}), _records("x"))
     assert _plan(_call(CAPPED, params={"w": 1}), _records("x")).placement.nodes[CALL_NODE].backend == "capped"
 

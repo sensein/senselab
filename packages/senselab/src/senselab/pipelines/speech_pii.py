@@ -104,8 +104,13 @@ def _masked(mask_unwritten: object, of: str = "") -> tuple[str, ...]:
 
 
 def _diarizer(model: str | None) -> Any:  # noqa: ANN401 - a configured tool
-    """Return `audio.diarize` with `model`, keeping the speech of several people at once."""
-    pyannote = model is None or "pyannote" in CATALOGUE.entry(model.split("@", 1)[0]).backends
+    """Return `audio.diarize` with `model`, keeping the speech of several people at once.
+
+    With no model, the catalogue default runs: it gives overlaps without a setting. Only pyannote needs
+    `exclusive` set to keep them.
+    """
+    model_id = CATALOGUE.default("audio.diarize").id if model is None else model.split("@", 1)[0]
+    pyannote = "pyannote" in CATALOGUE.entry(model_id).backends
     return sl.audio.Diarize(model, backend_params={"pyannote": {"exclusive": False}} if pyannote else {})
 
 
