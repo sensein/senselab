@@ -881,3 +881,31 @@ def test_a_pipeline_shows_its_diagram_and_a_run_before_its_graph() -> None:
         ]
         assert places == sorted(places)
         assert section.count('<details markdown="1">') == 2
+
+
+@pytest.mark.logic
+def test_the_run_of_a_pipeline_is_drawn_beside_its_plan_while_its_record_is_current(tmp_path: Path) -> None:
+    """A current record with provenance is drawn; without one, from another source, or failed, the plan is alone."""
+    source = "# runs-on: gpu\n"
+    example = tmp_path / _site.SOURCES / _site.EXAMPLES / "pipeline_voice_activity.py"
+    example.parent.mkdir(parents=True)
+    example.write_text(source, encoding="utf-8")
+    path = _site.record_path(tmp_path, example.stem, source)
+    path.parent.mkdir(parents=True)
+    ran = {"steps": {"diarize": {"task": "audio.diarize", "model": None, "runs": 1}}, "arrows": []}
+    record = {
+        "example_sha256": hashlib.sha256(source.encode()).hexdigest(),
+        "dataset": {"revision": EXAMPLE_DATASET[1]},
+        "returncode": 0,
+        "provenance": ran,
+    }
+    pipeline = {"name": "voice_activity", "diagram": "flowchart TB"}
+
+    def drawn(**changed: Any) -> str:  # noqa: ANN401 - fields of a record
+        path.write_text(json.dumps({**record, **changed}), encoding="utf-8")
+        return _site._plan_and_run(tmp_path, pipeline)  # noqa: SLF001
+
+    assert _site._plan_and_run(tmp_path, pipeline).count("```mermaid") == 1  # noqa: SLF001
+    assert drawn().count("```mermaid") == 2 and "audio.diarize" in drawn()
+    for changed in ({"provenance": None}, {"example_sha256": "0"}, {"returncode": 1}):
+        assert drawn(**changed).count("```mermaid") == 1
