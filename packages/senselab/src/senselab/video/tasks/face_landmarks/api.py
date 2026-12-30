@@ -64,7 +64,7 @@ class FaceLandmarks:
     and `video.tiles` for a call. Look at the tiles before you use them.
 
     Limit: the model neither counts nor measures a small face, so a person at the back can be missed without a sign: of
-    rendered faces in whole pictures of 1280 x 720 it found 15 %. One
+    rendered faces in whole pictures of 1280 x 720 it found 13 % at a `tile_width` of 640. One
     photograph, at five places in tiles of 640 and 320 pixels, was always found when the face was 12 % of the tile's
     longer side wide (37 of 320 pixels; 62 of 640 was enough), and never below 8 %.
 

@@ -11203,10 +11203,10 @@ class video:
         """Measure each face in each tile of a video: head pose, eyes, mouth and expression, frame by frame.
 
         Limits:
-            - Small faces are neither counted nor measured (15 % of the rendered ones in whole pictures of
-              1280 x 720 were found): one photograph, at five places in tiles of 640 and 320 pixels, was
-              always found when the face was 12 % of the tile's longer side wide (37 of 320 pixels; 62 of
-              640 was enough), and never below 8 %.
+            - Small faces are neither counted nor measured (13 % of the rendered ones in whole pictures of
+              1280 x 720 were found at a `tile_width` of 640): one photograph, at five places in tiles of
+              640 and 320 pixels, was always found when the face was 12 % of the tile's longer side wide (37
+              of 320 pixels; 62 of 640 was enough), and never below 8 %.
             - `n_faces` is the number of faces the model could find: 1 does not mean that one person is in
               view.
             - With a limit, the backend's `num_faces`, the model follows the faces it has and looks for no
