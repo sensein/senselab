@@ -20,8 +20,9 @@ from loops_fixture import loop_plan, looped
 from routes_fixture import CLASSIFIED, ONE_CASE, TWO_CASES, route_plan
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.declare import TaskSpec
-from senselab_core.kernel.graph import Edge, Graph, TaskNode, leaf_graph, node_splits
+from senselab_core.kernel.graph import Edge, Graph, TaskNode, node_splits
 from senselab_core.kernel.identity import EXACT_SLICE
+from senselab_core.kernel.leaves import leaf_graph
 from senselab_core.runtime.call import RunConfig, bind_input
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import compiler, fragments, reads, runner
@@ -31,7 +32,7 @@ from senselab_core.runtime.execution.nodes import RECORD_FIELD, RECORDS, input_r
 from senselab_core.runtime.execution.portable import read_outputs
 from senselab_core.runtime.execution.run import bind_sources
 from senselab_core.runtime.execution.unformed import EMPTY_LIST, NOT_FORMED, why_unformed
-from senselab_core.runtime.planner import NotRunYet, Plan, plan
+from senselab_core.runtime.planner import Plan, plan
 from senselab_core.testing.pools import POOL_PROFILE, served
 from senselab_core.vendor.pydra.engine.lazy import LazyOutField
 from senselab_core.vendor.pydra.engine.workflow import Workflow
@@ -201,8 +202,13 @@ def test_recorded_reads_come_from_pydras_upstream_mapping() -> None:
     placed, _ = _plan(HEARD, [("b,c", "x"), ("d,e", "y")])
     own, other = _split(placed, 0, "bc"), _split(placed, 1, "de")
     job = SimpleNamespace(task=SimpleNamespace(**{port_input("audio"): own.element("segments", 1)}))
-    named = SimpleNamespace(upstream=lambda _: {port_input("audio"): [("other", (1,))]})
-    refs = {"own": own, "other": other}
+
+    class _Split:
+        name = "split"
+
+    other_job: Any = _Split()
+    named = SimpleNamespace(upstream=lambda _: {port_input("audio"): [(other_job, (1,))]})
+    refs = {"own": own, other_job: other}
     given = reads.Given()
     found = reads.upstream_reads(placed, "hear", named, {(0, 1): job}, refs, given, RunConfig().identity_policy)
     assert found == {(0, 1): {"audio": [fragments.upstream_ref(other, "segments", 1)]}}
@@ -280,7 +286,7 @@ def test_gather_of_an_empty_list_is_an_empty_group(
     assert outcome.done and values[node][(1,)] == empty
 
 
-@pytest.mark.logic
+@pytest.mark.contract
 @pytest.mark.parametrize(
     "edges",
     [
@@ -292,14 +298,16 @@ def test_gather_of_an_empty_list_is_an_empty_group(
             ("both.value", "pair.right", "plain"),
             ("pair.value", "join.values", "gather"),
         ],
+        [*CHAINED_ELEMENTS, ("pair.value", "join.values", "gather")],
     ],
-    ids=["siblings", "element-and-record", "after-siblings"],
+    ids=["siblings", "element-and-record", "after-siblings", "chained"],
 )
-def test_gather_over_a_per_element_node_of_several_split_nodes_is_refused(edges: list[tuple[str, str, str]]) -> None:
-    """Its gather copy cannot be combined over a pair, so the plan is refused before it runs."""
-    with pytest.raises(NotRunYet, match="reads several split nodes") as raised:
-        _plan(edges, EMPTY)
-    assert raised.value.node == "join"
+def test_gather_over_a_per_element_node_not_split_itself(edges: list[tuple[str, str, str]], tmp_path: Path) -> None:
+    """A record's elements of such a node are its list, in item order, and a record with no items has the empty list."""
+    placed, registry = _plan(edges, EMPTY)
+    outcome, values = _run(placed, registry, tmp_path)
+    last = next(source.split(".")[0] for source, target, _ in edges if target == "join.values")
+    assert outcome.done and values["join"] == {(0,): "+".join(values[last][(0, i)] for i in range(2)), (1,): ""}
 
 
 @pytest.mark.contract
@@ -335,18 +343,16 @@ def test_gather_of_an_element_split_that_reads_an_element_node(tmp_path: Path) -
 
 
 @pytest.mark.contract
-def test_gather_of_a_second_step_per_element_fails_for_an_empty_list(tmp_path: Path) -> None:
-    """Pydra forms no group for the record with no items: its job fails and says so, and blocks its reader."""
+def test_gather_of_a_second_step_per_element_of_an_empty_list_is_empty(tmp_path: Path) -> None:
+    """The record with no items gathers the empty list, and its reader runs on it."""
     outcome, values = _run(*_plan([*CHAINED_GATHER, ("join.value", "gtitle.title", "plain")], EMPTY), tmp_path)
-    assert not outcome.done and set(values["join"]) == set(values["gtitle"]) == {(0,)}
-    assert {n: held for n, held in outcome.blocked.items() if held} == {"join": ((1,),), "gtitle": ((1,),)}
-    failed = {(e.job.node, e.failure.type) for e in read_events(tmp_path / "run") if e.job and e.failure}
-    assert failed == {("join", "EmptyList")}
+    assert outcome.done and set(values["join"]) == set(values["gtitle"]) == {(0,), (1,)}
+    assert values["join"][(1,)] == ""
 
 
 @pytest.mark.contract
-def test_an_empty_list_and_a_failed_item_each_end_their_own_record(tmp_path: Path) -> None:
-    """Only the record with no items says its list is empty; the one whose item failed is blocked by that item."""
+def test_an_empty_list_runs_beside_a_record_with_a_failed_item(tmp_path: Path) -> None:
+    """Only the record whose item failed is blocked; the one with no items gathers the empty list."""
     second = [
         *SPLITS,
         ("split.segments", "frag.fragile", "map"),
@@ -356,9 +362,8 @@ def test_an_empty_list_and_a_failed_item_each_end_their_own_record(tmp_path: Pat
     ]
     _, values = _run(*_plan(second, [("b,c", "x"), ("c,a", "y"), ("", "z")]), tmp_path)
     ended = {(e.job.node, e.job.element): e for e in read_events(tmp_path / "run") if e.job and e.kind != "queued"}
-    assert set(values["join"]) == {(0,)}
+    assert set(values["join"]) == {(0,), (2,)} and values["join"][(2,)] == ""
     assert (ended["join", (1,)].kind, ended["join", (1,)].failure) == ("blocked", None)
-    assert ended["join", (2,)].failure == EMPTY_LIST
 
 
 @pytest.mark.logic

@@ -15,7 +15,7 @@ from senselab_core.runtime.execution.events import EventLog, read_events
 from senselab_core.runtime.execution.executor import ResultRef
 from senselab_core.runtime.execution.portable import read_outputs
 from senselab_core.runtime.execution.run import bind_sources
-from senselab_core.runtime.planner import NotRunYet, Plan, plan
+from senselab_core.runtime.planner import Plan, plan
 from senselab_core.testing.pools import POOL_PROFILE, served
 
 pytestmark = pytest.mark.contract
@@ -286,28 +286,3 @@ def _ends_as_flat(
         (e.node, e.kind, e.job.element) for e in flat_events if e.node in pairs.values() and e.kind != "queued"
     ]
     assert ended == sorted(flat_ended)
-
-
-def test_record_input_beside_a_hoisted_read_refused_at_plan() -> None:
-    """A pipeline split further than a node it reads, whose nodes also read a per-record input, is refused at plan."""
-    both = {
-        **SEGMENTED,
-        "nodes": [*SEGMENTED["nodes"], _task("k", BOTH)],
-        "edges": [
-            *SEGMENTED["edges"],
-            {"source": "input.title", "target": "k.left"},
-            {"source": "h.value", "target": "k.right"},
-        ],
-    }
-    nested = {
-        "inputs": {"spans": "list[json]"},
-        "nodes": [_task("split", SPLIT), {"id": "p", "kind": "pipeline", "graph": both}],
-        "edges": [
-            {"source": "input.spans", "target": "split.spans", "kind": "map"},
-            {"source": "input.spans", "target": "p.title", "kind": "map"},
-            {"source": "split.segments", "target": "p.audio", "kind": "map"},
-        ],
-    }
-    with pytest.raises(NotRunYet, match="per-record input") as refused:
-        _plan(nested, "spans", SPANS)
-    assert refused.value.node == "p"

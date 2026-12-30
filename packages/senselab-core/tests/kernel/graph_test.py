@@ -22,8 +22,6 @@ from senselab_core.kernel.graph import (
     branches,
     collected,
     grouping_issues,
-    hoisted_nodes,
-    leaf_graph,
     mapped_nodes,
     node_splits,
     order,
@@ -32,6 +30,7 @@ from senselab_core.kernel.graph import (
 )
 from senselab_core.kernel.graph_form import canonical, graph_digest, graph_schema, read_graph
 from senselab_core.kernel.identity import gather_identity
+from senselab_core.kernel.leaves import hoisted_nodes, leaf_graph
 from senselab_core.kernel.rounds import at_round, edges_into, round_of
 from senselab_core.kernel.signals import Audio
 
@@ -1085,17 +1084,34 @@ def test_hoisted_nodes_are_split_less_than_their_pipeline() -> None:
 
 
 @pytest.mark.logic
+def test_leaf_graph_inlines_pipelines_to_any_depth() -> None:
+    """A node of a pipeline in a pipeline is at its whole path, fed by what feeds the pipelines around it."""
+    outer = _INNER
+    for name in ("q", "p"):
+        pipeline = {"id": name, "kind": "pipeline", "graph": outer}
+        outer = {
+            "inputs": {"x": "json"},
+            "nodes": [pipeline],
+            "edges": [{"source": "input.x", "target": f"{name}.x"}],
+            "outputs": {"y": f"{name}.y"},
+        }
+    leaves = leaf_graph(Graph.model_validate(outer))
+    assert [n.id for n in leaves.nodes] == ["p/q/a", "p/q/b"]
+    assert {(e.source, e.target) for e in leaves.edges} == {("input.x", "p/q/a.x"), ("p/q/a.y", "p/q/b.x")}
+    assert dict(leaves.outputs) == {"y": "p/q/b.y"}
+
+
+@pytest.mark.logic
 @pytest.mark.parametrize(
     "inner",
     [
         {**_INNER, "edges": [{"source": "input.x", "target": "a.x", "kind": "map"}, _INNER["edges"][1]]},
         {**_INNER, "outputs": {"y": "input.x"}},
-        {**_INNER, "nodes": [{"id": "a", "kind": "pipeline", "graph": _INNER}, _node("b", "t")]},
     ],
-    ids=["map-from-input", "input-passed-through", "pipeline-in-pipeline"],
+    ids=["map-from-input", "input-passed-through"],
 )
 def test_leaf_graph_refuses_what_it_does_not_inline(inner: dict[str, Any]) -> None:
-    """A pipeline mapping its own input, passing it through, or holding a pipeline is refused, typed."""
+    """A pipeline mapping its own input, or passing it through, is refused, typed."""
     graph = Graph.model_validate(
         {
             "inputs": {"x": "json"},

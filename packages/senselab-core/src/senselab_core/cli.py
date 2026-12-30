@@ -11,8 +11,8 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from senselab_core.kernel.graph import leaf_graph
 from senselab_core.kernel.identity import ModelRef, ReusePolicy
+from senselab_core.kernel.leaves import leaf_graph
 from senselab_core.kernel.placement import PlanPlacement
 from senselab_core.kernel.refused import Refused
 from senselab_core.runtime.call import RunConfig, packaged

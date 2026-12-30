@@ -12,8 +12,8 @@ from dataclasses import dataclass, field, replace
 from pydantic import BaseModel
 
 from senselab_core.kernel.declare import BackendSpec, Registry
-from senselab_core.kernel.graph import leaf_graph
 from senselab_core.kernel.identity import ModelRef, ResolvedModel
+from senselab_core.kernel.leaves import leaf_graph
 from senselab_core.kernel.placement import PlanPlacement
 from senselab_core.kernel.plan import LogicalPlan
 from senselab_core.runtime.call import RunConfig, env_license, packaged
