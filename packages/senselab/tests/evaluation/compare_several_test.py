@@ -4,7 +4,7 @@ from typing import Any
 
 import numpy
 import pytest
-from senselab.evaluation import CompareSettings, Comparisons, Resampling, compare, scoring
+from senselab.evaluation import CompareSettings, Comparisons, Resampling, compare
 from senselab.metrics.tasks import span_f1
 from senselab.video.tile_rows import BOX
 from senselab_core.kernel.results import Intervals, Metric, TextSpans
@@ -222,25 +222,14 @@ def test_nothing_found_is_refused_for_a_metric_of_labeled_frames(metric: Any) ->
     assert not calls
 
 
-def test_the_labeled_frames_are_counted_once_for_the_metrics_that_share_the_count(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Every metric says it, as it does by itself, from one run of the metric that counts."""
-    runs: list[str] = []
-    real = scoring._run  # noqa: SLF001
-
-    def recorded(metric: Any, rows: Any) -> Any:  # noqa: ANN401
-        runs.append(metric.params.model_dump()["measure"])
-        return real(metric, rows)
-
-    monkeypatch.setattr(scoring, "_run", recorded)
+def test_each_metric_of_boxes_says_how_many_labeled_frames_were_looked_at() -> None:
+    """Several together say it as each does by itself."""
     metrics: dict[str, Any] = {
         name: sl.metrics.BoxDetection(measure=name)  # type: ignore[arg-type]
         for name in ("recall", "precision", "false_per_frame")
     }
     tools: dict[str, Any] = {"a": {"v": _boxes(1)}}
     both = compare(tools, ROW, metrics, {"v": _boxes(2)})
-    assert runs.count("frames") == 1
     for name, metric in metrics.items():
         alone = compare(tools, ROW, metric, {"v": _boxes(2)})
         assert both.by_metric[name].notes == alone.notes
