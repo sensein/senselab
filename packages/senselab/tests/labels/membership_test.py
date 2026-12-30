@@ -126,11 +126,10 @@ def test_labels_without_scores_to_rank_are_refused_before_the_run() -> None:
     def of_events(found: Events) -> Any:  # noqa: ANN401 - a pipeline's return
         return {"labels": sl.labels.membership(scores=found).labels}  # type: ignore[arg-type]
 
-    with pytest.raises(Exception, match="Events") as refused:
+    with pytest.raises(ApiError, match="takes LabelScores, not Events"):
         sl.pipeline(of_events).write()
-    print(type(refused.value).__name__, refused.value)
     events = Events(time_ns=numpy.array([0]), label=numpy.array(["a"]), value=None, clock_id=CLOCK, time_step_ns=1)
-    with pytest.raises(ApiError, match="takes LabelScores|LabelScores, got Events"):
+    with pytest.raises(ApiError, match="of type LabelScores, got Events"):
         sl.labels.membership(events)  # type: ignore[arg-type]
     port = sl.describe("labels.membership")["inputs"]["properties"]["scores"]
     assert [ref["$ref"].rsplit("/", 1)[1] for ref in port["anyOf"]] == ["Intervals", "TextSpans"]
