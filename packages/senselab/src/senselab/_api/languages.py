@@ -8,6 +8,7 @@ from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Transcript
 from senselab_core.runtime.execution.executor import LanguageNote
 from senselab_core.runtime.execution.results import ResultSet
+from senselab_core.runtime.execution.step_notes import StepLanguageNote
 
 from senselab.languages import ASSUMED, NOT_STATED
 
@@ -15,6 +16,9 @@ logger = logging.getLogger("senselab")
 
 _SAID: set[tuple[str, str]] = set()
 """The tasks whose calls on one input have said it in this process, each with what was said."""
+
+_SAID_STEPS: set[tuple[str, str, str]] = set()
+"""The steps that have said it in this process, each with its task and what was said."""
 
 
 _LINES = {
@@ -59,3 +63,12 @@ def warn_of_call(task: str, notes: Iterable[LanguageNote]) -> None:
         if how in _LINES and (task, how) not in _SAID and _can_be_told(task):
             _SAID.add((task, how))
             logger.warning(_LINES[how], f"a call of {task}")
+
+
+def warn_of_steps(notes: Iterable[StepLanguageNote]) -> None:
+    """Log what each of `notes` says of its step, once per step and process: a loop makes many calls."""
+    for note in notes:
+        for how in dict.fromkeys(n.language_from for n in note.notes):
+            if how in _LINES and (note.step, note.task, how) not in _SAID_STEPS and _can_be_told(note.task):
+                _SAID_STEPS.add((note.step, note.task, how))
+                logger.warning(_LINES[how], f"step {note.step!r} of {note.task}")
