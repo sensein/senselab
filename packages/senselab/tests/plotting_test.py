@@ -1,7 +1,7 @@
 """`senselab.plotting` draws each kind of value on one time axis, and refuses what it cannot draw truly."""
 
 import sys
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import Any
 
 import numpy
@@ -29,7 +29,7 @@ def pyplot() -> Iterator[Any]:
     pyplot.close("all")
 
 
-def table(rows: list[tuple[float, float, str]], values: Any = None, names: tuple[str, ...] = ("a",)) -> Intervals:  # noqa: ANN401 - rows of numbers
+def table(rows: Sequence[tuple[float, float, str]], values: Any = None, names: tuple[str, ...] = ("a",)) -> Intervals:  # noqa: ANN401 - rows of numbers
     """Return the `rows`, each a start and end in seconds and a label, with a column of `values` per name."""
     given = {} if values is None else {"value_names": names, "value_units": ("Hz",) * len(names)}
     return Intervals(
@@ -43,7 +43,7 @@ def table(rows: list[tuple[float, float, str]], values: Any = None, names: tuple
     )
 
 
-def events(rows: list[tuple[float, str]]) -> Events:
+def events(rows: Sequence[tuple[float, str]]) -> Events:
     """Return an event per row."""
     times = numpy.array([round(time * NS) for time, _ in rows], dtype=numpy.int64)
     labels = numpy.array([label for _, label in rows], dtype=str)
@@ -64,7 +64,9 @@ def sound(values: Any, rate: int = 100) -> Audio:  # noqa: ANN401 - rows of numb
 def test_every_panel_shares_the_time_axis_of_all_values() -> None:
     """The axis runs from the first start to the last end, and each panel has its name."""
     words = Transcript(
-        segments=(TranscriptNode(text="hello there", children=(TranscriptNode(text="hello", span=span(1, 1.5)),)),)
+        segments=(TranscriptNode(text="hello there", children=(TranscriptNode(text="hello", span=span(1, 1.5)),)),),
+        extent=span(0, 3),
+        time_step_ns=1,
     )
     figure = plot_aligned(
         {
@@ -152,7 +154,7 @@ def test_an_image_of_several_rows_at_one_time_is_refused(pyplot: Any) -> None:  
 def test_a_recording_gets_a_panel_per_group_with_its_unit() -> None:
     """Each group is a panel, a line per channel, at the times of its samples."""
     group = IrregularGroup(
-        channels=(ChannelInfo(name="x", units="m"), ChannelInfo(name="y", units="m")),
+        channels=(ChannelInfo(name="x", type="misc", units="m"), ChannelInfo(name="y", type="misc", units="m")),
         timestamps_ns=numpy.array([1, 3], dtype=numpy.int64) * NS,
         data=numpy.array([[1.0, 2.0], [3.0, 4.0]]),
     )

@@ -7,7 +7,7 @@ the extra `plot` (`pip install 'senselab[plot]'`).
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy
 from senselab_core.kernel.results import Events, Intervals, Transcript, TranscriptNode
@@ -120,8 +120,8 @@ def play(audio: Audio) -> None:
         from IPython import display  # noqa: PLC0415 - only a notebook needs it
     except ImportError as exc:
         raise ImportError("IPython is not installed: pip install 'senselab[plot]'") from exc
-    data = _samples(audio.group)
-    display.display(display.Audio(data[0] if len(data) == 1 else data, rate=int(audio.sampling_rate)))
+    data, shown = _samples(audio.group), cast("Any", display)
+    shown.display(shown.Audio(data[0] if len(data) == 1 else data, rate=int(audio.sampling_rate)))
 
 
 def _panels(value: object, colors: dict[str, str], most: int) -> Iterator[tuple[str, Draw]]:
@@ -318,10 +318,11 @@ def _bars(
 def _words(value: Transcript) -> Draw:
     """Return the drawing of a bar per timed word, or per timed segment where the words have no times."""
     timed = [(node.text, node.span) for segment in value.segments for node in _finest(segment) if node.span is not None]
-    if not timed:
+    if not timed or value.extent is None:
         raise ValueError("the transcript holds no word or segment with a time to draw")
     starts = numpy.array([_seconds(span.start_ns) for _, span in timed])
     ends = numpy.array([_seconds(span.end_ns) for _, span in timed])
+    extent = _seconds(value.extent.start_ns), _seconds(value.extent.end_ns)
 
     def draw(axes: Axes) -> tuple[float, float]:
         axes.barh(numpy.zeros(len(timed)), ends - starts, left=starts, height=0.6, color=WORD_COLOR, edgecolor="white")
@@ -329,7 +330,7 @@ def _words(value: Transcript) -> Draw:
             axes.text(middle, 0, text, ha="center", va="center", fontsize="small", clip_on=True)
         axes.set_ylim(-0.5, 0.5)
         axes.set_yticks([])
-        return float(starts.min()), float(ends.max())
+        return extent
 
     return draw
 
