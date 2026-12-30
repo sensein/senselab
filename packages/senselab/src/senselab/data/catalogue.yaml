@@ -326,6 +326,28 @@ entries:
     source: google/gemma-4-31B-it-qat-w4a16-ct README.md at 52f3f65bc7a02d555763bc923bd1d9094898219d
     verified: {date: 2026-11-01, how: hf-card}
     gated: false
+- id: Cloudflare/clairic
+  revision: 2c161be5cc71bacd6605b99a8c07547e58cfa434
+  tasks: [text.pii_spans]
+  backends: [clairic]
+  stacks: [transformers]
+  default_for: []
+  license:
+    expression: Apache-2.0
+    source: Cloudflare/clairic README.md at 2c161be5cc71bacd6605b99a8c07547e58cfa434
+    verified: {date: 2026-12-28, how: hf-card}
+    gated: false
+- id: Cloudflare/clairic-flash
+  revision: 36ad68b999560f56b57ef16a22180f8cb83c6d77
+  tasks: [text.pii_spans]
+  backends: [clairic-flash]
+  stacks: [transformers]
+  default_for: []
+  license:
+    expression: Apache-2.0
+    source: Cloudflare/clairic-flash README.md at 36ad68b999560f56b57ef16a22180f8cb83c6d77
+    verified: {date: 2026-12-28, how: hf-card}
+    gated: false
 - id: Cloudflare/clef  # languages: not stated on the card
   revision: 171287b2571042abec9e7b99752aee58216b0ed0
   tasks: [text.decide]

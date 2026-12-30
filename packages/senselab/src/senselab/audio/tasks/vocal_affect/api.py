@@ -48,6 +48,7 @@ class VocalAffectParams(ClassifyParams):
     kind="transform",
     constraints=(InputsAgree(ports=("audio", "spans"), property="clock_id"),),
     bounded_by_input=("win_length_s",),
+    input_forms={"spans": "senselab.audio.tasks.vocal_affect.forms:inside"},
     data_sources=(SLICE_SOURCE, SETTINGS_FILE),
 )
 class VocalAffect:

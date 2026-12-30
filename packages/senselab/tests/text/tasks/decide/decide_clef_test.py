@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from senselab._api.information.other import ABOUT
+from senselab._api.information import ABOUT
 from senselab.text.tasks.decide import clef as worker
 from senselab.text.tasks.decide import clef_backend  # declares the backends
 from senselab_core.kernel.declare import REGISTRY

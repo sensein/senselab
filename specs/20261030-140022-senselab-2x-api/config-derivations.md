@@ -2065,6 +2065,18 @@ The device memory the server holds, in bytes, taken from the 1.x runs of the sam
 
 73 079 MiB, 76 628 885 504 bytes: the card's used memory at its peak while the transformers backend served `text.pii_spans` on an H100 of 81 559 MiB (ORCD job 34209075, the memory step; the worker's request peaks were 67.2 GB for a text of about 2 400 tokens and 65.4 GB for one sentence). The checkpoint is dequantised on load, so the figure holds for any text; a card with less is refused at placement.
 
+## packages/senselab/src/senselab/data/device_memory/pii_spans_clairic.yaml
+
+### device_memory_bytes
+
+67457 MiB, 70733791232 bytes: the card's used memory at its peak, sampled each second, while the `clairic` backend served `text.pii_spans` on an H100 of 81559 MiB over the documents of `benchmarks/name_finders.py`, up to about 300 words each, in batches and one by one (ORCD jobs 35167178 to 35265723). One sentence or one text of about 2400 tokens held less, so the figure is of a run over many texts; longer texts may need more. A card with less is refused at placement.
+
+## packages/senselab/src/senselab/data/device_memory/pii_spans_clairic_flash.yaml
+
+### device_memory_bytes
+
+26271 MiB, 27547140096 bytes: the card's used memory at its peak, sampled each second, while the `clairic-flash` backend served `text.pii_spans` on an H100 of 81559 MiB over the documents of `benchmarks/name_finders.py`, up to about 300 words each, in batches and one by one (ORCD jobs 35167178 to 35265723). One sentence or one text of about 2400 tokens held less, so the figure is of a run over many texts; longer texts may need more. A card with less is refused at placement.
+
 ## packages/senselab/src/senselab/data/device_memory/decide_clef.yaml
 
 ### device_memory_bytes
@@ -5420,6 +5432,12 @@ Ten seconds of one hour of stereo at 48 kHz in MP4, each read twice in a process
 | FLAC | from 3590 s | 5.4 s, 4.1 GB | 0.02 s, 62 MB | 106 of 37,500 |
 
 The whole hour takes as long and as much memory as before.
+
+## packages/senselab/src/senselab/data/task_settings/pii_spans_clairic.yaml
+
+### max_items
+
+32: the list length the model's pinned code takes as its own bound where a request states none (`MAX_LIST_ITEMS`, used for requests with images). Not measured on text. Every query up to max_items + 1 is run, for each category, so a larger value costs time and device memory; a text whose list is full fails and names max_items.
 
 ## packages/senselab/src/senselab/data/task_settings/decide_clef.yaml
 
