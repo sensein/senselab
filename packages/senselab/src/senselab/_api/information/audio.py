@@ -668,7 +668,8 @@ ABOUT: dict[str, About] = {
         questions=("preparing-recordings", "evaluating-models"),
         inputs={
             "audio": "The recording to reverberate, any number of channels.",
-            "impulse_response": "The impulse response of a room or device: one channel, at the recording's rate.",
+            "impulse_response": "The impulse response of a room or device, at the recording's rate: one channel for "
+            "every channel of the recording, or as many channels, each for its own.",
         },
         outputs={
             "audio": Output(
@@ -683,7 +684,8 @@ ABOUT: dict[str, About] = {
             "The impulse response is used as it is, not normalized, so it sets the level of the result.",
             "The result is float and is never scaled down or cut off: `write_audio` refuses sound above full scale "
             "until you say to scale it or to clip it.",
-            "An impulse response at another rate, or with more than one channel, is refused.",
+            "An impulse response at another rate, or with another number of channels than one or the recording's, is "
+            "refused.",
         ),
         backends={"numpy": "The only backend: plain signal processing, no model."},
     ),

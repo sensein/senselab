@@ -2256,7 +2256,7 @@ class audio:
         )(audio)
 
     class Reverberate(ConfiguredTask):
-        """Convolve each channel of a recording with an impulse response of one channel at the same rate.
+        """Convolve each channel of a recording with an impulse response at the same rate.
 
         The configured, immutable task audio.reverberate v1 (transform): audio, impulse_response -> audio.
         `help(senselab.audio.reverberate)` says what it takes and gives and where it fails.
@@ -2334,18 +2334,19 @@ class audio:
         model: ModelRef | str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Convolve each channel of a recording with an impulse response of one channel at the same rate.
+        """Convolve each channel of a recording with an impulse response at the same rate.
 
         Limits:
             - The impulse response is used as it is, not normalized, so it sets the level of the result.
             - The result is float and is never scaled down or cut off: `write_audio` refuses sound above
               full scale until you say to scale it or to clip it.
-            - An impulse response at another rate, or with more than one channel, is refused.
+            - An impulse response at another rate, or with another number of channels than one or the
+              recording's, is refused.
 
         Args:
             audio: The recording to reverberate, any number of channels.
-            impulse_response: The impulse response of a room or device: one channel, at the recording's
-                rate.
+            impulse_response: The impulse response of a room or device, at the recording's rate: one channel
+                for every channel of the recording, or as many channels, each for its own.
 
         Outputs:
             audio: Each channel convolved with the impulse response, longer by the response's length less

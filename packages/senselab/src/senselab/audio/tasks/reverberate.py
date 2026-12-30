@@ -22,7 +22,10 @@ class ReverberateParams(TaskParams):
 
 @task(name="audio.reverberate", version="1", kind="transform")
 class Reverberate:
-    """Convolve each channel of a recording with an impulse response of one channel at the same rate.
+    """Convolve each channel of a recording with an impulse response at the same rate.
+
+    A response of one channel is used for every channel, and one of as many channels as the recording channel by
+    channel.
 
     The result is longer by the impulse response's length less one sample, its first sample at the input's time, on
     the input's clock. It is float and is never scaled down or cut off: sound above full scale stays so. An impulse
@@ -40,12 +43,16 @@ class Numpy:
 
 
 def convolve(x: numpy.ndarray, impulse: numpy.ndarray) -> numpy.ndarray:
-    """Return each row of `x` convolved with `impulse`, full length, by FFT in float64; one sample scales."""
-    if impulse.size == 1:
-        return numpy.asarray(x * float(impulse[0]))
-    size = 1 << (x.shape[1] + impulse.size - 2).bit_length()
-    spectra = numpy.fft.rfft(x, size, axis=1) * numpy.fft.rfft(impulse, size)
-    return numpy.asarray(numpy.fft.irfft(spectra, size)[:, : x.shape[1] + impulse.size - 1])
+    """Return each row of `x` convolved with the only row of `impulse`, or with its own, full length, in float64.
+
+    It is by FFT; a response of one sample scales.
+    """
+    taps = impulse.shape[1]
+    if taps == 1:
+        return numpy.asarray(x * impulse)
+    size = 1 << (x.shape[1] + taps - 2).bit_length()
+    spectra = numpy.fft.rfft(x, size, axis=1) * numpy.fft.rfft(impulse, size, axis=1)
+    return numpy.asarray(numpy.fft.irfft(spectra, size)[:, : x.shape[1] + taps - 1])
 
 
 def load(init: dict[str, Any]) -> None:
@@ -66,12 +73,15 @@ def _work(inputs: Mapping[str, Any], params: ReverberateParams) -> dict[str, Any
             "resample one of them"
         )
     impulse = series.samples_of(response).astype(numpy.float64)
-    if impulse.shape[0] != 1:
-        raise ContentFault(f"the impulse response has {impulse.shape[0]} channels: give one channel")
     x = series.samples_of(source).astype(numpy.float64)
+    if impulse.shape[0] not in (1, x.shape[0]):
+        raise ContentFault(
+            f"the impulse response has {impulse.shape[0]} channels and the recording {x.shape[0]}: give one channel, "
+            "or as many as the recording"
+        )
     if not x.shape[1] or not impulse.shape[1]:
         raise ContentFault("the recording and the impulse response need at least one sample each")
-    out = convolve(x, impulse[0])
+    out = convolve(x, impulse)
     if not numpy.isfinite(out).all():
         raise ContentFault("the recording and the impulse response must hold finite samples")
     return {"audio": series.like_series(source, source.channels, source.sampling_rate, out)}

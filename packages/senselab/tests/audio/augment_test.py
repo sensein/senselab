@@ -158,17 +158,27 @@ def test_reverberation_delays_the_input_by_the_impulse_response() -> None:
 
 
 @pytest.mark.logic
+def test_each_channel_is_convolved_with_its_own_channel_of_the_impulse_response() -> None:
+    """An impulse in both channels gives each its own response, `[0.5, 1.0]` and `[0.0, 2.0]`, one sample later."""
+    out = from_wire_form(
+        _reverberate(_audio([0.0, 1.0], [0.0, 1.0]), _audio([0.5, 1.0], [0.0, 2.0]))["outputs"]["audio"]
+    )
+    assert isinstance(out, Audio)
+    numpy.testing.assert_allclose(out.read(), [[0.0, 0.5, 1.0], [0.0, 0.0, 2.0]], atol=1e-7)
+
+
+@pytest.mark.logic
 @pytest.mark.parametrize(
     ("impulse_response", "said"),
     [
         (Audio.from_array(numpy.ones((1, 4), dtype=numpy.float32), 16000.0), "16000"),
-        (_audio([1.0], [1.0]), "one channel"),
+        (_audio([1.0], [1.0], [1.0]), "3 channels and the recording 2"),
     ],
     ids=["rate", "channels"],
 )
 def test_an_impulse_response_that_does_not_fit_is_refused(impulse_response: Audio, said: str) -> None:
-    """Another rate and more than one channel are content faults."""
-    error = _reverberate(_audio([0.5, -0.5]), impulse_response)["error"]
+    """Another rate, and channels that are neither one nor the recording's, are content faults."""
+    error = _reverberate(_audio([0.5, -0.5], [0.5, 0.5]), impulse_response)["error"]
     assert isinstance(error, ContentFault) and said in str(error)
 
 
