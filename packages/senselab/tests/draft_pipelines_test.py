@@ -15,7 +15,6 @@ from senselab_core.kernel.graph import TaskNode
 from senselab_core.kernel.pipeline import PipelineError
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio
-from senselab_core.kernel.wire import from_wire_form
 from senselab_core.testing.synth_video import synth_video
 
 import senselab as sl
@@ -34,8 +33,8 @@ def test_a_name_that_only_one_model_heard_is_masked(tmp_path: Path) -> None:
     results = sl.run(both, sl.Dataset.files(tmp_path / "r"))
     assert not results.failures
     expected = [(at - PAD_S, at + LASTS_S + PAD_S) for _, at in HEARD.values()]
-    over: dict[str, Any] = results.outputs("masked")
-    for given in (*map(from_wire_form, over.values()), both(tmp_path / "r" / "a.wav").masked):
+    over = results.outputs("masked")
+    for given in (*over.values(), both(tmp_path / "r" / "a.wav").masked):
         assert isinstance(given, Intervals)
         assert [t / 1e9 for t in given.start_ns] == pytest.approx([start for start, _ in expected])
         assert [t / 1e9 for t in given.end_ns] == pytest.approx([end for _, end in expected])

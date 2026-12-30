@@ -73,7 +73,7 @@ def _of_groups(
         run.wait(timeout=120)
         report = check_provenance(run.run_dir)
         assert not report.problems, report.problems
-        return run.results().outputs("of_group")
+        return dict(run.results().outputs("of_group"))
 
 
 @pytest.mark.parametrize("reader", [FIRST, FIRST_ADMITTED], ids=["propagates", "accepts"])
@@ -86,7 +86,7 @@ def test_a_group_reads_a_shared_entry_at_its_own_records_time(tmp_path: Path, re
         [task("e", ECHO), {**task("j", reader), "over": "site"}],
         [edge("s.segments", "e.echo", "map"), edge("e.audio", "j.first", "gather")],
     )
-    assert {site: held["anchor"]["absolute_start_ns"] for site, held in found.items()} == starts
+    assert {site: held.anchor.absolute_start_ns for site, held in found.items()} == starts
 
 
 @pytest.mark.parametrize("reader", [JOIN, ADMITTED], ids=["propagates", "accepts"])

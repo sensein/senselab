@@ -346,7 +346,6 @@ signal.group_embeddings: |
   import senselab as sl
   from senselab_core.kernel.absent import Absent
   from senselab_core.kernel.results import EmbeddingRows, Intervals
-  from senselab_core.kernel.wire import from_wire_form
 
   task = sl.signal.GroupEmbeddings(band=(0.4, 0.6))  # an example, not a recommendation: choose it for your model
   files = {"visit1": "visit1.wav", "visit2": "visit2.wav", "visit10": "visit10.wav"}
@@ -355,17 +354,12 @@ signal.group_embeddings: |
   )
 
 
-  def value_of(held):
-      """Return an output as its type; a result that is not there is an `Absent`."""
-      return held if isinstance(held, Absent) else from_wire_form(held)
-
-
   def grouped_families(results):
       """Print what failed, and return the families that were grouped; one failed recording stops its family."""
       for failed, fault in results.failures:
           print("failed:", getattr(failed, "id", failed), fault.message)
-      ran = [(family, held.outputs) for family, held in results.groups["family"] if hasattr(held, "outputs")]
-      found = [(family, value_of(outputs["groups"])) for family, outputs in ran]
+      ran = [(family, held) for family, held in results.groups["family"] if hasattr(held, "outputs")]
+      found = [(family, held.outputs["groups"]) for family, held in ran]
       for family, groups in found:
           if isinstance(groups, Absent):  # none of the family's recordings has an embedding
               print("nothing to group:", family.value, groups.cause)
@@ -399,7 +393,7 @@ signal.group_embeddings: |
   pipeline.output(groups=grouped.out.groups, extents=clips.out.extents)
   results = sl.run(pipeline, dataset)
   for family, groups in grouped_families(results):
-      extents = {recording: value_of(results.outputs("extents")[recording]) for recording in family.records}
+      extents = {recording: results.outputs("extents")[recording] for recording in family.records}
       starts = []
       for recording, turns in extents.items():
           if isinstance(turns, Absent):  # it has no turns, and one place in the list, named by `absent_source`
@@ -595,6 +589,32 @@ video.face_landmarks: |
   # A recorded call: a tile per participant. Look at the tiles before you use them.
   tiles = sl.video.tiles("call.mp4").outputs["tiles"]
   faces = sl.video.face_landmarks("call.mp4", tiles).outputs["faces"]
+video.body_pose: |
+  from senselab_core.kernel.results import Intervals
+  from senselab_core.runtime.video_io import open_video
+
+  import senselab as sl
+
+  # Boxes of one person, marked by hand or found by a tool: a row for each, 0.5 s long.
+  video = open_video("home.mp4")
+  half = 500_000_000
+  boxes = Intervals(
+      start_ns=[0, half],
+      end_ns=[half, 2 * half],
+      label=["adult", "adult"],
+      clock_id=video.anchor.clock_id,
+      time_step_ns=1,
+      value_names=("x", "y", "width", "height"),
+      value_units=("px",) * 4,
+      values=[[40.0, 20.0, 180.0, 400.0], [60.0, 20.0, 180.0, 400.0]],
+  )
+  poses = sl.video.body_pose(video, boxes).outputs["poses"]
+  height = poses.values[:, poses.value_names.index("left_wrist_y")]  # in pixels from the top of the frame
+
+  # Body, feet, face, and hands, for research and non-commercial use:
+  config = sl.RunConfig(licenses=sl.LicensePolicy(accept={"Tau-J/RTMPose"}))
+  with sl.use(config=config):
+      whole = sl.video.body_pose(video, boxes, model="Tau-J/RTMPose@cd4d7095f5cfc9cfc4f46289bee91ea4a1e1d9fd").outputs["poses"]
 video.track: |
   import numpy
 

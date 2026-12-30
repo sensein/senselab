@@ -32,6 +32,7 @@ FACE_MODELS = (
     "opencv/face_detection_yunet",
     "opencv/face_recognition_sface",
 )
+POSE_MODELS = ("litert-community/MediaPipe-PoseLandmarker-Heavy", "Tau-J/RTMPose")
 ENHANCE_MODEL = "speechbrain/sepformer-wham16k-enhancement"
 SCENE_QUALITY_MODEL = "pyannote/brouhaha"
 NEMO_MODELS = ("nvidia/diar_sortformer_4spk-v1", "nvidia/canary-qwen-2.5b")
@@ -66,6 +67,7 @@ def test_packaged_catalogue_loads() -> None:
         + TEXT_CLASSIFY_MODELS
         + (ENHANCE_MODEL, SCENE_QUALITY_MODEL, LOCALIZE_MODEL, GLIMMER_MODEL, DESCRIBE_MODEL)
         + FACE_MODELS
+        + POSE_MODELS
         + NEMO_MODELS
         + (NEMO_TOKENIZER,)
         + (TURN_TAKING_MODEL, BACKCHANNEL_MODEL, TURN_TAKING_ENCODER, PITCH_MODEL, JAPANESE_SPLITTER, FACE_CASCADE)
@@ -113,6 +115,7 @@ def test_packaged_catalogue_loads() -> None:
         "AlexXu811",
         "MIT",
         "Qwen",
+        "Tau-J",
         "cardiffnlp",
         "coml",
         "dl.fbaipublicfiles.com",

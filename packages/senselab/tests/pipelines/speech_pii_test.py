@@ -26,6 +26,7 @@ from senselab.signal.tasks import series
 from senselab.text.tasks.pii_spans import transformers as pii_worker
 from senselab.text.tasks.pii_spans.profile import packaged_profile
 from senselab_core.kernel._base import Frozen
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Record
 from senselab_core.kernel.declare import REGISTRY, TaskSpec
 from senselab_core.kernel.graph import TaskNode
@@ -274,8 +275,8 @@ def test_speech_that_nobody_looked_for_is_not_an_empty_list(tmp_path: Path, monk
     with silent_recording(built, ports, tmp_path, canned_silent_fixture.__name__, canned) as (pipeline, records):
         results = sl.run(pipeline, records)
         assert not results.failures, results.failures
-        said = [cast(dict[str, Any], results.outputs(port)["a"]) for port in ports[1:]]
-    assert {(s["format"], s["cause"]) for s in said} == {("absent@1.0", "not-requested")}
+        said = [_output(results, port) for port in ports[1:]]
+    assert [s.cause for s in said if isinstance(s, Absent)] == ["not-requested"] * 2
 
 
 @pytest.mark.logic
@@ -797,7 +798,7 @@ def test_a_transcript_that_was_cut_off_is_not_masked(tmp_path: Path, monkeypatch
     steps = {f"speech_pii/{step}" for step in ("align", "pii", "redact", "unwritten", "mask")}
     assert ended == {("speech_pii/asr", "failed"), *((step, "blocked") for step in steps)}
     audio = results.outputs("audio")
-    assert isinstance(audio["whole"], Mapping) and not isinstance(audio["cut"], Mapping)
+    assert isinstance(audio["whole"], Audio) and audio["cut"] == fault
 
 
 @pytest.mark.logic
@@ -840,9 +841,8 @@ def test_who_may_not_have_the_diarizer_is_told_how_to_run_without_it(tmp_path: P
 
 
 def _output(results: ResultSet, port: str) -> Any:  # noqa: ANN401 - the value of the port
-    """Return output `port` of record `a` as its typed value."""
-    held: Any = results.outputs(port)["a"]
-    return from_wire_form(held) if isinstance(held, Mapping) else held
+    """Return output `port` of record `a`."""
+    return results.outputs(port)["a"]
 
 
 def _covered(rows: Intervals) -> int:

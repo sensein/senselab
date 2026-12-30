@@ -13,7 +13,6 @@ from senselab.audio.tasks.speaker_diarization.pyannote import EXPECTED_RATE, MOD
 from senselab.audio.tasks.speaker_diarization.turns import frame_step_ns
 from senselab.pipelines import voice_activity
 from senselab_core.kernel.results import Intervals
-from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.compare import RunConfigFile, Threshold
 from senselab_core.runtime.fetch import DataManifest, default_cache_root, fetch
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -145,12 +144,10 @@ def test_member_detect_voice_activity_parity(
     with sl.use(execution=site_profile({"devices": [device]}), store=tmp_path / "store"):
         results = sl.run(_over_records(), _dataset(tmp_path, golden))
     assert not results.failures
-    wired = results.outputs("voice")
+    found = results.outputs("voice")
     worst, counts = 0, []
     for item in golden["items"]:
-        raw = wired[item["id"]]
-        assert isinstance(raw, Mapping), (item["id"], raw)
-        got = from_wire_form(raw)
+        got = found[item["id"]]
         assert isinstance(got, Intervals), (item["id"], got)
         worst = max(worst, compare_voice(item["id"], item["segments"], got, bound))
         assert set(got.label.tolist()) == {voice_activity.LABEL}, item["id"]

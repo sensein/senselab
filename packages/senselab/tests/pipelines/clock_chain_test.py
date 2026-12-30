@@ -12,6 +12,7 @@ import numpy
 import pytest
 import soundfile
 from senselab._api.facade import session
+from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.content import input_identity
 from senselab_core.kernel.dataset import Record
 from senselab_core.kernel.results import Intervals
@@ -123,7 +124,8 @@ def _stored(results: ResultSet) -> list[dict[str, object]]:
 
 
 def _clocks(form: object) -> set[str]:
-    """Return every `clock_id` a stored or served form names."""
+    """Return every `clock_id` a stored form or a value names."""
+    form = form.model_dump() if isinstance(form, Frozen) else form
     if isinstance(form, Mapping):
         own = {form["clock_id"]} if isinstance(form.get("clock_id"), str) else set()
         return own.union(*(_clocks(v) for v in form.values()))
@@ -133,7 +135,8 @@ def _clocks(form: object) -> set[str]:
 
 
 def _absolute(form: object) -> list[int]:
-    """Return every known absolute start a form's anchors name."""
+    """Return every known absolute start the anchors of a stored form or a value name."""
+    form = form.model_dump() if isinstance(form, Frozen) else form
     if isinstance(form, Mapping):
         own = [form["absolute_start_ns"]] if form.get("absolute_start_ns") is not None else []
         return own + [s for v in form.values() for s in _absolute(v)]
@@ -169,7 +172,7 @@ def test_every_output_of_a_chain_is_served_on_the_callers_clock(
     results = _ran(_chain(_mapped), tmp_path / "store", _one(wav), _on(wav, SESSION))
     out = _outputs(results)
     for port in ("mono", "rated"):
-        assert out[port]["anchor"] == SESSION.model_dump(mode="json")
+        assert out[port].anchor == SESSION
     for port in ("windows", "union", "extents"):
         assert _clocks(out[port]) == {"session"}
     assert SESSION.absolute_start_ns is not None
@@ -195,7 +198,7 @@ def test_one_content_under_a_session_anchor_then_standalone_is_one_computation(
     assert all(_kinds(second, n) == ["cache_hit"] for n in ("channels", "resample", "windows", "spans"))
     assert _clocks(_outputs(first)["union"]) == {"session"}
     assert _clocks(_outputs(second)["union"]) == {alone.identity}
-    assert _outputs(second)["rated"]["anchor"] == alone.anchor.model_dump(mode="json")
+    assert _outputs(second)["rated"].anchor == alone.anchor
 
 
 @pytest.mark.logic
@@ -211,7 +214,7 @@ def test_twins_of_two_lineages_are_each_served_on_their_own_recordings_clock(
     for record, wav in (("a", a), ("b", b)):
         identity = open_audio(str(wav)).identity
         assert _clocks(_outputs(results, record)["windows"]) == {identity}
-        assert _outputs(results, record)["rated"]["anchor"]["clock_id"] == identity
+        assert _outputs(results, record)["rated"].anchor.clock_id == identity
 
 
 @pytest.mark.logic
@@ -394,10 +397,10 @@ def test_a_gather_of_twins_on_two_sessions_leaves_their_shared_clock_unbound_on_
     served = []
     for store in ("one", "one", "two"):
         results = _ran(_gathered(union=False), tmp_path / store, rows, _on(a, SESSION), _on(b, OTHER))
-        canonical = _outputs(results, "a")["rated"]["identity"]
-        assert _outputs(results, "b")["rated"]["identity"] == canonical
+        canonical = _outputs(results, "a")["rated"].identity
+        assert _outputs(results, "b")["rated"].identity == canonical
         assert _unbound(results, "check_rules") == {canonical}
-        served.append(list(_shared(results, "evidence")["evidence"]["label"]))
+        served.append(list(_shared(results, "evidence")["evidence"].label))
     assert served[0] == served[1] == served[2]
     _refused_union(_run(_gathered(union=True), tmp_path / "one", rows, _on(a, SESSION), _on(b, OTHER)))
 
@@ -415,7 +418,7 @@ def test_a_gather_of_one_file_twice_under_one_anchor_is_served_live(
         results = _ran(_gathered(union=True), tmp_path / store, rows, _on(a, SESSION))
         served.append(_shared(results, "union")["union"])
         assert _clocks(served[-1]) == {"session"} and _unbound(results, "spans") == set()
-    assert len({(*s["start_ns"], *s["end_ns"]) for s in served}) == 1
+    assert len({(*s.start_ns, *s.end_ns) for s in served}) == 1
 
 
 @pytest.mark.logic
@@ -433,9 +436,9 @@ def test_identical_clips_each_keep_their_own_absolute_start_through_a_map_and_a_
     _refused_union(_run(_clips(union=True), tmp_path / "store", _one(wav), _on(wav, present)))
     results = _ran(_clips(union=False), tmp_path / "store", _one(wav), _on(wav, present))
     out = _outputs(results)
-    assert len({c["identity"] for c in out["clips"]}) == 1
+    assert len({c.identity for c in out["clips"]}) == 1
     starts = [PRESENT + s * 10**9 for s in range(SECONDS)]
-    assert [c["anchor"]["absolute_start_ns"] for c in out["clips"]] == starts
+    assert [c.anchor.absolute_start_ns for c in out["clips"]] == starts
     assert not [s for s in _absolute(_stored(results)) if s is not None]
     assert results.run is not None
     framed = sorted(
@@ -446,7 +449,7 @@ def test_identical_clips_each_keep_their_own_absolute_start_through_a_map_and_a_
         for _, a in f.pairs
     )
     assert [s for _, s in framed] == starts
-    assert _unbound(results, "check_rules") == {out["clips"][0]["identity"]}
+    assert _unbound(results, "check_rules") == {out["clips"][0].identity}
 
 
 @pytest.mark.logic

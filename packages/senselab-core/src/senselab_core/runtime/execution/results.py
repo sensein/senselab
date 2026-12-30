@@ -5,6 +5,7 @@
 """
 
 import functools
+import itertools
 import logging
 import sys
 import threading
@@ -17,10 +18,10 @@ from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
 
 import numpy
 
-from senselab_core.kernel.absent import Absent, AbsentClass, AbsentMode
+from senselab_core.kernel._base import Frozen
+from senselab_core.kernel.absent import Absent, AbsentClass
 from senselab_core.kernel.dataset import Record, StoredInput
-from senselab_core.kernel.declare import TaskSpec, list_item
-from senselab_core.kernel.formats import readable
+from senselab_core.kernel.declare import TaskSpec, UnknownTask, list_item
 from senselab_core.kernel.graph import (
     INPUT,
     PATH_SEPARATOR,
@@ -35,13 +36,14 @@ from senselab_core.kernel.graph import (
 from senselab_core.kernel.refused import Refused
 from senselab_core.kernel.rounds import edges_into, round_of
 from senselab_core.kernel.time import ClockFrame
-from senselab_core.kernel.wire import from_wire_form, wire_form
+from senselab_core.kernel.wire import from_wire_form, json_form, wire_form
+from senselab_core.runtime.audio_io import READER
 from senselab_core.runtime.call import packaged
-from senselab_core.runtime.execution.absence import ABSENT_FORMAT, ENVIRONMENT, UNREADABLE, Absences, absences_in
+from senselab_core.runtime.execution.absence import ENVIRONMENT, UNREADABLE, Absences, absences_in
 from senselab_core.runtime.execution.events import Event, LoopEnd, terminal_events
 from senselab_core.runtime.execution.executor import CutFile, EntryAddress, FaultRecord
 from senselab_core.runtime.execution.nodes import joined_ports
-from senselab_core.runtime.execution.outputs import as_stored, served_form
+from senselab_core.runtime.execution.outputs import StoredPort, as_stored
 from senselab_core.runtime.execution.stored_inputs import stored_read
 from senselab_core.runtime.execution.table import Table, rows_of
 from senselab_core.runtime.planner import Plan
@@ -113,13 +115,47 @@ class LeftOut:
         return self.source.rpartition(".")[0]
 
 
+class Values(Mapping[str, object]):
+    """What one record gave by output name: each value is read from its stored form when asked for, and kept then."""
+
+    def __init__(self, held: Mapping[str, object]) -> None:
+        """Hold `held`, each a value or a `StoredPort`."""
+        self._held = dict(held)
+        self.size = sum(_size(v.form if isinstance(v, StoredPort) else v) for v in held.values())
+
+    def __getitem__(self, name: str) -> object:
+        """Return the value of output `name`.
+
+        Raises:
+            KeyError: there is none.
+            As `StoredPort.served`.
+        """
+        held = self._held[name]
+        if isinstance(held, StoredPort):
+            held = self._held[name] = held.served()
+        return held
+
+    def __iter__(self) -> Iterator[str]:
+        """Iterate the names of the outputs."""
+        return iter(self._held)
+
+    def __len__(self) -> int:
+        """Return the number of outputs."""
+        return len(self._held)
+
+    def __repr__(self) -> str:
+        """Return the values by name."""
+        return repr(dict(self))
+
+
 @dataclass(frozen=True)
 class Output:
     """What one record gave: each graph output's value by name, with the entry and output identity it came from.
 
-    A graph output whose job completed absent is its kernel `Absent`, from no entry. `loops` holds how each loop node
-    ended for the record (or the run's, for a loop not per record). `left_out` holds each record of a group, or
-    element of it, that is absent, so that the group's outputs were computed without it in this run (`LeftOut`).
+    A value is of the type a single call gives; one whose job completed absent is its kernel `Absent`, from no entry.
+    `loops` holds how each loop node ended for the record (or the run's, for a loop not per record). `left_out` holds
+    each record of a group, or element of it, that is absent, so that the group's outputs were computed without it in
+    this run (`LeftOut`).
     """
 
     outputs: Mapping[str, object]
@@ -206,6 +242,31 @@ Item = tuple[Record, Given]
 """One record and what it gave."""
 Entry = tuple[Record, "Given | Callable[[], Given]"]
 GroupEntry = tuple[Group, "Given | Callable[[], Given]"]
+
+
+class ByKey(Mapping[str, object]):
+    """One output of a run by record, group or `EVERY_RECORD`: each is read when it is asked for."""
+
+    def __init__(self, port: str, read: Mapping[str, Callable[[], object]]) -> None:
+        """Give what each of `read` returns, by its key."""
+        self._port, self._reads = port, read
+
+    def __getitem__(self, key: str) -> object:
+        """Return the output of `key`, or the fault or `NotRun` in its place."""
+        return self._reads[key]()
+
+    def __iter__(self) -> Iterator[str]:
+        """Iterate the keys, with nothing read."""
+        return iter(self._reads)
+
+    def __len__(self) -> int:
+        """Return the number of keys."""
+        return len(self._reads)
+
+    def __repr__(self) -> str:
+        """Return the output's name and the first keys, with nothing read."""
+        shown = ", ".join([*map(repr, itertools.islice(self, SHOWN)), *(["..."] if len(self) > SHOWN else [])])
+        return f"<output {self._port!r} of {len(self)}: {shown}>"
 
 
 class ResultSet:
@@ -386,27 +447,48 @@ class ResultSet:
                 found.setdefault(step, gone)
         return list(found.values())
 
-    def outputs(self, port: str) -> dict[str, object]:
+    def outputs(self, port: str) -> Mapping[str, object]:
         """Return output `port` of each record by its id, of each group by its key value, or of all records.
 
-        An output made once for the run, such as by a step that reads every record, has the one key `"all records"`.
-        A fault or `NotRun` stands in for what gave no outputs.
+        Each is the value a single call gives, read from the store when it is asked for: a loop over long recordings
+        holds one at a time, and `dict(...)` reads them all. An output made once for the run, such as by a step that
+        reads every record, has the one key `"all records"`. A fault or `NotRun` stands in for what gave no outputs.
 
         Raises:
             KeyError: there is no output `port`; the message lists those there are.
         """
+        return self._by_key(port, lambda value: value)
+
+    def json_forms(self, port: str) -> Mapping[str, object]:
+        """Return `outputs(port)` with each value as JSON that reads back as the same value (`json_form`).
+
+        A task takes such a form as an input. A fault or `NotRun` stands in as it does in `outputs`.
+
+        Raises:
+            KeyError: as `outputs`.
+        """
+        return self._by_key(port, functools.partial(json_form, reader=READER))
+
+    def _by_key(self, port: str, form: Callable[[object], object]) -> ByKey:
+        """Return `form` of output `port`, by the keys of `outputs`."""
         if self._names and port not in self._names:
             raise _no_output(port, self._names)
         if port in self._shared:
-            held = [(EVERY_RECORD, self._read(self._shared[port]))]
+            held = {EVERY_RECORD: self._shared[port]}
         elif port in self._grouped:
-            held = [(g.value, o) for g, o in self.groups[self._grouped[port]]]
+            held = {group.value: given for group, given in self._groups[self._grouped[port]]}
         else:
-            held = [(r.id, o) for r, o in self]
-        given = [o.outputs for _, o in held if isinstance(o, Output)]
-        if any(port not in outputs for outputs in given):
-            raise _no_output(port, {*self._shared, *self._grouped}.union(*given))
-        return {name: o.outputs[port] if isinstance(o, Output) else o for name, o in held}
+            held = {record.id: given for record, given in self._entries}
+        if not self._names:
+            gave = [o.outputs for o in map(self._read, held.values()) if isinstance(o, Output)]
+            if any(port not in outputs for outputs in gave):
+                raise _no_output(port, {*self._shared, *self._grouped}.union(*gave))
+
+        def read(key: str) -> object:
+            given = self._read(held[key])
+            return form(given.outputs[port]) if isinstance(given, Output) else given
+
+        return ByKey(port, {key: functools.partial(read, key) for key in held})
 
     def stored(self, port: str) -> "dict[str, StoredInput | Absent | FaultRecord | NotRun]":
         """Return where output `port` of each record is stored, by its id, with no value read.
@@ -438,8 +520,7 @@ class ResultSet:
         gone, columns = 0, {key: None}
         rows: list[dict[str, Any]] = []
         for name, output in held.items():
-            kind = output.get("format") if isinstance(output, Mapping) else None
-            if isinstance(output, FaultRecord | NotRun | Absent) or readable(ABSENT_FORMAT, kind):
+            if isinstance(output, FaultRecord | NotRun | Absent):
                 gone += 1
                 continue
             try:
@@ -536,7 +617,11 @@ class _Scope:
 
 
 def _size(value: object) -> int:
-    """Return about how many bytes of memory the stored outputs `value` take."""
+    """Return about how many bytes of memory `value`, outputs or one of them, takes."""
+    if isinstance(value, Values):
+        return value.size
+    if isinstance(value, Frozen):
+        return _size(dict(value))
     if isinstance(value, numpy.ndarray):
         return value.nbytes
     if isinstance(value, Mapping):
@@ -718,7 +803,7 @@ class JobReader:
                     continue
                 value = event.absent or self._port(event, port)
                 absent = value if isinstance(value, Absent) else None
-                accepted = split(edge.target)[1] in joined_ports(self.graph, node)
+                accepted = self._declared(node) and split(edge.target)[1] in joined_ports(self.graph, node)
                 if absent is not None and accepted:
                     continue
                 made = f"{maker}{list(event.job.element)}.{port}"
@@ -732,12 +817,14 @@ class JobReader:
     def awaited(self, node: str, element: tuple[int, ...]) -> Iterator[LeftOut]:
         """Yield each absence of `_told` that the group's job `element` of `node` read, by port and record.
 
-        They are those on the ports that do not propagate an `Absent`.
+        They are those on the ports that do not propagate an `Absent`; every port of a task that is not declared here.
         """
-        key = group_key(self._splits(node))
+        key, spec = group_key(self._splits(node)), self._declared(node)
         for edge in [] if key is None else edges_into(self.graph, node):
             (source, port), into = split(edge.source), split(edge.target)[1]
-            if self._modes(node).get(into, "propagate") == "propagate" or self._splits(source)[:1] != (INPUT,):
+            if spec is not None and spec.absent.get(into, "propagate") == "propagate":
+                continue
+            if self._splits(source)[:1] != (INPUT,):
                 continue
             for row in self.groups[str(key)][element[0]]:
                 for event, given in self._of_record(source, port, row):
@@ -752,8 +839,8 @@ class JobReader:
         """Yield each record's input file that is `UNREADABLE`, as the events of the steps that read the inputs say.
 
         Such a step gives nothing but that absence, whose output identity its event holds, so nothing is read from the
-        store. The input is the only one of the step, or the only one that can be a `Video`, the one type whose file a
-        step is the first to decode; otherwise it is not named.
+        store, but for a task that is not declared here. The input is the only one of the step, or the only one that
+        can be a `Video`, the one type whose file a step is the first to decode; otherwise it is not named.
         """
         for node in order(self.graph):
             given = [e for e in edges_into(self.graph, node) if split(e.source)[0] == INPUT]
@@ -763,10 +850,10 @@ class JobReader:
             files = given if single else [e for e in given if self._may_be_video(split(e.source)[1])]
             read = (files if len(files) == 1 else given)[0]
             into, name = split(read.target)[1], split(read.source)[1] if len(files) == 1 else None
-            port, told = next(iter(self._spec(node).outputs)), _unreadable_outputs(self._spec(node))
+            unreadable = self._unreadable(node)
             for row, record in enumerate(self.ids):
                 for event in filter(None, self._ended(node, _Scope(row))):
-                    if event.job is not None and event.output == told:
+                    if event.job is not None and (port := unreadable(event)) is not None:
                         made = f"{event.job.node}{list(event.job.element)}.{port}"
                         yield LeftOut(record, into, made, "content", UNREADABLE, unread=True, input=name)
 
@@ -777,30 +864,46 @@ class JobReader:
             for (node, element), event in self.latest.items()
             if event.validation
         ]
-        specs = {leaf: self._spec(leaf) for leaf in {leaf for leaf, *_ in noted}}
+        specs = {leaf: self._declared(leaf) for leaf in {leaf for leaf, *_ in noted}}
         for leaf, node, element, notes in sorted(noted, key=lambda n: (self.position[n[0]], *n[1:3])):
             spec, counts = specs[leaf], Counter[str]()
             for note in notes:
                 counts.update(note.counts)
-            changed = {name: n for name, n in counts.items() if name in spec.reply_changes}
-            unknown = len(counts.keys() - spec.reply_changes.keys() - spec.other_counts.keys())
+            changes, others = ({}, {}) if spec is None else (spec.reply_changes, spec.other_counts)
+            changed = {name: n for name, n in counts.items() if name in changes}
+            unknown = len(counts.keys() - changes.keys() - others.keys())
             if changed or unknown:
                 rows = self.records(node, element)
                 for record in (None,) if rows is None else [self.ids[row] for row in rows]:
-                    yield ReplyNote(record, node, element, spec.name, changed, unknown)
+                    yield ReplyNote(record, node, element, self._task(leaf), changed, unknown)
 
     def _may_be_video(self, name: str) -> bool:
         """Whether graph input `name` is of a type that a `Video` is one of."""
         declared = self.graph.inputs[name]
         return _accepts("Video", list_item(declared) or declared)
 
-    def _spec(self, node: str) -> TaskSpec:
-        """Return the task of `node`."""
-        return packaged().registry.spec(next(n.task for n in self.graph.nodes if n.id == node))
+    def _task(self, node: str) -> str:
+        """Return the name of the task of `node`."""
+        return next(n.task for n in self.graph.nodes if n.id == node)
 
-    def _modes(self, node: str) -> Mapping[str, AbsentMode]:
-        """Return what the task of `node` does with an `Absent`, by port."""
-        return self._spec(node).absent
+    def _declared(self, node: str) -> TaskSpec | None:
+        """Return the task of `node`, None when it is not declared here or another replaced it."""
+        try:
+            return packaged().registry.spec(self._task(node))
+        except UnknownTask:
+            return None
+
+    def _unreadable(self, node: str) -> Callable[[Event], str | None]:
+        """Return what gives the first output of a job of `node`, by its event, if its outputs are `UNREADABLE`."""
+        if (spec := self._declared(node)) is not None:
+            port, told = next(iter(spec.outputs)), _unreadable_outputs(spec)
+            return lambda event: port if event.output == told else None
+
+        def noted(event: Event) -> str | None:
+            held = event.entry and event.output and self.absences(event.entry, event.output)
+            return next((port for port, a in held.ports.items() if a.cause == UNREADABLE), None) if held else None
+
+        return noted
 
     def _of_record(self, source: str, port: str, row: int) -> Iterator[tuple[Event, str]]:
         """Yield the terminal event of each job of `source` for record `row`, and the port of it that is read.
@@ -916,7 +1019,7 @@ class JobReader:
         return StoredInput(**address, outputs=event.output, port=port, frame=frame, item_frames=items)
 
     def gave(self, name: str, scope: _Scope) -> tuple[EntryAddress | None, str | None, object] | Given:
-        """Return graph output `name` of `scope` as (entry, output identity, value), or why it is not.
+        """Return graph output `name` of `scope` as (entry, output identity, `StoredPort`), or why it is not.
 
         A job that completed absent gives its kernel `Absent`, from no entry. A value is served on its port's frame in
         the run and each list item on its own (the event's `port_frames` and `element_frames`), so twins that share an
@@ -931,7 +1034,7 @@ class JobReader:
         assert event is not None
         return self.value(port, event)
 
-    def value(self, port: str, event: Event) -> tuple[EntryAddress, str, object] | FaultRecord:
+    def value(self, port: str, event: Event) -> tuple[EntryAddress, str, StoredPort] | FaultRecord:
         """Return output `port` of the job that ended as `event` with a stored result, as `gave` returns one."""
         assert event.job is not None and event.entry is not None and event.output is not None
         node = event.job.node
@@ -939,14 +1042,11 @@ class JobReader:
         if found is None or port not in found:
             return FaultRecord.gap_of("MissingOutput", f"output {port!r} of {node!r} is not in the result store")
         frame, items = event.port_frames.get(port, ClockFrame()), event.element_frames.get(port, ())
-        if not frame.pairs and not any(f.pairs for f in items):
-            return event.entry, event.output, found[port]
-        task = next(n.task for n in self.graph.nodes if n.id == round_of(self.graph, node)[0])
-        declared = packaged().registry.spec(task).outputs[port]
-        return event.entry, event.output, served_form(task, port, declared, found[port], frame, items)
+        task = self._task(round_of(self.graph, node)[0])
+        return event.entry, event.output, StoredPort(task, port, found[port], frame, items)
 
-    def collect(self, names: Sequence[str], scope: _Scope) -> Given:
-        """Return the graph outputs `names` of `scope`, or why it gave none.
+    def collect(self, names: Sequence[str], scope: _Scope, of: str) -> Given:
+        """Return the graph outputs `names` of `scope`, which errors call `of`, or why it gave none.
 
         A scope any of whose jobs, per element included, failed, was blocked or cancelled gives that even when outputs
         are held.
@@ -966,16 +1066,18 @@ class JobReader:
             found = self.gave(name, scope)
             if isinstance(found, Output | FaultRecord | NotRun):
                 return found
-            entry, identity, values[name] = found
+            entry, identity, value = found
+            values[name] = replace(value, of=of) if isinstance(value, StoredPort) else value
             if entry is not None and identity is not None:
                 entries[name], identities[name] = entry, identity
         ended = {} if scope.key is not None else self.loops.get(() if scope.row is None else (scope.row,), {})
-        return Output(values, entries, identities, ended, tuple(missed))
+        self.held.clear()
+        return Output(Values(values), entries, identities, ended, tuple(missed))
 
 
-def _later(reader: JobReader, names: Sequence[str], scope: _Scope) -> Callable[[], Given]:
-    """Return a read of graph outputs `names` of `scope`, to be made when the result is asked for."""
-    return lambda: reader.collect(names, scope)
+def _later(reader: JobReader, names: Sequence[str], scope: _Scope, of: str) -> Callable[[], Given]:
+    """Return a read of graph outputs `names` of `scope`, called `of`, to be made when the result is asked for."""
+    return lambda: reader.collect(names, scope, of)
 
 
 SHOWN = 5
@@ -1039,17 +1141,20 @@ def read_results(placed: Plan, events: Sequence[Event], read: Reader, run: "Run 
     for name in sorted(graph.outputs):
         named.setdefault(reader.kind(split(graph.outputs[name])[0]), []).append(name)
     entries: list[Entry] = [
-        (Record(id=row.id, entities=row.entities), _later(reader, named.get(_Scope(0), []), _Scope(i)))
+        (
+            Record(id=row.id, entities=row.entities),
+            _later(reader, named.get(_Scope(0), []), _Scope(i), f"record {row.id!r}"),
+        )
         for i, row in enumerate(rows)
     ]
-    shared = {name: _later(reader, [name], _Scope()) for name in named.get(_Scope(), [])}
+    shared = {name: _later(reader, [name], _Scope(), EVERY_RECORD) for name in named.get(_Scope(), [])}
     groups = {
         key: (
             names := named.get(_Scope(0, key), []),
             [
                 (
                     Group(key, rows[held[0]].entities[key], tuple(rows[i].id for i in held)),
-                    _later(reader, names, _Scope(g, key)),
+                    _later(reader, names, _Scope(g, key), f"{key} {rows[held[0]].entities[key]!r}"),
                 )
                 for g, held in enumerate(found)
             ],

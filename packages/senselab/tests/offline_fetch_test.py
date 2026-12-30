@@ -21,6 +21,7 @@ from senselab.audio.tasks.speaker_roles.whisper_child_adult import CHECKPOINT
 from senselab.cli import main
 from senselab.evaluation import compare
 from senselab.evaluation.tools import AnyTool
+from senselab.video.tasks.body_pose import rtmw
 from senselab_core.kernel.dataset import Dataset
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.identity import ModelRef
@@ -41,6 +42,7 @@ READ_BY = {
     "facebook/mms-1b-all": (*ADAPTER_FILES, "adapter.eng.safetensors"),
     "facebook/vjepa2-vitl-fpc64-256": ("config.json", "model.safetensors", "video_preprocessor_config.json"),
     "facebook/vjepa2-vitg-fpc64-256": ("config.json", "model.safetensors", "video_preprocessor_config.json"),
+    rtmw.MODEL_ID: (rtmw.MODEL_FILE,),
     "AlexXu811/whisper-child-adult": (CHECKPOINT,),
 }
 """What the worker of each model with files left out reads of it."""
