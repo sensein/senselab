@@ -145,9 +145,10 @@ def test_a_list_input_takes_a_list_of_its_type(given: object, said: str) -> None
 @pytest.mark.logic
 def test_a_port_of_a_protocol_names_the_types_it_takes() -> None:
     """A caller has an `Embedding` or `EmbeddingRows` to give, and nothing of the protocol's own name."""
-    with pytest.raises(InputMismatch, match="takes a value of type Embedding or EmbeddingRows, got int"):
+    taken = "Embedding, EmbeddingRows or ReducedEmbeddings"
+    with pytest.raises(InputMismatch, match=f"takes a value of type {taken}, got int"):
         bind_input("members", "list[Embedded]", [1])
-    with pytest.raises(InputMismatch, match="takes a list of Embedding or EmbeddingRows, got one int"):
+    with pytest.raises(InputMismatch, match=f"takes a list of {taken}, got one int"):
         bind_input("members", "list[Embedded]", 1)
 
 
