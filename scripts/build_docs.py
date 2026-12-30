@@ -3,7 +3,8 @@
 Writes, under ``OUT``: each page of ``senselab.reference._site.pages`` as HTML with its markdown beside it,
 ``tasks.json`` and ``tasks/<task>.json`` (``senselab.describe``), ``llms.txt`` and ``llms-full.txt``, the API
 reference of the public ``senselab`` package under ``api/`` and the developer reference of ``senselab_core`` and
-``senselab_worker`` under ``dev/``. Needs the ``docs`` dependency group (pdoc).
+``senselab_worker`` under ``dev/``. Zensical makes the site, with the look in ``docs_style/``; pdoc reads the
+references from the code. Needs the ``docs`` dependency group.
 
 Usage::
 
@@ -14,12 +15,19 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import shutil
+import subprocess
 import sys
+import tempfile
+from collections.abc import Mapping
 from pathlib import Path
+from urllib.parse import urlsplit
 
-import pdoc
+import docs_check
+import pdoc.doc
+import pdoc.extract
 import pdoc.render
-import pdoc.render_helpers
 from senselab.reference import _site
 from senselab.reference._catalog import MODALITIES, catalogue
 from senselab.reference._render import UNAVAILABLE
@@ -27,17 +35,18 @@ from senselab.reference._render import UNAVAILABLE
 import senselab
 
 ROOT = Path(__file__).resolve().parents[1]
-THEME = ROOT / "docs_style" / "pdoc-theme"
-FAVICON = "https://readthedocs.org/favicon.ico"
-API = ("senselab", "senselab.pipelines", "senselab.reference")
-API_EXCLUDED = (
+STYLE = ROOT / "docs_style"
+REPOSITORY = "https://github.com/sensein/senselab"
+GUIDES = "senselab.reference"
+"""The package whose modules are pages of text, named in the menu by what they are about."""
+PRIVATE = sorted(p.stem for p in (ROOT / "packages/senselab/src/senselab/reference").glob("_[!_]*.py"))
+API = (
+    *("senselab", "senselab.pipelines", GUIDES),
     *(f"!senselab.{m}" for m in MODALITIES),
-    *(f"!senselab.reference.{m}" for m in ("_api", "_catalog", "_code_pages", "_render", "_site", "_specs")),
+    *(f"!{GUIDES}.{m}" for m in PRIVATE),
 )
-"""The task namespaces, documented by the task pages, and the private page generators."""
+"""The public package, without the task namespaces, documented by the task pages, and the page generators."""
 DEV = ("senselab_core", "senselab_worker")
-NAV_REFERENCES = (("API reference", "api/senselab.html"), ("Developer reference", "dev/index.html"))
-NAV_MACHINE = (("llms.txt", "llms.txt"), ("tasks.json", "tasks.json"))
 
 
 def _write(path: Path, text: str) -> None:
@@ -45,54 +54,126 @@ def _write(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-def _render_page(page: _site.Page, pages: list[_site.Page]) -> str:
-    up = "../" * page.path.count("/")
-    guides = [(p.title, p.path) for p in pages if not p.path.startswith("tasks/")]
-    html = pdoc.render_helpers.to_html(page.markdown)
-    return pdoc.render.env.get_template("site.html.jinja2").render(
-        title=page.title,
-        body=html,
-        toc=getattr(html, "toc_html", "") or "",
-        up=up,
-        current=page.path,
-        guides=guides,
-        references=NAV_REFERENCES,
-        machine=NAV_MACHINE,
-        markdown=page.markdown_path.rsplit("/", 1)[-1],
+def _front(text: str, meta: Mapping[str, object]) -> str:
+    """Return `text` under the front matter `meta`."""
+    return "---\n" + "".join(f"{key}: {json.dumps(value)}\n" for key, value in meta.items()) + f"---\n\n{text}"
+
+
+def _source_url(commit: str, doc: pdoc.doc.Doc[object]) -> str:
+    """Return where the source of `doc` is on GitHub, or nothing when it is not a file of this repository."""
+    if doc.source_file is None or doc.source_lines is None or not doc.source_file.is_relative_to(ROOT):
+        return ""
+    first, last = doc.source_lines
+    return f"{REPOSITORY}/blob/{commit}/{doc.source_file.relative_to(ROOT).as_posix()}#L{first}-L{last}"
+
+
+def _title(module: str) -> str:
+    """Return the title of a module's page: for a page of text what it is about, else the module's name."""
+    if module.startswith(f"{GUIDES}."):
+        return module.rsplit(".", 1)[-1].replace("_", " ").capitalize()
+    return f"`{module}`"
+
+
+def _reference(modules: tuple[str, ...], out: Path, meta: Mapping[str, object]) -> list[str]:
+    """Write a markdown page for each module of `modules` and return the modules' names."""
+    held = {name: pdoc.doc.Module.from_name(name) for name in pdoc.extract.walk_specs(modules)}
+    for name, module in held.items():
+        text = f"# {_title(name)}\n\n{pdoc.render.html_module(module, held).strip()}\n"
+        _write(out / f"{name.replace('.', '/')}.md", _front(text, meta))
+    return list(held)
+
+
+def _menu_of_modules(modules: list[str]) -> _site.Nav:
+    """Return the menu entries of the API reference: the package, its text pages, then its other modules."""
+    entries = [(_title(m).strip("`"), f"api/{m.replace('.', '/')}.html") for m in modules]
+    texts = [e for e, m in zip(entries, modules, strict=True) if m.startswith(f"{GUIDES}.")]
+    code = [e for e, m in zip(entries, modules, strict=True) if not m.startswith(f"{GUIDES}.")]
+    return [*texts, ("Python modules", code)]
+
+
+def _toml(value: object) -> str:
+    """Return a menu, or a string, as a TOML value."""
+    if isinstance(value, list):
+        return "[" + ", ".join(f"{{{_toml(title)} = {_toml(under)}}}" for title, under in value) + "]"
+    text = str(value)
+    return json.dumps(f"{text.removesuffix('.html')}.md" if text.endswith(".html") else text, ensure_ascii=False)
+
+
+def _dev_index(modules: list[str]) -> str:
+    listed = "\n".join(f"- [`{m}`]({m.replace('.', '/')}.html)" for m in modules)
+    return (
+        "# Developer reference\n\nThe modules of `senselab_core` and `senselab_worker`, for work on senselab itself. "
+        f"To use senselab, read the [API reference](../api/senselab.html).\n\n{listed}\n"
     )
 
 
-def _pdoc(modules: tuple[str, ...], out: Path) -> None:
-    pdoc.pdoc(*modules, output_directory=out)
+def _sources(docs: Path, pages: list[_site.Page], commit: str) -> _site.Nav:
+    """Write the markdown of every page under `docs` and return the menu of the reference."""
+    for page in pages:
+        meta = {"description": page.summary, "markdown": page.markdown_path.rsplit("/", 1)[-1]}
+        hidden = {"hide": ["navigation", "toc", "path"]} if page.path == "index.html" else {}
+        _write(docs / page.markdown_path, _front(page.markdown, meta | hidden))
+    pdoc.render.configure(docformat="google", search=False, show_source=False, template_directory=STYLE / "reference")
+    pdoc.render.env.globals["source_url"] = lambda doc: _source_url(commit, doc)
+    api = _reference(API, docs / "api", {})
+    unsearched = {"search": {"exclude": True}}
+    dev = _reference(DEV, docs / "dev", unsearched)
+    _write(docs / "dev/index.md", _front(_dev_index(dev), unsearched))
+    shutil.copytree(STYLE / "assets", docs / "assets")
+    return [*_menu_of_modules(api), ("Developer reference", "dev/index.html")]
+
+
+def _zensical(work: Path, base_url: str, menu: _site.Nav) -> None:
+    """Build the site of `work/docs` into `work/site`."""
+    shutil.copytree(STYLE / "theme", work / "theme")
+    style = (STYLE / "zensical.toml").read_text("utf-8")
+    added = f"[project]\nnav = {_toml(menu)}\n" + (f"site_url = {_toml(base_url)}\n" if base_url else "")
+    _write(work / "zensical.toml", style.replace("[project]\n", added, 1))
+    path = os.pathsep.join(filter(None, (str(ROOT / "scripts"), os.environ.get("PYTHONPATH"))))
+    subprocess.run(
+        [sys.executable, "-m", "zensical", "build", "--clean", "--strict", "-f", str(work / "zensical.toml")],
+        env={**os.environ, "PYTHONPATH": path},
+        check=True,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Build the site into the directory named on the command line; return 1 when a reference page has no sources."""
+    """Build the site into the directory named on the command line; return 1 when a page is wrong.
+
+    A page is wrong when it is a reference page with no sources, has a link that leads nowhere, or loads something
+    from another host.
+    """
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("out", type=Path)
-    parser.add_argument("--base-url", default="", help="prefix of the links in llms.txt, ending in /")
+    parser.add_argument("--base-url", default="", help="where the site is served, ending in /")
     args = parser.parse_args(argv)
     out: Path = args.out
 
-    pdoc.render.configure(docformat="google", favicon=FAVICON, template_directory=THEME)
     tasks = catalogue()
     pages = _site.pages(ROOT, tasks)
+    with tempfile.TemporaryDirectory() as held:
+        work = Path(held).resolve()
+        reference = _sources(work / "docs", pages, _site.git(ROOT, "rev-parse", "HEAD"))
+        _zensical(work, args.base_url, [*_site.navigation(pages, tasks), ("Reference", reference)])
+        shutil.copytree(work / "site", out, dirs_exist_ok=True)
     _write(out / "tasks.json", json.dumps(tasks, indent=2) + "\n")
     for entry in tasks["tasks"]:
         _write(out / entry["schema"], json.dumps(senselab.describe(entry["name"]), indent=2) + "\n")
     for page in pages:
-        _write(out / page.path, _render_page(page, pages))
         _write(out / page.markdown_path, page.markdown)
     _write(out / "llms.txt", _site.llms_txt(pages, tasks, args.base_url))
     _write(out / "llms-full.txt", _site.llms_full(pages))
-    _pdoc((*API, *API_EXCLUDED), out / "api")
-    _pdoc(DEV, out / "dev")
+    _write(out / "api/index.html", '<!doctype html><meta http-equiv="refresh" content="0; url=senselab.html">\n')
     _write(out / ".nojekyll", "")
 
-    unavailable = [p for p in (out / "api").rglob("*.html") if UNAVAILABLE in p.read_text("utf-8")]
-    for path in unavailable:
-        print(f"{path.relative_to(out)}: a reference page has no sources", file=sys.stderr)
-    return 1 if unavailable else 0
+    wrong = [
+        f"{path.relative_to(out)}: a reference page has no sources"
+        for path in (out / "api").rglob("*.html")
+        if UNAVAILABLE in path.read_text("utf-8")
+    ]
+    wrong += docs_check.problems(out, urlsplit(args.base_url).path or "/")
+    print("\n".join(wrong), file=sys.stderr)
+    return 1 if wrong else 0
 
 
 if __name__ == "__main__":

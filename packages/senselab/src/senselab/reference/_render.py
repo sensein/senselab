@@ -41,6 +41,11 @@ def table(header: Sequence[str], rows: Iterable[Sequence[object]]) -> str:
     return "\n".join([f"| {' | '.join(header)} |", f"|{'---|' * len(header)}", *body])
 
 
+def fold(title: str, body: str) -> str:
+    """Return `body`, markdown, under a line that opens it."""
+    return f'<details markdown="1">\n<summary>{title}</summary>\n\n{body}\n\n</details>'
+
+
 def models_page(catalogue: Catalogue | None = None) -> str:
     """Return the model reference: each catalogue entry with its pinned revision, backends and license."""
     models = catalogue or CATALOGUE

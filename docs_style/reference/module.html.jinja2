@@ -1,0 +1,65 @@
+{# The body of a module's reference page, as markdown: its text, its modules, then each object under a heading. #}
+{% extends "default/module.html.jinja2" %}
+{% macro default_value(var) %}
+    {%- if var.default_value_str %}
+        {%- if var.default_value_str | length > 100 %}
+<details><summary>its value</summary><span class="default_value">{{ var.default_value_str | escape | linkify }}</span></details>
+        {%- else %} = <span class="default_value">{{ var.default_value_str | escape | linkify }}</span>
+        {%- endif %}
+    {%- endif %}
+{% endmacro %}
+{% block content %}
+{% macro object(doc) %}
+<div class="object">
+<div class="attr highlight {{ doc.kind }}">
+{% if source_url(doc) %}
+<a class="source" href="{{ source_url(doc) }}">source</a>
+{% endif %}
+{% if doc.kind == "class" %}
+{{ class(doc) }}
+{% elif doc.kind == "function" %}
+{{ function(doc) }}
+{% elif doc.kind == "module" %}
+{{ submodule(doc) }}
+{% else %}
+{{ variable(doc) }}
+{% endif %}
+</div>
+{% if doc.docstring %}
+<div class="docstring">{{ doc.docstring | replace("@public", "") | to_markdown | to_html | replace("pdoc-code codehilite", "highlight") | linkify(namespace=doc.qualname, shorten=False) }}</div>
+{% endif %}
+</div>
+{% endmacro %}
+{{ module.docstring | to_markdown | safe }}
+
+{% for submodule in module.submodules if is_public(submodule) | trim %}
+{% if loop.first %}
+## Modules
+
+{% endif %}
+- {{ submodule.taken_from | link }}
+{% endfor %}
+
+{% for m in module.flattened_own_members if is_public(m) | trim %}
+## `{{ m.qualname or m.name }}` { #{{ m.qualname or m.name }} }
+
+{{ object(m) }}
+
+{% if m.kind == "class" %}
+{% for member in m.own_members if member.kind != "class" and is_public(member) | trim %}
+### `{{ m.qualname if member.name == "__init__" else member.name }}` { #{{ member.qualname }} }
+
+{{ object(member) }}
+
+{% endfor %}
+{% set inherited_members = inherited(m) | trim %}
+{% if inherited_members %}
+<details class="object">
+<summary>Inherited from its base classes</summary>
+<dl>{{ inherited_members }}</dl>
+</details>
+
+{% endif %}
+{% endif %}
+{% endfor %}
+{% endblock %}

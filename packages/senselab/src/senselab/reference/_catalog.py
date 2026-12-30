@@ -240,7 +240,7 @@ def catalogue(registry: Registry | None = None, models: Catalogue | None = None)
             **q.model_dump(),
             "tasks": [t["name"] for t in tasks if q.id in t["questions"]],
             "pipelines": [p["name"] for p in pipelines if q.id in p["questions"]],
-            "page": f"index.html#{q.id}",
+            "page": f"questions/{q.id}/index.html",
         }
         for q in QUESTIONS
     ]

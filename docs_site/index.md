@@ -5,16 +5,46 @@ sounds, how their speech is produced, how good the recording is, and what in it 
 measure on one recording or a whole study's worth, and senselab records exactly which model and settings produced
 every number.
 
-senselab 2.x is in development and has no release yet. Start with [Install](install.html) and the
-[Quick start](quickstart.html), or pick the question you are asking below.
+senselab 2.x is in development and has no release yet.
+
+<div class="start" markdown="1">
+
+- [Install](install.html)
+- [Quick start](quickstart.html)
+- [All tasks](tasks.html)
+- [Comparisons](comparisons.html)
+
+</div>
+
+## A first result
+
+Install a test build into a new folder (you need [uv](https://docs.astral.sh/uv/); [Install](install.html) has the
+other ways):
+
+```bash
+uv venv --python 3.13
+uv pip install "senselab[torch]>=2.0.0.dev0"
+```
+
+Then print what is said in a public recording. The first run downloads the recording and the model:
+
+<!-- generated: first_example -->
+
+For a file of your own, give its path. This model takes one channel at 16 kHz; the
+[quick start](quickstart.html#the-same-pattern-for-every-task) shows how to bring other recordings to that form.
 
 ## What do you want to know about a recording?
 
-Each question lists the tasks and pipelines that answer it. Every task page starts with what you get (what the
-output measures, its units and time resolution), what it is used for in research and its limits, then how to
-choose a backend; the programming details come last.
+Pick a question. Its page lists the tasks that answer it, with an example. A task page then says what you get and in
+which units, where the task fails, and which models you can choose, with their licenses.
 
-<!-- generated: questions -->
+<!-- generated: question_cards -->
+
+## How well does it work?
+
+- [Comparisons](comparisons.html): how the tools for a task did on the same public data.
+- [Runs on](runs_on.html): which recordings each tool ran on, and which it refused.
+- [Pipelines](pipelines.html): ready-made workflows for common research needs, with their limits.
 
 ## Why senselab
 
@@ -32,10 +62,6 @@ choose a backend; the programming details come last.
 ## More
 
 - [Concepts](concepts.html): runs, caching, timelines, absent values and licenses, in plain language.
-- [Pipelines](pipelines.html): ready-made workflows for common research needs.
-- [All tasks](tasks.html), by modality and by API name.
-- [Runs on](runs_on.html): which recordings each tool ran on, and which it refused.
-- [Comparisons](comparisons.html): how the tools for a task did on the same public data.
 - [What senselab sends and downloads](network.html): no usage reports; packages and models when they are needed.
 - [Asking for help without sending your data](sharing_errors.html): what to send when a step fails, and what never.
 - [Coming from senselab 1.x](from_1x.html): where each 1.x audio task is in 2.x.
