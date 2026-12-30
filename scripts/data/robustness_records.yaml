@@ -272,5 +272,6 @@ ports:
   video.face_embeddings.tiles: tiles
   video.gaze.faces: faces
   video.track.boxes: faces
+  video.track_people.tiles: tiles
   video.match_boxes.rows: faces
   video.match_boxes.boxes: followed

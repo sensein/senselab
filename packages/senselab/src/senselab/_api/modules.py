@@ -114,6 +114,8 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.video.tasks.track",
     "senselab.video.tasks.kinematics",
     "senselab.video.tasks.match_boxes",
+    "senselab.video.tasks.track_people.api",
+    "senselab.video.tasks.track_people.transformers_backend",
     "senselab.video.tasks.face_embeddings.api",
     "senselab.video.tasks.face_embeddings.sface_backend",
     "senselab.video.tasks.face_boxes.api",

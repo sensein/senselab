@@ -36,6 +36,13 @@ audio.word_consensus: |
   times = {word: span for word, who, span in zip(agreement.word, agreement.recognizer, agreement.span) if who == 1}
   for i in numpy.flatnonzero(agreement.agreement == 1):
       print(words[i].text, times[i], agreement.start_spread_s[i])
+labels.membership: |
+  import senselab as sl
+
+  scores = sl.text.classify("a fine day, then rain").outputs["scores"]
+  print(scores)  # one row per label, with its score
+  top = sl.labels.membership(scores).outputs["labels"]
+  print(top)  # the top label, with its score
 text.decide: |
   import senselab as sl
 
@@ -671,6 +678,32 @@ video.face_boxes: |
   # How many faces each tile shows at each time: the same number in each of its rows then.
   n_faces = faces.values[:, faces.value_names.index("n_faces")]
   counts = {(str(tile), int(start)): int(n) for tile, start, n in zip(faces.label, faces.start_ns, n_faces)}
+video.track_people: |
+  import numpy
+  from senselab_core.kernel.results import Intervals
+  from senselab_core.runtime.video_io import open_video
+
+  import senselab as sl
+
+  # SAM 3 has a license of its own: accept it on the Hugging Face Hub, and allow it here.
+  sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"facebook/sam3"})))
+
+  # One camera: the whole frame, from the start to past the end (a day, in nanoseconds).
+  video = open_video("home.mp4")
+  day_ns = 24 * 3600 * 1_000_000_000
+  whole = Intervals(
+      start_ns=[0], end_ns=[day_ns], label=["camera"], clock_id=video.anchor.clock_id, time_step_ns=1
+  )
+  result = sl.video.track_people(video, whole)
+  people, tracks = result.outputs["people"], result.outputs["tracks"]
+
+  # A recorded call: a tile per camera. Look at the tiles before you use them.
+  tiles = sl.video.tiles("call.mp4").outputs["tiles"]
+  result = sl.video.track_people("call.mp4", tiles)
+
+  # The tracks to look at first: those that end where two pieces of the video meet.
+  unclear = tracks.values[:, tracks.value_names.index("ended_unclear")] == 1
+  to_check = tracks.values[unclear, tracks.value_names.index("track")]
 video.face_landmarks: |
   import senselab as sl
 

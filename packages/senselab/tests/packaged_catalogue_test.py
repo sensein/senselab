@@ -25,6 +25,7 @@ VIDEO_MODELS = ("facebook/vjepa2-vitl-fpc64-256", "facebook/vjepa2-vitg-fpc64-25
 LOCALIZE_MODEL = "Qwen/Qwen3-Omni-30B-A3B-Instruct"
 GLIMMER_MODEL = "meta-models/Muse-Glimmer-1.5-30B"
 DESCRIBE_MODEL = "Qwen/Qwen3-VL-4B-Instruct"
+PEOPLE_MODEL = "facebook/sam3"
 FACE_MODELS = (
     "metrika-labs/FaceDetector-medium",
     "akhaliq/RetinaFace-R50",
@@ -80,7 +81,15 @@ def test_packaged_catalogue_loads() -> None:
         + VIDEO_MODELS
         + CLASSIFY_MODELS
         + TEXT_CLASSIFY_MODELS
-        + (ENHANCE_MODEL, SCENE_QUALITY_MODEL, LOCALIZE_MODEL, GLIMMER_MODEL, DESCRIBE_MODEL, AFFECT_MODEL)
+        + (
+            ENHANCE_MODEL,
+            SCENE_QUALITY_MODEL,
+            LOCALIZE_MODEL,
+            GLIMMER_MODEL,
+            DESCRIBE_MODEL,
+            PEOPLE_MODEL,
+            AFFECT_MODEL,
+        )
         + FACE_MODELS
         + POSE_MODELS
         + NEMO_MODELS
@@ -124,6 +133,7 @@ def test_packaged_catalogue_loads() -> None:
     assert catalogue.entry("facebook/mms-1b-all").license.commercial_use == "no"
     assert catalogue.default("video.face_boxes").id == "metrika-labs/FaceDetector-medium"
     assert catalogue.default("video.face_embeddings").id == "opencv/face_recognition_sface"
+    assert catalogue.default("video.track_people").id == PEOPLE_MODEL and catalogue.entry(PEOPLE_MODEL).license.gated
     assert catalogue.default("audio.diarize").id == "pyannote/speaker-diarization-community-1"
     assert catalogue.default("audio.speech_to_text").id == "openai/whisper-large-v3-turbo"
     assert [e.id for e in catalogue.entries if e.tasks == ("audio.align",)] == list(ALIGN_MODELS)

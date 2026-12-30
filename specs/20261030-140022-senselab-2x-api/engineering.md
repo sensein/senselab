@@ -135,6 +135,18 @@ without trading away P-31..P-39.
   opus implementation gets opus reviews in a fresh context, the pairing recorded, and fable only for the
   high-stakes classes (P-40 Check, amended 2026-11-09). A reviewer gets the code and the principles, not the
   implementer's conclusions.
+- **Glimmer implements, amended 2026-12-30 (owner).** Muse Glimmer may implement any task, and opus reviews it as it
+  does sonnet's work. Glimmer never reviews. Until fresh reviewers are available, the coordinating session may be that
+  reviewer; the PR then says that the context was not fresh and which corrections no one else has read. Work that
+  the session wrote or rewrote itself, and privacy or identity work, waits for a fresh reviewer.
+- **Fix, detect, or park, added 2026-12-30 (owner).** Every fault or finding gets one label, and implementers act on it
+  the same way:
+  - *fix now*: common faults, and serious ones: security, privacy, safety, wrong data that others will use, a public
+    shape that would have to change after a release, or a blocker for the next goal;
+  - *detect and park*: rare and silent. Add the smallest check that reports the fault, and file one issue labeled
+    `parked`;
+  - *park*: rare and visible to the user. File one issue labeled `parked`, and add no code;
+  - *nit*: goes on the nit list, not to the author. All nits are judged together at the end of the phase.
 - **Every brief is a file with three headings**, implementer and reviewer briefs alike:
   - `## Principles`: P-31..P-40 by id, one line each; the other P-ids and ADRs the task touches; the test tier
     expected (`testing.md`); P-28 (no identifiers) and P-29 (serial, scoped tests; cluster limits); the

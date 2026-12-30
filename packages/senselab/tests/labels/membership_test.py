@@ -1,7 +1,11 @@
 """`labels.membership`: the top labels of each window of scores, a host task that never reruns the model."""
 
+import importlib.util
+import sys
+from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import numpy
@@ -12,25 +16,37 @@ from hypothesis.extra import numpy as hnp
 from pydantic import ValidationError
 from senselab._api.call import ApiError
 from senselab._api.declarations import ClassifyParams, MembershipParams
+from senselab._api.packaged import CATALOGUE
 from senselab.audio.tasks.classify import (
     transformers_backend,  # noqa: F401 - declares the classify backends
     yamnet_backend,  # noqa: F401 - as above
 )
 from senselab.labels.tasks import membership
-from senselab_core.kernel.declare import REGISTRY
+from senselab.text.tasks.classify import (
+    transformers_backend as text_classify_backend,  # noqa: F401 - declares the text backend
+)
+from senselab_core.kernel.declare import REGISTRY, Registry
 from senselab_core.kernel.results import Events, Intervals, TextSpans
-from senselab_core.kernel.signals import PlainText
-from senselab_core.kernel.wire import from_wire_form, wire_form
+from senselab_core.kernel.signals import PlainText, Text
+from senselab_core.kernel.wire import from_wire_form, json_form, wire_form
 from senselab_core.runtime.audio_io import READER
+from senselab_core.runtime.call import Packaged, use_packaged
 from senselab_core.runtime.keys import Call, Placement, call_identity_of
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.consolidation import load_inventory
 from senselab_core.testing.contracts import contract_cases
+from senselab_core.testing.pools import served
+from senselab_core.testing.workers import mit_lock_records, on_devices
 from senselab_worker.faults import ContentFault
 
 import senselab as sl
 
 LOCK_RECORDS = packaged_lock_records("senselab")
+_STUB_FIXTURE = Path(__file__).resolve().parents[1] / "packaged_stub_fixture.py"
+_spec = importlib.util.spec_from_file_location("packaged_stub_fixture", _STUB_FIXTURE)
+assert _spec and _spec.loader
+STUB_FIXTURE: ModuleType = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(STUB_FIXTURE)
 MEMBERS = Path(__file__).resolve().parents[1] / "consolidation" / "members.yaml"
 NAMES = ("speech", "music", "noise", "silence")
 CLOCK = "clock:a"
@@ -120,6 +136,73 @@ def test_text_with_no_scores_to_rank() -> None:
 
 
 @pytest.mark.logic
+def test_one_text_keeps_its_top_label_over_the_whole_text() -> None:
+    """One span over the whole text gives its best label, then the next, and all of them past the count."""
+    spans = _text_spans((0, 21, "negative", 0.2), (0, 21, "neutral", 0.5), (0, 21, "positive", 0.3))
+    top = _top_text(spans)
+    assert top.start.tolist() == [0] and top.end.tolist() == [21]
+    assert top.label.tolist() == ["neutral"] and top.score is not None and top.score.tolist() == [0.5]
+    assert _top_text(spans, top_k=2).label.tolist() == ["neutral", "positive"]
+    assert _top_text(spans, top_k=9).label.tolist() == ["neutral", "positive", "negative"]
+
+
+@pytest.mark.logic
+def test_the_same_scores_as_text_and_as_time_give_the_same_labels_and_scores() -> None:
+    """Text spans and windows with the same scores rank alike, ties keeping the earlier label in each."""
+    labels = ("positive", "neutral", "negative")
+    spans = _text_spans(
+        (0, 21, "positive", 0.2),
+        (0, 21, "neutral", 0.5),
+        (0, 21, "negative", 0.3),
+        (5, 21, "positive", 0.4),
+        (5, 21, "neutral", 0.4),
+        (5, 21, "negative", 0.1),
+    )
+    timed = _scores([[0.2, 0.5, 0.3], [0.4, 0.4, 0.1]], names=labels, units=("1",) * len(labels))
+    for top_k in (1, 2, 3, 9):
+        as_text, as_time = _top_text(spans, top_k=top_k), _top(timed, top_k=top_k)
+        assert as_text.label.tolist() == as_time.label.tolist()
+        assert as_text.score is not None and as_time.values is not None
+        assert as_text.score.tolist() == as_time.values[:, 0].tolist()
+
+
+@pytest.mark.logic
+def test_a_nan_score_ranks_last_in_each_window() -> None:
+    """A NaN is a missing score: it is kept only after every finite score, in column order among NaNs."""
+    scores = _scores([[numpy.nan, 0.2, 0.9, 0.1], [0.3, numpy.nan, numpy.nan, 0.3]])
+    assert _top(scores).label.tolist() == ["noise", "speech"]
+    assert _top(scores, top_k=2).label.tolist() == ["noise", "music", "speech", "silence"]
+    out = _top(scores, top_k=3)
+    assert out.label.tolist() == ["noise", "music", "silence", "speech", "silence", "music"]
+    assert out.values is not None and numpy.isnan(out.values[-1, 0])
+
+
+@pytest.mark.logic
+def test_no_spans_at_all_gives_no_labels_in_either_type() -> None:
+    """No rows, in text or in time, give no labels, still of the type given."""
+    assert len(_top_text(_text_spans()).label) == 0
+    out = _top(_scores(numpy.empty((0, 4))))
+    assert len(out.label) == 0 and out.values is not None and out.values.shape == (0, 1)
+
+
+@pytest.mark.logic
+def test_the_intervals_output_is_exactly_as_before() -> None:
+    """The JSON form of an `Intervals` result is pinned: a tie, `top_k` 2, and the score column as given."""
+    out = _top(_scores([[0.2, 0.2, 0.5, 0.1], [0.3, 0.3, 0.3, 0.1]]), top_k=2)
+    expected = Intervals(
+        start_ns=numpy.array([0, 0, 500, 500], dtype=numpy.int64),
+        end_ns=numpy.array([1000, 1000, 1500, 1500], dtype=numpy.int64),
+        label=numpy.array(["noise", "speech", "speech", "music"], dtype=str),
+        clock_id=CLOCK,
+        time_step_ns=500,
+        value_names=("score",),
+        value_units=("1",),
+        values=numpy.array([[0.5], [0.2], [0.3], [0.3]], dtype=numpy.float64),
+    )
+    assert json_form(out) == json_form(expected)
+
+
+@pytest.mark.logic
 def test_labels_without_scores_to_rank_are_refused_before_the_run() -> None:
     """A pipeline cannot wire `Events` into `scores`, a call with them is refused, and `describe` names both types."""
 
@@ -145,6 +228,50 @@ def test_a_pipeline_gives_labels_of_the_type_of_its_scores() -> None:
 
     written = sl.pipeline(top_text).write()
     assert typed_outputs(written.graph, REGISTRY) == ({"labels": "TextSpans"}, [])
+
+
+@pytest.fixture
+def text_classify_and_membership_on_stubs(tmp_path: Path) -> Iterator[None]:
+    """Run `text.classify` on its stub model and `labels.membership` on the host, in this process."""
+    modules: list[ModuleType] = []
+    registry = Registry()
+    for name in ("text.classify", "labels.membership"):
+        [declared] = REGISTRY.backends(name)
+        module = STUB_FIXTURE._on_stub(declared, [])
+        if declared.models:  # the stub state holds no model, so its charge is 0
+            vars(module).update(state_bytes=lambda _state: 0)  # noqa: ARG005 - the worker's own signature
+        modules.append(module)
+        registry.add_task(REGISTRY.spec(name))
+        registry.add_backend(on_devices(declared, ("cpu",), worker=module.__name__))
+    previous = use_packaged(Packaged(CATALOGUE, STUB_FIXTURE._this_interpreter, registry, mit_lock_records))
+    try:
+        with pytest.MonkeyPatch.context() as patch:
+            for module in modules:
+                patch.setitem(sys.modules, module.__name__, module)
+            patch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
+            with served(tmp_path / "pool") as (pool, _), sl.use(pool=pool, execution=pool.profile):
+                yield
+    finally:
+        use_packaged(previous)
+
+
+@pytest.mark.contract
+def test_text_classify_then_membership_in_a_pipeline(text_classify_and_membership_on_stubs: None) -> None:
+    """A pipeline scores a text and keeps its top label, as `text.classify` alone gives it."""
+
+    @sl.pipeline
+    def top(text: Text) -> Any:  # noqa: ANN401 - a pipeline's return
+        return {"labels": sl.labels.Membership()(scores=sl.text.Classify()(text=text).scores).labels}
+
+    labels = top(PlainText(content="a fine day, then rain")).outputs["labels"]
+    scores = sl.text.classify("a fine day, then rain").outputs["scores"]
+    assert isinstance(labels, TextSpans) and isinstance(scores, TextSpans)
+    assert scores.score is not None and labels.score is not None
+    best = int(numpy.argmax(scores.score))
+    assert len(labels.label) == 1
+    assert (labels.start.tolist(), labels.end.tolist()) == ([scores.start[best]], [scores.end[best]])
+    assert labels.label.tolist() == [str(scores.label[best])]
+    assert labels.score.tolist() == [scores.score[best]]
 
 
 @pytest.mark.logic

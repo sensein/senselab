@@ -55,6 +55,8 @@ added with its verdict (invariant / config key / measured).
 - Run Python as `PYTHONPATH=<each packages/*/src of the worktree> uv run --no-sync ...`; never `uv sync`, never a
   new venv, never a model download, never a full suite, never `pytest -n`. Run the test files touched and the
   package's `-m "logic or contract"`, serially. A run whose venv prints `STALE VENV` is not evidence.
+- A fault you meet is labeled fix now, detect and park, park, or nit, as "Fix, detect, or park" in
+  `${SPEC_DIR}/engineering.md` defines them. Fix the first, add the check for the second, and list all but the first in the report.
 - Steps marked `orcd` are the controller's: list the command, partition, GPU type and the output that proves it.
 - Before each commit: review the diff against the checklist and compact it (fold duplicates, cut verbosity, no
   rationale in code, no shims, thresholds in data with a derivation). Run `ruff check`, `ruff format` and

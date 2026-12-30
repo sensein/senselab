@@ -63,6 +63,7 @@ DECLARED = {
     "video.face_boxes/mediapipe": {"cpu": FULL},
     "video.face_boxes/yunet": {"cpu": FULL},
     "video.face_landmarks/mediapipe": {"cpu": FULL},
+    "video.track_people/transformers": {"cuda": "bfloat16"},
     "video.face_embeddings/sface": {"cpu": FULL},
 }
 """What each backend runs its model in: a change here changes results, and needs a new backend version."""
