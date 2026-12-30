@@ -112,12 +112,18 @@ def video_frames(item: str, port: str) -> int:
 
 
 def recording_audio(inputs: dict[str, Any], types: Mapping[str, str], item: str) -> dict[str, Any]:
-    """Return `inputs` with each audio beside a video replaced by a tone as long as the longest video: one recording."""
+    """Return `inputs` with each audio beside a video a tone as long as the longest video, on the first one's clock."""
     videos = [p for p, t in types.items() if t == "Video"]
     if not videos:
         return inputs
     frames = -(-max(video_frames(item, p) for p in videos) * AUDIO_RATE // AVI_FPS)
-    return {p: wire_audio(item, p, frames) if types[p] == "Audio" else v for p, v in inputs.items()}
+    clock = {"clock_id": inputs[videos[0]]["anchor"]["clock_id"]}
+
+    def beside(port: str) -> dict[str, Any]:
+        sound = wire_audio(item, port, frames)
+        return {**sound, "anchor": {**sound["anchor"], **clock}}
+
+    return {p: beside(p) if types[p] == "Audio" else v for p, v in inputs.items()}
 
 
 CONTRACT_SPAN_NS = 1_000_000_000  # invariant: the generated intervals and events lie within one second

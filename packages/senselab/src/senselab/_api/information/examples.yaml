@@ -956,6 +956,21 @@ video.facial_affect: |
   sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={url})))
   model = f"url:{url}#sha256=c43e056ad388d4a8dc911832b8291435b2af537f967e5870ebd731574ec7e812"
   affect = sl.video.facial_affect("interview.mp4", model=model).outputs["affect"]
+video.active_speaker: |
+  import senselab as sl
+
+  # Faces 10 times a second, followed so each face keeps a `track`:
+  tiles = sl.video.tiles("call.mp4").outputs["tiles"]
+  faces = sl.video.face_boxes("call.mp4", tiles, fps=10).outputs["faces"]
+  faces = sl.video.track(faces).outputs["boxes"]
+
+  # The soundtrack, mono at 16 kHz, on the video's clock:
+  audio = sl.multimodal.demux("call.mp4").outputs["audio"]
+  audio = sl.signal.channels(audio, op="mean").outputs["channels"]
+  audio = sl.signal.resample(audio, target_rate=16000).outputs["series"]
+
+  # The same rows with a column `speaking_score`: a logit, not a probability. No threshold is applied.
+  speaking = sl.video.active_speaker("call.mp4", audio, faces).outputs["speaking"]
 metrics.cca: |
   from pathlib import Path
 

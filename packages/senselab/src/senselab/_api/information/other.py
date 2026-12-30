@@ -844,6 +844,50 @@ ABOUT: dict[str, About] = {
         },
         example=CODE_EXAMPLES["video.facial_affect"],
     ),
+    "video.active_speaker": About(
+        questions=("who-is-speaking-and-when", "events-in-video"),
+        inputs={
+            "video": "The video that shows the faces.",
+            "audio": "Mono sound at 16 kHz, on the same clock as the video and the faces. Other forms are refused; "
+            "convert with `signal.channels` and `signal.resample`.",
+            "faces": "Who to score and when: a row for each face and frame, with the `x`, `y`, `width`, and `height` "
+            "of a box in pixels and a `track`, as `video.track` gives them. The task finds no faces itself.",
+        },
+        outputs={
+            "speaking": Output(
+                measures="The rows given, with `speaking_score` for each: how much the face looks and sounds like the "
+                "one speaking, as a logit.",
+                units=f"{NS} on the video's clock; `speaking_score` without a unit; the other columns as they were "
+                "given.",
+                resolution="The rows given, in their order. Each row gets the score of the 1/25 s frame nearest to "
+                "its middle, among the frames the sound covers; a row that could not be scored is NaN.",
+                columns={"lr-asd": "senselab.video.tasks.active_speaker.lr_asd:COLUMNS"},
+            )
+        },
+        use="Following which visible face is speaking, frame by frame, from the face boxes and the sound.",
+        limits=(
+            "`speaking_score` is a logit, not a probability. The authors call a face speaking when the score is 0 or "
+            "more; no threshold is applied here, and a score near 0 is not a certainty.",
+            "The authors report a mean average precision of 94.45 % on films (AVA) and an F1 of 86.1 % on a panel "
+            "discussion (Columbia). senselab has not measured its accuracy.",
+            "In crowded classrooms, with 20 to 25 people talking, F1 was only 36 to 47 % in another group's study "
+            "(arXiv 2612.11818). No figure for young children is known.",
+            "The sound and the picture must be in step. A shift between them scores the face against the wrong sound, "
+            "and nothing in the output says so.",
+            "A face that chews, laughs, or sings may score as speaking: the model reads mouth movement and sound "
+            "together, and does not know what made them.",
+            "A row without a box or a track gets NaN. So does a row in a stretch of fewer than 7 frames at 25 frames "
+            "a second, and one after the sound ends; the result's record counts both. A wrong box gives a wrong "
+            "score.",
+            "The face crop is resized with torch bilinear interpolation without antialiasing, not `cv2.resize` "
+            "bilinear as in the original; the two agree up to rounding.",
+        ),
+        backends={
+            "lr-asd": "The only backend and the default: LR-ASD's audio and visual network, on tracked face boxes "
+            "and mono 16 kHz sound, on a CPU or an NVIDIA GPU."
+        },
+        example=CODE_EXAMPLES["video.active_speaker"],
+    ),
 }
 """What each of these tasks tells you, by task name."""
 

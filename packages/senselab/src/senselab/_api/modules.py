@@ -130,6 +130,8 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.video.tasks.facial_affect.api",
     "senselab.video.tasks.facial_affect.emotieff_backend",
     "senselab.video.tasks.facial_affect.pyfeat_backend",
+    "senselab.video.tasks.active_speaker.api",
+    "senselab.video.tasks.active_speaker.lr_asd_backend",
     "senselab.labels.tasks.membership",
     "senselab.labels.tasks.floor_transfers",
     "senselab.labels.tasks.overlaps",

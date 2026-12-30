@@ -134,6 +134,8 @@ import senselab.video.tasks.body_pose.rtmw_backend
 import senselab.video.tasks.facial_affect.api
 import senselab.video.tasks.facial_affect.emotieff_backend
 import senselab.video.tasks.facial_affect.pyfeat_backend
+import senselab.video.tasks.active_speaker.api
+import senselab.video.tasks.active_speaker.lr_asd_backend
 import senselab.labels.tasks.membership
 import senselab.labels.tasks.floor_transfers
 import senselab.labels.tasks.overlaps
@@ -14972,6 +14974,149 @@ class video:
             backend_params=backend_params,
         )(video, tiles)
 
+    class ActiveSpeaker(ConfiguredTask):
+        """Score how much each visible face looks and sounds like the one speaking, as a logit.
+
+        The configured, immutable task video.active_speaker v1 (transform): video, audio, faces -> speaking.
+        `help(senselab.video.active_speaker)` says what it takes and gives and where it fails.
+        """
+
+        name = "video.active_speaker"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            box: str | None = None,
+            longest_gap_s: float = 1.0,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "box": box,
+                    "longest_gap_s": longest_gap_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            box: str | None = UNSET,
+            longest_gap_s: float = UNSET,
+        ) -> "video.ActiveSpeaker":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "box": box,
+                    "longest_gap_s": longest_gap_s,
+                },
+            )
+
+        def call(
+            self,
+            video: Video | str | PathLike[str],
+            audio: Audio | str | PathLike[str],
+            faces: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "video": video,
+                    "audio": audio,
+                    "faces": faces,
+                },
+            )
+
+        def __call__(
+            self,
+            video: Video | str | PathLike[str],
+            audio: Audio | str | PathLike[str],
+            faces: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "video": video,
+                    "audio": audio,
+                    "faces": faces,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("video.active_speaker")
+    def active_speaker(
+        video: Video | str | PathLike[str],
+        audio: Audio | str | PathLike[str],
+        faces: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        box: str | None = None,
+        longest_gap_s: float = 1.0,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Score how much each visible face looks and sounds like the one speaking, as a logit.
+
+        Limits:
+            - `speaking_score` is a logit, not a probability. The authors call a face speaking when the
+              score is 0 or more; no threshold is applied here, and a score near 0 is not a certainty.
+            - The authors report a mean average precision of 94.45 % on films (AVA) and an F1 of 86.1 % on a
+              panel discussion (Columbia). senselab has not measured its accuracy.
+            - In crowded classrooms, with 20 to 25 people talking, F1 was only 36 to 47 % in another group's
+              study (arXiv 2612.11818). No figure for young children is known.
+            - The sound and the picture must be in step. A shift between them scores the face against the
+              wrong sound, and nothing in the output says so.
+            - A face that chews, laughs, or sings may score as speaking: the model reads mouth movement and
+              sound together, and does not know what made them.
+            - A row without a box or a track gets NaN. So does a row in a stretch of fewer than 7 frames at
+              25 frames a second, and one after the sound ends; the result's record counts both. A wrong box
+              gives a wrong score.
+            - The face crop is resized with torch bilinear interpolation without antialiasing, not
+              `cv2.resize` bilinear as in the original; the two agree up to rounding.
+            - The result's record, under `senselab:validation`, counts: `rows_in_short_pieces`, rows in
+              pieces of fewer than 7 frames at 25 frames a second, which the median filter over 13 frames
+              would pull to a box of size 0; `rows_without_enough_audio`, rows with no sound at their
+              middle, as the sound ends before them.
+
+        Args:
+            video: The video that shows the faces.
+            audio: Mono sound at 16 kHz, on the same clock as the video and the faces. Other forms are
+                refused; convert with `signal.channels` and `signal.resample`.
+            faces: Who to score and when: a row for each face and frame, with the `x`, `y`, `width`, and
+                `height` of a box in pixels and a `track`, as `video.track` gives them. The task finds no
+                faces itself.
+
+        Outputs:
+            speaking: The rows given, with `speaking_score` for each: how much the face looks and sounds
+                like the one speaking, as a logit.
+
+        `senselab.describe("video.active_speaker")` has every setting, with its default and range.
+
+        Run `video.ActiveSpeaker` on the inputs: exactly `video.ActiveSpeaker(model, **params)(...)`.
+        """
+        return _video_ActiveSpeaker(
+            model,
+            box=box,
+            longest_gap_s=longest_gap_s,
+            backend_params=backend_params,
+        )(video, audio, faces)
+
 
 _audio_Align = audio.Align
 _audio_Augment = audio.Augment
@@ -15067,6 +15212,7 @@ _text_PiiSpans = text.PiiSpans
 _text_TurnMarkers = text.TurnMarkers
 _text_Turns = text.Turns
 _text_Valence = text.Valence
+_video_ActiveSpeaker = video.ActiveSpeaker
 _video_BodyPose = video.BodyPose
 _video_DescribeScene = video.DescribeScene
 _video_Embeddings = video.Embeddings

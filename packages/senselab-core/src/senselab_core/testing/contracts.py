@@ -790,7 +790,7 @@ def _on_clock(value: object, clock: str) -> object:
 def _on_one_clock(inputs: dict[str, Any]) -> dict[str, Any]:
     """Return `inputs` with each unanchored one on the clock of the one anchored recording among them, if any."""
     anchored = [v["anchor"]["clock_id"] for v in inputs.values() if isinstance(v, dict) and "anchor" in v]
-    if len(anchored) != 1:
+    if len(set(anchored)) != 1:
         return inputs
     return {p: v if isinstance(v, dict) and "anchor" in v else _on_clock(v, anchored[0]) for p, v in inputs.items()}
 
