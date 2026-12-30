@@ -155,7 +155,8 @@ class Output:
     A value is of the type a single call gives; one whose job completed absent is its kernel `Absent`, from no entry.
     `loops` holds how each loop node ended for the record (or the run's, for a loop not per record). `left_out` holds
     each record of a group, or element of it, that is absent, so that the group's outputs were computed without it in
-    this run (`LeftOut`).
+    this run (`LeftOut`). `not_given` names the
+    optional graph inputs that no record it was computed from gave.
     """
 
     outputs: Mapping[str, object]
@@ -163,6 +164,7 @@ class Output:
     identities: Mapping[str, str] = field(default_factory=dict)
     loops: Mapping[str, LoopEnd] = field(default_factory=dict)
     left_out: tuple[LeftOut, ...] = ()
+    not_given: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -278,6 +280,7 @@ class ResultSet:
     `shared` holds the graph outputs of nodes that run once for every record (a gather and what follows it); `groups`
     holds, per grouping key, the graph outputs of its nodes and each group's `(Group, what it gave)` in key value order.
     `once_failed` holds each job run once that failed, with its fault. `run` is the `Run` they belong to, if any.
+    `remark` is a line that whoever returns the results adds to how they print.
     """
 
     def __init__(  # noqa: PLR0913 - what a run gave, by how it is scoped
@@ -311,6 +314,7 @@ class ResultSet:
         self._once_failed = list(once_failed)
         self._names = frozenset(names)
         self.run = run
+        self.remark = ""
         self._kept: dict[Callable[[], Given], tuple[Given, int]] = {}
         self._kept_bytes = 0
         self._alive: weakref.WeakValueDictionary[Callable[[], Given], Given] = weakref.WeakValueDictionary()
@@ -321,7 +325,8 @@ class ResultSet:
     def __repr__(self) -> str:
         """Return the number of records and, when there are any, of those with a file that was not read or was cut.
 
-        A line for each task follows whose models' replies had something left out or changed.
+        A line for each task follows whose models' replies had something left out or changed. The
+        `remark` comes last, on its own line.
         """
         if not self._entries:
             return "<results of 0 records: there were none to run over>"
@@ -329,7 +334,9 @@ class ResultSet:
         said = [f"{unread} unreadable: see results.left_out"] * bool(unread)
         said += [f"{cut} cut short: see results.cut_inputs"] * bool(cut)
         size = f"{len(self)} record{'' if len(self) == 1 else 's'}"
-        return f"<results of {', '.join([size, *said])}{''.join(_reply_lines(self.reply_notes))}>"
+        lines = "".join(_reply_lines(self.reply_notes))
+        remark = f"\n{self.remark}" if self.remark else ""
+        return f"<results of {', '.join([size, *said])}{lines}>{remark}"
 
     def _read(self, held: "Given | Callable[[], Given]") -> Given:
         """Return what `held` is or gives, called again if what it gave was let go and nothing else holds it."""
@@ -662,11 +669,14 @@ class JobReader:
         groups: Mapping[str, Sequence[Sequence[int]]],
         ids: Sequence[str],
         absences: Callable[[EntryAddress, str], Absences | None] | None = None,
+        not_given: Mapping[str, Sequence[str]] | None = None,
     ) -> None:
         """Read what `events` says of the jobs of `graph` over the records `ids`, grouped as `groups`.
 
-        Stored outputs are read with `read`, and what an entry records of its absences with `absences`.
+        Stored outputs are read with `read`, and what an entry records of its absences with `absences`. `not_given` are
+        the records without each optional graph input (`Plan.not_given`).
         """
+        self.not_given = not_given or {}
         self.ids = ids
         self.graph = graph
         self.axes = node_splits(graph)
@@ -1067,7 +1077,15 @@ class JobReader:
                 entries[name], identities[name] = entry, identity
         ended = {} if scope.key is not None else self.loops.get(() if scope.row is None else (scope.row,), {})
         self.held.clear()
-        return Output(Values(values), entries, identities, ended, tuple(missed))
+        return Output(Values(values), entries, identities, ended, tuple(missed), self._not_given(scope))
+
+    def _not_given(self, scope: _Scope) -> tuple[str, ...]:
+        """Return the optional graph inputs that no record of `scope` gives."""
+        rows: Sequence[int] = range(len(self.ids)) if scope.row is None else [scope.row]
+        if scope.key is not None and scope.row is not None:
+            rows = self.groups[scope.key][scope.row]
+        held = {self.ids[row] for row in rows}
+        return tuple(name for name, lacking in self.not_given.items() if held <= set(lacking))
 
 
 def _later(reader: JobReader, names: Sequence[str], scope: _Scope, of: str) -> Callable[[], Given]:
@@ -1131,7 +1149,7 @@ def read_results(placed: Plan, events: Sequence[Event], read: Reader, run: "Run 
     """
     graph, rows, grouping = placed.graph, placed.manifest.rows, placed.groups
     ids = [row.id for row in rows]
-    reader = JobReader(graph, events, read, grouping, ids, None if run is None else run.absences)
+    reader = JobReader(graph, events, read, grouping, ids, None if run is None else run.absences, placed.not_given)
     named: dict[_Scope, list[str]] = {}
     for name in sorted(graph.outputs):
         named.setdefault(reader.kind(split(graph.outputs[name])[0]), []).append(name)

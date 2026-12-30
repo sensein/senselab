@@ -293,7 +293,8 @@ class RunLineage:
         for read in recorded.reads:
             if isinstance(read, InputRead):
                 bound = names[read.port]
-                identity = read.port_identity if read.position is None else next(filter(is_gather, bound), "")
+                own = read.position is None or read.port_identity in bound
+                identity = read.port_identity if own else next(filter(is_gather, bound), "")
                 found.append((read, None, next(bound.get(identity, iter(())), None)))
             elif read.producer is None:
                 found.append((read, None, None))

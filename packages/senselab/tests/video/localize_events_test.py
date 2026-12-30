@@ -356,8 +356,9 @@ def test_a_video_with_no_audio_is_localized_alone_and_its_absence_counted() -> N
 
 
 @logic
-def test_an_absent_audio_sends_the_video_alone_and_says_so_in_the_prompt() -> None:
-    """With an `Absent` audio the window carries no audio and the prompt's head is the one without sound."""
+@pytest.mark.parametrize("left_out", [False, True])
+def test_an_absent_audio_sends_the_video_alone_and_says_so_in_the_prompt(left_out: bool) -> None:
+    """With an `Absent` audio, or none given, the window carries none and the prompt's head is the one without sound."""
     seen: list[worker.Window] = []
 
     class Recording(worker.StubEngine):
@@ -367,7 +368,11 @@ def test_an_absent_audio_sends_the_video_alone_and_says_so_in_the_prompt() -> No
 
     state, params = worker.load({"stub": True, "device": "cpu"}), _params(fps="5")
     state.engine, state.settings = Recording(), params["backend_params"]["settings"]
-    worker.handle(state, [_item(_video(10))], params)
+    silent = _item(_video(10))
+    if left_out:
+        silent["inputs"]["audio"] = None
+    [result] = worker.handle(state, [silent], params)
+    assert result["notes"][0]["counts"][worker.AUDIO_ABSENT] == 1
     worker.handle(state, [_item(_video(10), _audio(0.4))], params)
     assert seen[0].audio is None and "silent" in seen[0].prompt
     assert seen[1].audio is not None and seen[1].audio.shape == (round(0.4 * RATE),) and "soundtrack" in seen[1].prompt

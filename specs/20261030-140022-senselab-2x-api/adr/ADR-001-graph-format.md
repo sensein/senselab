@@ -266,3 +266,33 @@ representations are registered, and the second amendment's supplied checksums an
 - **Still refused:** a node over the items of two lists, which have no common order, or over a list made per item; a
   route or loop that is not at the root; a pipeline that maps its own input at its root; and a route's output as a
   graph output, since results and lineage name one step per output, and each case has another.
+
+## Amendment 2026-12-29: lists that mix inputs and results (#1141)
+
+- **`graph@2.1`: a `map` edge may have a `position`.** The target runs once per element, as with any `map` edge, and the
+  element is a member of the list its port takes. `collect` edges give the same port values that are the same for every
+  run. In the builder this is `[p.map(x), step.out.y]`.
+- The positions of a port are unique and without gaps, across both kinds of edge.
+- A `map` edge without a `position` keeps its meaning: the port takes the element itself.
+- Mapped graph inputs of one list pair by record. They are no cross product.
+- A record that lacks one of the inputs is refused at plan, by its id. No other member takes its place.
+- A `collect` edge may have a graph input as its source.
+- The plan hash of a graph of `@2.0` is unchanged, since the digest leaves the format string out, and so are the keys of
+  its jobs.
+- **Alternative rejected:** `collect` edges only, with a pipeline around the step whose input is one record's value. The
+  outermost pipeline would then refuse what an inner one takes.
+- **Still refused:** either edge from a graph input to a node with `over`.
+
+## Amendment 2026-12-29: an input that may be left out (#1142)
+
+- A task declares it by `T | None`, after the inputs every call gives (`TaskSpec.optional`). The worker reads None.
+- A graph declares its inputs that may be left out in `optional`, part of `graph@2.1` (amended before any release).
+  Validation refuses one that an output, a list, or a port that needs it reads (`optional_input_needed`). A port of a
+  nested graph may be left unbound when that graph declares its input optional. Only the one-node graph of a call or
+  `.map` of a tool takes this from the task.
+- A function pipeline declares it by `T | None`; its function is written once, so a test of the input for None is
+  refused at definition, found in the source.
+- A record without the input has no such port in its manifest row. `Plan.explain` says for how many records each such input
+  is given and names the first few without it, and a plan warns when some give it and others do not. A `bind` to a name no
+  record has is refused, as is a record's own input that the graph reads once for all records.
+- Left out is not `Absent`: an `Absent` keeps its mode, and an earlier step that gave nothing never becomes None.

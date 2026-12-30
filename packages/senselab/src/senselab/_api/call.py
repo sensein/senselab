@@ -23,6 +23,7 @@ from senselab_core.kernel.declare import (
     TaskSpec,
     UnknownTask,
     UnsupportedParams,
+    WrongInputs,
     kernel_types,
 )
 from senselab_core.kernel.identity import ModelRef
@@ -31,7 +32,7 @@ from senselab_core.kernel.signals import RegularSeries
 from senselab_core.kernel.time import AmbiguousClock
 from senselab_core.kernel.wire import WireFormatRetired
 from senselab_core.runtime.call import InputUnreadable, Result, TaskCall
-from senselab_core.runtime.downloads import NotOnThisComputer
+from senselab_core.runtime.downloads import NoAccess, NotOnThisComputer
 from senselab_core.runtime.execution.calls import CallFailed
 from senselab_core.runtime.execution.calls import call as run_call
 from senselab_core.runtime.execution.outputs import OutputTypeMismatch
@@ -139,9 +140,13 @@ ERROR_CODES: tuple[tuple[type[Exception], str, str], ...] = (
         "see the message for the setting that allows it and for the other backends of the task",
     ),
     (NotOnThisComputer, "not_on_this_computer", "see the message for the command that fetches it"),
+    (NoAccess, "no_access", "see the message for the page to sign up at and where to give your token"),
     (ValueError, "invalid_call", "see the message for the value to correct"),
 )
 """Each error `calls.call` documents, with its envelope code and fix; the first row an instance matches wins."""
+
+_OF_LINES = (LicenseRefused, NotOnThisComputer, NoAccess)
+"""The errors of `ERROR_CODES` whose message is several lines."""
 
 _FAULT_FIX = {
     FaultClass.CONTENT: "the backend rejected the input; correct or replace it",
@@ -155,7 +160,7 @@ def api_error(error: Exception) -> ApiError | None:
 
     A `WorkerLoadFailed` is `worker_load_failed` with its message, or the envelope of its cause
     when that is a server that did not start (`server_start_failed`) or attests another model (`attestation_mismatch`).
-    The message is one line, but for `license_refused` and `not_on_this_computer`, which hold a line to copy.
+    The message is one line, but for those of `_OF_LINES`, which hold a line to copy.
     """
     if isinstance(error, WorkerLoadFailed):
         cause = error.__cause__
@@ -167,7 +172,7 @@ def api_error(error: Exception) -> ApiError | None:
         return ApiError(f"{fault.value}_fault", str(error), _FAULT_FIX[fault])
     for kind, code, fix in ERROR_CODES:
         if isinstance(error, kind):
-            joined = str(error) if kind in (LicenseRefused, NotOnThisComputer) else " ".join(str(error).split())
+            joined = str(error) if kind in _OF_LINES else " ".join(str(error).split())
             return ApiError(code, joined or type(error).__name__, fix)
     return None
 
@@ -410,6 +415,7 @@ class ConfiguredTask:
     def _run(self, inputs: Mapping[str, Any]) -> Result:
         """Run this task on `inputs`; in a pipeline being written, add it as a step, whose outputs read as a result."""
         if BUILD.get() is not None:
+            inputs = self._present(inputs)
             check_inputs(self.name, self.spec.inputs, inputs, self.spec.accepting)
             return cast("Result", add(self, inputs, self._step_name))
         try:
@@ -439,15 +445,16 @@ class ConfiguredTask:
             backend_params=self._backend_params,
         )
 
+    def _present(self, inputs: Mapping[str, Any]) -> dict[str, Any]:
+        """Return `inputs` without those the call leaves out (`TaskSpec.given`)."""
+        try:
+            return self.spec.given(inputs)
+        except WrongInputs as error:
+            fix = f"see `describe({self.spec.name!r})` for each input"
+            raise ApiError("wrong_inputs", str(error), fix, field=", ".join(error.ports)) from None
+
     def _call(self, inputs: Mapping[str, Any]) -> TaskCall:
-        spec = self.spec
-        if set(inputs) != set(spec.inputs):
-            raise ApiError(
-                "wrong_inputs",
-                f"task {spec.name!r} takes inputs {sorted(spec.inputs)}, got {sorted(inputs)}",
-                f"give exactly the inputs {sorted(spec.inputs)}",
-                field=", ".join(sorted(set(inputs) ^ set(spec.inputs))),
-            )
+        spec, inputs = self.spec, self._present(inputs)
         check_inputs(spec.name, spec.inputs, inputs, spec.accepting)
         return TaskCall(
             task=spec.name,

@@ -737,11 +737,11 @@ One entry per channel type; `signal.qc` refuses a type with none. Every value is
 
 ### audio
 
-`range` -1 to 1 in `FS`: decoded float audio lies within full scale, so a sample beyond it is outside the format, not loud. `at_range_tolerance` 2^-15: one int16 step, the tolerance ClipDaT already uses for full scale. int16 audio decodes its positive rail to 32767/32768, 3.1e-5 under 1.0, so half a float32 step at 1.0 (3e-8) misses it: a hard-clipped file read 0 at the range, or only the negative rail's share when that is -32768/32768. A type without one takes half a float32 step at the bound, the spacing of the floats about it. `clip.minimum_extreme` 1e-4, `clip.near_threshold` 0.995 and `clip.leniency_samples` 3: 1.x's `clipping.*` (ClipDaT, Hansen, Stauffer and Xia, Speech Communication 134 (2021) 20-31, section 3); the paper's own two constants are 0.995 and 3, and 1e-4 is 1.x's guard against a file whose extreme is at or near zero, where 99.5 % of the extreme excludes almost nothing. `gap_min_s` 0.01: 1.x's `disruptions.min_dropout_ms` (10 ms), conventional: a run of exact zeros shorter than that is a zero crossing or a quiet passage of a coarsely quantised file. `flatline_min_s` 0.02: twice the gap minimum, 320 identical non-zero samples at 16 kHz, longer than a period of the lowest speech fundamental (50 Hz) so no waveform holds one value that long; a design choice. `discontinuity_local_factor` 10 and `discontinuity_window_s` 0.02: 1.x's `disruptions.discontinuity_local_factor` and `discontinuity_window_ms`, from `specs/20260817-triage-workflow-dag/benchmarks/disruptions.md`: a step 10 times the larger deviation of the 20 ms either side. `snr_frame_s` 0.02: the audio transform length of `spectrum.yaml`, one frame of the speech analysis. `snr_noise_percentile` 10: 1.x's spectral-gating percentile of `qc_spectral_gating_snr`, the quiet tail of the frame powers. `line_half_width_hz` 1: mains frequency stays within 0.5 Hz of nominal for 99.5 % of a year (EN 50160), and a 1 s window has 1 Hz bins, so the band holds the line and its drift; a window shorter than 1 s has coarser bins and the band may hold one bin or none.
+`range` -1 to 1 in `FS`: decoded float audio lies within full scale, so a sample beyond it is outside the format, not loud. `at_range_tolerance` 2^-15: one int16 step, the tolerance ClipDaT already uses for full scale. int16 audio decodes its positive rail to 32767/32768, 3.1e-5 under 1.0, so half a float32 step at 1.0 (3e-8) misses it: a hard-clipped file read 0 at the range, or only the negative rail's share when that is -32768/32768. A type without one takes half a float32 step at the bound, the spacing of the floats about it. `clip.minimum_extreme` 1e-4, `clip.near_threshold` 0.995 and `clip.leniency_samples` 3: 1.x's `clipping.*` (ClipDaT, Hansen, Stauffer and Xia, Speech Communication 134 (2021) 20-31, section 3); the paper's own two constants are 0.995 and 3, and 1e-4 is 1.x's guard against a file whose extreme is at or near zero, where 99.5 % of the extreme excludes almost nothing. `gap_min_s` 0.01: 1.x's `disruptions.min_dropout_ms` (10 ms), conventional: a run of exact zeros shorter than that is a zero crossing or a quiet passage of a coarsely quantised file. `flatline_min_s` 0.02: twice the gap minimum, 320 identical non-zero samples at 16 kHz, longer than a period of the lowest speech fundamental (50 Hz) so no waveform holds one value that long; a design choice. `discontinuity_local_factor` 10 and `discontinuity_window_s` 0.02: 1.x's `disruptions.discontinuity_local_factor` and `discontinuity_window_ms`, from `specs/20260817-triage-workflow-dag/benchmarks/disruptions.md`: a step 10 times the larger deviation of the 20 ms either side. `snr_frame_s` 0.02: the audio transform length of `spectrum.yaml`, one frame of the speech analysis. `snr_noise_percentile` 10: 1.x's spectral-gating percentile of `qc_spectral_gating_snr`, the quiet tail of the frame powers. `line_half_width_hz` 1: mains frequency stays within 0.5 Hz of nominal for 99.5 % of a year (EN 50160), and a 1 s window has 1 Hz bins, so the band holds the line and its drift; a window shorter than 1 s has coarser bins and the band may hold one bin or none. `silence_threshold` 0.01 FS, -40 dBFS: 1.x's `qc_proportion_silent` default, the level below which a sample counts as silent. `spectral_frame_s` 0.128 and `spectral_hop_s` 0.032: 1.x's frame length 2048 and hop 512 samples at 16 kHz. `entropy_bins` 256: 1.x's `qc_shannon_entropy_amplitude` default, the number of bins over the window's range.
 
 ### accel
 
-`range` -16 to 16 in `g`: the widest of the selectable ranges (2, 4, 8 and 16 g) of the motion sensors worn on a body, so a sensor of a smaller range sets `valid_range`; a reading beyond it is a sensor fault, not a movement. No `clip` entry: ClipDaT takes a sample within 0.995 of the extreme as part of the clip, which is relative to zero, so on an axis holding 1 g every sample at the gravity level counts and a quantised sensor at rest reads 95 % clipped. The method is unmeasured off audio, so `clipped_fraction` is refused on `accel` and `out_of_range_fraction` is its ceiling measure. `gap_min_s` 0.5 and `flatline_min_s` 1.0: 50 and 100 samples at 100 Hz; a worn sensor reports gravity and noise, so exact zeros for half a second are a dropped stream and one repeated value for a second a stuck one; a design choice. `discontinuity_local_factor` 10: as for `audio`. `discontinuity_window_s` 0.5: the accelerometry hop of `spectrum.yaml`, the shortest stretch of movement that has a variation. `snr_frame_s` 1: half the 2 s accelerometry transform, so a window of a few seconds has several frames. `snr_noise_percentile` 10: as for `audio`. `line_half_width_hz` 1: as for `audio`; a mains line is at 50 or 60 Hz, which needs a rate above 102 Hz to measure.
+`range` -16 to 16 in `g`: the widest of the selectable ranges (2, 4, 8 and 16 g) of the motion sensors worn on a body, so a sensor of a smaller range sets `valid_range`; a reading beyond it is a sensor fault, not a movement. No `clip` entry: ClipDaT takes a sample within 0.995 of the extreme as part of the clip, which is relative to zero, so on an axis holding 1 g every sample at the gravity level counts and a quantised sensor at rest reads 95 % clipped. The method is unmeasured off audio, so `clipped_fraction` is refused on `accel` and `out_of_range_fraction` is its ceiling measure. `gap_min_s` 0.5 and `flatline_min_s` 1.0: 50 and 100 samples at 100 Hz; a worn sensor reports gravity and noise, so exact zeros for half a second are a dropped stream and one repeated value for a second a stuck one; a design choice. `discontinuity_local_factor` 10: as for `audio`. `discontinuity_window_s` 0.5: the accelerometry hop of `spectrum.yaml`, the shortest stretch of movement that has a variation. `snr_frame_s` 1: half the 2 s accelerometry transform, so a window of a few seconds has several frames. `snr_noise_percentile` 10: as for `audio`. `line_half_width_hz` 1: as for `audio`; a mains line is at 50 or 60 Hz, which needs a rate above 102 Hz to measure. No `silence_threshold`: silence is a sound level in FS, and an accelerometer at rest reports gravity, not silence. `spectral_frame_s` 2.0 and `spectral_hop_s` 0.5: the accelerometry frame and hop of `spectrum.yaml`. `entropy_bins` 256: as for `audio`.
 
 ## packages/senselab/src/senselab/signal/data/synchronize.yaml
 
@@ -1940,6 +1940,70 @@ was there to be missed. The transcripts have 18 of the 38 places as the referenc
 otherwise or missing; most of those in the room were silenced all the same, as the other spelling was marked or a name beside
 them was.
 Silent in all: 1,185 s of 6,788 before, 153 s after.
+
+### mask_unwritten
+
+`both`: a word that the recognizer did not write is never searched, so the speech it may be in is silenced instead
+(#1256). Measured on the six recordings above (6,788 s, 4,741 s of them speech), with the turns of `audio.diarize`, overlaps kept
+(jobs 35154003 and 35155295). A word counts as silenced when at least half of it is.
+
+| silenced | unwritten words, of 2,959 | spoken alone, of 1,447 | overlapped, of 1,512 | sound lost | written words lost, of 11,277 |
+|---|---|---|---|---|---|
+| gaps, margin 0.1 s | 724 (24 %) | 430 | 294 | 923 s | 674 (6.0 %) |
+| gaps, 0.3 s | 414 (14 %) | 251 | 163 | 477 s | 185 (1.6 %) |
+| gaps, 0.5 s | 283 (10 %) | 189 | 94 | 267 s | 85 (0.8 %) |
+| overlaps | 837 (28 %) | 24 | 813 | 314 s | 837 (7.4 %) |
+| **gaps, 0.3 s, and overlap** | 1,181 (40 %) | 273 | 908 | 765 s | 1,014 (9.0 %) |
+
+So 60 % of the unwritten words stay audible, and the result is not free of names. No margin reaches 1,825 of them (62 %): they lie under
+the time of a written word, 1,036 of them overlapped. The diarizer found 244 s of the 502 s in which people spoke at once, and
+78 % of the 314 s it gave were right; with all 502 s found, overlap alone would silence 46 %. The cost is about 15 % of the speech.
+
+The pipeline itself, run on four of the six (jobs 35180122, 35180128, and 35181425), silenced at least half of 757 of 1,872 unwritten
+words (40 %) with `both` and of 57 (3 %) with `none`, and 605 s and 147 s of 4,689 s; its rows of gaps and overlaps gave the numbers above.
+
+The rows above are with pyannote, which is behind a sign-up. Version 1 of Sortformer (`nvidia/diar_sortformer_4spk-v1`), which is not,
+found less on the same four recordings, with the same transcripts and words (job 35187378). Words are silenced when at least half of them is:
+
+| diarizer | gaps, 0.3 s | overlaps | both, of 1,872 | sound lost | written words lost | overlap found, of 254 s |
+|---|---|---|---|---|---|---|
+| pyannote community-1 | 260 (13.9 %) | 498 (26.6 %) | 723 (38.6 %) | 477 s | 8.2 % | 131 s of 177 s given |
+| Sortformer | 172 (9.2 %) | 428 (22.9 %) | 591 (31.6 %) | 287 s | 7.5 % | 113 s of 171 s given |
+
+Sortformer's license excludes commercial use, it tells at most four people apart, and a recording of 25 minutes did not fit a GPU of
+80 GB (job 35186747); that one was given in halves. So it is not the default (`diarize_model`). A run without access to the diarizer it
+names is refused before any work.
+
+With `none` no diarizer runs, and `gaps` and `overlaps` are absent (`not-requested`): empty lists would say that no such speech was found.
+
+A mask narrower than the segment around a word with no time was measured too: from the n-th word with a time before it to the
+n-th after it. 3 was chosen on the three meetings above, where it hid as much as the segment. These recordings were chosen before
+their numbers were seen (job 35151709): AMI ES2002a, IS1000a, and TS3004a, and four Map Task dialogues. Words with no time,
+audible in part / wholly:
+
+| recording | segments | words | n = 1 | n = 3 | the segment |
+|---|---|---|---|---|---|
+| TS3004a, table microphone | 30 s, several speakers | 973 | 13.8 / 11.5 % | 7.0 / 5.9 % | 0 / 0 |
+| TS3004a, headsets | 30 s, several speakers | 750 | 12.7 / 9.3 % | 5.2 / 3.9 % | 0 / 0 |
+| ES2002a, headsets | 30 s, several speakers | 541 | 4.4 / 2.8 % | 1.8 / 1.3 % | 0 / 0 |
+| IS1000a, table microphone | 30 s, several speakers | 906 | 5.0 / 2.9 % | 1.2 / 0.7 % | 0 / 0 |
+| TS3004a, table microphone | one speaker each | 852 | 2.2 / 1.1 % | 0.2 / 0 % | 0 / 0 |
+| Map Task, the four dialogues | one speaker each | 51 to 243 | at most 1.2 / 0.8 % | 0 / 0 | 0 / 0 |
+
+It leaves words audible in long segments with several speakers, so there is no setting for it (#1261).
+
+### unwritten_margin_s
+
+0.3, of the three in the table above: at 0.1 s the gaps take in 6.0 % of the written words, and at 0.5 s they reach 10 % of the unwritten
+ones. It was chosen on these meetings and not tried on others.
+
+### diarize_model
+
+`nvidia/diar_streaming_sortformer_4spk-v2`: the owner's choice (2026-12-30): the pipeline masks unwritten speech without a sign-up. The two diarizers
+compared are under `sortformer.py: STREAMING`: of the unwritten words of four recordings of two meetings,
+`nvidia/diar_streaming_sortformer_4spk-v2` silences 40.7 % and `pyannote/speaker-diarization-community-1` 40.4 %, and with the
+names 11.6 and 10.2 % of the written words. Two meetings do not rank them. The tables here that name no diarizer are with
+pyannote.
 
 ### align_model
 
@@ -5478,6 +5542,20 @@ span.
 
 With these values the probabilities are those of the original on the same 23 recordings, to 0.002. Of 165,000 frames of a
 label, 54 differ in the first or last frame of a window and 5 elsewhere, where two classes are nearly as likely as each other.
+
+## packages/senselab/src/senselab/signal/data/synchrony.yaml
+
+### max_lag_s
+
+1.0: the delays between two people's movement, pitch or level in turn-taking that the first uses ask about are under a second. A design choice, not a fit to any recording; each call may set it.
+
+### n_surrogates
+
+1000: the most shifts, each used once; a share of them then comes in steps of 0.001, fine enough to read it against 0.05 and 0.01, and a minute of a 100 Hz track takes under a second. A design choice.
+
+### seed
+
+0: any fixed value, so a call gives the same baseline each time.
 
 ## packages/senselab/src/senselab/audio/tasks/speaker_diarization/sortformer.py: STREAMING
 

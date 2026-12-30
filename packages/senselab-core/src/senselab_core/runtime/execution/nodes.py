@@ -7,7 +7,9 @@ env, `environment` (an `EnvLock`).
 `worker` is provided by a provider whose name is not keyed, and `carried` is not keyed: the node's `Carried` in the
 graph, the pool job's `portable.JobCarry` once the driver submits it. A port input takes an `Absent` in its task's
 `absent` mode, as pydra's field mode; a node absent at plan time has the input `ABSENT_AT_PLAN`, a constant pydra
-`Absent`, so pydra completes each of its jobs absent. Each input has a registered
+`Absent`, so pydra completes each of its jobs absent. An optional input port of the task (`TaskSpec.optional`) is
+always an input of the node, None by default, and a job that leaves it out holds nothing of it in its record
+(`left_out`). Each input has a registered
 digest (`hashing.register_identity_digests`), so pydra's `record_checksum` of the job's record is its checksum. Every
 class declares its version and code-hash tier. A node's outputs are a function of its task: `port_<p>` for every
 output port, `scalar_<p>` for every `bool` port and `elements_<p>` for every `list[T]` port. In the graph runner they
@@ -18,7 +20,7 @@ each element's `{identity, hasher}` (`NodeOutputs.of_call`). A port whose whole 
 
 import typing
 import warnings
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Annotated, Any
 
@@ -60,7 +62,7 @@ from senselab_core.runtime.execution.fragments import (
     node_fragment,
     placement_of_record,
 )
-from senselab_core.runtime.execution.hashing import register_identity_digests
+from senselab_core.runtime.execution.hashing import UNSET, register_identity_digests
 from senselab_core.runtime.execution.outputs import ResultIdentities
 from senselab_core.runtime.execution.providers import HOST, WORKER
 from senselab_core.runtime.execution.stored_inputs import StoredRead
@@ -180,15 +182,22 @@ def plan_class(construct: Callable[..., Any], nodes: Sequence[str]) -> Any:  # n
 
 
 def pipeline_class(
-    construct: Callable[..., Any], inputs: Mapping[str, AbsentMode | None], outputs: Sequence[str]
+    construct: Callable[..., Any],
+    inputs: Mapping[str, AbsentMode | None],
+    outputs: Sequence[str],
+    optional: Collection[str] = (),
 ) -> Any:  # noqa: ANN401 - a pydra workflow class
     """Return a pipeline node's nested workflow class: `construct(**inputs)` builds it, with `outputs` in order.
 
-    Each of `inputs` takes an `Absent` in its mode (None propagates); a `scalar_` output is a `bool`.
+    Each of `inputs` takes an `Absent` in its mode (None propagates), and is None by default when `optional` names it;
+    a `scalar_` output is a `bool`.
     """
     return _workflow_class(
         construct,
-        {n: workflow.arg(type=Any, absent=m) for n, m in inputs.items()},
+        {
+            n: workflow.arg(type=Any, absent=m, **({"default": None} if n in optional else {}))
+            for n, m in inputs.items()
+        },
         {name: bool if name.startswith(SCALAR) else Any for name in outputs},
         "pipeline",
     )
@@ -360,6 +369,14 @@ def span_keyed(value: object, by: str = "span_keyed", parts: int = 2) -> object:
     return value
 
 
+def left_out(convert: Callable[[object], object] | None = None) -> Callable[[object], object]:
+    """Return the converter of an optional input port: `convert`'s value, or an unset field for None.
+
+    pydra's record holds no unset field, so the checksum is that of a task without the port.
+    """
+    return lambda value: UNSET if value is None else value if convert is None else convert(value)
+
+
 def joined_ports(graph: LeafGraph, node: str) -> frozenset[str]:
     """Return the ports of `node`, one run per group, that gather a per-element source and accept an `Absent`.
 
@@ -388,7 +405,8 @@ def node_class(placed: Plan, node: str, given: NodeInputs) -> Any:  # noqa: ANN4
     """Return the pydra task class of node `node` of `placed`, whose inputs `given` (`node_inputs`) and ports are.
 
     Each port input takes an `Absent` in the mode its task declares for the port (`TaskSpec.absent`), and a
-    span-keyed port's clip is keyed by its span (`span_keyed`), a source-keyed one's by its source file too. The class
+    span-keyed port's clip is keyed by its span (`span_keyed`), a source-keyed one's by its source file too. An
+    optional port is None by default and `readonly`, which is how pydra runs a job with an unset field. The class
     declares its batched call (`run_nodes`) and each job's units (`node_units`); `senselab_unbatched` is the class
     without them, which a job is submitted through when its backend is not batched (`warm.batched`).
     """
@@ -398,13 +416,17 @@ def node_class(placed: Plan, node: str, given: NodeInputs) -> Any:  # noqa: ANN4
     converters: dict[str, Callable[[object], object]] = dict.fromkeys(spec.span_keyed, span_keyed)
     converters |= dict.fromkeys(spec.source_keyed, source_keyed)
     converters |= dict.fromkeys(joined_ports(placed.graph, node), joined_lists)
+    optional = {p: {"default": None, "readonly": True} for p in spec.optional}
+    converters |= {p: left_out(converters.get(p)) for p in optional}
     inputs: dict[str, Any] = {
         "worker": Annotated[WorkerSpec | dict, ProvidedBy(given.provider, keyed=False)],
         "call": CallIdentity,
         "carried": python.arg(type=Any, keyed=False),
         **{
-            port_input(p): python.arg(type=Any, absent=spec.absent.get(p), converter=converters.get(p))
-            for p in sorted(ports)
+            port_input(p): python.arg(
+                type=Any, absent=spec.absent.get(p), converter=converters.get(p), **optional.get(p, {})
+            )
+            for p in sorted(ports | set(optional))
         },
     }
     if given.environment is not None:
@@ -553,9 +575,9 @@ def records_class(placed: Plan) -> Any:  # noqa: ANN401 - a pydra task class
 
 
 def row_inputs(placed: Plan, row: int, refs: InputRefs) -> dict[str, object]:
-    """Return the records node's outputs of `row`: each graph input's reference in `refs`."""
+    """Return the records node's outputs of `row`: each graph input's reference in `refs`, None for one left out."""
     held = placed.manifest.rows[row].inputs
-    return {f"{GRAPH_INPUT}{g}": refs[held[g]] for g in graph_inputs(placed)}
+    return {f"{GRAPH_INPUT}{g}": refs[held[g]] if g in held else None for g in graph_inputs(placed)}
 
 
 def _spanned(form: dict[str, object], span: ClipSpanNs | None, ref: InputRef | ElementRef | PortRef) -> object:
@@ -588,10 +610,10 @@ def reference_form(value: object) -> object:
 
 
 def port_references(task: object) -> dict[str, object]:
-    """Return each port input of a compiled node's task as `reference_form` gives it, by port."""
+    """Return each port input of a compiled node's task as `reference_form` gives it, by port, but those left out."""
     fields = attrs.asdict(task, recurse=False)  # type: ignore[arg-type]
     return {
         name.removeprefix(PORT_INPUT): reference_form(value)
         for name, value in sorted(fields.items())
-        if name.startswith(PORT_INPUT)
+        if name.startswith(PORT_INPUT) and value is not UNSET
     }

@@ -1085,6 +1085,7 @@ def start(
     Raises:
         LicenseRefused: the plan's license policy refuses a model or tool it uses (`Plan.refusals`).
         NotOnThisComputer: the run is offline and lacks an env, or a model of a node `store` does not serve.
+        NoAccess: the run downloads a model that the Hub does not let the user have.
         OtherProfile: the plan was placed under another profile than the session's or the packaged default's.
         ValueError: `store` or `run_root` is not the session's, or the session places a class of the plan otherwise.
         PlacementAnswerRefused: an explicit placement value or the site hook's answer is refused.

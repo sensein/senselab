@@ -299,6 +299,7 @@ rows:
   1x: dynamic_range_normalize
   tasks: []
   status: not planned yet
+  note: 'Nothing in 2.x replaces it: audio.normalize_loudness applies one gain to the whole recording and does not change the dynamic range.'
 - area: Health acoustics
   1x: centred_cosine_similarity
   tasks: [audio.embedding_mean, audio.embedding_centre, audio.speaker_similarity]
@@ -366,16 +367,20 @@ rows:
   tasks: [signal.pad, signal.concatenate]
   status: renamed or merged
 - area: Preprocessing
-  1x: segment_audios_at_pauses
-  tasks: []
-  in_2x: signal.segment
-  status: planned
+  1x: segment_audios_at_pauses and pause_aware_boundaries
+  tasks: [signal.segment]
+  status: partial
+  note: The greedy last pause that fits, with a threshold in place of the energy percentile. The 1.x default strategy, `dp`, is not carried. The pause is read from the largest RMS level over the channels, not the mean of the channels, and the cut is the middle sample of the pause, not its quietest frame. It gives intervals in integer nanoseconds for `signal.crop`, not the pieces themselves, and `max_s` is rounded down to whole samples.
 - area: Preprocessing
   1x: loudness normalization
-  tasks: []
-  in_2x: audio.normalize_loudness
-  status: planned
-  note: signal.filter and signal.rescale are new in 2.x.
+  tasks: [signal.loudness, audio.normalize_loudness]
+  status: renamed or merged
+  note: signal.loudness measures integrated loudness in LUFS after ITU-R BS.1770-4; audio.normalize_loudness applies one gain to a target you give. signal.filter and signal.rescale are new in 2.x.
+- area: Preprocessing
+  1x: compute_normalized_cross_correlation
+  tasks: [signal.synchrony]
+  status: partial
+  note: signal.synchrony gives the Pearson correlation, with the mean removed, at each lag, not the raw correlation over the energies; one channel, one clock, one rate, and NaN for a constant series.
 - area: Preprocessing
   1x: propose_spans and span grouping
   tasks: [signal.activity, signal.spans]
@@ -393,7 +398,7 @@ rows:
   1x: the 21 qc_* measures
   tasks: [signal.qc]
   status: partial
-  note: Five measures so far; the rest are planned.
+  note: Twenty of the 21 qc_* measures are `signal.qc` measures now; qc_voice_activity_detection stays planned, as do primary_speaker_ratio_metric and voice_signal_to_noise_power_ratio_metric, which need a diarization and voice activity respectively. proportion_clipped_metric is `at_range_fraction` (the share at full scale) and its plateaus below full scale are `clipped_fraction`; phase_correlation_metric is `channel_correlation`, the same Pearson correlation, which reads NaN, not 1 or 0, for one channel or no frame to measure. Values here are per window and per channel; 1.x gave one per recording, over all channels' samples or averaged. To combine channels, take the smallest headroom (and lead and tail, which 1.x counted only where all channels are silent), not the mean. Other differences are that variance is the population value (skew and kurtosis are as in 1.x); headroom past full scale is negative instead of an error; an empty window reads NaN, not 0 or 1; silence reads NaN for crest factor and modulation depth, not infinity or 0. The spectral SNRs use frames of 0.128 s at every rate (1.x, 2048 samples), leave silent frames out, measure each channel (1.x averaged the channels first) and read NaN with no frame left. On mono, 1.x took the noise percentile over frequency and not over time. On a 10 s test signal at 16 kHz, a tone on for half the time in noise, 1.x reads a gating SNR of 23.6 dB and this one 10.5 dB. 1.x's peak SNR also does not normalize its spectrum by the window, which alone makes it lower by 28.9 dB at 2048 samples.
 - area: Quality control
   1x: check_quality and evaluate_dataset
   tasks: []
