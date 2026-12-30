@@ -507,6 +507,30 @@ entries:
     source: py-feat/retinaface_r34 LICENSE-NOTICE.md at 15191e03665fbf49e7610a1aee8d643f8a9119ca (README license mit, which the notice says does not establish every permission of the checkpoint; it was trained on WIDER FACE, whose terms the notice gives as CC BY-NC-ND)
     verified: {date: 2026-12-26, how: manual}
     gated: false
+- id: AlexXu811/whisper-child-adult
+  revision: a23d286fdd710365597eec8e0f2d5e3c8e43966a
+  tasks: [audio.speaker_roles]
+  backends: [whisper-child-adult]
+  stacks: [transformers]
+  unused: ['*.ckpt']
+  default_for: [audio.speaker_roles]
+  license:
+    expression: CC-BY-SA-4.0
+    source: AlexXu811/whisper-child-adult README.md at a23d286fdd710365597eec8e0f2d5e3c8e43966a. The repository of its code states no license, and senselab holds none of that code
+    verified: {date: 2026-12-29, how: hf-card}
+    gated: false
+- id: coml/VTC-2
+  revision: 91167f6103c1f211bb9861f32d57e92ed01618b9
+  tasks: [audio.speaker_roles]
+  backends: [vtc]
+  stacks: [transformers]
+  default_for: []
+  license:
+    expression: LicenseRef-none-stated AND LicenseRef-BabyHuBERT-1.0
+    source: coml/VTC-2 README.md at 91167f6103c1f211bb9861f32d57e92ed01618b9 states no license and names its base, coml/BabyHuBERT; the license of BabyHuBERT is https://osf.io/b79v4
+    verified: {date: 2026-12-29, how: manual}
+    gated: false
+  unclear: it states no license of its own, and is built on BabyHuBERT, whose license, https://osf.io/b79v4, binds what is built on it. That license forbids commercial use and surveillance. It says that the model was not designed or validated for clinical use, such as diagnosis, and asks you to write to its ethics body about such use, and about screening or profiling children
 batch_invariance:
 - {backend: audio.embeddings/transformers, backend_version: '4', model: 0b5b8e868dd84f03fd87d01f9c4ff0f080fecfe8, env_lock: 1092eb3cbaee8b57819ab862e18793f7a64f37790b0bbeff93be099e1f9b2ce8, device: cuda, backend_params: bce0bb0adc969be204472afdeaf3e52e287362b697e12247a5f5e83559df14a8, sha: e31d2d86fa9dc60dacc42513f44ef99a3959cba0, job: '34629642', verdict: pass}
 - {backend: audio.classify/transformers, backend_version: '1', model: f826b80d28226b62986cc218e5cec390b1096902, env_lock: 1092eb3cbaee8b57819ab862e18793f7a64f37790b0bbeff93be099e1f9b2ce8, device: cuda, backend_params: f5e4f31ff199092ec5046f13e2624d4f7bcaae8ebfa9ecf84e1cb440794f7aae, sha: 25cb8f90f570f4fb2254e6e983921bc28d6bc727, job: '33188285', verdict: pass}
