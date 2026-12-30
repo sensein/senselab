@@ -11828,13 +11828,21 @@ class video:
               RetinaFace as far as is known. The figures are of single pictures, not of video, and were made
               with our own scripts, which search and merge boxes a little differently from senselab;
               senselab reads a tile at 960 pixels wide at most.
+            - `metrika` shrinks each tile to 640 pixels on its longer side before it searches it: a face 32
+              pixels high in a 1920 x 1080 video reaches the network at about 11 pixels. The COCO pictures
+              are at most 640 wide, so its 82 % below 32 pixels does not carry over to larger video.
+              `face_height_read`, in pixels of the tile, does not show this, and with `parts: 1` a larger
+              `tile_width` does not help. For small faces set `backend_params={"settings": {"parts": 2}}`:
+              on COCO it found 97 % of the faces below 32 pixels instead of 82 %, with 37.7 wrong boxes per
+              100 pictures instead of 10.4.
             - Time for one picture, on 8 CPU cores and on an H100: `metrika` 8 and 4 ms, `retinaface` 193
               and 12 ms. `metrika` and `retinaface` install torch, several GB on Linux, and have no build
               for Macs with an Intel processor.
-            - `yunet` finds more small faces than `metrika` too. In 25 videos of dancers, whose faces are
-              small and often turned away, `mediapipe` gave the least usable tracks in `video.track`: 8,471
-              new tracks in 40,488 boxes, where `yunet` gave 3,874 in 50,127 at 0.8, and 8,059 in 91,633 at
-              0.6. `metrika` and `retinaface` were not compared on tracks.
+            - `yunet` finds more small faces than `metrika` too: at 0.6, its packaged threshold, 93 % of the
+              COCO faces below 32 pixels, with 8.5 wrong boxes per 100 pictures. In 25 videos of dancers,
+              whose faces are small and often turned away, `mediapipe` gave the least usable tracks in
+              `video.track`: 8,471 new tracks in 40,488 boxes, where `yunet` gave 3,874 in 50,127 at 0.8,
+              and 8,059 in 91,633 at 0.6. `metrika` and `retinaface` were not compared on tracks.
             - A low `score_threshold` keeps more true faces and more wrong boxes. `signal.select_rows` drops
               rows by `face_score` later; a face that was not found cannot be brought back.
             - In every backend two boxes that share more than 0.3 of the area they cover together

@@ -42,7 +42,9 @@ The largest face can be another person from one frame to the next. With `backend
 the model of `video.face_landmarks` follows one face, as in 1.x.
 
 `count_faces` of the scene description is the column `n_faces` of `video.face_boxes`, which also says where the faces
-are. It uses another detector, so the counts differ: in a portrait, 1.x took parts of a coat for faces, and the default
-of 2.x, MediaPipe's, does not. Both miss small and tilted faces: in a call with seven, 1.x counted 1 to 6 and the default
-2 to 5. YuNet, the other model, counted 5 to 7. It has to be allowed once, as its training data has non-commercial
-terms; the default needs no permission.
+are. It uses another detector, so the counts differ. The default of 2.x is Metrika's detector, which needs no permission.
+
+The default before it, MediaPipe's, is still there. In a portrait, 1.x took parts of a coat for faces, and MediaPipe did
+not. In a call with seven faces, 1.x counted 1 to 6 and MediaPipe 2 to 5: both miss small and tilted faces. YuNet counted
+5 to 7; it has to be allowed once, as its training data has non-commercial terms. Metrika's counts on these two files are
+not recorded.
