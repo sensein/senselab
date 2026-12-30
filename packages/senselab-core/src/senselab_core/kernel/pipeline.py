@@ -33,6 +33,7 @@ from senselab_core.kernel.graph import (
     TaskNode,
     branches,
     collected,
+    optional_ports,
     task_node,
     typed_outputs,
 )
@@ -207,6 +208,7 @@ class Pipeline:
             raise PipelineError(f"pipeline {name!r}: {_message(error)}") from None
         self._inputs: dict[str, str] = {}
         self._input_absent: dict[str, AbsentMode] = {}
+        self._optional: tuple[str, ...] = ()
         self._nodes: list[Node] = []
         self._edges: list[Edge] = []
         self._outputs: dict[str, str] = {}
@@ -226,15 +228,24 @@ class Pipeline:
         built._built = graph.built
         built._inputs = dict(graph.inputs)
         built._input_absent = dict(graph.input_absent)
+        built._optional = graph.optional
         built._nodes = list(graph.nodes)
         built._edges = list(graph.edges)
         built._outputs = dict(graph.outputs)
         return built
 
-    def input(self, name: str, type: str, absent: AbsentMode | None = None) -> Port:  # noqa: A002 - the port's type
+    def input(
+        self,
+        name: str,
+        type: str,  # noqa: A002 - the port's type
+        absent: AbsentMode | None = None,
+        *,
+        optional: bool = False,
+    ) -> Port:
         """Declare the graph input `name` of port type `type` and return its port.
 
-        `absent` is `accept`, or `drop` for a `list[T]` input; with none, an `Absent` propagates.
+        `absent` is `accept`, or `drop` for a `list[T]` input; with none, an `Absent` propagates. Only a port that
+        can do without it reads an `optional` input.
 
         Raises:
             PipelineError: the name is declared, the type is not a port type or the mode does not fit the type.
@@ -250,6 +261,7 @@ class Pipeline:
             raise PipelineError("; ".join(i.message for i in own), own)
         self._inputs[name] = type
         self._input_absent = modes
+        self._optional += (name,) * optional
         return Port(f"input.{name}", type, self)
 
     def map(self, port: Port) -> Mapped:
@@ -434,6 +446,7 @@ class Pipeline:
             return Graph(
                 inputs=self._inputs if inputs is None else inputs,
                 input_absent=self._input_absent if input_absent is None else input_absent,
+                optional=self._optional,
                 nodes=tuple(self._nodes if nodes is None else nodes),
                 edges=tuple(self._edges if edges is None else edges),
                 outputs=self._outputs if outputs is None else outputs,
@@ -492,7 +505,9 @@ class Pipeline:
             raise PipelineError(
                 f"node {node.id!r} has no inputs {unknown}; its inputs are {sorted(declared)}", suggestions=near
             )
-        missing = sorted(declared - set(inputs))
+        optional = optional_ports(node, self.registry)
+        inputs = {p: v for p, v in inputs.items() if v is not None or p not in optional}
+        missing = sorted(declared - set(inputs) - optional)
         if missing:
             raise PipelineError(f"node {node.id!r}: no value for {missing}")
         edges = []
@@ -549,7 +564,9 @@ def _header(node: Node, segment: str) -> str:
 
 def _lines(graph: Graph, header: str, depth: int) -> list[str]:
     pad, inner = _INDENT * depth, _INDENT * (depth + 1)
-    lines = [pad + header, *(f"{inner}input {name}: {kind}" for name, kind in graph.inputs.items())]
+    lines = [pad + header]
+    for name, kind in graph.inputs.items():
+        lines.append(f"{inner}input {name}: {kind}" + (" (may be left out)" if name in graph.optional else ""))
     wiring = _wiring_lines(graph)
     for node in graph.nodes:
         lines.append(f"{inner}node {node.id}: {_describe(node)}")

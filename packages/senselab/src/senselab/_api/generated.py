@@ -5268,7 +5268,7 @@ class metrics:
         """Measure how far a `secondary` recognizer's transcript agrees with the `primary` one, without a
         reference.
 
-        The configured, immutable task metrics.asr_agreement v2 (transform): primary, secondary, spans -> recording, by_span.
+        The configured, immutable task metrics.asr_agreement v3 (transform): primary, secondary, spans -> recording, by_span.
         `help(senselab.metrics.asr_agreement)` says what it takes and gives and where it fails.
         """
 
@@ -5278,7 +5278,6 @@ class metrics:
             self,
             model: ModelRef | str | None = None,
             *,
-            resolution: Literal["recording", "spans"] = "recording",
             filler_words: tuple[str, ...] = UNSET,
             low_confidence_threshold: float = UNSET,
             backend_params: Mapping[str, Any] | None = None,
@@ -5287,7 +5286,6 @@ class metrics:
             super().__init__(
                 model,
                 {
-                    "resolution": resolution,
                     "filler_words": filler_words,
                     "low_confidence_threshold": low_confidence_threshold,
                 },
@@ -5297,14 +5295,12 @@ class metrics:
         def with_params(
             self,
             *,
-            resolution: Literal["recording", "spans"] = UNSET,
             filler_words: tuple[str, ...] = UNSET,
             low_confidence_threshold: float = UNSET,
         ) -> "metrics.AsrAgreement":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
                 {
-                    "resolution": resolution,
                     "filler_words": filler_words,
                     "low_confidence_threshold": low_confidence_threshold,
                 },
@@ -5314,7 +5310,7 @@ class metrics:
             self,
             primary: Transcript | str | PathLike[str],
             secondary: Transcript | str | PathLike[str],
-            spans: Intervals | Absent | str | PathLike[str],
+            spans: Intervals | str | PathLike[str] | None = None,
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
             return self._call(
@@ -5329,7 +5325,7 @@ class metrics:
             self,
             primary: Transcript | str | PathLike[str],
             secondary: Transcript | str | PathLike[str],
-            spans: Intervals | Absent | str | PathLike[str],
+            spans: Intervals | str | PathLike[str] | None = None,
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
             return self._run(
@@ -5359,10 +5355,9 @@ class metrics:
     def asr_agreement(
         primary: Transcript | str | PathLike[str],
         secondary: Transcript | str | PathLike[str],
-        spans: Intervals | Absent | str | PathLike[str],
+        spans: Intervals | str | PathLike[str] | None = None,
         *,
         model: ModelRef | str | None = None,
-        resolution: Literal["recording", "spans"] = "recording",
         filler_words: tuple[str, ...] = UNSET,
         low_confidence_threshold: float = UNSET,
         backend_params: Mapping[str, Any] | None = None,
@@ -5380,8 +5375,8 @@ class metrics:
         Args:
             primary: The transcript whose words are counted.
             secondary: The transcript of another recognizer of the same recording.
-            spans: The spans to measure one by one, such as speaker turns; read only when `resolution` is
-                `spans`.
+            spans: May be left out. Without it, the whole recording is measured (`recording`). The spans to
+                measure one by one (`by_span`), such as speaker turns.
 
         Outputs:
             recording: The word count of each transcript, the primary scored against the secondary
@@ -5398,7 +5393,6 @@ class metrics:
         """
         return _metrics_AsrAgreement(
             model,
-            resolution=resolution,
             filler_words=filler_words,
             low_confidence_threshold=low_confidence_threshold,
             backend_params=backend_params,

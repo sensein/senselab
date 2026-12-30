@@ -56,7 +56,7 @@ class Pipeline(CorePipeline):
         return super().with_params(**settings)
 
     def write(self) -> Written:
-        """Run the function once and return its graph, as it is planned.
+        """Return the graph of the function, as it is planned.
 
         Raises:
             ApiError: the function has a mistake; the message names the step and the line.
@@ -80,11 +80,12 @@ class Pipeline(CorePipeline):
         given = bound(self.name, self.signature, args, kwargs).arguments
         if settings := {name: given.pop(name) for name in self.setting_names if name in given}:
             return self.with_params(**settings)(**given)
-        check_inputs(self.name, self.inputs, {p: v for p, v in given.items() if not isinstance(v, Absent)})
+        present = {p: v for p, v in given.items() if v is not None or p not in self.optional}
+        check_inputs(self.name, self.inputs, {p: v for p, v in present.items() if not isinstance(v, Absent)})
         build = BUILD.get()
         if build is not None:
             return self.add_to(build, given)
-        return self._run(given)
+        return self._run(present)
 
     @checked()
     def map(self, dataset: DatasetProtocol, *, bind: Mapping[str, str] | None = None) -> ResultSet:

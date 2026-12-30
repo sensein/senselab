@@ -67,6 +67,7 @@ def pipeline_result(placed: Plan, results: ResultSet, values: Mapping[InputIdent
         store=Path(run.store().path),
         _lineage=partial(_lineage, results, row.id, tuple(row.inputs)),
         reply_notes=tuple(results.reply_notes),
+        not_given=next(iter(found.values())).not_given,
     )
 
 

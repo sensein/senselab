@@ -17,7 +17,15 @@ from senselab_core.kernel.dataset import StoredInput
 from senselab_core.kernel.dataset_profile import DatasetProfile
 from senselab_core.kernel.graph import Graph, branches, walk
 from senselab_core.kernel.pipeline import Pipeline, PipelineError
-from senselab_core.runtime.call import ITEM_ID, InputMismatch, InputUnreadable, Result, RunConfig, TaskCall, naming
+from senselab_core.runtime.call import (
+    ITEM_ID,
+    InputMismatch,
+    InputUnreadable,
+    Result,
+    RunConfig,
+    TaskCall,
+    naming,
+)
 from senselab_core.runtime.compare import RunConfigFile
 from senselab_core.runtime.datasets import from_frame, from_hf, from_mapping, from_records
 from senselab_core.runtime.downloads import Fetched, uses_of
@@ -321,20 +329,22 @@ def _target(target: Graph | TaskCall | ConfiguredTask | Pipeline) -> Graph | Tas
 
 
 def _over_records(target: Pipeline) -> Graph:
-    """Return the graph of `target` to run over records: one with a single input that is no list runs once per record.
+    """Return the graph of `target` to run over records: once per record when one input, no list, must be given.
 
-    A graph with another input, or with one that is mapped or gathered already, is returned as it is.
+    Each record then gives that input and any that may be left out (`Graph.optional`). A graph with another input, or
+    with one that is mapped or gathered already, is returned as it is.
     """
     graph = target.graph()
-    kinds = list(graph.inputs.values())
+    required = graph.inputs.keys() - set(graph.optional)
     reads = [e for e in graph.edges if e.source.startswith("input.")]
-    if len(kinds) != 1 or kinds[0].startswith("list[") or any(e.kind not in ("plain", "collect") for e in reads):
+    listed = any(kind.startswith("list[") for kind in graph.inputs.values())
+    if len(required) != 1 or listed or any(e.kind not in ("plain", "collect") for e in reads):
         return graph
-    [(name, kind)] = graph.inputs.items()
     edges = tuple(e.model_copy(update={"kind": "map"}) if e in reads else e for e in graph.edges)
     return Graph(
-        inputs={name: f"list[{kind}]"},
+        inputs={name: f"list[{kind}]" for name, kind in graph.inputs.items()},
         input_absent=graph.input_absent,
+        optional=graph.optional,
         nodes=graph.nodes,
         edges=edges,
         outputs=graph.outputs,
