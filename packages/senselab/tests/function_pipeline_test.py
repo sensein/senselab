@@ -864,5 +864,4 @@ def test_a_list_holds_the_inputs_beside_what_steps_gave(tmp_path: Path) -> None:
         path = tmp_path / "r" / name
         low = sl.signal.Filter(kind="lowpass", cutoff_hz=(1000.0,))(series=path).filtered
         want = sl.signal.Concatenate()(series=[low, path, low]).joined
-        held = {k: v for k, v in cast("dict[str, Any]", found[name]).items() if k != "format"}
-        assert Audio.model_validate(held) == want, name
+        assert found[name] == want, name

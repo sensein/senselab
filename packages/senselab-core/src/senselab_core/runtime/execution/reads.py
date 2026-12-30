@@ -103,10 +103,10 @@ def _given_reads(
     placed: Plan, node: str, element: tuple[int, ...], port: str, inputs: InputRefs
 ) -> list[tuple[object, Read]]:
     """Return the key and the read of each graph input fed to `port` by `node`'s job at `element`, in position order."""
-    held = placed.manifest.rows[record_of(placed, node, element)].inputs
     found: list[tuple[object, Read]] = []
     for source, name in formed_ports(placed, node)[port]:
         if source == INPUT:
+            held = placed.manifest.rows[record_of(placed, node, element)].inputs
             stored = read_by(placed, node, element, name)
             read = GivenRead(port_identity=held[name]) if stored is None else stored.ref
             found.append((inputs[held[name]], read))
