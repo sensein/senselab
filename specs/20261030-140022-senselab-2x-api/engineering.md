@@ -166,8 +166,8 @@ without trading away P-31..P-39.
 - **A review reports against the checklist.** The reviewer's report carries one line per checklist item marked
   `pass`, `fail` or `n.a.`, with evidence for each `pass` that a tool can give (for P-34, the output of
   `scripts/check_fixed_parameters.py`). A review without that table is returned, not read.
-- **Parallelism.** Independent items fan out with `effort: low`, at most two agents at work at a time, nested ones
-  included. Several agents on ORCD share the QOS cap (P-29). Agents never hold cluster waits; the main thread does.
+- **Parallelism.** Independent items fan out with `effort: low`, by default two agents at a time; use more when the
+  work splits into more independent parts. Several agents on ORCD share the QOS cap (P-29). Agents never hold cluster waits; the main thread does.
 - **Claims are verified before acting on them.** Before a fix round is dispatched on a blocking finding, the
   controller, or a haiku verifier, quotes `file:line` for it in the ledger line. A finding without a quoted
   location is not blocking.
@@ -384,7 +384,7 @@ The authoritative text of P-27..P-35. `principles.md` keeps their ids and stubs.
   fix round. An opus+opus pairing outside a kernel item is allowed in a fresh context and is recorded in the
   ledger. Owner: "reduce fable usage except for the most important issues".
   Amended 2026-12-30: one full review replaces the first rounds and the final review of 2026-11-08, and a later one
-  covers only the changed lines. A failure is one the change caused. At most two agents work at a time.
+  covers only the changed lines. A failure is one the change caused. Two agents at a time is the default, not a limit.
 
 ### Light path for extra models
 
