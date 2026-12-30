@@ -22,6 +22,7 @@ SETTINGS_SOURCE = "data/active_speaker.yaml"
         "senselab.video.tasks.active_speaker.network",
         "senselab.video.tasks.active_speaker.settings",
         "senselab.url_files",
+        "senselab.url_weights",
     ),
     name="lr-asd",
     version="1",
