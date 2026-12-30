@@ -15,6 +15,7 @@ import senselab.signal.tasks.channels
 import senselab.signal.tasks.mask_by_label
 import senselab.signal.tasks.filter
 import senselab.signal.tasks.group_embeddings
+import senselab.signal.tasks.reduce
 import senselab.signal.tasks.rescale
 import senselab.signal.tasks.crop
 import senselab.signal.tasks.crop_pyav_backend
@@ -57,6 +58,8 @@ import senselab.metrics.tasks.box_detection
 import senselab.metrics.tasks.pose_similarity
 import senselab.metrics.tasks.tracking
 import senselab.metrics.tasks.resample_error
+import senselab.metrics.tasks.cca
+import senselab.metrics.tasks.cka
 import senselab.metrics.tasks.asr_agreement
 import senselab.metrics.tasks.expected_words
 import senselab.audio.tasks.speech_to_text.huggingface
@@ -1101,6 +1104,8 @@ class audio:
               data.
             - A score identifies nobody by itself, but a table of scores can still link the recordings of
               one person.
+            - This is senselab 1.x's cosine similarity, for two vectors of one space: `metrics.cca` and
+              `metrics.cka` compare whole sets instead, and no second cosine task is needed.
 
         Args:
             left: The embedding of one voice.
@@ -5537,6 +5542,277 @@ class metrics:
             backend_params=backend_params,
         )(reference, hypothesis)
 
+    class Cca(ConfiguredTask):
+        """Score two sets of embeddings of the same items: the mean of their squared canonical correlations, 0
+        to 1.
+
+        The configured, immutable task metrics.cca v1 (transform): first, second -> metric.
+        `help(senselab.metrics.cca)` says what it takes and gives and where it fails.
+        """
+
+        name = "metrics.cca"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            standardize: bool = True,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "standardize": standardize,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            standardize: bool = UNSET,
+        ) -> "metrics.Cca":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "standardize": standardize,
+                },
+            )
+
+        def call(
+            self,
+            first: object | Absent,
+            second: object | Absent,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "first": first,
+                    "second": second,
+                },
+            )
+
+        def __call__(
+            self,
+            first: object | Absent,
+            second: object | Absent,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "first": first,
+                    "second": second,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("metrics.cca")
+    def cca(
+        first: object | Absent,
+        second: object | Absent,
+        *,
+        model: ModelRef | str | None = None,
+        standardize: bool = True,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Score two sets of embeddings of the same items: the mean of their squared canonical correlations, 0
+        to 1.
+
+        Limits:
+            - A high value means the sets span alike places, not that the same recording has alike rows: an
+              invertible linear mixing of one set leaves the value unchanged, and the sets need not agree on
+              any single item.
+            - With `n` items, centered data span at most `n - 1` dimensions. If either set varies in all `n
+              - 1`, every correlation is 1 by construction, so the task refuses it: give more items. If the
+              two ranks sum to more than `n - 1`, at least the excess over `n - 1` correlations are 1 by
+              construction; the result carries a note, `correlations_that_are_1_by_construction`, counting
+              them, and the value is lifted by them.
+            - Unrelated sets do not give 0: they give about the larger of the two ranks divided by `n - 1`,
+              such as 0.48 for 400 items of 192 dimensions.
+            - A pair with an absent or missing member is left out and counted, `pairs_left_out`. A dimension
+              constant over the items, or a sum of others, up to float32 rounding, adds no correlation. A
+              set with no varying dimension is refused. The result counts only the pairs scored.
+            - The value grows with the ranks fitted, so compare sets with the same number of items and the
+              same ranks.
+            - The result's record, under `senselab:validation`, counts:
+              `correlations_that_are_1_by_construction`, canonical correlations that are 1 by construction,
+              because the two ranks sum to more than one less than the number of items; `pairs_left_out`,
+              pairs left out because a member is absent or missing.
+
+        Args:
+            first: A list of embeddings of the items, each one `Embedding` or many as `EmbeddingRows`, all
+                of one space; the rows are read in order, an absent value being one row.
+            second: A list of embeddings of the same items, in the same order, with the same number of rows;
+                a different space and number of dimensions than `first` are allowed.
+
+        Outputs:
+            metric: The mean of the squared canonical correlations of the two sets, over the smaller of the
+                two ranks after centering (the number of canonical correlations): the share of the linear
+                structure one set shares with the other.
+
+        `senselab.describe("metrics.cca")` has every setting, with its default and range.
+
+        Run `metrics.Cca` on the inputs: exactly `metrics.Cca(model, **params)(...)`.
+        """
+        return _metrics_Cca(
+            model,
+            standardize=standardize,
+            backend_params=backend_params,
+        )(first, second)
+
+    class Cka(ConfiguredTask):
+        """Score two sets of embeddings of the same items: their centered kernel alignment, 0 to 1.
+
+        The configured, immutable task metrics.cka v1 (transform): first, second -> metric.
+        `help(senselab.metrics.cka)` says what it takes and gives and where it fails.
+        """
+
+        name = "metrics.cka"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            kernel: Literal["linear", "rbf"] = "linear",
+            rbf_width: float = 1.0,
+            standardize: bool = False,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "kernel": kernel,
+                    "rbf_width": rbf_width,
+                    "standardize": standardize,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            kernel: Literal["linear", "rbf"] = UNSET,
+            rbf_width: float = UNSET,
+            standardize: bool = UNSET,
+        ) -> "metrics.Cka":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "kernel": kernel,
+                    "rbf_width": rbf_width,
+                    "standardize": standardize,
+                },
+            )
+
+        def call(
+            self,
+            first: object | Absent,
+            second: object | Absent,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "first": first,
+                    "second": second,
+                },
+            )
+
+        def __call__(
+            self,
+            first: object | Absent,
+            second: object | Absent,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "first": first,
+                    "second": second,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("metrics.cka")
+    def cka(
+        first: object | Absent,
+        second: object | Absent,
+        *,
+        model: ModelRef | str | None = None,
+        kernel: Literal["linear", "rbf"] = "linear",
+        rbf_width: float = 1.0,
+        standardize: bool = False,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Score two sets of embeddings of the same items: their centered kernel alignment, 0 to 1.
+
+        Limits:
+            - A high value means the items are alike or apart in the same pattern, not that the rows
+              themselves are alike: with `standardize` off, a rotation of one set leaves the value
+              unchanged, and the sets need not agree on any single item.
+            - The RBF value depends on `rbf_width` and on the spread of the rows; report both. With
+              `standardize` on, a rotation changes the value.
+            - A pair with an absent or missing member is left out and counted, `pairs_left_out`, and a
+              dimension constant over the items carries no value. A set with no varying dimension, and fewer
+              than three pairs, are refused. The result counts only the pairs scored.
+            - This is the plain, biased estimator, not the debiased one, so unrelated sets do not give 0:
+              with 32 dimensions, two independent normal sets give about 0.77 at 10 items (5th to 95th
+              percentile 0.69 to 0.84, over 2,000 draws) and about 0.14 at 200. Compare sets on the same
+              number of items and dimensions.
+            - The result's record, under `senselab:validation`, counts: `pairs_left_out`, pairs left out
+              because a member is absent or missing.
+
+        Args:
+            first: A list of embeddings of the items, each one `Embedding` or many as `EmbeddingRows`, all
+                of one space; the rows are read in order, an absent value being one row.
+            second: A list of embeddings of the same items, in the same order, with the same number of rows;
+                a different space and number of dimensions than `first` are allowed.
+
+        Outputs:
+            metric: Centered kernel alignment of the two sets: how alike their rows sit against each other,
+                by a linear dot product or an RBF kernel whose squared width is `rbf_width` squared times
+                the median squared distance between rows.
+
+        `senselab.describe("metrics.cka")` has every setting, with its default and range.
+
+        Run `metrics.Cka` on the inputs: exactly `metrics.Cka(model, **params)(...)`.
+        """
+        return _metrics_Cka(
+            model,
+            kernel=kernel,
+            rbf_width=rbf_width,
+            standardize=standardize,
+            backend_params=backend_params,
+        )(first, second)
+
     class AsrAgreement(ConfiguredTask):
         """Measure how far a `secondary` recognizer's transcript agrees with the `primary` one, without a
         reference.
@@ -7009,6 +7285,150 @@ class signal:
             min_group_fraction=min_group_fraction,
             max_clustered=max_clustered,
             max_pairs=max_pairs,
+            backend_params=backend_params,
+        )(embeddings)
+
+    class Reduce(ConfiguredTask):
+        """Reduce `embeddings` of one space together to fewer dimensions, by principal components.
+
+        The configured, immutable task signal.reduce v1 (transform): embeddings -> reduced.
+        `help(senselab.signal.reduce)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.reduce"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            method: Literal["pca"] = "pca",
+            n_components: int = 2,
+            scale: bool = False,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "method": method,
+                    "n_components": n_components,
+                    "scale": scale,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            method: Literal["pca"] = UNSET,
+            n_components: int = UNSET,
+            scale: bool = UNSET,
+        ) -> "signal.Reduce":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "method": method,
+                    "n_components": n_components,
+                    "scale": scale,
+                },
+            )
+
+        def call(
+            self,
+            embeddings: object | Absent,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "embeddings": embeddings,
+                },
+            )
+
+        def __call__(
+            self,
+            embeddings: object | Absent,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "embeddings": embeddings,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.reduce")
+    def reduce(
+        embeddings: object | Absent,
+        *,
+        model: ModelRef | str | None = None,
+        method: Literal["pca"] = "pca",
+        n_components: int = 2,
+        scale: bool = False,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Reduce `embeddings` of one space together to fewer dimensions, by principal components.
+
+        Limits:
+            - The vectors are centred on their mean: PCA is about the variance around it.
+            - `scale` is off, so a dimension with a larger spread takes more of the result; set it to scale
+              each dimension to equal variance first.
+            - The sign of each component is fixed so its first largest loading is positive, so the same
+              input gives the same result on every computer.
+            - When two components explain the same share, any turn of those two axes fits equally well, so
+              their individual scores can differ between runs or computers, though the shares and the space
+              they span do not.
+            - `n_components` is at most the number of directions the centred vectors vary in, up to float32
+              rounding: no more than one less than the number of vectors, or than the number of dimensions.
+              More is refused, with the number that is possible.
+            - A row without an embedding stays in place as a NaN row and does not take part in the fit. An
+              empty list, or present values with no row that has a vector, is refused. With every value
+              absent, the result is an absence.
+            - A dimension that is constant up to rounding holds no variance, so it adds no direction. With
+              `scale` it is refused, because it has no spread to scale. Vectors that are all the same have
+              no variance to explain and are refused.
+            - Vectors of different models or of different lengths are refused: all of one space and one
+              size.
+            - The fit cannot be applied to new vectors: reduce everything you compare in one call. Vectors
+              from another fit have another `space`.
+            - Reduced vectors can still identify a person: treat them as embeddings, which are identifying
+              data.
+            - Only PCA is here. t-SNE and UMAP are not here.
+
+        Args:
+            embeddings: The embeddings to reduce together, all of one model: one per recording, or many rows
+                from one recording. Give one group at a time: the components are of the group given, and
+                vectors reduced apart are not comparable.
+
+        Outputs:
+            reduced: Each embedding in fewer dimensions, by principal components, in the order given:
+                `source` is the place of its value in the list, from 0, and `row` its row in that value,
+                always 0 for an `Embedding`. `explained_variance_ratio` holds, one per component, the share
+                of the variance of all dimensions of the vectors that were reduced that the component
+                explains. `space` names the fit, from the input space and the digest of the fit.
+
+        `senselab.describe("signal.reduce")` has every setting, with its default and range.
+
+        Run `signal.Reduce` on the inputs: exactly `signal.Reduce(model, **params)(...)`.
+        """
+        return _signal_Reduce(
+            model,
+            method=method,
+            n_components=n_components,
+            scale=scale,
             backend_params=backend_params,
         )(embeddings)
 
@@ -13847,7 +14267,9 @@ _labels_Membership = labels.Membership
 _labels_Overlaps = labels.Overlaps
 _metrics_AsrAgreement = metrics.AsrAgreement
 _metrics_BoxDetection = metrics.BoxDetection
+_metrics_Cca = metrics.Cca
 _metrics_Cer = metrics.Cer
+_metrics_Cka = metrics.Cka
 _metrics_Der = metrics.Der
 _metrics_Eer = metrics.Eer
 _metrics_EventDetection = metrics.EventDetection
@@ -13883,6 +14305,7 @@ _signal_NotRequested = signal.NotRequested
 _signal_Pad = signal.Pad
 _signal_Place = signal.Place
 _signal_Qc = signal.Qc
+_signal_Reduce = signal.Reduce
 _signal_Regularize = signal.Regularize
 _signal_Resample = signal.Resample
 _signal_Rescale = signal.Rescale

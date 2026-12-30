@@ -52,6 +52,21 @@ rows:
   tasks: [metrics.wer, metrics.mer, metrics.wil, metrics.wip, metrics.cer]
   status: partial
   note: Texts are first made alike by the normalizer of the Open ASR Leaderboard; `normalise="none"` takes them as written, as 1.x did. Words written together (`white paper`, `whitepaper`) count as correct, except in `metrics.cer`.
+- area: Representation similarity
+  1x: compute_cca
+  tasks: [metrics.cca]
+  status: partial
+  note: Two lists of embeddings of the same items, in the same order; a pair with an absent or missing member is left out. With `standardize=False` 1.x did not center, so a shift of every value changed the result; here each dimension is always centered. A constant dimension is dropped, and the mean is over the smaller rank after centering, not the smaller dimension count as in 1.x. Refused when either rank reaches one less than the number of items, since every correlation is then 1 by construction; when the ranks sum to more than that, a note counts the correlations that are 1 by construction.
+- area: Representation similarity
+  1x: compute_cka
+  tasks: [metrics.cka]
+  status: partial
+  note: Two lists of embeddings of the same items, in the same order; a pair with an absent or missing member is left out. The kernel is a param, `linear` or `rbf`. The RBF width, `threshold` in 1.x, is `rbf_width`, so its squared width is `rbf_width` squared times the median squared distance, as in 1.x, and the regularization 1.x added to the Gram diagonal is not carried. It is the plain, biased estimator, as in 1.x, and takes three or more items. Standardization is off by default (1.x standardized by default), so a rotation leaves the value unchanged.
+- area: Representation similarity
+  1x: compute_cosine_similarity
+  tasks: [audio.speaker_similarity]
+  status: renamed or merged
+  note: Already covered by `audio.speaker_similarity`, the cosine of two embeddings of one space; no second cosine task.
 - area: Speech to text
   1x: estimate_transcript_accuracy
   tasks: [metrics.asr_agreement]
@@ -113,6 +128,11 @@ rows:
   1x: S3PRL embeddings
   tasks: []
   status: planned
+- area: Dimensionality reduction
+  1x: compute_dimensionality_reduction
+  tasks: [signal.reduce]
+  status: partial
+  note: PCA only, in pure numpy, of embeddings of one model reduced together; scaling to equal variance is a setting, off as in 1.x. t-SNE and UMAP are not here yet. It takes a list of embeddings of one space and returns a `ReducedEmbeddings`, not a tensor, with one row per row of a present value, its `source` and `row`, NaN rows for rows without an embedding, and `explained_variance_ratio` for the kept components. `n_components` is at most the number of directions the centered vectors vary in, and the sign of each component is fixed. The fit cannot be applied to new vectors, and the reduced vectors are still identifying data.
 - area: Voice activity
   1x: detect_human_voice_activity_in_audios
   tasks: [audio.diarize, signal.spans]

@@ -993,9 +993,11 @@ def test_a_direct_call_takes_an_absent_on_an_accept_port_and_on_no_other(spec: T
     qualified = callable_names(spec)
     configured, function = (operator.attrgetter(name)(senselab) for name in qualified)
     task = configured.from_mapping(params=probe_params(spec).model_dump(mode="json"))
-    given = {
-        p: from_wire_form(cast(dict[str, Any], WIRE_INPUTS[t]("a", p))) for p, t in spec.inputs.items() if p != port
-    }
+
+    def held(form: object) -> object:
+        return [held(f) for f in form] if isinstance(form, list) else from_wire_form(cast(dict[str, Any], form))
+
+    given = {p: held(WIRE_INPUTS[t]("a", p)) for p, t in spec.inputs.items() if p != port}
     assert task.call(**given, **{port: absent}).inputs[port] == absent
     annotations = {p: str(inspect.signature(function).parameters[p].annotation) for p in spec.inputs}
     assert "Absent" in annotations[port]

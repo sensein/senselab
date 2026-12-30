@@ -76,10 +76,13 @@ not_for_children:
 - labels.floor_transfers
 - labels.overlaps
 - metrics.asr_agreement
+- metrics.cca
+- metrics.cka
 - metrics.der
 - metrics.interval_detection
 - signal.group_embeddings
 - signal.mask_by_label
+- signal.reduce
 - signal.select_rows
 - text.dialogue_acts
 - text.disfluencies
@@ -88,6 +91,8 @@ not_for_children:
 
 # The tasks tried on nothing, each with why.
 not_tried:
+  metrics.cca: it compares many recordings at once, and each call here has one
+  metrics.cka: it compares many recordings at once, and each call here has one
   signal.detect_peaks: it reads an electrocardiogram or an accelerometer, and no recording here has either
 
 # The params of a backend, where those of its task's example do not fit it or the recordings.

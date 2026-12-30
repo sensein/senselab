@@ -47,6 +47,8 @@ FLOORED = "stand_in.floored"
 
 by_task = pytest.mark.parametrize("task", TASKS, ids=lambda t: t.name)
 by_listed_task = pytest.mark.parametrize("task", LISTED, ids=lambda t: t.name)
+LISTED_PORTS = [(t, p) for t in LISTED for p, kind in t.inputs.items() if list_item(kind)]
+by_listed_port = pytest.mark.parametrize(("task", "port"), LISTED_PORTS, ids=[f"{t.name}.{p}" for t, p in LISTED_PORTS])
 
 
 def _this_interpreter(backend: BackendSpec, profile: ExecutionProfile, device: str) -> EnvHandle:  # noqa: ARG001 - an EnvOpener
@@ -190,12 +192,13 @@ def test_map_gives_each_named_record_the_result_of_its_direct_call(task: TaskSpe
 
 
 @pytest.mark.contract
-@by_listed_task
+@by_listed_port
 @pytest.mark.parametrize("wiring", ["gather", "collect", "input"])
-def test_a_direct_call_is_keyed_as_the_task_is_in_a_pipeline(task: TaskSpec, wiring: str, stand_ins: Registry) -> None:
+def test_a_direct_call_is_keyed_as_the_task_is_in_a_pipeline(
+    task: TaskSpec, port: str, wiring: str, stand_ins: Registry
+) -> None:
     """A list a pipeline gathers, collects or takes as its input is the key of a direct call on the same members."""
     configured = _configured(task)
-    [port] = [p for p, kind in task.inputs.items() if list_item(kind)]
     given = _inputs(task, wiring)
     kind = str(list_item(task.inputs[port]))
     give = _Declared(stand_ins.spec(f"{GIVE}_{kind.lower()}"), {}, {})
@@ -246,10 +249,13 @@ REPEATS = 20
 
 
 @pytest.mark.contract
-@pytest.mark.parametrize("task", [t for t in LISTED if t.accepting], ids=lambda t: t.name)
-def test_a_list_with_an_absent_member_runs_and_is_reused_every_time(task: TaskSpec) -> None:
+@pytest.mark.parametrize(
+    ("task", "port"),
+    [pytest.param(t, p, id=f"{t.name}.{p}") for t, p in LISTED_PORTS if p in t.accepting],
+)
+def test_a_list_with_an_absent_member_runs_and_is_reused_every_time(task: TaskSpec, port: str) -> None:
     """Each of many lists holding an `Absent` beside values runs once, directly or under `.map`, and is reused after."""
-    configured, [port] = _configured(task), task.accepting
+    configured = _configured(task)
     absent = Absent(cause_class="content", cause="no-speech")
     rows = {f"r{i:02}": _inputs(task, f"absent {i}") for i in range(REPEATS)}
     for held in rows.values():
@@ -292,11 +298,10 @@ def test_map_over_what_is_not_a_dataset_is_refused_by_task(given: Any) -> None: 
 
 
 @pytest.mark.contract
-@by_listed_task
-def test_a_list_input_given_otherwise_is_refused_by_task_and_input(task: TaskSpec) -> None:
+@by_listed_port
+def test_a_list_input_given_otherwise_is_refused_by_task_and_input(task: TaskSpec, port: str) -> None:
     """An empty list, one value and a member of another type each name the task, the input and what to give."""
     configured = _configured(task)
-    [port] = [p for p, kind in task.inputs.items() if list_item(kind)]
     kind = list_item(task.inputs[port])
     given = _inputs(task, "a")
     one = given[port][0]
