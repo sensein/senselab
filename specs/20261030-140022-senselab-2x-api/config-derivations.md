@@ -2069,13 +2069,13 @@ The device memory the server holds, in bytes, taken from the 1.x runs of the sam
 
 ### device_memory_bytes
 
-60363 MiB, 63295193088 bytes: the card's used memory at its peak while the `clairic` backend served `text.pii_spans` on an H100 of 81559 MiB (ORCD job 35074840; the worker's request peaks were 61.0 GB for a text of about 2400 tokens and 60.0 GB for one sentence). A card with less is refused at placement.
+67457 MiB, 70733791232 bytes: the card's used memory at its peak, sampled each second, while the `clairic` backend served `text.pii_spans` on an H100 of 81559 MiB over the documents of `benchmarks/name_finders.py`, up to about 300 words each, in batches and one by one (ORCD jobs 35167178 to 35265723). One sentence or one text of about 2400 tokens held less, so the figure is of a run over many texts; longer texts may need more. A card with less is refused at placement.
 
 ## packages/senselab/src/senselab/data/device_memory/pii_spans_clairic_flash.yaml
 
 ### device_memory_bytes
 
-23131 MiB, 24254611456 bytes: the card's used memory at its peak while the `clairic-flash` backend served `text.pii_spans` on an H100 of 81559 MiB (ORCD job 35074840; the worker's request peaks were 23.0 GB for a text of about 2400 tokens and 22.2 GB for one sentence). A card with less is refused at placement.
+26271 MiB, 27547140096 bytes: the card's used memory at its peak, sampled each second, while the `clairic-flash` backend served `text.pii_spans` on an H100 of 81559 MiB over the documents of `benchmarks/name_finders.py`, up to about 300 words each, in batches and one by one (ORCD jobs 35167178 to 35265723). One sentence or one text of about 2400 tokens held less, so the figure is of a run over many texts; longer texts may need more. A card with less is refused at placement.
 
 ## packages/senselab/src/senselab/data/device_memory/decide_clef.yaml
 
