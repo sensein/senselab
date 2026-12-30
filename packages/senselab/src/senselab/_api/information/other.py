@@ -601,7 +601,8 @@ ABOUT: dict[str, About] = {
         },
         use="Following head movement, blinks, mouth movement and expression of each face.",
         limits=(
-            "Small faces are neither counted nor measured: one photograph, at five places in tiles of 640 and 320 "
+            "Small faces are neither counted nor measured (15 % of the rendered ones in whole pictures of 1280 x 720 "
+            "were found): one photograph, at five places in tiles of 640 and 320 "
             "pixels, was always found when the face was 12 % of the tile's longer side wide (37 of 320 pixels; 62 of "
             "640 was enough), and never below 8 %.",
             "`n_faces` is the number of faces the model could find: 1 does not mean that one person is in view.",
@@ -611,10 +612,15 @@ ABOUT: dict[str, About] = {
             "tile with more faces than the limit (`frames_over_num_faces`).",
             _TWO_PEOPLE,
             _CAMERAS,
-            "The head's position, in cm from the camera (right in the image, up, and negative in front), and its "
-            "angles are estimates for an assumed camera and a face of standard size. A head that keeps facing the "
-            "camera reads as turned about 5 degrees for each 10 degrees it is off the middle of the picture: compare "
-            "them within one tile, for a face that stays about where it is.",
+            "The head's angles are against the line from the face to the camera, fitted for a camera that spans "
+            "`vertical_fov_deg` (63 unless set) from the top of the tile to its bottom. On 429 faces of FairFace "
+            "turned to places up to 35 degrees off the middle they changed by 2.7 degrees in the median and 7.0 at "
+            "the 90th percentile (MediaPipe's own angles: 10.8 and 18.0); on rendered faces yaw was off by 2.1 and "
+            "7.0, and pitch by 3.8 and 8.9 less a fixed offset. No pictures of real children with known angles were "
+            "available.",
+            "A camera of 90 degrees taken as 63 shifts yaw by 2.3 degrees at 20 off the middle and 3.8 at 35. The "
+            "position in cm assumes a face of standard size.",
+            "Do not give boxes of faces as tiles: each would be taken for a camera's whole picture.",
             _UNTESTED,
             "No build for Linux on ARM or for Macs with an Intel processor.",
         ),
@@ -628,29 +634,26 @@ ABOUT: dict[str, About] = {
         },
         outputs={
             "gaze": Output(
-                measures="An estimate of where each face looks, from its head pose and iris offset, and a score of "
-                "how near that is to the camera. The score, `toward_camera`, depends on where the person sits: someone "
-                "20 degrees off the middle of the picture who looks at the camera scores about 0.6 at best.",
-                units=f"{_NS} on the video's clock; degrees up and to the person's right; a score from 0 to 1; "
-                "the face's box in pixels of the upright video, as `video.face_landmarks` gives it.",
+                measures="An estimate of where each face looks against the line from the face to the camera, and the "
+                "angle between the gaze and the camera (`gaze_off_camera`).",
+                units=f"{_NS} on the video's clock; degrees up, to the person's right and off the camera; the face's "
+                "box in pixels of the upright video, as `video.face_landmarks` gives it.",
                 resolution="The rows of `video.face_landmarks`.",
             )
         },
-        use="Ranking the moments of one face in a tile by how much it looks toward the camera.",
+        use="Measuring how far from the camera each face looks, wherever in the picture it is.",
         limits=(
-            "Not calibrated to a person or a camera, and no constant is fitted: compare `toward_camera` within one "
-            "tile only.",
+            "On 1,792 pictures of 15 adults at their laptops, whose gaze was known, off by 6.8 degrees in the median "
+            "and 12.6 at the 90th percentile; answering that everyone looks at the camera was off by 14.8 and 23.1. "
+            "On rendered faces of 3 to 75 years, by 11.9 and 22.9. No real children with known gazes were available.",
+            "Gaze up and down is weak: it changed by about a quarter of the true change, gaze to the sides by about "
+            "two thirds.",
+            "Not calibrated to a person or a camera: the constants are of published anatomy.",
+            "How near counts as a look is a pipeline's rule: state the limit in degrees, such as `gaze_off_camera < "
+            "10`, or measure from the person's own median over known looks, as in the example.",
             _CAMERAS,
-            "Each tile is another camera. With a target, faces of more than one tile are refused; without one, the "
-            "result's record says how many tiles had a face (`tiles_with_a_face`).",
-            "The target applies to every row: run the task once per person, and keep the rows of that person's face, "
-            "chosen by its tile and its box, as in the example. A tile can show several faces. It runs no model.",
-            "Do not compare people in different places by `toward_camera`: it depends on where the person sits. To "
-            "correct for one place, set `target_pitch_deg` and `target_yaw_deg` to the median angles of that face "
-            "over a stretch in which the person is known to look at the camera, as in the example. The angles do not "
-            "change, and a person who moves to another place needs new values.",
-            "With a camera above the screen, looking at the screen reads as looking down; set `target_pitch_deg` for "
-            "looks at the screen.",
+            "A tile can show several faces: keep one person's rows by the face's box. It runs no model.",
+            "With a camera above the screen, looking at the screen reads as looking down.",
         ),
         backends={"numpy": "The only backend: geometry, no model."},
         example=CODE_EXAMPLES["video.gaze"],
@@ -897,7 +900,7 @@ ABOUT: dict[str, About] = {
             "`gaze_pitch` (up) and `gaze_yaw` (to the person's right) are the model's own estimate from the face crop, "
             "and not those of `video.gaze`. On 1,792 pictures of 15 adults at their laptops, whose gaze was known, "
             "they were off by 22.9 degrees in the median. To suppose that everyone looks straight at the camera was "
-            "off by 14.8, and `video.gaze` by 13.2. For most of these people they also turned the wrong way.",
+            "off by 14.8, and `video.gaze` by 6.8. For most of these people they also turned the wrong way.",
             _UNTESTED,
             "The default model is licensed for noncommercial research only.",
             "On another device an action unit can differ by a few hundredths in rare frames.",

@@ -14,6 +14,7 @@ import pytest
 from senselab._api.packaged import CATALOGUE
 from senselab.multimodal.frames import StubFrames, timeline_of
 from senselab.video.tasks.face_landmarks import mediapipe as worker
+from senselab.video.tasks.face_landmarks import pose
 from senselab.video.tasks.face_landmarks.api import FaceLandmarks
 from senselab.video.tasks.face_landmarks.settings import packaged_settings
 from senselab.video.tile_rows import BOX, rows_wire
@@ -36,16 +37,9 @@ LOCK_RECORDS = packaged_lock_records("senselab")
 SETTINGS = packaged_settings().model_dump(mode="json")
 STEP = 1_000_000_000 // AVI_FPS
 NAMES = list(worker.COLUMNS)
+POSE = ("head_pitch", "head_yaw", "head_roll", "head_x", "head_y", "head_z")
+FIT = worker.Fit(63.0, pose.stub_face())
 PARAMS: dict[str, Any] = {"fps": str(AVI_FPS), "backend_params": {"settings": SETTINGS}}
-
-
-def _rotation(axis: int, degrees: float) -> numpy.ndarray:
-    a = numpy.radians(degrees)
-    i, j = [(1, 2), (2, 0), (0, 1)][axis]
-    out = numpy.eye(4)
-    out[i, i] = out[j, j] = numpy.cos(a)
-    out[i, j], out[j, i] = -numpy.sin(a), numpy.sin(a)
-    return out
 
 
 def _points(iris: tuple[float, float] = (0.0, 0.0), gap: float = 0.0) -> numpy.ndarray:
@@ -61,11 +55,43 @@ def _points(iris: tuple[float, float] = (0.0, 0.0), gap: float = 0.0) -> numpy.n
 
 
 @logic
-@pytest.mark.parametrize(("axis", "index", "sign"), [(0, 0, -1), (1, 1, -1), (2, 2, 1)])
-def test_head_angles_are_pitch_up_yaw_to_the_subjects_right_and_roll(axis: int, index: int, sign: int) -> None:
-    """A rotation about one axis is that angle alone, in degrees."""
-    angles = worker.head_angles(_rotation(axis, 20.0))
-    assert angles[index] == pytest.approx(sign * 20.0) and numpy.abs(numpy.delete(angles, index)).max() < 1e-6
+def test_the_head_is_fitted_to_the_mesh_in_the_tile_with_the_settings_field_of_view(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The fit reads the mesh in the tile's own pixels, the tile's size and the model's canonical face."""
+    asked: list[tuple[Any, ...]] = []
+
+    def fit(points: numpy.ndarray, size: Any, fov: float, face: Any) -> numpy.ndarray:  # noqa: ANN401
+        asked.append((points, tuple(size), fov, face))
+        return numpy.arange(1.0, 7.0)
+
+    monkeypatch.setattr(worker, "fit_pose", fit)
+    face = worker.Face(_points(), dict.fromkeys(worker.BLENDSHAPES, 0.5))
+    [row] = worker.rows_of([face], 1, 0.0, (100, 50, 640, 360), FIT)
+    found = dict(zip(NAMES, row, strict=True))
+    assert [found[n] for n in POSE] == [1, 2, 3, 4, 5, 6]
+    [(points, size, fov, canonical)] = asked
+    assert points == pytest.approx(_points()[:, :2] * (640, 360))
+    assert (size, fov, canonical) == ((640, 360), FIT.vertical_fov_deg, FIT.face)
+
+
+@logic
+def test_a_mesh_that_fits_no_head_has_no_pose() -> None:
+    """The angles and the position are missing, never 0; the other measures are there."""
+    face = worker.Face(numpy.full((478, 3), 0.5), dict.fromkeys(worker.BLENDSHAPES, 0.5))
+    [row] = worker.rows_of([face], 1, 0.0, (0, 0, 64, 64), FIT)
+    found = dict(zip(NAMES, row, strict=True))
+    assert numpy.isnan([found[n] for n in POSE]).all() and found["face_present"] == 1 and found["face_width"] == 0
+
+
+@logic
+def test_the_field_of_view_is_a_setting_of_63_degrees() -> None:
+    """The setting stands in the backend's params, so a result records it; another value changes the pose."""
+    assert SETTINGS["vertical_fov_deg"] == 63
+    item = _item("a", [("T0", (0, STEP), (0, 0, 16, 16))])
+    wide = {"backend_params": {"settings": SETTINGS | {"vertical_fov_deg": 90.0}}}
+    narrow, broad = (_faces(_run([item], None, **more)[0]) for more in ({}, wide))
+    assert _column(narrow, "head_z") != _column(broad, "head_z")
 
 
 @logic
@@ -88,8 +114,8 @@ def test_a_face_has_the_same_measures_in_a_tile_of_any_shape(tile: tuple[int, in
     """The eye offset and the mouth's opening are ratios of pixels, so they do not depend on the tile's sides."""
     pixels = _points(iris=(0.2, -0.075), gap=0.05) * 200
     shares = pixels / [*tile, 1]
-    face = worker.Face(shares, None, dict.fromkeys(worker.BLENDSHAPES, 0.5))
-    [row] = worker.rows_of([face], 1, 0.0, (0, 0, *tile))
+    face = worker.Face(shares, dict.fromkeys(worker.BLENDSHAPES, 0.5))
+    [row] = worker.rows_of([face], 1, 0.0, (0, 0, *tile), FIT)
     found = dict(zip(NAMES, row, strict=True))
     assert [found[n] for n in ("eye_horizontal", "eye_vertical", "mouth_aspect")] == pytest.approx([0.2, -0.075, 0.25])
     assert found["face_width"] == pytest.approx(float(numpy.ptp(pixels[:, 0])))
@@ -109,7 +135,7 @@ class _Tracker:
         self.times.append(time_ms)
         scores = dict.fromkeys(worker.BLENDSHAPES, 0.25)
         sizes = [0.5 + 0.5 * i for i in range(self.faces.pop(0))]
-        return [worker.Face(_points() * size, _rotation(1, 5.0), scores) for size in sizes]
+        return [worker.Face(_points() * size, scores) for size in sizes]
 
     def count(self, pixels: numpy.ndarray) -> int:
         return self.counted.pop(0)
@@ -120,6 +146,8 @@ class _Tracker:
 
 class _Model:
     """Trackers of a script: the faces measured in each frame, and the ones counted, as many unless given."""
+
+    face = FIT.face
 
     def __init__(self, faces: list[int], counted: list[int] | None = None) -> None:
         self.faces, self.counted = faces, faces if counted is None else counted
@@ -234,6 +262,8 @@ def test_each_place_of_a_tile_has_its_own_tracker_closed_at_the_end() -> None:
 class _Counting:
     """A model that counts its trackers which are open."""
 
+    face = FIT.face
+
     def __init__(self) -> None:
         self.open = self.most = self.made = 0
 
@@ -309,7 +339,7 @@ def test_an_injected_fault_and_a_missing_blendshape_are_typed() -> None:
     [result] = _run([_item("a", [])], None, **{FAULT_KEY: {"fail_items": ["a"]}})
     assert isinstance(result["error"], ContentFault)
     with pytest.raises(ValueError, match="blendshapes"):
-        worker.rows_of([worker.Face(_points(), None, {"jawOpen": 1.0})], 1, 0.0, (0, 0, 8, 8))
+        worker.rows_of([worker.Face(_points(), {"jawOpen": 1.0})], 1, 0.0, (0, 0, 8, 8), FIT)
 
 
 @logic
@@ -382,11 +412,12 @@ def test_a_bundle_that_computes_in_another_dtype_is_refused(monkeypatch: pytest.
     monkeypatch.setitem(sys.modules, "huggingface_hub", hub)
     monkeypatch.setattr(importlib.metadata, "version", lambda _: worker.RELEASE)
     init = {"model": {"source": "hf", "id": worker.MODEL_ID, "identity": "0" * 40}, "device": "cpu", "dtype": "float32"}
+    monkeypatch.setattr(worker, "canonical_face", lambda held: FIT.face)
     for last in (0, 1):
         with zipfile.ZipFile(bundle, "w") as held:
             held.writestr("a.tflite", bytes([0, 0]))
             held.writestr("b.tflite", bytes([0, last]))
-            held.writestr("c.binarypb", b"")
+            held.writestr(pose.GEOMETRY_FILE, b"")
         with pytest.raises(PrecisionMismatch, match="float16, float32") if last else nullcontext():
             worker.load(init)
 

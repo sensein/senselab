@@ -1,5 +1,6 @@
 # Unreleased
 - The page of `video.facial_affect` (2.x) says how far off its `gaze_pitch` and `gaze_yaw` are: 22.9 degrees in the median for 15 people with known gazes, more than the 14.8 of supposing that everyone looks at the camera ([#957](https://github.com/sensein/senselab/issues/957)).
+- `video.face_landmarks` (2.x, version 5) gives the head's angles against the line from the face to the camera, fitted to the mesh in the picture for a camera of `vertical_fov_deg` degrees (63 unless set), so that a face turned to the camera reads 0 wherever it is. `video.gaze` (2.x, version 4) gives `gaze_pitch` and `gaze_yaw` against the same line, and `gaze_off_camera` in degrees. `toward_camera` and the params `sigma_deg`, `target_pitch_deg`, and `target_yaw_deg` are gone: a pipeline states its own limit. On 15 adults with known gazes the error was 6.8 degrees in the median, from 13.2 ([#957](https://github.com/sensein/senselab/issues/957)).
 
 #### Known Limits
 

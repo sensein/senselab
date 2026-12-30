@@ -693,17 +693,16 @@ video.gaze: |
       raise ValueError("two faces are in this place in one frame: choose a smaller one")
 
   # A stretch in which this person is known to look at the camera: here the first 10 seconds.
-  # It must be of the same face as the rows that are scored.
   stretch = mine & (gaze.start_ns < 10 * 1_000_000_000)
   looks = gaze.values[stretch, :2]  # gaze_pitch, gaze_yaw
   looks = looks[~numpy.isnan(looks).any(axis=1)]
   if len(looks) < 40:  # 5 seconds at 8 frames a second
       raise ValueError(f"a face was measured in only {len(looks)} frames of the stretch: choose another stretch")
-  pitch, yaw = numpy.median(looks, axis=0)
 
-  # Looks at the camera from the same place now score near 1. A person who moves needs a new stretch.
-  gaze = sl.video.gaze(faces, target_pitch_deg=float(pitch), target_yaw_deg=float(yaw)).outputs["gaze"]
-  toward_camera = gaze.values[mine, gaze.value_names.index("toward_camera")]
+  # A pipeline states its own limit, here 10 degrees. A row with no face is in neither.
+  at_camera = measure["gaze_off_camera"][mine] < 10
+  # Or the person's own median over the known looks stands for the camera:
+  own = numpy.hypot(*(gaze.values[mine, :2] - numpy.median(looks, axis=0)).T) < 10
 video.face_embeddings: |
   import numpy
   from senselab_core.kernel.results import EmbeddingRows, Intervals

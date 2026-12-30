@@ -1,4 +1,4 @@
-"""`video.gaze`: where a face looks, from its head pose and the place of the iris, and whether that is the camera."""
+"""`video.gaze`: where a face looks, from its head pose and the place of the iris, and how far off the camera."""
 
 import sys
 from collections.abc import Sequence
@@ -16,11 +16,15 @@ from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
-from senselab_worker.faults import ContentFault, UnsupportedInput
+from senselab_worker.faults import ContentFault
 
 logic = pytest.mark.logic
-LEVEL = -0.056
+LEVEL = -0.107
 """The iris height of a level gaze in the packaged settings."""
+TURN = 141.571
+"""The degrees the eye turns per eye width of iris, in the packaged settings."""
+HEAD = 0.662
+"""The share of the head's angle in the gaze, in the packaged settings."""
 
 
 def _faces(rows: Sequence[tuple[float, ...]], names: tuple[str, ...] = gaze.READS) -> Intervals:
@@ -46,38 +50,46 @@ def _run(faces: Intervals, **params: Any) -> dict[str, Any]:  # noqa: ANN401
 def _looks(rows: Sequence[tuple[float, ...]], **params: Any) -> numpy.ndarray:  # noqa: ANN401
     out = from_wire_form(_run(_faces(rows), **params)["outputs"]["gaze"])
     assert isinstance(out, Intervals) and out.values is not None
-    assert out.value_names == ("gaze_pitch", "gaze_yaw", "toward_camera") and out.label.size == len(rows)
+    assert out.value_names == ("gaze_pitch", "gaze_yaw", "gaze_off_camera") and out.label.size == len(rows)
+    assert out.value_units == ("deg",) * 3
     return out.values
 
 
 @logic
 def test_a_level_head_with_level_eyes_looks_at_the_camera() -> None:
-    """Head and eye add up: eyes turned back undo a turned head, and both score 1."""
-    looks = _looks([(0.0, 0.0, 0.0, LEVEL), (0.0, 12.0, 0.2, LEVEL)])
-    assert looks == pytest.approx(numpy.array([[0, 0, 1], [0, 0, 1]]), abs=1e-9)
+    """Head and eye add up: eyes turned back undo a turned head."""
+    looks = _looks([(0.0, 0.0, 0.0, LEVEL), (0.0, 12.0, HEAD * 12.0 / TURN, LEVEL)])
+    assert looks == pytest.approx(numpy.zeros((2, 3)), abs=0.01)
 
 
 @logic
-def test_the_score_falls_as_a_gaussian_of_the_angle() -> None:
-    """At one `sigma_deg` off the score is exp(-1/2), and a wider sigma scores the same angle higher."""
-    row = [(10.0, 0.0, 0.0, LEVEL)]
-    assert _looks(row)[0, 2] == pytest.approx(numpy.exp(-0.5))
-    assert _looks(row, sigma_deg=20.0)[0, 2] == pytest.approx(numpy.exp(-0.125))
+def test_the_packaged_constants_are_those_of_the_eye() -> None:
+    """A share of the head's angle, less the iris off its level place by the degrees an eye width stands for."""
+    looks = _looks([(10.0, 20.0, 0.1, LEVEL + 0.05)])
+    assert looks[0, :2] == pytest.approx([HEAD * 10 - TURN * 0.05, HEAD * 20 - TURN * 0.1], abs=0.01)
 
 
 @logic
-def test_the_params_replace_the_packaged_gain_and_neutral() -> None:
+def test_the_angle_off_the_camera_is_that_between_the_gaze_and_the_camera() -> None:
+    """It is the angle of the direction, not the sum of pitch and yaw."""
+    looks = _looks([(30.0, 40.0, 0.0, 0.0)], head_gain=1.0, eye_vertical_neutral=0.0)
+    cosine = numpy.cos(numpy.radians(30)) * numpy.cos(numpy.radians(40))
+    assert looks[0] == pytest.approx([30, 40, numpy.degrees(numpy.arccos(cosine))])
+
+
+@logic
+def test_the_params_replace_the_packaged_constants() -> None:
     """Pitch falls as the iris goes down, by the gain, from the neutral height given."""
-    looks = _looks([(0.0, 0.0, 0.1, 0.1)], eye_gain_deg=30.0, eye_vertical_neutral=0.0)
-    assert looks[0, :2] == pytest.approx([-3.0, -3.0])
+    looks = _looks([(10.0, 0.0, 0.1, 0.1)], eye_gain_deg=30.0, eye_vertical_neutral=0.0, head_gain=0.5)
+    assert looks[0, :2] == pytest.approx([2.0, -3.0])
 
 
 @logic
-def test_the_score_is_highest_at_the_target() -> None:
-    """A gaze 10 degrees down and 5 to the right scores 1 for a target there; the angles do not change."""
-    row = [(-10.0, 5.0, 0.0, LEVEL)]
-    assert _looks(row, target_pitch_deg=-10.0, target_yaw_deg=5.0)[0] == pytest.approx([-10, 5, 1])
-    assert _looks(row)[0, 2] == pytest.approx(numpy.exp(-0.625))
+@pytest.mark.parametrize("gone", ["sigma_deg", "target_pitch_deg", "target_yaw_deg"])
+def test_no_param_sets_a_limit_or_a_target(gone: str) -> None:
+    """A limit of how near is a look is a pipeline's."""
+    with pytest.raises(ValueError, match=gone):
+        gaze.GazeParams(**{gone: 1.0})
 
 
 def _example(faces: Intervals, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
@@ -104,7 +116,7 @@ def _call_of_two(measured: int) -> Intervals:
     of T0, and the one of T1, look elsewhere all the time.
     """
     left, right = (200.0, 200.0, 100.0, 100.0), (900.0, 200.0, 100.0, 100.0)
-    look, away = (-8.0, -17.0, 0.02, LEVEL, *left), (0.0, 25.0, 0.0, LEVEL, *left)
+    look, away = (-12.0, -26.0, 0.02, LEVEL, *left), (0.0, 38.0, 0.0, LEVEL, *left)
     none = (numpy.nan,) * 8
     others = [(0.0, 40.0, 0.0, LEVEL, *right), (5.0, 40.0, 0.0, LEVEL, *left)]
     person = [(look if i < measured else none) if i < 80 else away for i in range(96)]
@@ -116,12 +128,11 @@ def _call_of_two(measured: int) -> Intervals:
 
 
 @logic
-def test_the_example_scores_known_looks_from_one_place_near_1(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The target is that of one face in the stretch: neither the others nor its rows after it move it."""
-    faces = _call_of_two(80)
-    toward = _example(faces, monkeypatch)["toward_camera"]
-    assert toward == pytest.approx([1] * 80 + [0] * 16, abs=0.01)
-    assert _looks([(-8.0, -17.0, 0.02, LEVEL)])[0, 2] < 0.2
+def test_the_example_judges_looks_by_a_persons_own_median(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The median is that of one face in the stretch: neither the others nor its rows after it move it."""
+    names = _example(_call_of_two(80), monkeypatch)
+    assert names["own"].tolist() == [True] * 80 + [False] * 16
+    assert not names["at_camera"].any()
 
 
 @logic
@@ -144,34 +155,13 @@ def test_the_example_refuses_two_faces_in_one_place(monkeypatch: pytest.MonkeyPa
 
 
 @logic
-@pytest.mark.parametrize("target", ["target_pitch_deg", "target_yaw_deg"])
-def test_one_target_for_two_cameras_is_refused(target: str) -> None:
-    """A target is a direction from one camera; a second tile counts when a face was measured in it."""
-    looks, none = (0.0, 0.0, 0.0, LEVEL), (numpy.nan,) * 4
-    error = _run(_faces([looks, looks, none]), **{target: -5.0})["error"]
-    assert isinstance(error, UnsupportedInput)
-    assert "T0, T1" in str(error) and "T2" not in str(error) and "signal.select_rows" in str(error)
-    assert "outputs" in _run(_faces([looks, none, none]), **{target: -5.0})
-
-
-@logic
-@pytest.mark.parametrize("seconds", [0, 1, 2])
-def test_the_result_counts_the_tiles_with_a_face(seconds: int) -> None:
-    """Without a target each row is of its own camera, and the note says how many there are."""
-    looks, none = (0.0, 0.0, 0.0, LEVEL), (numpy.nan,) * 4
-    result = _run(_faces([looks] * seconds + [none]))
-    [note] = result["notes"]
-    assert note["counts"] == {gaze.TILES: seconds} and "outputs" in result
-
-
-@logic
 def test_which_face_and_where_it_is_are_kept() -> None:
     """The count and the box of the faces are in the gaze, so that its rows can be told apart."""
     names = (*gaze.READS, "n_faces", "face_x", "face_y", "face_width", "face_height", "jawOpen")
     row = (1.0, 2.0, 0.0, LEVEL, 2.0, 0.1, 0.2, 0.3, 0.4, 0.9)
     out = from_wire_form(_run(_faces([row], names))["outputs"]["gaze"])
     assert isinstance(out, Intervals) and out.values is not None
-    assert out.value_names == ("gaze_pitch", "gaze_yaw", "toward_camera", *names[4:9])
+    assert out.value_names == ("gaze_pitch", "gaze_yaw", "gaze_off_camera", *names[4:9])
     assert out.values[0, 3:].tolist() == [2.0, 0.1, 0.2, 0.3, 0.4]
 
 

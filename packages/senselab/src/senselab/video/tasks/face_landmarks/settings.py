@@ -1,4 +1,4 @@
-"""The packaged settings of `video.face_landmarks`: the rate and size of the frames, the model's thresholds."""
+"""The packaged settings of `video.face_landmarks`: the frames, the camera, the model's thresholds."""
 
 from functools import cache
 from importlib import resources
@@ -8,16 +8,22 @@ from pydantic import ConfigDict, Field
 from senselab.video.tasks.packaged import SampledSettings, packaged_defaults, video_settings
 
 _FILE = resources.files("senselab").joinpath("video", "data", "face_landmarks.yaml")
-SETTINGS_FORMAT = "face-landmarks-settings@2.0"
+SETTINGS_FORMAT = "face-landmarks-settings@3.0"
 SETTINGS_SOURCE = "video/data/face_landmarks.yaml"
 """The packaged file's path under `senselab`, as a declaration's `data_sources` names it."""
 
 
 class LandmarksSettings(SampledSettings):
-    """What shapes the measures: `max_fps`, the tile widths and the Face Landmarker's options."""
+    """What shapes the measures: `max_fps`, the tile widths, the camera and the Face Landmarker's options."""
 
     model_config = ConfigDict(json_schema_extra=packaged_defaults(_FILE))
 
+    vertical_fov_deg: float = Field(
+        gt=0,
+        lt=180,
+        description="The degrees that the camera of a tile spans from the top of the tile to its bottom. The head's "
+        "angles and position are fitted with it.",
+    )
     motion_width: int = Field(
         ge=1,
         description="The width in pixels, about, that each tile is thinned to for `motion_energy`.",

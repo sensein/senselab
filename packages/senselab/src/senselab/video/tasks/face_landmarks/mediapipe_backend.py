@@ -5,6 +5,7 @@ from senselab_core.kernel.declare import BackendParams, Env
 
 from senselab.video.backend import tile_backend
 from senselab.video.tasks.face_landmarks.mediapipe import MODEL_ID, WORKER_MODULE
+from senselab.video.tasks.face_landmarks.pose import __name__ as POSE
 from senselab.video.tasks.face_landmarks.settings import SETTINGS_SOURCE, LandmarksSettings, packaged_settings
 
 
@@ -18,8 +19,9 @@ class MediapipeParams(BackendParams):
     "video.face_landmarks",
     WORKER_MODULE,
     SETTINGS_SOURCE,
+    imported=(POSE,),
     name="mediapipe",
-    version="3",
+    version="4",
     stack="mediapipe",
     env=Env.isolated("mediapipe-face"),
     models=(MODEL_ID,),

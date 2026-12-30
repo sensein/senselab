@@ -1,8 +1,11 @@
-format: face-landmarks-settings@2.0
+format: face-landmarks-settings@3.0
 # What each key means is said by its field in video/tasks/face_landmarks/settings.py.
 max_fps: 8.0
 tile_width: 640
 motion_width: 160
+# 63 is what MediaPipe's face geometry assumes of its camera. A camera that spans another angle shifts the head's
+# angles off the middle of the picture: by 2.3 degrees of yaw at 20 degrees off, for 90 taken as 63.
+vertical_fov_deg: 63.0
 num_faces:
 min_face_detection_confidence: 0.5
 min_face_presence_confidence: 0.5

@@ -2732,6 +2732,17 @@ times, as in 1.x.
 
 160, a 1.x prior with no reason given. 1.x thinned every tile by one stride, set by the widest; here each tile has its own.
 
+### vertical_fov_deg
+
+63, the vertical field of view that MediaPipe's face geometry assumes (`face_geometry_from_landmarks_graph.cc`).
+MediaPipe 0.10.33 spreads the mesh by its depth and does not turn it, so its own head angles held about half of the
+direction from the camera to the face. The angles are therefore fitted here to the points' x and y by a perspective
+camera, with the canonical face and weights of the pinned model, and given against the line to the camera.
+
+Pictures of 429 faces of FairFace turned to places up to 35 degrees off the middle, as cameras of 50 to 90 degrees show
+them, fitted with 63: the angles changed by 2.7 degrees in the median and 7.0 at the 90th percentile (MediaPipe's: 10.8
+and 18.0). A camera of 90 degrees taken as 63 shifted yaw by 2.3 degrees at 20 off the middle and 3.8 at 35.
+
 ### num_faces
 
 Unset: every face the model finds. The worker then asks for 896, the boxes that the model's detector proposes in a
@@ -2777,67 +2788,40 @@ Between the two a face was sometimes counted and not measured. A plain tile and 
 
 ## packages/senselab/src/senselab/video/data/gaze.yaml
 
-Inherited from 1.x and unfitted. The estimate is not calibrated to a person or a camera.
+The three values are made of published measures of the eye and eyelids, in mm. None is fitted to a picture, and the
+estimate is not calibrated to a person or a camera.
+
+| Symbol | Value | Meaning | Source |
+| --- | --- | --- | --- |
+| R | 13.9 | center of the eye's rotation behind the front of the cornea: mean of 15.3 (horizontal) and 12.5 (vertical) | Ohlendorf, Schaeffel, and Wahl, Ophthalmic Physiol Opt 42:376 (2022), doi 10.1111/opo.12940 |
+| I | 3.6 | iris behind the front of the cornea | the lens's front in Gullstrand's schematic eye |
+| W | 25.45 | eye width from corner to corner: 25.8 men, 25.1 women | van den Bosch, Leenders, and Mulder, Br J Ophthalmol 83:347 (1999), doi 10.1136/bjo.83.3.347 |
+| | 3.7 | pupil's middle above the inner corner | the same |
+| | 1.9, 2.0 | outer corner above the inner one, men and women | the same |
+| | 10 | outer corner behind the front of the cornea | the same |
+| | 5.84 | inner corner before the outer one | MediaPipe's canonical face |
+
+So the iris turns on a radius r = R - I = 10.3, the pupil is P = 3.7 - 1.95 / 2 = 2.725 above the middle of the two
+corners, and that middle is c = 10 - 5.84 / 2 = 7.08 behind the front of the cornea. The eyelid values are of the study's
+figures; its text gives the 0.7 mm between men and women.
+
+On 1,792 pictures of 15 adults with known gazes (MPIIFaceGaze, fields of view as 63 degrees), the angle to the true gaze
+was 6.8 degrees in the median and 12.6 at the 90th percentile; with one radius each way (15.3 and 12.5), 6.7 and 12.6;
+with 1.x's constants on the same head angles 11.3 and 20.8; answering "at the camera" 14.8 and 23.1. Constants fitted
+to those pictures are not used: their license is non-commercial.
 
 ### eye_gain_deg
 
-60: 1.x's reasoning that the iris center moves about 0.25 of an eye width over about 15 degrees. 1.x names no source for it.
+W / r in degrees: 141.571.
 
 ### eye_vertical_neutral
 
--0.056 eye widths. 1.x's -0.10 is the near end of -0.10 to -0.17, where a level gaze sat in its development clip, the iris
-center being above the line of the corners. But 1.x divided a share of the tile's height by a share of its width, so its
-number held for that clip's tiles alone. Their size is not recorded, so 952 x 536 is assumed: 1.x's notes give it for the
-benchmark recording, not for this clip. Any 16:9 tile gives the same number, -0.10 x 536 / 952 = -0.056 in
-pixels both ways (-0.17 is -0.096). So the value is converted from 1.x's, not measured: the clip was not available to
-measure it again. Check: one photograph, its head level (within 3
-degrees), had -0.051 in a tile of 640 x 360 and -0.053 in one of 360 x 640; 1.x's formula gives -0.090 and -0.030.
+-P / W: -0.107.
 
-### sigma_deg
+### head_gain
 
-10, a 1.x prior with no reason given.
-
-### The direction to the face is not taken out
-
-MediaPipe 0.10.33 fits its standard face for a camera with a vertical field of view of 63 degrees
-(`face_geometry_from_landmarks_graph.cc`), moving the mesh's points outwards by their depth without turning it. So the
-head's angles hold a part of the direction from the camera to the face. Measured on one photograph and its mirror image at
-two sizes, warped as a camera that turns away from it would show it, up to 35 degrees to a side (25 at 50 degrees) and 15 up
-and down (M1, 0.10.33). The spread is over the places, in degrees; it would be 0 if the angles were those of the head to the
-line of sight:
-
-| True field of view | Slope, yaw | Slope, pitch | Yaw spread as it is | less the direction | less half of it |
-| --- | --- | --- | --- | --- | --- |
-| 50 | 0.50 to 0.55 | -0.48 to -0.63 | 26 to 28 | 34 to 35 | 4 to 8 |
-| 63 | 0.46 to 0.51 | -0.42 to -0.51 | 33 to 38 | 30 to 35 | 3 to 4 |
-| 75 | 0.44 to 0.49 | -0.26 to -0.48 | 31 to 35 | 22 to 26 | 4 to 6 |
-| 90 | 0.41 to 0.50 | -0.30 to -0.54 | 30 to 36 | 10 to 16 | 7 to 13 |
-
-Taking the whole direction out of `toward_camera` would leave as much as it removes, and half is a number from one face with
-no derivation. So nothing is taken out, and the task states the limit. The head angles of `video.facial_affect`, read from a
-crop of the face, changed by less than 4 degrees in the same views at 63 degrees, and its gaze by up to 10.
-
-A target measured at the place repairs the score for that place. The same photograph and its mirror image, 10 views at each
-place that differ by up to 1 degree, true field of view 63 degrees; medians of `toward_camera`. The own target is the
-median angles of 5 of the views, scored on the other 5:
-
-| Place | Target of the middle | Own target |
-| --- | --- | --- |
-| the middle | 0.99 to 1.00 | 0.99 to 1.00 |
-| 20 degrees to a side | 0.55 to 0.69 | 0.99 |
-| 35 degrees to a side | 0.04 to 0.28 | 0.98 to 1.00 |
-| 15 degrees up or down | 0.70 to 0.76 | 0.99 to 1.00 |
-
-The angles stay as they are, so it does not make them comparable between places, and a target from one place is wrong at
-another, as the middle's column shows. Two views of one head do not test real looks at a camera by a person who moves.
-
-### target_pitch_deg
-
-0: 1.x's score is highest for a gaze straight at the camera, and has no such parameter.
-
-### target_yaw_deg
-
-0, as `target_pitch_deg`.
+(R - c) / r: 0.662. As the head turns, the iris, behind the corners, moves against them, so the eye's offset holds a
+share of the head's angle.
 
 ## The detector of video.face_boxes
 
