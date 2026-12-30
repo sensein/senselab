@@ -112,18 +112,19 @@ without trading away P-31..P-39.
 | Task | Agent | Model, effort | Isolation |
 |---|---|---|---|
 | Lookups, inventories, fact checks, `migration-ledger.md` drift scans (P-39) | Explore | haiku, low | read-only; cites `file:line` |
-| Mechanical changes: rewires, renames, module moves, applying a spelled-out pattern, doc consistency fixes | senselab-implementer | sonnet, low | worktree |
-| Implementing a phase item: a backend port, a task, a dataset adapter, kernel or concurrency code, tests and test runs | senselab-implementer | sonnet (opus after the second failure) | worktree |
+| Mechanical changes: rewires, renames, module moves, applying a spelled-out pattern, doc consistency fixes | implementer | sonnet, low | worktree |
+| Implementing a phase item: a backend port, a task, a dataset adapter, kernel or concurrency code, tests and test runs | implementer | sonnet (opus after the second failure) | worktree |
 | Design, ADRs, synthesis across threads | main thread or fork | opus | — |
-| Per-PR review, once before the merge (standards and checklist, P-31..P-37) | fresh senselab-reviewer | opus; fable only for the high-stakes classes below | read-only |
+| Per-PR review, once before the merge (standards and checklist, P-31..P-37) | fresh reviewer | opus; fable only for the high-stakes classes below | read-only |
 | End-of-phase adversarial round (P-35) | general-purpose lead with subagents | opus, high; subagents sonnet | read-only |
 | Phase-gate architecture review | senselab-architect; the main thread checks its claims | opus | read-only |
 | Verifying a reviewer's claims before acting on them | the main thread, or Explore for many files | haiku or sonnet, low | read-only; cites `file:line` |
 | ORCD jobs (benchmarks, GPU limits, env builds) | an agent submits; the main thread holds the wait | sonnet, low | pinned checkout per job |
 
 **Rules**
-- **The agent file sets the model.** `.claude/agents/` holds one file for each senselab role. Pass another model only
-  where the table names one.
+- **The agent file sets the model.** The lab's [implementer](https://github.com/sensein/agent_skills/blob/main/agents/implementer.md) and
+  [reviewer](https://github.com/sensein/agent_skills/blob/main/agents/reviewer.md) come with its plugin; `.claude/agents/` holds
+  `senselab-architect`. Pass another model only where the table names one.
 - **Escalation.** A failure is a review that asks for changes, or a test that the change itself breaks. After the
   second on one task, the next round goes to a fresh agent one tier up (sonnet to opus), and the ledger line
   says `escalated`. A usage limit, a broken environment, a missing file, or a wrong test is not a failure: repair it and
@@ -144,14 +145,13 @@ without trading away P-31..P-39.
   does sonnet's work. Glimmer never reviews. Until fresh reviewers are available, the coordinating session may be that
   reviewer; the PR then says that the context was not fresh and which corrections no one else has read. Work that
   the session wrote or rewrote itself, and privacy or identity work, waits for a fresh reviewer.
-- **Fix, detect, or park, added 2026-12-30 (owner).** Every fault or finding gets one label, and implementers act on it
-  the same way:
-  - *fix now*: common faults, and serious ones: security, privacy, safety, wrong data that others will use, a public
-    shape that would have to change after a release, or a blocker for the next goal;
-  - *detect and park*: rare and silent. Add the smallest check that reports the fault, and file one issue labeled
-    `parked`;
-  - *park*: rare and visible to the user. File one issue labeled `parked`, and add no code;
-  - *nit*: goes on the nit list, not to the author. All nits are judged together at the end of the phase.
+- **Fix, detect, or park, added 2026-12-30 (owner).** Every fault or finding gets one of the four labels of the lab's
+  [reviewer rules](https://github.com/sensein/agent_skills/blob/main/agents/reviewer.md): fix now, detect and
+  park, park, or nit. Implementers act on them the same way. senselab adds:
+  - *fix now* includes a public shape that would have to change after a release;
+  - *detect and park* adds the smallest check that reports the fault, and files one issue labeled `parked`; *park*
+    files the issue and adds no code;
+  - a *nit* goes on the nit list, not to the author. All nits are judged together at the end of the phase.
 - **Every brief is a file with three headings**, implementer and reviewer briefs alike:
   - `## Principles`: P-31..P-40 by id, one line each; the other P-ids and ADRs the task touches; the test tier
     expected (`testing.md`); P-28 (no identifiers) and P-29 (serial, scoped tests; cluster limits); the
@@ -166,8 +166,8 @@ without trading away P-31..P-39.
 - **A review reports against the checklist.** The reviewer's report carries one line per checklist item marked
   `pass`, `fail` or `n.a.`, with evidence for each `pass` that a tool can give (for P-34, the output of
   `scripts/check_fixed_parameters.py`). A review without that table is returned, not read.
-- **Parallelism.** Independent items fan out with `effort: low`, by default two agents at a time; use more when the
-  work splits into more independent parts. Several agents on ORCD share the QOS cap (P-29). Agents never hold cluster waits; the main thread does.
+- **Parallelism.** Independent items fan out with `effort: low`, by default two agents at a time, and never more than
+  three. Several agents on ORCD share the QOS cap (P-29). Agents never hold cluster waits; the main thread does.
 - **Claims are verified before acting on them.** Before a fix round is dispatched on a blocking finding, the
   controller, or a haiku verifier, quotes `file:line` for it in the ledger line. A finding without a quoted
   location is not blocking.
@@ -384,7 +384,7 @@ The authoritative text of P-27..P-35. `principles.md` keeps their ids and stubs.
   fix round. An opus+opus pairing outside a kernel item is allowed in a fresh context and is recorded in the
   ledger. Owner: "reduce fable usage except for the most important issues".
   Amended 2026-12-30: one full review replaces the first rounds and the final review of 2026-11-08, and a later one
-  covers only the changed lines. A failure is one the change caused. Two agents at a time is the default, not a limit.
+  covers only the changed lines. A failure is one the change caused. Two agents at a time is the default, and three the limit.
 
 ### Light path for extra models
 
