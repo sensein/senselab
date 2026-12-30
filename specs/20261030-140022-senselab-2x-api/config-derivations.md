@@ -821,6 +821,41 @@ The temporal IoU at which precision, recall and F1 count a detection as a match 
 
 How many frames of the reference's `time_step_ns` two events may be apart and still match when a call gives none: 1, the slack `runtime/data/comparison.yaml` grants a model's event times (`time_ns: {close: frames, frames: 1}`). 1.x's `event_prf` has no default (`tol_s` is required); a call states the tolerance it means.
 
+## packages/senselab/src/senselab/metrics/data/boxes.yaml
+
+### min_overlap
+
+0.5, the overlap at which PASCAL VOC and MOTChallenge count a box as found, and the first of COCO's ten. It is a convention, not a fit; a call states the overlap it means.
+
+### tolerance_s
+
+0.005 s, so that a labeled frame and the tool's reading of it are one although their times were rounded differently: a container that counts in milliseconds is off by up to 0.5 ms, and labels written in hundredths of a second by up to 5 ms. It is less than half the time between two frames at up to 100 frames a second, so the neighbor is never taken.
+
+## packages/senselab/src/senselab/metrics/data/poses.yaml
+
+### min_oks
+
+0.5, the first of the ten likenesses at which COCO counts a pose as found. It is a convention, not a fit; a call states the one it means.
+
+### min_oks_to_match
+
+Without a bound, any pose to spare is given to a person whom the tool missed, however far off it is, and the miss is not counted. The bound was read off the stored poses of six tools for the 6,352 labeled people of COCO val2017, each made in the box of one person, so that whose it is is known. Left: the share of people whose own pose is alike by less than the bound, and so is lost. Right: the share of people in pictures with others who, if their own pose is taken away, get one of somebody else.
+
+| Tool | Lost at 1e-6 | 0.05 | 0.1 | 0.2 | Somebody else's at 1e-6 | 0.05 | 0.1 | 0.2 |
+|---|---|---|---|---|---|---|---|---|
+| RTMW | 0.005 | 0.014 | 0.016 | 0.021 | 0.600 | 0.164 | 0.105 | 0.056 |
+| ViTPose | 0.004 | 0.012 | 0.014 | 0.023 | 0.597 | 0.162 | 0.101 | 0.056 |
+| HRNet | 0.004 | 0.014 | 0.017 | 0.025 | 0.599 | 0.167 | 0.104 | 0.060 |
+| Keypoint R-CNN | 0.007 | 0.018 | 0.023 | 0.031 | 0.615 | 0.192 | 0.131 | 0.070 |
+| MoveNet | 0.038 | 0.096 | 0.113 | 0.143 | 0.611 | 0.255 | 0.190 | 0.125 |
+| MediaPipe | 0.048 | 0.178 | 0.216 | 0.278 | 0.590 | 0.173 | 0.125 | 0.087 |
+
+A bound near 0 stops only poses that are far off. At 0.1 few right poses of the better tools are lost, and most of the misses are counted. The bad poses of the weaker ones count as none, which changes `oks` by less than 0.1 for each such person. Not checked on videos, or on small children.
+
+### spread
+
+COCO's constants for its 17 points (`kpt_oks_sigmas` of `pycocotools`): the standard deviation of the places that several people gave the same point, as a share of the root of the person's area. COCO judges a distance by twice the constant. The factor 8 in the task's formula has that in it, so the numbers here are those of `pycocotools`.
+
 ## packages/senselab/src/senselab/metrics/data/asr_agreement.yaml
 
 Both values are inherited from 1.x (`src/senselab/audio/tasks/speech_to_text_evaluation/data/accuracy_calibration.yaml` at `156acfc2a3befcca4d38fb44d240e61bd89c0ca5`; derived in `specs/20261017-104000-asr-apple-silicon/design.md` section 5, commit `31b5e8f1a8c0bb83b457424961bc1324ecdd3a06`). **Neither is fitted, or checked, on a transcript of a 2.x backend.**
@@ -2773,6 +2808,22 @@ has non-commercial terms, so it is refused until allowed: a refusal is seen, a c
 The default since #866 is MediaPipe's full-range model, see `face_boxes_mediapipe.yaml`. At its defaults it counts 1, 3,
 0, and in the video, read twice a second, 2 to 5; the Haar cascade counts 1 to 6 there in every 15th frame.
 
+## packages/senselab/src/senselab/video/data/match_boxes.yaml
+
+Chosen on made clips of moving people, seeds 500 to 529 of `home` and `crowd` in `packages/senselab/tests/video/track_cases_fixture.py`: two finders look at the same people, each misses a tenth of the boxes, and each has its own size, place, and jitter. A row with a wrong track mixes the data of two people and nothing shows it, while one without a track is counted, so wrong tracks weigh more. To count again: `benchmarks/match_boxes_made.py`. No recorded video was used.
+
+### tolerance_s
+
+0.1 s, the time between two frames at the 10 a second that `video.track` asks for. Rows of the best share of the union, 0.3 or more, in `home`, when all boxes are that much later: 1,049 of 1,159 right and 1 wrong at 0.1 s, 789 of 1,026 and 9 at 0.2 s.
+
+### min_overlap
+
+0.5 of the smaller box, and 0.3 of the union. Faces of `crowd`, 8 against 10 frames a second, at a margin of 0.25: of about 12,070 rows whose person has a box, 11,959 got it and 4 a wrong one at 0.5 of the smaller, 11,977 and 7 at 0.3. By the union 12,015 and 0 at 0.3, but 10,630 and 0 at 0.5, as two finders box a face differently.
+
+### margin
+
+0.25. The same clips, right and wrong: without a margin 12,002 and 24, with 0.1 11,988 and 17, with 0.25 11,959 and 4, and with 0.5 11,818 and 3 by the smaller box; by the union 12,028 and 1, 12,026 and 0, 12,015 and 0, and 10,478 and 0. In boxes of whole bodies, which overlap more, it costs more: of 12,188 rows 9,466 right and 154 wrong without it, and 8,361 and 30 with 0.25.
+
 ## packages/senselab/src/senselab/video/data/track.yaml
 
 The tracker is our own, on one more rule than the known ones have: where the next best match is nearly as good as the
@@ -3680,8 +3731,12 @@ further apart: 1/n and 1/(n + 1) by more than 1e-9 for any n below 30,000 words 
 
 ### better
 
-What each metric measures: `wer` and `der` count errors, the others correct finds (precision, recall, F1, average precision). A metric that is
-not in it, or is a function, is printed without a direction.
+What each metric measures: `wer` and `der` count errors, the others correct finds (precision, recall, F1, average precision). A metric
+whose measures go both ways has a direction for each. One that is not in it, or is a function, is printed without a direction.
+
+### covers
+
+A tool that looks at few frames can find everybody in those. With labels every half second in a video of 29.97 frames a second, a tool at 8 frames a second looks at 67 of 240 labeled frames, and its recall is over these alone. So a comparison prints that share for each tool, by the metric's own measure of it. `points` names the function that says which labeled points a tool gives in a recording: a point that a tool gives in none scores 0 for everybody, which looks like a bad tool, so the comparison names it.
 
 ### rare_failures
 

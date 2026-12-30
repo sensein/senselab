@@ -20,11 +20,9 @@ from senselab_worker.units import NS_PER_S
 
 from senselab.signal.tasks import series
 from senselab.video.params import BoxParams
-from senselab.video.tile_rows import box_columns, with_box
+from senselab.video.tile_rows import TRACK, box_columns, with_box
 
 WORKER_MODULE = "senselab.video.tasks.track"
-TRACK = "track"
-"""The column of the number of each box's track."""
 TRACKS = {TRACK: "1", "boxes": "1", "longest_gap": "s", "ended_unclear": "1"}
 """The columns of `tracks` and their units."""
 SLOW_TILES = "tiles_with_few_boxes_a_second"

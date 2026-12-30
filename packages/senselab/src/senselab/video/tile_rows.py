@@ -4,7 +4,7 @@ Imports are stdlib, numpy and `senselab_worker`, so a worker's env needs nothing
 """
 
 from collections.abc import Iterable, Mapping, Sequence
-from typing import Any, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 import numpy
 from senselab_worker.faults import UnsupportedInput
@@ -19,6 +19,9 @@ FILL_STRIDE = 8
 """The step, in pixels each way, of the pixels whose mean color a blanked label takes."""
 Box = tuple[int, int, int, int]
 """A rectangle `(x, y, width, height)` in pixels."""
+Overlap = Literal["union", "smaller"]
+TRACK = "track"
+"""The column of the number of each box's track."""
 
 
 class Placement(NamedTuple):
@@ -33,8 +36,12 @@ class Placement(NamedTuple):
     """The name label to blank, in the pixels of `box`; None for none."""
 
 
-def box_columns(names: Sequence[str], units: Sequence[str], start: str | None) -> tuple[str, list[int]]:
+def box_columns(
+    names: Sequence[str], units: Sequence[str], start: str | None, param: str = "box"
+) -> tuple[str, list[int]]:
     """Return what the names of the box's columns start with, and their positions in `BOX`'s order.
+
+    `param` is the param that `start` is of.
 
     Raises:
         UnsupportedInput: `names` has no such box, or several and `start` is None, or its `units` differ.
@@ -42,11 +49,15 @@ def box_columns(names: Sequence[str], units: Sequence[str], start: str | None) -
     held = [n.removesuffix(BOX[0]) for n in names if n.endswith(BOX[0])]
     held = [s for s in held if all(s + side in names for side in BOX)]
     if start is None and len(held) != 1:
-        choice = f"name one with `box`: {held}" if held else f"a box is the columns {', '.join(BOX)}, as in `face_x`"
+        choice = (
+            f"name one with `{param}`: {held}" if held else f"a box is the columns {', '.join(BOX)}, as in `face_x`"
+        )
         raise UnsupportedInput(f"the rows have the columns {list(names)}; {choice}")
     start = held[0] if start is None else start
     if start not in held:
-        raise UnsupportedInput(f"the rows have no box whose columns start with {start!r}, only {held}")
+        raise UnsupportedInput(
+            f"the rows have no box whose columns start with {start!r}, only {held}: `{param}` names one"
+        )
     columns = [names.index(start + side) for side in BOX]
     if len({units[c] for c in columns}) != 1:
         raise UnsupportedInput(f"the four columns of the box {start!r} are not of one unit")
@@ -57,6 +68,33 @@ def with_box(boxes: numpy.ndarray) -> numpy.ndarray:
     """Return which rows of `boxes`, `(n, 4)`, are a box: four numbers, and an area."""
     held: numpy.ndarray = numpy.isfinite(boxes).all(axis=1) & (boxes[:, 2:] > 0).all(axis=1)
     return held
+
+
+def shared_area(some: numpy.ndarray, others: numpy.ndarray) -> numpy.ndarray:
+    """Return the area that each box `x, y, width, height` of `some` has in common with each of `others`."""
+    low = numpy.maximum(some[:, None, :2], others[None, :, :2])
+    high = numpy.minimum((some[:, :2] + some[:, 2:])[:, None], (others[:, :2] + others[:, 2:])[None])
+    area: numpy.ndarray = (high - low).clip(0).prod(axis=2)
+    return area
+
+
+def overlaps(some: numpy.ndarray, others: numpy.ndarray, over: Overlap) -> numpy.ndarray:
+    """Return the area each two boxes share, over the area of both together (`union`) or of the `smaller` one."""
+    shared = shared_area(some, others)
+    mine, theirs = some[:, 2:].prod(axis=1)[:, None], others[:, 2:].prod(axis=1)[None]
+    whole: numpy.ndarray = mine + theirs - shared if over == "union" else numpy.minimum(mine, theirs)
+    overlap: numpy.ndarray = shared / whole
+    return overlap
+
+
+def nearest(some: numpy.ndarray, others: numpy.ndarray) -> numpy.ndarray:
+    """Return for each of `some` the position of the nearest of the ascending `others`, of two as near the earlier."""
+    after = numpy.searchsorted(others, some).clip(0, len(others) - 1)
+    before = (after - 1).clip(0)
+    near: numpy.ndarray = numpy.where(
+        numpy.abs(others[before] - some) <= numpy.abs(others[after] - some), before, after
+    )
+    return near
 
 
 def rows_wire(  # noqa: PLR0913 - the columns of the rows, their clock and their time step
