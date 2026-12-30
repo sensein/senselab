@@ -638,15 +638,12 @@ ABOUT: dict[str, About] = {
             _CAMERAS,
             "The head's angles are against the line from the face to the camera, fitted for a camera that spans "
             "`long_side_fov_deg` (67 unless set) along the tile's longer side. On 432 faces of FairFace turned to "
-            "places "
-            "up to 35 degrees off the middle, with each view's own value, they changed by 2.2 degrees in the median "
-            "and "
-            "7.3 at the 90th percentile (with 67 for views of 79 to 121 degrees: 3.4 and 8.1; MediaPipe's own angles: "
-            "10.8 and 18.0).",
+            "places up to 35 degrees off the middle, with each view's own value, they changed by 2.2 degrees in the "
+            "median and 7.3 at the 90th percentile (with 67 for views of 79 to 121 degrees: 3.4 and 8.1; MediaPipe's "
+            "own angles: 10.8 and 18.0).",
             "On rendered heads, whole views of 1280 x 720, yaw was off by 1.9 and 5.9 degrees, and pitch by 3.7 and "
-            "8.5 "
-            "after a fixed offset is removed: pitch reads low by 6 to 7 degrees on them. No pictures of real children "
-            "with known angles were available.",
+            "8.5 after a fixed offset is removed: pitch reads low by 6 to 7 degrees on them. No pictures of real "
+            "children with known angles were available.",
             "A wrong field of view, for a face 20 degrees to the side: a camera of 49 degrees taken as 67 is 2.1 "
             "degrees off in yaw and gives 73 % of the distance; one of 95 is 1.4 degrees off and gives 159 %. The "
             "distance also assumes a face of standard size.",
@@ -654,8 +651,7 @@ ABOUT: dict[str, About] = {
             "full-width video: `2 * atan(17.3 / f)`; from a 16:9 webcam's diagonal d: `2 * atan(0.872 * tan(d / 2))`.",
             "`eye_horizontal` and `eye_vertical` are along and across the line between the eye's corners, so a tilted "
             "head reads as an upright one. Far off the middle of the picture the eye is seen at an angle: on a made "
-            "eye "
-            "they shift the gaze by up to 1.7 degrees 20 degrees off and 5.5 at 35.",
+            "eye they shift the gaze by up to 1.7 degrees 20 degrees off and 5.5 at 35.",
             "Do not give boxes of faces as tiles: each would be taken for a camera's whole picture.",
             "The smallest size was found on one photograph of one adult; dark scenes and side views were not tested.",
             "No build for Linux on ARM or for Macs with an Intel processor.",
@@ -681,34 +677,27 @@ ABOUT: dict[str, About] = {
         limits=(
             "On 1,792 pictures of 15 adults at their laptops (MPIIFaceGaze; faces 285 pixels wide of 1280 in the "
             "median), whose gaze was known, off by 6.9 degrees in the median and 13.3 at the 90th percentile; "
-            "answering "
-            "that everyone looks at the camera was off by 14.8 and 23.1. The same pictures tilted by 20 and 45 "
-            "degrees: "
-            "6.9 and 13.5, and 6.9 and 13.4.",
+            "answering that everyone looks at the camera was off by 14.8 and 23.1. The same pictures tilted by 20 and "
+            "45 degrees: 6.9 and 13.5, and 6.9 and 13.4.",
             "On rendered heads of 3 to 75 years, whole views of 1280 x 720 (faces found: 159 pixels wide in the "
-            "median), "
-            "each with its camera's field of view, off by 11.9 and 22.9, against 20.7 and 40.7 for always at the "
-            "camera "
-            "on the same faces. Only 13 % of the views had a face found, and 40 % of those had a head turned too far "
-            "for a gaze. No real children with known gazes were available.",
-            "Gaze is read low on the rendered heads, by about 10 degrees, and not on the adults' pictures (0.8 degrees "
-            "high). Head pitch reads low by 6 to 7 degrees on the rendered heads. Both matter for a limit such as "
-            "`gaze_off_camera < 10`.",
-            "Gaze up and down is weak: it changed by about a quarter of the true change on the adults' pictures, "
-            "gaze to "
-            "the sides by about 0.6.",
+            "median), each with its camera's field of view, off by 11.9 and 22.9, against 20.7 and 40.7 for always at "
+            "the camera on the same faces. Only 13 % of the views had a face found, and 40 % of those had a head "
+            "turned too far for a gaze. No real children with known gazes were available.",
+            "Gaze is read low on the rendered heads, by about 10 degrees, and not on the adults' pictures (0.8 "
+            "degrees high). Head pitch reads low by 6 to 7 degrees on the rendered heads. Both matter for a limit "
+            "such as `gaze_off_camera < 10`.",
+            "Gaze up and down is weak: it changed by about a quarter of the true change on the adults' pictures, gaze "
+            "to the sides by about 0.6.",
             "A head turned more than 28 degrees from the camera has no gaze (NaN), counted as `faces_beyond_range`: "
             "further, a made eye's angles are more than 5 degrees off.",
-            "With closed eyes the model still places the irises, so a number appears. Leave out rows with closed eyes, "
-            "by the columns `eyeBlinkLeft` and `eyeBlinkRight`.",
-            "Not calibrated to a person or a camera: the constants are of adults' anatomy. The eye grows until "
-            "about 25, "
-            "so expect a bias in children; it was not measured.",
+            "With closed eyes the model still places the irises, so a number appears. Leave out rows with closed "
+            "eyes, by the columns `eyeBlinkLeft` and `eyeBlinkRight`.",
+            "Not calibrated to a person or a camera: the constants are of adults' anatomy. The eye grows until about "
+            "25, so expect a bias in children; it was not measured.",
             "Far faces are not found, so any share of time is one of near faces only.",
-            "The field of view is `video.face_landmarks`' `long_side_fov_deg` (67 unless set). For a face 20 "
-            "degrees to "
-            "the side, a camera of 49 degrees taken as 67 moves the gaze by 1.4 degrees, one of 95 by 0.9. Find yours "
-            "from the focal length f in 35 mm terms, for a phone's full-width video: `2 * atan(17.3 / f)`.",
+            "The field of view is `video.face_landmarks`' `long_side_fov_deg` (67 unless set). For a face 20 degrees "
+            "to the side, a camera of 49 degrees taken as 67 moves the gaze by 1.4 degrees, one of 95 by 0.9. Find "
+            "yours from the focal length f in 35 mm terms, for a phone's full-width video: `2 * atan(17.3 / f)`.",
             "Faces far off the middle are seen at an angle: on a made eye the gaze shifts by up to 1.7 degrees 20 "
             "degrees off and 5.5 at 35.",
             "How near counts as a look is a pipeline's rule: state the limit in degrees, such as `gaze_off_camera < "
