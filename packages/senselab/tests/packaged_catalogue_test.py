@@ -92,7 +92,7 @@ def test_packaged_catalogue_loads() -> None:
         + ALIGN_MODELS
         + ROLE_MODELS
     )
-    for task in ("audio.speech_to_text", "audio.diarize", "audio.embeddings", "text.pii_spans"):
+    for task in ("audio.speech_to_text", "audio.embeddings", "text.pii_spans"):
         assert catalogue.default(task).id in PHASE_2_MODELS
     assert catalogue.entry("openai/whisper-large-v3-turbo").license.commercial_use == "yes"
     assert catalogue.entry("nyralabs/CrisperWhisper2.0_turbo").license.commercial_use == "no"
@@ -124,7 +124,7 @@ def test_packaged_catalogue_loads() -> None:
     assert catalogue.entry("facebook/mms-1b-all").license.commercial_use == "no"
     assert catalogue.default("video.face_boxes").id == "metrika-labs/FaceDetector-medium"
     assert catalogue.default("video.face_embeddings").id == "opencv/face_recognition_sface"
-    assert catalogue.default("audio.diarize").id == "pyannote/speaker-diarization-community-1"
+    assert catalogue.default("audio.diarize").id == "nvidia/diar_streaming_sortformer_4spk-v2"
     assert catalogue.default("audio.speech_to_text").id == "openai/whisper-large-v3-turbo"
     assert [e.id for e in catalogue.entries if e.tasks == ("audio.align",)] == list(ALIGN_MODELS)
     assert catalogue.default("audio.speaker_roles").id == ROLE_MODELS[0]

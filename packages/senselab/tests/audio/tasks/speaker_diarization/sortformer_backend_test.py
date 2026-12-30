@@ -16,7 +16,7 @@ from senselab.audio.tasks.speaker_diarization import (
     sortformer_backend,
 )
 from senselab.audio.tasks.speaker_diarization import turns as turns_wire
-from senselab_core.kernel.declare import REGISTRY, call_identity
+from senselab_core.kernel.declare import REGISTRY, UnsupportedParams, call_identity
 from senselab_core.kernel.identity import ModelRef, ResolvedModel
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio
@@ -289,6 +289,25 @@ CARD_SETTINGS = {
     "spkcache_update_period": 300,
     "spkcache_len": 188,
 }
+
+
+@pytest.mark.logic
+def test_four_speakers_are_noted_as_the_most_the_model_tells_apart() -> None:
+    """Four speakers carry `at_speaker_limit`, and three do not."""
+
+    class Model:
+        time_step_ns, streaming_mode = FRAME_NS, False
+
+        def __init__(self, speakers: int) -> None:
+            self.speakers = speakers
+
+        def diarize(self, samples: Any, thresholds: Any, streaming: Any) -> Any:  # noqa: ANN401, ARG002
+            return [(f"speaker_{i}", i / self.speakers, (i + 1) / self.speakers) for i in range(self.speakers)]
+
+    four = sf.handle(sf.State(Model(4)), [_item("a", _tone())], PARAMS)[0]
+    three = sf.handle(sf.State(Model(3)), [_item("a", _tone())], PARAMS)[0]
+    assert four.get("notes") == [{"backend": "sortformer", "counts": {sf.AT_SPEAKER_LIMIT: 1}}]
+    assert "notes" not in three
 
 
 @pytest.mark.logic
@@ -710,6 +729,17 @@ def test_sortformer_is_refused_until_it_is_accepted_and_the_default_diarizer_is_
         planned.refuse_unlicensed()
     accepting = RunConfig(licenses=LicensePolicy(accept=frozenset({sf.MODEL_ID})))
     assert not sl.plan(sortformer, dataset, config=accepting).refusals
+
+
+@pytest.mark.logic
+def test_a_speaker_hint_with_no_model_is_refused_at_plan_naming_pyannote(tmp_path: Path) -> None:
+    """The default Sortformer takes no speaker count: planning says to name the pyannote model by id."""
+    path = tmp_path / "bids" / "sub-01" / "audio" / "sub-01_task-read_audio.wav"
+    path.parent.mkdir(parents=True)
+    soundfile.write(path, numpy.zeros(16000, dtype=numpy.float32), 16000)
+    dataset = sl.Dataset.layout(tmp_path / "bids")
+    with pytest.raises(UnsupportedParams, match=r"name.*pyannote/speaker-diarization-community-1"):
+        sl.plan(sl.audio.Diarize(num_speakers=2), dataset)
 
 
 @pytest.mark.logic

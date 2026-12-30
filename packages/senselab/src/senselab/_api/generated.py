@@ -624,16 +624,20 @@ class audio:
             - Short turns, back-channels (mm-hm) and overlapping speech are often missed or merged.
             - Similar voices can be merged into one speaker; one voice can be split in noisy or long
               recordings.
-            - Giving the number of speakers, when you know it, usually helps.
+            - The default is chosen because most people can use it, not as the most accurate. It tells at
+              most four speakers apart. With more, some are given the label of another, and a result with
+              four speakers carries the count `at_speaker_limit`. It does not run on an Apple GPU, and uses
+              the CPU there.
+            - Sortformer takes no number of speakers. With pyannote, giving the number, when you know it,
+              usually helps: `num_speakers`, `min_speakers`, and `max_speakers`.
             - pyannote gives one speaker per instant by default, so overlapping speech has one of its
-              speakers; `backend_params={"pyannote": {"exclusive": False}}` keeps overlaps.
+              speakers; `backend_params={"pyannote": {"exclusive": False}}` keeps overlaps. Sortformer gives
+              overlapping turns without a setting.
             - pyannote gives a voice that never speaks alone for 2 of 10 seconds to the most similar
               speaker. The result's record, under `senselab:validation`, has two counts over all windows of
               10 seconds: `window_voices`, and those too short to help find the speakers
               (`window_voices_not_grouped`). They count voices per window, not people: one person is counted
               again in each window, and windows overlap.
-            - Sortformer tells at most four speakers apart. With more, some of them are given the label of
-              another, and the record may have `at_speaker_limit`.
             - The streaming model of Sortformer reads a long recording in chunks of about 27 seconds and
               remembers the voices between them, so it takes longer recordings than version 1, which reads a
               recording whole and runs out of memory on long ones.
@@ -2774,7 +2778,8 @@ class audio:
 
         Args:
             turns: Who speaks when, labeled by speaker, as `audio.diarize` gives it. Keep the overlaps:
-                `backend_params={"pyannote": {"exclusive": False}}`.
+                Sortformer gives them without a setting, and pyannote with `backend_params={"pyannote":
+                {"exclusive": False}}`.
             transcript: The transcript of the recording, with the times of its words.
 
         Outputs:

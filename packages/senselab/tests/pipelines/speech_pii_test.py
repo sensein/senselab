@@ -268,6 +268,16 @@ def test_another_diarizer_is_named_by_a_setting() -> None:
 
 
 @pytest.mark.logic
+def test_diarizer_with_no_model_uses_the_default_not_pyannote() -> None:
+    """`None` now means the catalogue default, Sortformer: no pyannote-only `exclusive` setting is set for it."""
+    assert speech_pii._diarizer(None).model is None
+    assert dict(speech_pii._diarizer(None).backend_params) == {}
+    pyannote = "pyannote/speaker-diarization-community-1"
+    diarizer = speech_pii._diarizer(f"{pyannote}@{CATALOGUE.entry(pyannote).revision}")
+    assert dict(diarizer.backend_params) == {"pyannote": {"exclusive": False}}
+
+
+@pytest.mark.logic
 def test_speech_that_nobody_looked_for_is_not_an_empty_list(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """With `none` no diarizer is in the pipeline, the sound is that of `redact`, and neither list was requested."""
     monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))

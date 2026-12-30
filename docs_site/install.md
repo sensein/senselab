@@ -95,7 +95,8 @@ environment, for the backends that run in your own Python; leave it out if you o
   first time it is used, at the commit the catalog pins. For computers without internet access, such as the nodes of
   many clusters, [fetch models and environments ahead](network.html#run-without-internet-as-on-many-clusters).
 - **Gated models.** Some models, such as pyannote's diarization and Brouhaha, are gated: accept their terms on the
-  Hub, then set `HF_TOKEN` to a token of that account. The Gated column of each task's model table says which.
+  Hub, then set `HF_TOKEN` to a token of that account. The default model of `audio.diarize` needs no sign-up. The
+  Gated column of each task's model table says which.
 
 ## Platforms and GPUs
 

@@ -40,7 +40,6 @@ def test_describe_the_page_and_the_model_reference_give_one_text() -> None:
 
 SIGN_UP, REFUSED, GPU = "sign-up", "until you accept", "NVIDIA GPU"
 EXCEPTIONS = {
-    "audio.diarize": (SIGN_UP,),
     "audio.enhance": (REFUSED,),
     "audio.scene_quality": (SIGN_UP, REFUSED),
     "audio.turn_taking": (REFUSED,),
