@@ -2,6 +2,7 @@
 - `signal.spectrogram` (2.x) gives the power of each frame of a series in linear, mel or MFCC form, on the series' clock, and `signal.mel_filter_bank` applies the mel bank to a linear spectrogram it gave ([#802](https://github.com/sensein/senselab/issues/802), [#754](https://github.com/sensein/senselab/issues/754)).
 - `signal.segment` (2.x) cuts a recording at pauses into pieces of at most `max_s`, as intervals for `signal.crop` ([#810](https://github.com/sensein/senselab/issues/810)).
 - The page of `video.facial_affect` (2.x) says how far off its `gaze_pitch` and `gaze_yaw` are: 22.9 degrees in the median for 15 people with known gazes, more than the 14.8 of supposing that everyone looks at the camera ([#957](https://github.com/sensein/senselab/issues/957)).
+- `audio.augment` (2.x) changes a recording one way per call: noise of a stated color at a stated signal-to-noise ratio, gain, polarity, clipping at a stated share, or a time shift. Each random choice takes a `seed`, and the values applied are in the result. `audio.reverberate` convolves a recording with an impulse response you give ([#901](https://github.com/sensein/senselab/issues/901)).
 
 #### Known Limits
 

@@ -3,6 +3,7 @@
     "modules": {
         "senselab._api.declarations": "82495f0ad6493e7ffd0a49881c2c2cb354c2fbef2fb61fbe89d2cde60b233ea1",
         "senselab.absences": "8e042924b988c69dac8ba984a45a3cb0df258a827cd2c418ee2f9e20da35d29f",
+        "senselab.audio.tasks.augment": "5e70d31366d06a9f5889443c39ef25ff184ec8315c018a54931485f477d61b06",
         "senselab.audio.tasks.classify.common": "8806b0363f3532e331e91216c7c03084baae01189b6b5d2489284184e96b060e",
         "senselab.audio.tasks.classify.transformers": "5d45cac2f51eb78da646984f026c0d1ad3658c72656a2d8c2ca61b57513d16d4",
         "senselab.audio.tasks.classify.transformers_backend": "df65be94f12e4bfc72bb1b09694e458e56c1add592c51e5ead2fedb941c9923d",
@@ -35,6 +36,7 @@
         "senselab.audio.tasks.redact.fill": "815555cca3efcc94db77329f06d092255be1677fb205aff900d4cfd9a239af0b",
         "senselab.audio.tasks.redact.mask": "14ab46e5a09f0d24481f944f14c23f83a93ad265ca4da96a557bd0d75a1d7575",
         "senselab.audio.tasks.redact.mask_spans": "c89a04af039705e8d20e8c3df4846998fc661494a2f95fe3b3e8282b46430181",
+        "senselab.audio.tasks.reverberate": "3c4e5bce258985320739d91e1d02dd949e0eb10b639cca48e5919d150f73cbe3",
         "senselab.audio.tasks.scene_quality.brouhaha": "912984514e5ece1bfbdd6fee5587f621d1f1f5b462c475f4e4a4a2ee0cb0cf2d",
         "senselab.audio.tasks.scene_quality.brouhaha_backend": "88aefeed21b1a9c615f78bd7e29a45eaff5fc5aab9b45f1ce6910864ab24237a",
         "senselab.audio.tasks.segment_times": "45abf48d1b86335b065af138984fc7975a88dca333123cd956469a164b931a1f",
@@ -533,6 +535,56 @@
                 "senselab_worker.ownership"
             ]
         },
+        "audio.augment": {
+            "version": "1",
+            "sources": [
+                "senselab.audio.tasks.augment",
+                "senselab.signal.tasks.series",
+                "senselab.signal.tasks.windowing",
+                "senselab_core.kernel.embedding_groups",
+                "senselab_core.kernel.embedding_space",
+                "senselab_core.kernel.media",
+                "senselab_core.kernel.option_probabilities",
+                "senselab_core.kernel.places",
+                "senselab_core.kernel.wire",
+                "senselab_core.kernel.word_agreement",
+                "senselab_core.kernel.word_comparison",
+                "senselab_core.runtime.audio_io",
+                "senselab_core.runtime.stamping",
+                "senselab_worker._raw_digest",
+                "senselab_worker.chunked",
+                "senselab_worker.codec",
+                "senselab_worker.fake",
+                "senselab_worker.files",
+                "senselab_worker.hashing",
+                "senselab_worker.ownership"
+            ]
+        },
+        "audio.augment/numpy": {
+            "version": "1",
+            "sources": [
+                "senselab.audio.tasks.augment",
+                "senselab.signal.tasks.series",
+                "senselab.signal.tasks.windowing",
+                "senselab_core.kernel.embedding_groups",
+                "senselab_core.kernel.embedding_space",
+                "senselab_core.kernel.media",
+                "senselab_core.kernel.option_probabilities",
+                "senselab_core.kernel.places",
+                "senselab_core.kernel.wire",
+                "senselab_core.kernel.word_agreement",
+                "senselab_core.kernel.word_comparison",
+                "senselab_core.runtime.audio_io",
+                "senselab_core.runtime.stamping",
+                "senselab_worker._raw_digest",
+                "senselab_worker.chunked",
+                "senselab_worker.codec",
+                "senselab_worker.fake",
+                "senselab_worker.files",
+                "senselab_worker.hashing",
+                "senselab_worker.ownership"
+            ]
+        },
         "audio.backchannels": {
             "version": "1",
             "sources": [
@@ -1013,6 +1065,56 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.notes",
+                "senselab_worker.ownership"
+            ]
+        },
+        "audio.reverberate": {
+            "version": "1",
+            "sources": [
+                "senselab.audio.tasks.reverberate",
+                "senselab.signal.tasks.series",
+                "senselab.signal.tasks.windowing",
+                "senselab_core.kernel.embedding_groups",
+                "senselab_core.kernel.embedding_space",
+                "senselab_core.kernel.media",
+                "senselab_core.kernel.option_probabilities",
+                "senselab_core.kernel.places",
+                "senselab_core.kernel.wire",
+                "senselab_core.kernel.word_agreement",
+                "senselab_core.kernel.word_comparison",
+                "senselab_core.runtime.audio_io",
+                "senselab_core.runtime.stamping",
+                "senselab_worker._raw_digest",
+                "senselab_worker.chunked",
+                "senselab_worker.codec",
+                "senselab_worker.fake",
+                "senselab_worker.files",
+                "senselab_worker.hashing",
+                "senselab_worker.ownership"
+            ]
+        },
+        "audio.reverberate/numpy": {
+            "version": "1",
+            "sources": [
+                "senselab.audio.tasks.reverberate",
+                "senselab.signal.tasks.series",
+                "senselab.signal.tasks.windowing",
+                "senselab_core.kernel.embedding_groups",
+                "senselab_core.kernel.embedding_space",
+                "senselab_core.kernel.media",
+                "senselab_core.kernel.option_probabilities",
+                "senselab_core.kernel.places",
+                "senselab_core.kernel.wire",
+                "senselab_core.kernel.word_agreement",
+                "senselab_core.kernel.word_comparison",
+                "senselab_core.runtime.audio_io",
+                "senselab_core.runtime.stamping",
+                "senselab_worker._raw_digest",
+                "senselab_worker.chunked",
+                "senselab_worker.codec",
+                "senselab_worker.fake",
+                "senselab_worker.files",
+                "senselab_worker.hashing",
                 "senselab_worker.ownership"
             ]
         },

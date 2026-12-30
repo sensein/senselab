@@ -387,10 +387,18 @@ rows:
   tasks: [signal.activity, signal.spans]
   status: renamed or merged
 - area: Data augmentation
-  1x: augment_audios
-  tasks: []
-  in_2x: audio.augment
-  status: planned
+  1x: augment_audios, augment_audios_with_audiomentations and augment_audios_with_torch_audiomentations
+  tasks: [audio.augment, audio.reverberate]
+  status: renamed or merged
+  note: >-
+    All three are replaced by `audio.augment` and, for an impulse response, `audio.reverberate`, run one recording at a time; the
+    `audiomentations` and `torch-audiomentations` backends are gone, and the change is plain numpy code.
+    1.x applied a `Compose` of transforms, each drawn from a range with a probability `p`. 2.x takes one named
+    transform with exact values: `gain_db` in dB, `snr_db` over the whole recording for a named noise color,
+    `shift_s` rounded to the nearest sample, and `clip` at a quantile of the whole recording, not at full scale.
+    `applied` reports the values measured, `snr_db` and `clip_share`, and `seed` seeds the noise. Time stretch and
+    pitch shift, mixing two recordings at a stated ratio, and the other transforms of those libraries, are not offered.
+    `add_noise` puts nothing below `noise_low_hz` (20 Hz by default).
 - area: Quality control
   1x: clipping and disruption detection
   tasks: [signal.qc]

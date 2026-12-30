@@ -81,6 +81,8 @@ import senselab.audio.tasks.enhancement.speechbrain_backend
 import senselab.audio.tasks.scene_quality.brouhaha_backend
 import senselab.audio.tasks.word_consensus.consensus
 import senselab.audio.tasks.redact.mask
+import senselab.audio.tasks.augment
+import senselab.audio.tasks.reverberate
 import senselab.audio.tasks.redact.mask_spans
 import senselab.audio.tasks.unwritten_speech
 import senselab.audio.tasks.turn_taking.backchannels
@@ -2092,6 +2094,275 @@ class audio:
             mask_doubtful_times=mask_doubtful_times,
             backend_params=backend_params,
         )(audio, spans, transcript)
+
+    class Augment(ConfiguredTask):
+        """Change a recording one way, named by `transform`, keeping its channels, rate and clock.
+
+        The configured, immutable task audio.augment v1 (transform): audio -> audio, applied.
+        `help(senselab.audio.augment)` says what it takes and gives and where it fails.
+        """
+
+        name = "audio.augment"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            transform: Literal["add_noise", "gain", "polarity", "clip", "shift"],
+            color: Literal["white", "pink", "brown", "blue", "violet"] = "white",
+            snr_db: float | None = None,
+            seed: int = 0,
+            noise_low_hz: float = 20.0,
+            gain_db: float | None = None,
+            clip_share: float | None = None,
+            shift_s: float | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "transform": transform,
+                    "color": color,
+                    "snr_db": snr_db,
+                    "seed": seed,
+                    "noise_low_hz": noise_low_hz,
+                    "gain_db": gain_db,
+                    "clip_share": clip_share,
+                    "shift_s": shift_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            transform: Literal["add_noise", "gain", "polarity", "clip", "shift"] = UNSET,
+            color: Literal["white", "pink", "brown", "blue", "violet"] = UNSET,
+            snr_db: float | None = UNSET,
+            seed: int = UNSET,
+            noise_low_hz: float = UNSET,
+            gain_db: float | None = UNSET,
+            clip_share: float | None = UNSET,
+            shift_s: float | None = UNSET,
+        ) -> "audio.Augment":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "transform": transform,
+                    "color": color,
+                    "snr_db": snr_db,
+                    "seed": seed,
+                    "noise_low_hz": noise_low_hz,
+                    "gain_db": gain_db,
+                    "clip_share": clip_share,
+                    "shift_s": shift_s,
+                },
+            )
+
+        def call(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def __call__(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("audio.augment")
+    def augment(
+        audio: Audio | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        transform: Literal["add_noise", "gain", "polarity", "clip", "shift"],
+        color: Literal["white", "pink", "brown", "blue", "violet"] = "white",
+        snr_db: float | None = None,
+        seed: int = 0,
+        noise_low_hz: float = 20.0,
+        gain_db: float | None = None,
+        clip_share: float | None = None,
+        shift_s: float | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Change a recording one way, named by `transform`, keeping its channels, rate and clock.
+
+        Limits:
+            - `add_noise` refuses silence: a recording of all zeros has no signal-to-noise ratio.
+            - The noise of `add_noise` has nothing below `noise_low_hz`, 20 Hz by default, the lower limit
+              of hearing.
+            - The same `seed` gives every recording of the same length and channels the same noise; give
+              each recording its own seed where the noise must differ.
+            - A setting of another transform is refused, not ignored, and so is a call without the transform
+              or its setting.
+            - `seed` affects `add_noise` only.
+            - The result is float and is never scaled down or cut off, so sound above full scale stays above
+              full scale: `write_audio` refuses it until you say to scale it or to clip it.
+            - Time stretch, pitch shift and mixing two recordings at a stated ratio are not offered.
+            - `clip` holds the largest absolute values at one rail, a quantile of the whole recording, so
+              the rail is not full scale and the share in `applied` is the share measured, not the one asked
+              for. A rail of 0, which would silence the recording, is refused.
+            - `shift` by at least the recording's length gives only zeros.
+
+        Args:
+            audio: The recording to change, any number of channels.
+
+        Outputs:
+            audio: The recording with one change, named by `transform`, at its rate and length. Every
+                channel gets the same change; `add_noise` draws its noise independently per channel.
+            applied: One row over the whole result, labeled with the transform, with the values used:
+                `gain_db`, `snr_db` (the ratio achieved), `clip_share` (the share clipped), `shift_samples`
+                or `polarity`. NaN where a transform sets no such value.
+
+        `senselab.describe("audio.augment")` has every setting, with its default and range.
+
+        Run `audio.Augment` on the inputs: exactly `audio.Augment(model, **params)(...)`.
+        """
+        return _audio_Augment(
+            model,
+            transform=transform,
+            color=color,
+            snr_db=snr_db,
+            seed=seed,
+            noise_low_hz=noise_low_hz,
+            gain_db=gain_db,
+            clip_share=clip_share,
+            shift_s=shift_s,
+            backend_params=backend_params,
+        )(audio)
+
+    class Reverberate(ConfiguredTask):
+        """Convolve each channel of a recording with an impulse response at the same rate.
+
+        The configured, immutable task audio.reverberate v1 (transform): audio, impulse_response -> audio.
+        `help(senselab.audio.reverberate)` says what it takes and gives and where it fails.
+        """
+
+        name = "audio.reverberate"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {},
+                backend_params,
+            )
+
+        def with_params(
+            self,
+        ) -> "audio.Reverberate":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {},
+            )
+
+        def call(
+            self,
+            audio: Audio | str | PathLike[str],
+            impulse_response: Audio | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "audio": audio,
+                    "impulse_response": impulse_response,
+                },
+            )
+
+        def __call__(
+            self,
+            audio: Audio | str | PathLike[str],
+            impulse_response: Audio | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "audio": audio,
+                    "impulse_response": impulse_response,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("audio.reverberate")
+    def reverberate(
+        audio: Audio | str | PathLike[str],
+        impulse_response: Audio | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Convolve each channel of a recording with an impulse response at the same rate.
+
+        Limits:
+            - The impulse response is used as it is, not normalized, so it sets the level of the result.
+            - The result is float and is never scaled down or cut off: `write_audio` refuses sound above
+              full scale until you say to scale it or to clip it.
+            - An impulse response at another rate, or with another number of channels than one or the
+              recording's, is refused.
+
+        Args:
+            audio: The recording to reverberate, any number of channels.
+            impulse_response: The impulse response of a room or device, at the recording's rate: one channel
+                for every channel of the recording, or as many channels, each for its own.
+
+        Outputs:
+            audio: Each channel convolved with the impulse response, longer by the response's length less
+                one sample.
+
+        `senselab.describe("audio.reverberate")` has every setting, with its default and range.
+
+        Run `audio.Reverberate` on the inputs: exactly `audio.Reverberate(model, **params)(...)`.
+        """
+        return _audio_Reverberate(
+            model,
+            backend_params=backend_params,
+        )(audio, impulse_response)
 
     class MaskSpans(ConfiguredTask):
         """Mask the audio in every interval of `spans`, in all channels, and return where.
@@ -13516,6 +13787,7 @@ class video:
 
 
 _audio_Align = audio.Align
+_audio_Augment = audio.Augment
 _audio_Backchannels = audio.Backchannels
 _audio_Classify = audio.Classify
 _audio_Diarize = audio.Diarize
@@ -13526,6 +13798,7 @@ _audio_Enhance = audio.Enhance
 _audio_MaskSpans = audio.MaskSpans
 _audio_NormalizeLoudness = audio.NormalizeLoudness
 _audio_Redact = audio.Redact
+_audio_Reverberate = audio.Reverberate
 _audio_SceneQuality = audio.SceneQuality
 _audio_SpeakerEnrollment = audio.SpeakerEnrollment
 _audio_SpeakerRoles = audio.SpeakerRoles

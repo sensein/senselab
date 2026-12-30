@@ -11,6 +11,7 @@ from senselab._api.namespaces import generated_attribute
 
 __all__ = [
     "Align",
+    "Augment",
     "Backchannels",
     "Classify",
     "Diarize",
@@ -21,6 +22,7 @@ __all__ = [
     "MaskSpans",
     "NormalizeLoudness",
     "Redact",
+    "Reverberate",
     "SceneQuality",
     "SpeakerEnrollment",
     "SpeakerRoles",
@@ -32,6 +34,7 @@ __all__ = [
     "VoiceFeatures",
     "WordConsensus",
     "align",
+    "augment",
     "backchannels",
     "classify",
     "diarize",
@@ -42,6 +45,7 @@ __all__ = [
     "mask_spans",
     "normalize_loudness",
     "redact",
+    "reverberate",
     "scene_quality",
     "speaker_enrollment",
     "speaker_roles",
@@ -58,6 +62,7 @@ if TYPE_CHECKING:
     from senselab._api.generated import audio as _namespace
 
     Align = _namespace.Align
+    Augment = _namespace.Augment
     Backchannels = _namespace.Backchannels
     Classify = _namespace.Classify
     Diarize = _namespace.Diarize
@@ -68,6 +73,7 @@ if TYPE_CHECKING:
     MaskSpans = _namespace.MaskSpans
     NormalizeLoudness = _namespace.NormalizeLoudness
     Redact = _namespace.Redact
+    Reverberate = _namespace.Reverberate
     SceneQuality = _namespace.SceneQuality
     SpeakerEnrollment = _namespace.SpeakerEnrollment
     SpeakerRoles = _namespace.SpeakerRoles
@@ -79,6 +85,7 @@ if TYPE_CHECKING:
     VoiceFeatures = _namespace.VoiceFeatures
     WordConsensus = _namespace.WordConsensus
     align = _namespace.align
+    augment = _namespace.augment
     backchannels = _namespace.backchannels
     classify = _namespace.classify
     diarize = _namespace.diarize
@@ -89,6 +96,7 @@ if TYPE_CHECKING:
     mask_spans = _namespace.mask_spans
     normalize_loudness = _namespace.normalize_loudness
     redact = _namespace.redact
+    reverberate = _namespace.reverberate
     scene_quality = _namespace.scene_quality
     speaker_enrollment = _namespace.speaker_enrollment
     speaker_roles = _namespace.speaker_roles

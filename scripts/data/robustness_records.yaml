@@ -13,11 +13,13 @@ unstated_licenses: [LicenseRef-none-stated]
 # kept from it when it, or one that makes an input of it, is of another task. Every task tried on sound is in one list, sorted, one to a line.
 for_children:
 - audio.align
+- audio.augment
 - audio.classify
 - audio.enhance
 - audio.mask_spans
 - audio.normalize_loudness
 - audio.redact
+- audio.reverberate
 - audio.scene_quality
 - audio.speech_to_text
 - audio.voice_features
@@ -110,6 +112,9 @@ notes:
     The recordings made by senselab have no words, and the transcript is what Whisper heard in them, such as a single
     syllable or a full stop. A refusal of such a transcript says nothing about speech. The aligners also refuse what is
     longer than they take at once.
+  audio.reverberate: >-
+    It is given each recording twice, also as the impulse response, since senselab made no recording of a room's echo. The
+    result says that it runs, not how a room sounds.
   signal.activity: >-
     It is given the level of each recording, and looks for -20 dB of full scale or more. The level of its example is for
     a track read above its own floor.

@@ -623,6 +623,72 @@ ABOUT: dict[str, About] = {
         ),
         backends={"numpy": "The only backend: no model."},
     ),
+    "audio.augment": About(
+        questions=("preparing-recordings", "evaluating-models"),
+        inputs={
+            "audio": "The recording to change, any number of channels.",
+        },
+        outputs={
+            "audio": Output(
+                measures="The recording with one change, named by `transform`, at its rate and length. Every channel "
+                "gets the same change; `add_noise` draws its noise independently per channel.",
+                units="Audio samples, in full scale, as the input.",
+                resolution="Sample by sample, on the input's clock.",
+            ),
+            "applied": Output(
+                measures="One row over the whole result, labeled with the transform, with the values used: `gain_db`, "
+                "`snr_db` (the ratio achieved), `clip_share` (the share clipped), `shift_samples` or `polarity`. NaN "
+                "where a transform sets no such value.",
+                units="`dB` for `gain_db` and `snr_db`, `1` for `clip_share` and `polarity`, `samples` for "
+                "`shift_samples`.",
+                resolution="One row over the whole recording.",
+            ),
+        },
+        use="Testing how robust a tool is, one change at a time: noise at a stated ratio, gain, polarity, clipping or "
+        "timing. For reverberation, use `audio.reverberate`.",
+        limits=(
+            "`add_noise` refuses silence: a recording of all zeros has no signal-to-noise ratio.",
+            "The noise of `add_noise` has nothing below `noise_low_hz`, 20 Hz by default, the lower limit of hearing.",
+            "The same `seed` gives every recording of the same length and channels the same noise; give each recording "
+            "its own seed where the noise must differ.",
+            "A setting of another transform is refused, not ignored, and so is a call without the transform or its "
+            "setting.",
+            "`seed` affects `add_noise` only.",
+            "The result is float and is never scaled down or cut off, so sound above full scale stays above full "
+            "scale: `write_audio` refuses it until you say to scale it or to clip it.",
+            "Time stretch, pitch shift and mixing two recordings at a stated ratio are not offered.",
+            "`clip` holds the largest absolute values at one rail, a quantile of the whole recording, so the rail "
+            "is not full scale and the share in `applied` is the share measured, not the one asked for. A rail of 0, "
+            "which would silence the recording, is refused.",
+            "`shift` by at least the recording's length gives only zeros.",
+        ),
+        backends={"numpy": "The only backend: plain signal processing, no model."},
+    ),
+    "audio.reverberate": About(
+        questions=("preparing-recordings", "evaluating-models"),
+        inputs={
+            "audio": "The recording to reverberate, any number of channels.",
+            "impulse_response": "The impulse response of a room or device, at the recording's rate: one channel for "
+            "every channel of the recording, or as many channels, each for its own.",
+        },
+        outputs={
+            "audio": Output(
+                measures="Each channel convolved with the impulse response, longer by the response's length less one "
+                "sample.",
+                units="Audio samples, in full scale, as the input.",
+                resolution="Sample by sample, on the input's clock, the first sample at its time.",
+            ),
+        },
+        use="Testing how robust a tool is to a room or a device, with an impulse response you give.",
+        limits=(
+            "The impulse response is used as it is, not normalized, so it sets the level of the result.",
+            "The result is float and is never scaled down or cut off: `write_audio` refuses sound above full scale "
+            "until you say to scale it or to clip it.",
+            "An impulse response at another rate, or with another number of channels than one or the recording's, is "
+            "refused.",
+        ),
+        backends={"numpy": "The only backend: plain signal processing, no model."},
+    ),
     "audio.mask_spans": About(
         questions=("private-information",),
         inputs={
