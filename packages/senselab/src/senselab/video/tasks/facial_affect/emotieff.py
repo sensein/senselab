@@ -25,11 +25,6 @@ from senselab.video.tile_frames import Rows, Sample, Sampling, each
 
 WORKER_MODULE = "senselab.video.tasks.facial_affect.emotieff"
 BACKEND = "emotieff"
-_COMMIT = "8de2d590c5d6174cd6c381848db64da54daff46f"
-MODEL_ID = (
-    f"https://raw.githubusercontent.com/sb-ai-lab/EmotiEffLib/{_COMMIT}/models/affectnet_emotions/onnx/"
-    "enet_b0_8_va_mtl.onnx"
-)
 DETECTOR = "face_detector"
 """The companion that finds the faces."""
 LABELS = ("anger", "contempt", "disgust", "fear", "happy", "neutral", "sad", "surprise")

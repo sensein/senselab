@@ -31,6 +31,7 @@ __all__ = [
     "TurnTaking",
     "TurnTakingEvents",
     "UnwrittenSpeech",
+    "VocalAffect",
     "VoiceFeatures",
     "WordConsensus",
     "align",
@@ -54,6 +55,7 @@ __all__ = [
     "turn_taking",
     "turn_taking_events",
     "unwritten_speech",
+    "vocal_affect",
     "voice_features",
     "word_consensus",
 ]
@@ -82,6 +84,7 @@ if TYPE_CHECKING:
     TurnTaking = _namespace.TurnTaking
     TurnTakingEvents = _namespace.TurnTakingEvents
     UnwrittenSpeech = _namespace.UnwrittenSpeech
+    VocalAffect = _namespace.VocalAffect
     VoiceFeatures = _namespace.VoiceFeatures
     WordConsensus = _namespace.WordConsensus
     align = _namespace.align
@@ -105,6 +108,7 @@ if TYPE_CHECKING:
     turn_taking = _namespace.turn_taking
     turn_taking_events = _namespace.turn_taking_events
     unwritten_speech = _namespace.unwritten_speech
+    vocal_affect = _namespace.vocal_affect
     voice_features = _namespace.voice_features
     word_consensus = _namespace.word_consensus
 

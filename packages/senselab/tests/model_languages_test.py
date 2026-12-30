@@ -176,6 +176,7 @@ def test_the_models_made_for_english_say_so() -> None:
     """A model whose card names English alone, of a task that is told a language, states it."""
     named = {e.id for e in CATALOGUE.entries if e.languages == ("en",)}
     assert named == {
+        "3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes",
         "cardiffnlp/twitter-roberta-base-sentiment-latest",
         "j-hartmann/emotion-english-distilroberta-base",
         "maai-kyoto/vap_en_kyoto",

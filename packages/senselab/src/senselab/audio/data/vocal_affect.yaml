@@ -1,0 +1,4 @@
+# The defaults of `audio.vocal_affect`.
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+# A window shorter than this many seconds gets missing values.
+min_length_s: 1.0

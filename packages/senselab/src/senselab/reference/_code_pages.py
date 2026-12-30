@@ -84,6 +84,14 @@ Fields: {_api.field_names(InputManifest)}.
 """
 
 
+def _results_text() -> str:
+    """Return the reference of what `compare` returns."""
+    return "\n".join(
+        f"### `{result.__name__}`\n\n{_api.doc(result)}\n\n{_api.members(result, ('to_dict', 'to_frame'))}"
+        for result in (evaluation.Comparison, evaluation.Comparisons)
+    )
+
+
 def _comparison_text() -> str:
     """Return the reference of `compare`, its settings and its result."""
     rows = "\n".join(
@@ -135,15 +143,14 @@ one recording at a time, on a copy of the inputs. A tool that fails on a recordi
 counted beside its value and does not stop the others. A function that never returns cannot be stopped from outside:
 give it a time limit of its own, or press Ctrl-C, which ends the comparison.
 
-A failed recording is left out of a tool's value, so values over different recordings cannot be compared. To compare two
-tools, read their row in `differences`, which is over the recordings both scored. `shared` is over those all the tools
-scored, and one tool that fails often leaves few of them. To count a failure as an empty output instead, wrap the tool:
+A failed recording is left out of a tool's value, so values over different recordings cannot be compared; the print
+says how many each value leaves out. To compare two tools, read their row in `differences`, which is over the recordings
+both scored. `shared` is over those all the tools scored, and one tool that fails often leaves few of them. To count a
+failure as an empty output instead, set `sl.evaluation.CompareSettings(failed="nothing_found")`.
 
-```python
-def strict(audio):
-    with contextlib.suppress(Exception): return my_function(audio)
-    return ""
-```
+To compare by several metrics on the same outputs, give them by name, such as
+`metric={{"recall": sl.metrics.SpanF1(measure="recall"), "precision": sl.metrics.SpanF1(measure="precision")}}`. The
+tools run once, and the result is a `Comparisons`.
 
 What a metric does not show is for you to look at. `Wer` divides by the words of the reference, so it has no value for a
 recording where nobody speaks: words a tool invents on silence are not in it.
@@ -177,11 +184,7 @@ Given as `group`: every recording is of a different person.
 
 {_api.doc(evaluation.Tool)}
 
-### `Comparison`
-
-{_api.doc(evaluation.Comparison)}
-
-{_api.members(evaluation.Comparison, ("to_dict", "to_frame"))}
+{_results_text()}
 {rows}
 """
 
@@ -440,6 +443,23 @@ def _detection_text() -> str:
 """
 
 
+def _boxes_text() -> str:
+    """Return the reference of `box_report` and its result."""
+    return f"""## Boxes in pictures
+
+`metrics.box_detection` scores one recording, and `compare` tools by it. `box_report` scores one tool on a dataset, with
+its average precision (from 0 to 1, higher is better), for a tool whose boxes have scores.
+
+{_api.entry("senselab.evaluation.box_report", evaluation.box_report)}
+### `BoxReport`
+
+{_api.doc(evaluation.BoxReport)}
+
+{_api.properties(evaluation.BoxReport, ("notes",))}
+
+{_api.members(evaluation.BoxReport, ("to_dict", "to_frame"))}"""
+
+
 def _band_text() -> str:
     """Return the reference of the band suggested for `signal.group_embeddings`."""
     return f"""## The band of a grouping
@@ -469,13 +489,14 @@ def evaluation_page() -> str:
 `senselab.evaluation.compare` compares tools on your own recordings, and `check_robustness` says whether they run at
 all on recordings of many kinds. `Table`, `Splits`, `classification_report` and `compare_classifiers` judge predictions
 made anywhere.
-`detection_report` scores detected events. `choose_band` suggests the setting of
-`signal.group_embeddings` from people you know.
+`detection_report` scores detected events, `box_report` boxes such as those of faces. `choose_band` suggests the
+setting of `signal.group_embeddings` from people you know.
 
 {_comparison_text()}
 {_robustness_text()}
 {_predictions_text()}
 {_detection_text()}
+{_boxes_text()}
 {_band_text()}"""
 
 

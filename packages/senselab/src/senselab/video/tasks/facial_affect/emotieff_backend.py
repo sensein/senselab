@@ -13,8 +13,13 @@ from senselab.video.tasks.face_boxes.metrika import WORKER_MODULE as FACES
 from senselab.video.tasks.face_boxes.metrika_backend import MEMORY_FILE as FACES_MEMORY
 from senselab.video.tasks.face_boxes.metrika_backend import SETTINGS_SOURCE, MetrikaBoxesParams
 from senselab.video.tasks.face_boxes.parts import PARTS
-from senselab.video.tasks.facial_affect.emotieff import DETECTOR, MODEL_ID, WORKER_MODULE
+from senselab.video.tasks.facial_affect.emotieff import DETECTOR, WORKER_MODULE
 
+_COMMIT = "8de2d590c5d6174cd6c381848db64da54daff46f"
+MODEL_ID = (
+    f"https://raw.githubusercontent.com/sb-ai-lab/EmotiEffLib/{_COMMIT}/models/affectnet_emotions/onnx/"
+    "enet_b0_8_va_mtl.onnx"
+)
 MEMORY_FILE = "data/device_memory/facial_affect_emotieff.yaml"
 
 

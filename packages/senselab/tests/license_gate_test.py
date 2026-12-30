@@ -39,6 +39,7 @@ EMOTIEFF = (
     "models/affectnet_emotions/onnx/enet_b0_8_va_mtl.onnx"
 )
 UNKNOWN = {
+    "3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes",
     "Tau-J/RTMPose",
     "akhaliq/RetinaFace-R50",
     "j-hartmann/emotion-english-distilroberta-base",
@@ -60,6 +61,7 @@ DEFAULTS = {
     "audio.enhance",
     "audio.scene_quality",
     "audio.turn_taking",
+    "audio.vocal_affect",
     "video.face_embeddings",
     "video.facial_affect",
 }

@@ -39,7 +39,9 @@ def _increasing(values: tuple[float, ...]) -> tuple[float, ...]:
 
 
 Overlap = Annotated[float, Field(gt=0.0, le=1.0)]
-"""A temporal intersection over union that a match needs."""
+"""An intersection over union that a match needs."""
+Thresholds = Annotated[tuple[Overlap, ...], AfterValidator(_increasing)]
+"""The overlaps an average precision is given at."""
 
 
 class DetectionSettings(Frozen):
@@ -57,7 +59,7 @@ class DetectionSettings(Frozen):
         seed: The seed of the shuffled detections.
     """
 
-    thresholds: Annotated[tuple[Overlap, ...], AfterValidator(_increasing)] = tuple(DETECTION["tiou_thresholds"])
+    thresholds: Thresholds = tuple(DETECTION["tiou_thresholds"])
     iou: Overlap = DETECTION["default_tiou"]
     tolerance_ns: Annotated[int | None, Field(ge=0)] = None
     shuffle_draws: Annotated[int, Field(ge=1)] = DEFAULTS["shuffle_draws"]
