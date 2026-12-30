@@ -226,6 +226,17 @@ entries:
     source: nvidia/diar_sortformer_4spk-v1 README.md at 2617bffbd820aa29d8f1fb6ab6f9ed7f0adbc996 (license cc-by-nc-4.0)
     verified: {date: 2026-12-15, how: hf-card}
     gated: false
+- id: nvidia/diar_streaming_sortformer_4spk-v2
+  revision: 84edd514b8ef68004c10086918cd62f2148cbd59
+  tasks: [audio.diarize]
+  backends: [sortformer]
+  stacks: [nemo]
+  default_for: []
+  license:
+    expression: CC-BY-4.0
+    source: nvidia/diar_streaming_sortformer_4spk-v2 README.md at 84edd514b8ef68004c10086918cd62f2148cbd59 (license cc-by-4.0)
+    verified: {date: 2026-12-29, how: hf-card}
+    gated: false
 - id: nvidia/canary-qwen-2.5b
   revision: b1469e1bba1cfe140205529c79c434ca47180960
   tasks: [audio.speech_to_text]
@@ -426,12 +437,35 @@ entries:
     source: Qwen/Qwen3-VL-4B-Instruct README.md at ebb281ec70b05090aa6165b016eac8ec08e71b17 (license apache-2.0; the repository ships no license file)
     verified: {date: 2026-12-26, how: hf-card}
     gated: false
+- id: metrika-labs/FaceDetector-medium
+  revision: c5daea0ecaa32d8234011081983b379c7d7a17dd
+  tasks: [video.face_boxes]
+  backends: [metrika]
+  stacks: [torch-face]
+  default_for: [video.face_boxes]
+  license:
+    expression: Apache-2.0
+    source: metrika-labs/FaceDetector-medium README.md, LICENSE and NOTICE at c5daea0ecaa32d8234011081983b379c7d7a17dd. The card says "Models are released under the Apache 2.0 license." and "trained by Metrika Labs on 160K images from the Google Open Images dataset with our own carefully prepared annotations"; the notice says "Based on SCRFD (InsightFace) by Jia Guo, Jiankang Deng, Alexandros Lattas, and Stefanos Zafeiriou. Face detection training by Metrika Labs." Neither says which weights the training started from, or which pictures of Open Images it used
+    verified: {date: 2026-12-29, how: manual}
+    gated: false
+- id: akhaliq/RetinaFace-R50
+  revision: 4d828b4f30bb721ab59957024abecd42ffe88a13
+  tasks: [video.face_boxes]
+  backends: [retinaface]
+  stacks: [torch-face]
+  default_for: []
+  license:
+    expression: LicenseRef-none-stated
+    source: akhaliq/RetinaFace-R50 at 4d828b4f30bb721ab59957024abecd42ffe88a13 states no license. RetinaFace-R50.pth is the same file as detection_Resnet50_Final.pth of https://github.com/xinntao/facexlib, and has the network of https://github.com/biubug6/Pytorch_Retinaface, whose code has the MIT license and which says nothing of its weights
+    verified: {date: 2026-12-29, how: manual}
+    gated: false
+  unclear: nobody states terms for these weights, and they were trained on WIDER FACE, whose page (http://shuoyang1213.me/WIDERFACE/) says "Creative Common License (cc by-nc-nd)"
 - id: litert-community/MediaPipe-FaceDetector-BlazeFace-Full-Range
   revision: 6bc74b6a14695b84caafcfb763b14ee633f02f60
   tasks: [video.face_boxes]
   backends: [mediapipe]
   stacks: [mediapipe]
-  default_for: [video.face_boxes]
+  default_for: []
   license:
     expression: Apache-2.0
     source: litert-community/MediaPipe-FaceDetector-BlazeFace-Full-Range README.md and "MediaPipe BlazeFace Model Card (Full Range).pdf" at 6bc74b6a14695b84caafcfb763b14ee633f02f60 (Apache License, Version 2.0; trained on consented images of people using a mobile application)

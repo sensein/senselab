@@ -25,6 +25,8 @@ LOCALIZE_MODEL = "Qwen/Qwen3-Omni-30B-A3B-Instruct"
 GLIMMER_MODEL = "meta-models/Muse-Glimmer-1.5-30B"
 DESCRIBE_MODEL = "Qwen/Qwen3-VL-4B-Instruct"
 FACE_MODELS = (
+    "metrika-labs/FaceDetector-medium",
+    "akhaliq/RetinaFace-R50",
     "litert-community/MediaPipe-FaceDetector-BlazeFace-Full-Range",
     "litert-community/MediaPipe-FaceLandmarker",
     "py-feat/face_multitask_v2",
@@ -39,7 +41,11 @@ POSE_MODELS = (
 )
 ENHANCE_MODEL = "speechbrain/sepformer-wham16k-enhancement"
 SCENE_QUALITY_MODEL = "pyannote/brouhaha"
-NEMO_MODELS = ("nvidia/diar_sortformer_4spk-v1", "nvidia/canary-qwen-2.5b")
+NEMO_MODELS = (
+    "nvidia/diar_sortformer_4spk-v1",
+    "nvidia/diar_streaming_sortformer_4spk-v2",
+    "nvidia/canary-qwen-2.5b",
+)
 NEMO_TOKENIZER = "Qwen/Qwen3-1.7B"
 TURN_TAKING_MODEL, BACKCHANNEL_MODEL = "maai-kyoto/vap_en_kyoto", "maai-kyoto/vap_bc_en"
 JAPANESE_SPLITTER = "nagisa==0.2.11/nagisa/data/nagisa_v001.model"
@@ -111,6 +117,7 @@ def test_packaged_catalogue_loads() -> None:
     assert catalogue.entry("Qwen/Qwen3-ASR-1.7B").license.commercial_use == "yes"
     assert catalogue.entry("drivendata/pasketti-word").license.commercial_use == "unknown"
     assert catalogue.entry("facebook/mms-1b-all").license.commercial_use == "no"
+    assert catalogue.default("video.face_boxes").id == "metrika-labs/FaceDetector-medium"
     assert catalogue.default("video.face_embeddings").id == "opencv/face_recognition_sface"
     assert catalogue.default("audio.diarize").id == "pyannote/speaker-diarization-community-1"
     assert catalogue.default("audio.speech_to_text").id == "openai/whisper-large-v3-turbo"
@@ -123,6 +130,7 @@ def test_packaged_catalogue_loads() -> None:
         "MIT",
         "Qwen",
         "Tau-J",
+        "akhaliq",
         "cardiffnlp",
         "coml",
         "dl.fbaipublicfiles.com",
@@ -134,6 +142,7 @@ def test_packaged_catalogue_loads() -> None:
         "litert-community",
         "maai-kyoto",
         "meta-models",
+        "metrika-labs",
         "nvidia",
         "nyralabs",
         "openai",

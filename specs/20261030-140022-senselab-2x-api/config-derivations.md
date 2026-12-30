@@ -2857,8 +2857,8 @@ The seven of YuNet in the video's first frame at 1920 are the seven faces. Media
 the Face Landmarker: `n_faces` of `video.face_landmarks` has its count. YuNet's own license is MIT, but its training data
 has non-commercial terms, so it is refused until allowed: a refusal is seen, a count of 0 for three people is not.
 
-The default since #866 is MediaPipe's full-range model, see `face_boxes_mediapipe.yaml`. At its defaults it counts 1, 3,
-0, and in the video, read twice a second, 2 to 5; the Haar cascade counts 1 to 6 there in every 15th frame.
+The default since #866 is Metrika's detector, see `face_boxes_metrika.yaml`. MediaPipe's full-range model, the default
+before it (`face_boxes_mediapipe.yaml`), counts at its packaged settings 1, 3, 0, and in the video, read twice a second, 2 to 5; the Haar cascade counts 1 to 6 there in every 15th frame.
 
 ## packages/senselab/src/senselab/video/data/match_boxes.yaml
 
@@ -3057,8 +3057,7 @@ is between 6 and 4.
 
 ## packages/senselab/src/senselab/video/data/face_boxes_mediapipe.yaml
 
-The owner chose this model as the default on 2026-12-29: it needs no permission, and from 64 pixels on it finds about
-as many faces as YuNet does for the same number of wrong boxes. YuNet stays for small and distant faces.
+The default from 2026-12-29 until `metrika` took its place; an option since. It needs no permission.
 
 Compared with YuNet on 2026-12-29 by `benchmarks/compare_face_detectors.py`, on the CPU, on pictures of Open Images V7
 (validation and test; the annotations are CC BY 4.0, the pictures listed as CC BY 2.0): 1,490 with faces of children,
@@ -3126,6 +3125,71 @@ found in the whole tile.
 
 0.6. A part can show a piece of a face, whose box lies in that of the whole face and overlaps it by little. It was not
 varied.
+
+## packages/senselab/src/senselab/video/data/face_boxes_metrika.yaml
+
+The owner chose this model as the default on 2026-12-29: of the detectors compared (discussion #1278), it is the one that
+needs no permission and no sign-up, runs on an ordinary computer, and finds more faces than MediaPipe.
+
+### max_fps
+
+2, as `face_embeddings.yaml`.
+
+### tile_width
+
+960, as `face_embeddings.yaml`.
+
+### score_threshold
+
+0.5, the publisher's and the threshold the comparison of #1278 used.
+
+### parts
+
+1: the tile whole. The model finds small faces without parts; see the discussion #1278.
+
+### part_share
+
+0.6, as `face_boxes_mediapipe.yaml`; used when `parts` is more than 1.
+
+### face_overlap
+
+0.3, as `face_boxes_mediapipe.yaml`.
+
+### face_share
+
+0.6, as `face_boxes_mediapipe.yaml`.
+
+## packages/senselab/src/senselab/video/data/face_boxes_retinaface.yaml
+
+The option for small and turned faces (discussion #1278), refused until allowed.
+
+### max_fps
+
+2, as `face_embeddings.yaml`.
+
+### tile_width
+
+960, as `face_embeddings.yaml`.
+
+### score_threshold
+
+0.8, the threshold the comparison of #1278 used: 2.2 wrong boxes per 100 pictures of COCO val2017.
+
+### parts
+
+1: the tile whole. The model finds small faces without parts; see the discussion #1278.
+
+### part_share
+
+0.6, as `face_boxes_mediapipe.yaml`; used when `parts` is more than 1.
+
+### face_overlap
+
+0.3, as `face_boxes_mediapipe.yaml`.
+
+### face_share
+
+0.6, as `face_boxes_mediapipe.yaml`.
 
 ## packages/senselab/src/senselab/video/data/face_embeddings.yaml
 
@@ -5313,6 +5377,22 @@ slower line sets `UV_LOCK_TIMEOUT`. The wait for a build of the same env covers 
 Thirty seconds. Not measured. A wait for a small package ends before it and is not worth a line; a user who sees nothing
 for longer thinks that the program hangs.
 
+## packages/senselab/src/senselab/data/device_memory/face_boxes_metrika.yaml
+
+### device_memory_bytes
+
+771817472, the card's used memory on an H100 (ORCD job 35200430) after three random tiles each of 540 x 960, 960 x 960, and
+1707 x 960 pixels (height x width; the last an upright 1080 x 1920 tile at `tile_width` 960), one backend to a process.
+It did not grow with the tile.
+
+## packages/senselab/src/senselab/data/device_memory/face_boxes_retinaface.yaml
+
+### device_memory_bytes
+
+1776353280, the card's used memory on an H100 (ORCD job 35200430) after three random tiles each of 540 x 960, 960 x 960, and
+1707 x 960 pixels (height x width; the last an upright 1080 x 1920 tile at `tile_width` 960), one backend to a process.
+At 960 x 960 it was 1,277,231,104, at 540 x 960 992,018,432. A taller tile needs more.
+
 ## packages/senselab/src/senselab/audio/data/speaker_roles.yaml
 
 The defaults of the backends of `audio.speaker_roles` (#798).
@@ -5342,3 +5422,40 @@ span.
 
 With these values the probabilities are those of the original on the same 23 recordings, to 0.002. Of 165,000 frames of a
 label, 54 differ in the first or last frame of a window and 5 elsewhere, where two classes are nearly as likely as each other.
+
+## packages/senselab/src/senselab/audio/tasks/speaker_diarization/sortformer.py: STREAMING
+
+The streaming settings of the backend `sortformer` of `audio.diarize` (#1294), for
+`nvidia/diar_streaming_sortformer_4spk-v2` at `84edd514b8ef68004c10086918cd62f2148cbd59`. Its card, read on 2026-12-29,
+gives four configurations in frames of 80 ms: very high latency (chunk 340, right context 40, FIFO 40, update period
+300), high (124, 1, 124, 124), low (6, 7, 188, 144), and ultra low (3, 1, 188, 144), each with a speaker cache of 188.
+The first is taken: senselab reads recorded files, and the card gives it the lowest error of the four for recordings
+with five or more speakers, and on the full DIHARD III set without post-processing tuned to a dataset (19.68 %).
+
+### chunk_len
+
+340: the card's very high latency configuration.
+
+### chunk_right_context
+
+40: as `chunk_len`.
+
+### fifo_len
+
+40: as `chunk_len`.
+
+### spkcache_update_period
+
+300: as `chunk_len`. NeMo 3.0.0 pops `min(max(period, forced), queued)` frames from its queue, so only periods from
+`m - fifo_len` to `m` differ in effect, `m` being the first multiple of `chunk_len` above `fifo_len`: 300 to 340 at
+these settings. Its own warning names `chunk_len` to `chunk_len + fifo_len`, which its code does not follow. On the
+VoxConverse recording `ralnu` (175 s), 100 and 300 gave the same turns, 340 and 380 the same, and 340 others than 300.
+
+### spkcache_len
+
+188: the card, for all four configurations.
+
+The card also says: a newer model, `nvidia/nemotron-3-diarization`, tells eight speakers apart (not in senselab);
+license CC-BY-4.0 and no sign-up; training data includes the AMI meeting corpus and VoxConverse v0.3; the repository holds a `.nemo` file and
+a `.gguf` file, and senselab fetches the first. The NeMo of the locked env (3.0.0) loads it. The cutoffs of a turn are
+those of version 1; the post-processing settings of the card's tables that are tuned to a dataset are not used.
