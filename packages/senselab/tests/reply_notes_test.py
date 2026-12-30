@@ -8,6 +8,7 @@ from senselab.audio.tasks.speaker_diarization.pyannote import NOT_GROUPED, WINDO
 from senselab.audio.tasks.speaker_diarization.sortformer import AT_SPEAKER_LIMIT, PERIOD_NOT_USED, SETTINGS_NOT_USED
 from senselab.audio.tasks.speaker_roles.windows import VOICE_WITHOUT_SOUND
 from senselab.audio.tasks.speech_to_text.whisper_frontend import CUT_OFF
+from senselab.text.tasks.pii_spans.engine import TWO_CATEGORIES
 from senselab.video.tasks.face_landmarks.mediapipe import OVER
 from senselab_core.runtime.call import packaged
 
@@ -23,6 +24,7 @@ import senselab as sl
         ("audio.align", CHANGED),
         ("audio.embeddings", SHORTER_THAN_TRAINING),
         ("audio.speaker_roles", VOICE_WITHOUT_SOUND),
+        ("text.pii_spans", TWO_CATEGORIES),
         ("video.face_landmarks", OVER),
         *(("audio.diarize", count) for count in (WINDOW_VOICES, NOT_GROUPED, AT_SPEAKER_LIMIT)),
         *(("audio.diarize", count) for count in (SETTINGS_NOT_USED, PERIOD_NOT_USED)),
