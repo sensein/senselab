@@ -494,6 +494,15 @@ ABOUT: dict[str, About] = {
         backends=_NO_MODEL,
         example=CODE_EXAMPLES["signal.select_rows"],
     ),
+    "signal.not_requested": About(
+        questions=("preparing-recordings",),
+        inputs={"recording": "The recording that nobody looked in."},
+        outputs={"rows": _spans("Nothing: the value is absent, with the cause `not-requested`.")},
+        use="Naming the output of a step that your pipeline leaves out by a setting, so that a reader sees that "
+        "nothing was looked for. An empty list would say that nothing was found.",
+        limits=("It looks at nothing in the recording.",),
+        backends=_NO_MODEL,
+    ),
     "signal.select_embeddings": About(
         questions=("who-is-speaking-and-when",),
         inputs={

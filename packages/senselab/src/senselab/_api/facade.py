@@ -46,7 +46,7 @@ from senselab_core.runtime.planner import resume as resume_runtime
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.site_placement import PlacementHook
 
-from senselab._api import doubtful_times, slow_tiles, voices_in_silence
+from senselab._api import doubtful_times, silenced, slow_tiles, voices_in_silence
 from senselab._api.call import ApiError, ConfiguredTask, reraise
 from senselab._api.languages import warn_of_run
 from senselab._api.pipeline import Pipeline as FunctionPipeline
@@ -348,6 +348,7 @@ def _over_records(target: Pipeline) -> Graph:
         nodes=graph.nodes,
         edges=edges,
         outputs=graph.outputs,
+        built=graph.built,
     )
 
 
@@ -455,23 +456,30 @@ def run_once(target: FunctionPipeline, inputs: Mapping[str, object]) -> Result:
     except (InputMismatch, InputUnreadable) as err:
         said = str(err).removeprefix(f"record {ITEM_ID!r}: ")
         raise type(err)(f"pipeline {target.name!r}: {said}") from err
-    return pipeline_result(planned, _ended(start(planned, current.pool, store=planned.store, values=values)), values)
+    results = _ended(start(planned, current.pool, store=planned.store, values=values))
+    if results.remark:  # a `Result` does not print it
+        logger.warning(results.remark)
+    return pipeline_result(planned, results, values)
 
 
 def _ended(started: Run) -> ResultSet:
-    """Wait for `started` and return its results; log what was assumed and what may be missing or wrong."""
+    """Wait for `started` and return its results; log what was assumed and what may be missing or wrong.
+
+    Those of a run that masks sound print how much was silenced.
+    """
     started.wait()
     results = started.results()
     try:
         warn_of_run(results)
         slow_tiles.warn_of_run(started)
         doubtful_times.warn_of_run(results)
+        silenced.say_of_run(results)
         voices_in_silence.warn_of_run(started)
         unread = len(unread_windows(results))
     except (OSError, ValueError, LookupError) as err:
         logger.warning(
-            "what was assumed, doubtful times, voices in silence, tiles with few boxes, and answers not read were not "
-            "counted: %s",
+            "what was assumed or silenced, doubtful times, voices in silence, tiles with few boxes, and answers not "
+            "read were not counted: %s",
             err,
         )
         return results
