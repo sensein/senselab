@@ -122,6 +122,19 @@ def test_people_who_do_not_overlap_enough_are_not_joined() -> None:
 
 
 @logic
+def test_one_whom_the_next_piece_finds_late_keeps_the_number() -> None:
+    """The next piece has the person in the last two of the five shared frames alone, in the same place."""
+
+    def people(piece: int, i: int) -> list[Person]:
+        return [] if piece and i < 3 else [_at(0, 0.0)]
+
+    follower = _Follower(people)
+    rows, _ = _run(follower, 18, [(0, 18)], piece_s=10 / AVI_FPS, shared_s=5 / AVI_FPS)
+    assert {track for _, _, track in _numbers_of(rows)} == {1}
+    assert _column(_tracks(follower), "lowest_join_overlap") == [1]
+
+
+@logic
 def test_the_table_of_tracks_says_how_each_was_joined_and_ended() -> None:
     """The first person goes on over the join with one frame missed; the second is not in the next piece."""
 

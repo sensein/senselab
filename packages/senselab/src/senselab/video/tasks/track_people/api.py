@@ -52,8 +52,8 @@ class TrackPeople:
     has no row for them: nothing is filled in.
 
     The video is followed in pieces that share some frames with the next. A person of one piece and one of the next get
-    the same number when their boxes overlap, as a mean over the shared frames in which the earlier piece found the
-    person, by at least `join_overlap`; a frame in which the later one missed them counts as none. Where more than
+    the same number when their boxes overlap by at least `join_overlap`, as a mean over the shared frames in which both
+    pieces found the person: two frames or more, unless the earlier piece had them in one alone. Where more than
     one pair fits, the one with the largest overlap summed over the frames goes first. Two pieces share at least two
     frames, also at a rate that takes fewer in `shared_s` seconds. Someone hidden in all the shared frames gets a
     new number, and nothing shows that the two are one. `tracks` has a row for each number, from its first box to

@@ -568,7 +568,8 @@ ABOUT: dict[str, About] = {
             "in a 1920 x 1080 video reaches the network at about 11 pixels. The COCO pictures are at most 640 wide, so "
             "its 82 % below 32 pixels does not carry over to larger video. `face_height_read`, in pixels of the tile, "
             "does not show this, and with `parts: 1` a larger `tile_width` does not help. For small faces set "
-            '`backend_params={"settings": {"parts": 2}}`: on COCO it found 97 % of the faces below 32 pixels instead '
+            '`backend_params={"metrika": {"settings": {"parts": 2}}}`: on COCO it found 97 % of the faces below 32 '
+            "pixels instead "
             "of 82 %, with 37.7 wrong boxes per 100 pictures instead of 10.4.",
             "Time for one picture, on 8 CPU cores and on an H100: `metrika` 8 and 4 ms, `retinaface` 193 and 12 ms. "
             "`metrika` and `retinaface` install torch, several GB on Linux, and have no build for Macs with an Intel "

@@ -38,8 +38,8 @@ largest = {(faces.label[k], faces.start_ns[k]): k for k in numpy.argsort(side)} 
 values = faces.values[sorted(largest.values())]  # a row per tile and frame, in their order
 ```
 
-The largest face can be another person from one frame to the next. With `backend_params={"settings": {"num_faces": 1}}`
-the model of `video.face_landmarks` follows one face, as in 1.x.
+The largest face can be another person from one frame to the next. With
+`backend_params={"mediapipe": {"settings": {"num_faces": 1}}}` the model of `video.face_landmarks` follows one face, as in 1.x.
 
 `count_faces` of the scene description is the column `n_faces` of `video.face_boxes`, which also says where the faces
 are. It uses another detector, so the counts differ. The default of 2.x is Metrika's detector, which needs no permission.

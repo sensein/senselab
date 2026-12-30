@@ -32,8 +32,9 @@ class TrackPeopleSettings(SampledSettings):
     join_overlap: float = Field(
         gt=0,
         le=1,
-        description="The overlap of two boxes, as intersection over union and as a mean over the shared frames, from "
-        "which a person of one piece and one of the next have the same number. Under it the track ends.",
+        description="The overlap of two boxes, as intersection over union and as a mean over the shared frames that "
+        "have both, from which a person of one piece and one of the next have the same number. Under it the "
+        "track ends.",
     )
     least_part: float = Field(
         ge=0,

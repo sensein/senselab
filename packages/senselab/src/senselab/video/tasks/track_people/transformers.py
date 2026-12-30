@@ -37,6 +37,8 @@ TRACKS = {
 """The columns of `tracks` and their units."""
 LEAST_SHARED = 2
 """The frames that two pieces share at least, however few the rate takes: the model follows across them."""
+LEAST_COMMON = 2
+"""The shared frames that a person of both pieces is in at least, so that one alone does not decide."""
 _INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 
 
@@ -247,11 +249,12 @@ def same_people(
     """Return, for each number of `after` that is a person of `before`, that person's number and their mean overlap.
 
     Both are the people of the same frames. Two can be one person when their boxes overlap by `least` as a mean over the
-    frames that the one in `before` is in; the pair with the largest overlap summed over the frames is taken first, and
-    each person once.
+    frames that both are in, of which there are `LEAST_COMMON`, or all those of the one in `before` when it has fewer;
+    the pair with the largest overlap summed over the frames is taken first, and each person once.
     """
     seen: dict[int, int] = {}
     sums: dict[tuple[int, int], float] = {}
+    common: dict[tuple[int, int], int] = {}
     for some, others in zip(before, after, strict=True):
         share = overlaps(_boxes(some), _boxes(others), "union")
         for i, one in enumerate(some):
@@ -259,10 +262,12 @@ def same_people(
             for j, other in enumerate(others):
                 pair = (one.number, other.number)
                 sums[pair] = sums.get(pair, 0.0) + float(share[i, j])
+                common[pair] = common.get(pair, 0) + 1
     joins: dict[int, tuple[int, float]] = {}
     taken: set[int] = set()
     for (old, new), total in sorted(sums.items(), key=lambda item: (-item[1], item[0])):
-        if (mean := total / seen[old]) >= least and new not in joins and old not in taken:
+        enough = common[old, new] >= min(LEAST_COMMON, seen[old])
+        if enough and (mean := total / common[old, new]) >= least and new not in joins and old not in taken:
             joins[new] = old, mean
             taken.add(old)
     return joins

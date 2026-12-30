@@ -290,3 +290,9 @@ def test_a_refused_run_writes_no_file_but_the_header_in_a_chosen_store(tmp_path:
         with pytest.raises(LicenseRefused):
             planned.run()
     assert [p.name for p in store.rglob("*") if p.is_file()] == ["pydra-store.json"]
+
+
+def test_no_model_offers_a_choice_of_licenses() -> None:
+    """`license_class` does not judge each license of an `OR`; one of two refused licenses would be allowed."""
+    offered = {e.id: e.license.expression for e in CATALOGUE.entries if " or " in e.license.expression.lower()}
+    assert offered == {}

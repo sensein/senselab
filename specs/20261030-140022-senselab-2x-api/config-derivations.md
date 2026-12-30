@@ -3130,7 +3130,7 @@ without a label, and people who have the same number again after a second or lon
 
 | | DanceTrack | PersonPath22 |
 |---|---|---|
-| SAM 3, as packaged | 257/71/75.1, 94.2 %, 5,526, 48 of 102 | 269/188/65.6, 80.2 %, 6,587, 245 of 465 |
+| SAM 3, with the packaged settings, by a script on the frames | 257/71/75.1, 94.2 %, 5,526, 48 of 102 | 269/188/65.6, 80.2 %, 6,587, 245 of 465 |
 | SAM 3, the whole video at once, every part of a mask | 264/55/72.7, 89.4 %, 9,526, 49 of 102 | 280/134/64.2, 79.0 %, 7,970, 255 of 465 |
 | boxes of RT-DETR, `video.track` | 300/1,669/24.7, 86.8 %, 1,480, 2 of 102 | 216/860/46.7, 63.8 %, 1,253, 6 of 465 |
 | boxes of RT-DETR, SORT | 497/621/34.6 | 151/608/49.1 |
@@ -3203,13 +3203,32 @@ model ends with the piece. In pieces of 60 s it took 1,106 s and 7 GB. Lengths b
 
 ### shared_s
 
-1 s: ten frames, so that one missed frame or one wrong box decides nothing. It was not varied. Where the rate or a gap
+2 s. What SAM 3 finds in each piece was recorded once for 1 s and once for 2 s, and rules for joining were replayed on
+the recordings (2026-12-30; 12 DanceTrack and 14 PersonPath22 videos; pieces of 10 s; the labels of PersonPath22 come 5
+times a second). Of the labeled people compared over a join, those who got a new number and those who got another
+person's:
+
+| Shared | A pair's mean overlap is over | DanceTrack | PersonPath22 |
+|---|---|---|---|
+| 1 s | the frames of the earlier piece's person, missed ones as 0 | 33 and 20 of 416 | 76 and 46 of 290 |
+| 1 s | the frames that both are in | 28 and 22 of 416 | 74 and 46 of 290 |
+| 2 s | the frames of the earlier piece's person, missed ones as 0 | 32 and 10 of 413 | 60 and 42 of 275 |
+| 2 s | the frames that both are in | 21 and 10 of 413 | 56 and 43 of 275 |
+
+IDF1 on DanceTrack was 75.1, 75.7, 76.4, and 78.7. The model often finds a person of the earlier piece some frames into
+the next one, so the mean is over the frames that both are in, of which there must be two. Only the last frame or the
+last three gave more new numbers. 2 s in place of 1 has the model read 12 s for each 10. By the public function with the
+first rule, 3 s of 10 gave 31 new numbers of 411, and 2 s of 20 gave 17 of 171 on DanceTrack; both hold more frames and
+people at a time.
+
+Where the rate or a gap
 in the video leaves fewer than two frames in it, the last two frames of the piece are shared: with none, everyone would
 be new.
 
 ### join_overlap
 
-0.5, the overlap from which a box counts as right in the tables above. It was not varied.
+0.5, the overlap from which a box counts as right in the tables above. In the replay above with 2 s shared, 0.3 gave 18
+new numbers and 13 swaps on DanceTrack, and 53 and 43 on PersonPath22: too little to choose by.
 
 ### least_part
 

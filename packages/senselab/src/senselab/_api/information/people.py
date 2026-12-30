@@ -31,11 +31,11 @@ ABOUT: dict[str, About] = {
         use="Following each person in view through a video, to measure one of them alone. It finds the people itself, "
         "where `video.track` follows boxes that you give.",
         limits=(
-            "Counted at 10 frames a second in 12 videos of dancers (105 people) and 14 of pedestrians (462, labels 5 "
-            "times a second): it found 94 and 80 % of the labeled bodies. A track went over to someone else 257 and "
-            "269 times, which is for each dancer about once in 18 seconds, and for each pedestrian about once in 15 "
-            "seconds. People got 71 and 188 new tracks. The share of boxes that are right when each person has one "
-            "track (IDF1) was 75.1 and 65.6 %.",
+            "Counted by a script of ours that ran the model on the frames themselves, at 10 a second, in 12 videos of "
+            "dancers (105 people) and 14 of pedestrians (462, labels 5 times a second): it found 94 and 80 % of the "
+            "labeled bodies. A track went over to someone else 257 and 269 times, which is for each dancer about once "
+            "in 18 seconds, and for each pedestrian about once in 15 seconds. People got 71 and 188 new tracks. The "
+            "share of boxes that are right when each person has one track (IDF1) was 75.1 and 65.6 %.",
             "Known trackers on the boxes of a person detector, RT-DETR, in the same videos: IDF1 at most 41.3 and "
             "51.5 % (C-BIoU). On the labeled boxes themselves, which no detector gives, at most 59.7 % (ByteTrack) "
             "and 68.1 % (C-BIoU), so with perfect boxes C-BIoU was better in the crowds.",
@@ -52,8 +52,8 @@ ABOUT: dict[str, About] = {
             "where PyTorch set aside up to 38 gigabytes of a card that had them. Ten minutes with up to 24 people took "
             "20 minutes, and never more than 6 gigabytes. A longer `piece_s` finds more of those who come back and "
             "takes more of both.",
-            "The frames of a piece are held in ordinary memory, for each tile: 11 seconds, which is about 0.6 "
-            "gigabytes for a 16:9 tile at 10 frames a second, and more in proportion at a higher `fps` (1.8 gigabytes "
+            "The frames of a piece are held in ordinary memory, for each tile: 12 seconds, which is about 0.7 "
+            "gigabytes for a 16:9 tile at 10 frames a second, and more in proportion at a higher `fps` (2.0 gigabytes "
             "at 30). A tile under 1792 pixels wide takes less.",
             'If the GPU runs out of memory, follow shorter pieces: `backend_params={"transformers": {"settings": '
             '{"piece_s": 5}}}`. On a 51 second public video of many pedestrians, the most memory held fell from '
@@ -71,11 +71,11 @@ ABOUT: dict[str, About] = {
             "people of a hand count, each with one number in all 52 frames looked at; `video.face_boxes` with "
             "`video.track` gave 7 tracks, one from 1.7 seconds on. Nobody crosses or leaves, and it is shorter "
             "than a piece. It took 71 seconds with loading the model, and 4 gigabytes of an A100.",
-            "Numbers change most where two pieces meet. Counted by program on the function as packaged, in MP4 "
-            "copies of 12 videos of dancers, a person's number changed from one piece to the next about 1 time in "
-            "8 (53 of 416), and from one frame to the next within a piece about 1 in 170. So check a track again "
-            "11, 21, and 31 seconds after its tile appears, and so on. It found 94 % of the labeled bodies there, "
-            "with an IDF1 of 72.3 % (75.1 counted on the frames themselves).",
+            "Counted by program on the function as packaged, in MP4 copies of the 12 videos of dancers, a hard case: "
+            "a dancer's number changed about once in 14 seconds (310 times). Most changes (257) and nearly all of "
+            "those to someone else (214 of 227) were within a piece. Where two pieces meet, a number changed about 1 "
+            "time in 8 (53 of 416), mostly to a new one (40). It found 94 % of the labeled bodies, with an IDF1 of "
+            "72.3 %. Calm scenes longer than a piece were not measured.",
             "Masks are not kept. Someone hidden where two pieces of the video meet can get a new number.",
             CAMERAS,
         ),
