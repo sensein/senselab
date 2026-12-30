@@ -5,7 +5,7 @@ from typing import Any
 from senselab_core.kernel.media import Video
 
 import senselab as sl
-from senselab.audio.tasks.redact.mask import Fill
+from senselab.audio.tasks.redact.fill import Fill
 from senselab.pipelines.draft.speech_pii import PACKAGED, speech_pii
 from senselab.pipelines.draft.voice_activity import voice_activity
 

@@ -10,7 +10,11 @@ from senselab_core.kernel.wire import wire_form
 
 def wired(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Return `items` with the wire form of each input, as a worker in an env of its own gets them."""
-    return [{**item, "inputs": {port: wire_form(value) for port, value in item["inputs"].items()}} for item in items]
+    return [{**item, "inputs": {port: _wire(value) for port, value in item["inputs"].items()}} for item in items]
+
+
+def _wire(value: Any) -> Any:  # noqa: ANN401 - a kernel value or its wire form, or a list of them
+    return [_wire(v) for v in value] if isinstance(value, list | tuple) else wire_form(value)
 
 
 def load(init: Mapping[str, Any]) -> StubFrames:  # noqa: ARG001 - the stub needs nothing

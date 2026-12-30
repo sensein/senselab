@@ -186,10 +186,13 @@ class Pipeline:
         registry: Registry = REGISTRY,
         settings: Mapping[str, Any] | None = None,
         defaults: Mapping[str, Any] | None = None,
+        without: Mapping[str, str] | None = None,
     ) -> None:
         """Start an empty pipeline; `name` is a node id, which is its default id when added to another.
 
         `settings` and `defaults` are those of a pipeline that reads a run config (`BuiltWith`); its graph carries them.
+        `without` says, by a node's id, how to run without that node and what is then not done: a run whose user may not
+        have the node's model is refused with it (`NoAccess`).
         """
         try:
             TypeAdapter[str](NodeId).validate_python(name)
@@ -198,7 +201,9 @@ class Pipeline:
         self.name = name
         self.registry = registry
         try:
-            self._built: BuiltWith | None = BuiltWith(name=name, settings=settings, defaults=defaults or {})
+            self._built: BuiltWith | None = BuiltWith(
+                name=name, settings=settings, defaults=defaults or {}, without=without or {}
+            )
         except ValidationError as error:
             raise PipelineError(f"pipeline {name!r}: {_message(error)}") from None
         self._inputs: dict[str, str] = {}
