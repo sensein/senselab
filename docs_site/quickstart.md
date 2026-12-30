@@ -107,8 +107,14 @@ far a sample of its sound moved, and so does `lineage()` of a result.
 a single call or of a run. Samples of a 16-bit file read back equal; others are rounded to 24 bits, or to 16 with
 `bits=16`, and the report says by how much they moved. Sound above full scale is refused unless you pass `out_of_range="normalize"` or `"warn"`.
 
-`results.outputs("turns")` gives the whole output of each record by its id, held as JSON, unlike a single call's, which
-are objects ([#791](https://github.com/sensein/senselab/issues/791)). A record
+`results.outputs("turns")` gives the whole output of each record by its id, as a single call gives it: turns are an
+`Intervals`, a transcript is a `Transcript`, and sound is an `Audio`. So does a loop, `for record, given in results`,
+in `given.outputs["turns"]`. A value is read from the store when you ask for it, so a loop over long recordings holds
+one at a time. `results.json_forms("turns")` gives the same outputs as JSON, which tasks take as inputs too.
+
+You can read the results of a colleague's run, or of an older release, also where a task of it is not declared or has
+another name now. Two limits are left. To start such a run again, first import the module that declares the task. And
+what a group was computed without may name a recording whose absent value such a task had taken as it was. A record
 that failed has a fault in place of its output, and `results.failures` lists them. It also lists a group that was
 computed without one of its records, or without one element of it such as a single clip, because a value could not be
 made at that time (`ComputedWithout`). Keep such a result: `results.groups` and `results.outputs` hold it like any

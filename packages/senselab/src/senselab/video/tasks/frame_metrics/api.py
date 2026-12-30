@@ -8,6 +8,7 @@ from senselab_core.kernel.declare import DeclaredParams, TaskParams, task
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Intervals
 
+from senselab.video.params import READ_COUNTS
 from senselab.video.tasks.packaged import video_settings
 from senselab.video.tasks.rate import DESCRIPTION, ExactRate
 
@@ -102,7 +103,13 @@ class FrameMetricsParams(TaskParams):
         return value
 
 
-@task(name="video.frame_metrics", version="2", kind="transform", data_sources=(SETTINGS_SOURCE,))
+@task(
+    name="video.frame_metrics",
+    version="2",
+    kind="transform",
+    data_sources=(SETTINGS_SOURCE,),
+    other_counts=READ_COUNTS,
+)
 class FrameMetrics:
     """Measure the light, sharpness, color and dark area of frames of a video; no model.
 

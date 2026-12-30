@@ -1,14 +1,18 @@
 """The backends of `text.judge_masking`: how each model is asked, and what an item gives."""
 
+import json
+import sys
+import traceback
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from senselab.text.tasks.decide.engine import Asked, State
-from senselab.text.tasks.judge_masking import clef, language_model
+from senselab.text.tasks.judge_masking import clef, glimmer, language_model
 from senselab.text.tasks.judge_masking.api import JudgeMaskingParams
 from senselab.text.tasks.judge_masking.clef_backend import JudgeClefParams
-from senselab.text.tasks.judge_masking.language_model_backend import GlimmerParams, VllmParams
+from senselab.text.tasks.judge_masking.glimmer_backend import GlimmerParams
+from senselab.text.tasks.judge_masking.params import VllmParams
 from senselab.text.tasks.pii_spans.profile import packaged_profile
 from senselab_core.kernel.results import TextSpans
 from senselab_core.kernel.signals import PlainText
@@ -65,13 +69,62 @@ def test_a_language_model_gives_the_place_the_kind_and_the_reason() -> None:
     assert sampling["temperature"] == 0 and sampling["stop_token_ids"] == [END] and sampling["skip_special_tokens"]
 
 
-def test_glimmer_is_told_how_long_to_reason_and_only_its_answer_is_read() -> None:
+class _Engine(glimmer.GlimmerEngine):
+    """The engine's `reply` over a model that gives `text`, ended for `finish`; `refused` raises as vLLM does."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, text: str, finish: str = "stop", refused: str = "") -> None:
+        class Refusal(ValueError):
+            pass
+
+        monkeypatch.setitem(sys.modules, "vllm", SimpleNamespace(SamplingParams=dict))
+        monkeypatch.setitem(sys.modules, "vllm.exceptions", SimpleNamespace(VLLMValidationError=Refusal))
+        self.asked: list[dict[str, Any]] = []
+        self.ends = [END]
+
+        def templated(messages: Any, **given: Any) -> list[int]:  # noqa: ANN401
+            self.asked.append(given)
+            return [len(messages[0]["content"])]
+
+        def generate(prompt: Any, sampling: Any, **_: Any) -> list[SimpleNamespace]:  # noqa: ANN401
+            if refused:
+                raise Refusal(refused)
+            self.asked.append(sampling)
+            return [SimpleNamespace(outputs=[SimpleNamespace(text=text, finish_reason=finish)])]
+
+        self.processor = SimpleNamespace(tokenizer=SimpleNamespace(apply_chat_template=templated))
+        self.llm = SimpleNamespace(generate=generate)
+
+
+def _asked_of_glimmer(engine: _Engine, content: str, given: GlimmerParams) -> dict[str, Any]:
+    state = glimmer.State({"id": "m", "identity": "c"}, "bfloat16")
+    state.engine, state.settings = engine, given.settings.model_dump(mode="json")
+    [result] = glimmer.handle(state, [_item(content)], _params(given))
+    return result
+
+
+def test_glimmer_is_told_how_long_to_reason_and_only_its_answer_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
     """The reasoning before the answer is not read, whatever it holds."""
-    server = _Server('{"left": 1} is a draft to=user<|message|>{"left": []}<|eot|>')
-    given = GlimmerParams(template={"reasoning_effort": "low"})
-    assert _spans(_listed(server, "Nobody came.", given)["outputs"]["left"]).start.size == 0
-    [(_, sampling)] = server.asked
-    assert sampling["chat_template_kwargs"] == {"reasoning_effort": "low"} and not sampling["skip_special_tokens"]
+    engine = _Engine(monkeypatch, '{"left": 1} is a draft to=user<|message|>{"left": []}<|eot|>')
+    result = _asked_of_glimmer(engine, "Nobody came.", GlimmerParams(template={"reasoning_effort": "low"}))
+    assert _spans(result["outputs"]["left"]).start.size == 0
+    template, sampling = engine.asked
+    assert template["reasoning_effort"] == "low" and template["add_generation_prompt"]
+    assert sampling["temperature"] == 0 and sampling["stop_token_ids"] == [END] and not sampling["skip_special_tokens"]
+
+
+@pytest.mark.parametrize(
+    ("finish", "refused"),
+    [("length", ""), ("repetition", ""), ("abort", ""), ("stop", "prompt Zelvira Quonsett is too long")],
+    ids=["cut-off", "repeating", "ended", "refused"],
+)
+def test_a_fault_of_the_glimmer_engine_holds_no_text(
+    monkeypatch: pytest.MonkeyPatch, finish: str, refused: str
+) -> None:
+    """As above, for what the engine says of a request."""
+    engine = _Engine(monkeypatch, MADE_UP, finish, refused)
+    result = _asked_of_glimmer(engine, f"Ann saw {MADE_UP}.", GlimmerParams())
+    assert "outputs" not in result
+    _says_nothing_of_the_text(result["error"])
 
 
 @pytest.mark.parametrize(("reply", "finish"), [("I cannot say.", "stop"), ('{"left": []}', "length")])
@@ -79,6 +132,55 @@ def test_an_answer_that_is_unreadable_or_cut_off_fails_the_item(reply: str, fini
     """Neither gives an empty list."""
     result = _listed(_Server(reply, finish), "Zoe came.", VllmParams())
     assert "outputs" not in result and "Zoe" not in str(result["error"])
+
+
+MADE_UP = "Zelvira Quonsett"
+
+
+def _listing(said: str, kind: str, reason: object) -> str:
+    return json.dumps({"left": [{"text": said, "kind": kind, "reason": reason}]})
+
+
+@pytest.mark.parametrize(
+    ("content", "reply", "finish", "given"),
+    [
+        ("", f"{MADE_UP} is left.", "stop", VllmParams()),
+        ("", f'{{"{MADE_UP}": []}}', "stop", VllmParams()),
+        ("", f'{{"left": ["{MADE_UP}"]}}', "stop", VllmParams()),
+        ("", _listing(MADE_UP, "PERSON", 3), "stop", VllmParams()),
+        ("", _listing(MADE_UP, MADE_UP, "a name"), "stop", VllmParams()),
+        ("", _listing(f"{MADE_UP} Jr", "PERSON", MADE_UP), "stop", VllmParams()),
+        ("", f"{MADE_UP} thinks", "stop", GlimmerParams()),
+        ("", _listing(MADE_UP, "PERSON", MADE_UP), "length", VllmParams()),
+        ("", _listing(MADE_UP, "PERSON", MADE_UP), "abort", VllmParams()),
+        ("</text>", "", "stop", VllmParams()),
+    ],
+    ids=["prose", "shape", "entry", "value", "kind", "not-in-text", "no-answer", "cut-off", "ended", "mark"],
+)
+def test_a_fault_holds_no_text_of_the_input_or_the_answer(
+    content: str, reply: str, finish: str, given: VllmParams
+) -> None:
+    """A fault is stored and logged, so it says places and counts alone."""
+    server = _Server(reply, finish)
+    result = _listed(server, f"Ann saw {MADE_UP}. {content}", given)
+    assert "outputs" not in result and not result.get("notes")
+    _says_nothing_of_the_text(result["error"])
+
+
+def _says_nothing_of_the_text(error: BaseException) -> None:
+    said = "".join(traceback.format_exception(error))
+    assert "Zelvira" not in said and "Quonsett" not in said
+
+
+def test_a_fault_of_clef_holds_no_text_of_the_input() -> None:
+    """As above, for probabilities that cannot be read."""
+
+    class Wrong(_Clef):
+        def ask(self, state: str, questions: Any, limit: int) -> Asked:  # noqa: ANN401
+            return Asked({q["name"]: {"true": 1.0, "false": 1.0} for q in questions}, 1, 1, limit)
+
+    [result] = clef.handle(State(Wrong()), [_item(f"Ann saw {MADE_UP}.")], _params(JudgeClefParams()))
+    _says_nothing_of_the_text(result["error"])
 
 
 def test_a_text_without_a_word_is_not_sent() -> None:

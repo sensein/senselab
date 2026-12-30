@@ -14,6 +14,7 @@ from senselab_core.runtime.license_gate import noncommercial_tools
 from senselab_core.runtime.licenses import NON_COMMERCIAL, allow_line, license_class
 from senselab_core.runtime.profiles import packaged_profiles
 
+from senselab._api.default_models import RULE, default_model
 from senselab._api.packaged import CATALOGUE
 from senselab.reference import _specs
 
@@ -42,7 +43,8 @@ def table(header: Sequence[str], rows: Iterable[Sequence[object]]) -> str:
 
 def models_page(catalogue: Catalogue | None = None) -> str:
     """Return the model reference: each catalogue entry with its pinned revision, backends and license."""
-    entries = (catalogue or CATALOGUE).entries
+    models = catalogue or CATALOGUE
+    entries = models.entries
     companion_of: dict[str, list[str]] = {}
     for backend in (b for t in REGISTRY.tasks() for b in REGISTRY.backends(t.name)):
         for companion in backend.companions:
@@ -73,6 +75,13 @@ model needs its terms accepted on the hub.
 
 {table(header, rows)}
 
+## Default models
+
+{RULE} [How to choose another](../concepts.html#default-models). "GPU" says whether the tool runs on an NVIDIA GPU
+only. How long the others take on a CPU was not measured for each.
+
+{defaults_table(models)}
+
 ## Refused by default
 
 These models and tools ship with senselab, and a run that uses one is refused until you allow it
@@ -81,6 +90,26 @@ one `sl.run`. A backend that uses two of them needs both names in one line, whic
 
 {refused_table(entries, companion_of)}
 """
+
+
+def defaults_table(catalogue: Catalogue) -> str:
+    """Return the default model of each task, why it is the default, what it asks of a user, and how it compares."""
+    found = [(t.name, default_model(t.name, REGISTRY.backends(t.name), catalogue)) for t in REGISTRY.tasks()]
+    rows = [
+        (
+            f"`{task}`",
+            f"`{d.entry.id}`",
+            d.said.why,
+            "yes" if d.sign_up else "no",
+            "yes" if d.needs_gpu else "no",
+            ", ".join(f"`{name}`" for name in d.refused) or "no",
+            d.compared,
+        )
+        for task, d in found
+        if d is not None
+    ]
+    header = ["Tool", "Model", "Why", "Sign-up", "GPU", "Refused until you accept the terms", "Compared"]
+    return table(header, rows)
 
 
 def refused_table(entries: Sequence[CatalogueEntry], companion_of: Mapping[str, Sequence[str]]) -> str:

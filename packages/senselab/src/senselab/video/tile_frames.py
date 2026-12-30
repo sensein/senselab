@@ -15,7 +15,17 @@ from senselab_worker.units import NS_PER_S
 
 from senselab.multimodal.frame_notes import COVERED_NS, counted
 from senselab.multimodal.frames import PyAvFrames, StubFrames, at_rate, fitted, rgb
-from senselab.video.tile_rows import TILE_ROWS, Box, Placement, check_inside, crop, placements, rows_wire, widest
+from senselab.video.tile_rows import (
+    TILE_ROWS,
+    WHOLE_FRAME,
+    Box,
+    Placement,
+    check_inside,
+    crop,
+    placements,
+    rows_wire,
+    widest,
+)
 
 TILE_FRAMES = (
     "senselab.video.tile_frames",
@@ -121,22 +131,23 @@ def _joined(spans: Iterable[tuple[int, int]]) -> list[tuple[int, int]]:
 def each(
     frames: StubFrames | PyAvFrames,
     video: Mapping[str, Any],
-    tiles: Mapping[str, Any],
+    tiles: Mapping[str, Any] | None,
     sampling: Sampling,
     visit: Callable[[Sample, numpy.ndarray], None],
 ) -> Analyzed:
     """Give `visit` the RGB crop of each tile on screen in each frame of `video` taken at the rate, in time order.
 
     The frames taken are those of `at_rate`. A row starts at its frame and lasts until the next frame taken, within its
-    tile's row and the video. Frames are reduced so that the widest tile has `sampling.tile_width`; one of another size
-    than the first is read at the first one's.
+    tile's row and the video. Without `tiles` the whole frame is one tile, `WHOLE_FRAME`, for the whole video. Frames
+    are reduced so that the widest tile has `sampling.tile_width`; one of another size than the first is read at the
+    first one's.
 
     Raises:
         ContentFault: if the video ends before a frame its timeline holds.
         UnsupportedInput: if a box is not inside the frame, or the frames change their shape.
     """
     line = frames.timeline(video)
-    rows = placements(tiles)
+    rows = placements(tiles) if tiles is not None else [Placement(WHOLE_FRAME, 0, line.end_ns, None, None)]
     fps = Fraction(str(sampling.max_fps) if sampling.fps is None else sampling.fps)
     taken = at_rate(line, fps)
     indices = taken.frames

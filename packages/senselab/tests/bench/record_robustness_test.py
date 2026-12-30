@@ -27,8 +27,20 @@ from senselab_core.testing.contracts import contract_items
 pytestmark = pytest.mark.logic
 
 ROOT = Path(__file__).resolve().parents[4]
-LICENSED = {"maai-kyoto/vap_en_kyoto", "j-hartmann/emotion-english-distilroberta-base"}
+LICENSED = {
+    "akhaliq/RetinaFace-R50",
+    "maai-kyoto/vap_en_kyoto",
+    "j-hartmann/emotion-english-distilroberta-base",
+    "coml/VTC-2",
+}
 """The models of the catalogue whose authors state no license."""
+
+
+@pytest.fixture(autouse=True)
+def _outside_a_job(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The tests start tools however little time is left of the Slurm job they run in."""
+    for name in ("SLURM_JOB_END_TIME", "SLURM_JOB_ID"):
+        monkeypatch.delenv(name, raising=False)
 
 
 def _module() -> ModuleType:
@@ -60,6 +72,7 @@ def test_every_tool_has_a_source_for_each_input_and_can_be_configured(tool: Tool
             one = read.removeprefix("list[").rstrip("]")
             taken = {
                 "Embedded": ("Embedding", "EmbeddingRows"),
+                "LabelScores": ("Intervals", "TextSpans"),
                 "RegularSeries": ("RegularSeries", "RegularRecording"),
                 "Text": ("PlainText", "Transcript"),
             }.get(one, (one,))
@@ -133,8 +146,9 @@ def test_a_model_without_a_stated_license_is_left_out_with_whatever_it_feeds() -
     """The others run, also those for research alone; a task the settings name is not tried."""
     out = {t: why for t in TOOLS if (why := tools.left_out(ROOT, t))}
     assert {t.model for t in out if t.model} == LICENSED
-    assert {t.task for t in out if t.model is None} == {"audio.turn_taking_events", "signal.detect_peaks"}
-    assert all("state no license" in why for t, why in out.items() if t.task != "signal.detect_peaks")
+    named = {"metrics.cca", "metrics.cka", "signal.detect_peaks"}
+    assert {t.task for t in out if t.model is None} == {"audio.turn_taking_events", *named}
+    assert all("state no license" in why for t, why in out.items() if t.task not in named)
 
 
 def test_the_models_a_backend_loads_beside_its_own_count_for_the_license() -> None:

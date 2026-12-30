@@ -3,8 +3,12 @@
 import os
 import sys
 from collections.abc import Callable, Iterator
+from http import HTTPStatus
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
+import huggingface_hub
 import pytest
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.workers import RealWorkers
@@ -16,6 +20,29 @@ def real_worker(site_profile: Callable[..., ExecutionProfile]) -> Iterator[RealW
     workers = RealWorkers(site_profile())
     yield workers
     workers.close()
+
+
+class _HubThatGrants:
+    """The Hub's client, which lets the user have every model without being asked over the network."""
+
+    def __init__(self, client: Any) -> None:  # noqa: ANN401 - the type is the Hub's own
+        self._client = client
+
+    def __getattr__(self, name: str) -> Any:  # noqa: ANN401 - whatever the client has
+        return getattr(self._client, name)
+
+    def get(self, url: str, **options: Any) -> Any:  # noqa: ANN401 - as the client's
+        if url.endswith("/auth-check"):
+            return SimpleNamespace(status_code=HTTPStatus.OK)
+        return self._client.get(url, **options)
+
+
+@pytest.fixture(autouse=True)
+def hub_not_asked_for_access(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let a test without real models plan a run of a model behind a sign-up, whose work a stand-in does."""
+    if request.node.get_closest_marker("model") is None:
+        session = huggingface_hub.get_session
+        monkeypatch.setattr(huggingface_hub, "get_session", lambda: _HubThatGrants(session()))
 
 
 @pytest.fixture(autouse=True)

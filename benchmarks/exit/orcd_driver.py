@@ -346,6 +346,7 @@ def cmd_suite(args: argparse.Namespace) -> int:
 
 ENV_IMPORTS = {
     "av": ("isolated", ["av"]),
+    "body-pose": ("isolated", ["cv2", "av", "onnxruntime", "ai_edge_litert.interpreter", "huggingface_hub"]),
     "brouhaha": ("isolated", ["torch", "pyannote.audio", "brouhaha"]),
     "clairic": ("isolated", ["torch", "transformers"]),
     "crisperwhisper": ("isolated", ["torch", "crisperwhisper"]),
@@ -358,6 +359,7 @@ ENV_IMPORTS = {
     "pii-spans": ("isolated", ["torch", "transformers"]),
     "praat": ("isolated", ["parselmouth"]),
     "pyannote": ("isolated", ["torch", "pyannote.audio"]),
+    "torch-face": ("isolated", ["torch", "onnx2torch", "av"]),
     "pyfeat": ("isolated", ["torch", "feat", "av"]),
     "qwen-asr": ("isolated", ["torch", "qwen_asr"]),
     "speechbrain": ("isolated", ["torch", "speechbrain"]),
@@ -375,8 +377,9 @@ def cmd_envs(args: argparse.Namespace) -> int:
     An env's torch build is its device's, so a lock is built once per device: a server env for `cuda` alone.
     """
     from senselab_core.kernel.declare import Env  # noqa: PLC0415
-    from senselab_core.runtime.envs import Uv, ensure_env, read_lock_inputs  # noqa: PLC0415
+    from senselab_core.runtime.envs import ensure_env, read_lock_inputs  # noqa: PLC0415
     from senselab_core.runtime.profiles import ExecutionProfile  # noqa: PLC0415
+    from senselab_core.runtime.uv import Uv
 
     lock_dir = CHECKOUT / "packages/senselab/src/senselab/data/env_locks"
     profile = ExecutionProfile.load(args.profile)

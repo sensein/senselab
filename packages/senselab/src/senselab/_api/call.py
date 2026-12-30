@@ -2,16 +2,18 @@
 
 import functools
 import inspect
-from collections.abc import Callable, Iterable, Mapping, Sequence
+import re
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from os import PathLike
 from pathlib import Path
-from typing import Any, ClassVar, NoReturn, ParamSpec, Self, TypeVar
+from typing import Any, ClassVar, NoReturn, ParamSpec, Self, TypeVar, cast
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 from senselab_core.kernel._base import FrozenMapping, NonEmptyStr, closest
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Dataset
 from senselab_core.kernel.declare import (
+    PORT_NAME,
     REGISTRY,
     DeclaredParams,
     InconsistentInputs,
@@ -21,6 +23,7 @@ from senselab_core.kernel.declare import (
     TaskSpec,
     UnknownTask,
     UnsupportedParams,
+    WrongInputs,
     kernel_types,
 )
 from senselab_core.kernel.identity import ModelRef
@@ -29,10 +32,11 @@ from senselab_core.kernel.signals import RegularSeries
 from senselab_core.kernel.time import AmbiguousClock
 from senselab_core.kernel.wire import WireFormatRetired
 from senselab_core.runtime.call import InputUnreadable, Result, TaskCall
-from senselab_core.runtime.downloads import NotOnThisComputer
+from senselab_core.runtime.downloads import NoAccess, NotOnThisComputer
 from senselab_core.runtime.execution.calls import CallFailed
 from senselab_core.runtime.execution.calls import call as run_call
 from senselab_core.runtime.execution.outputs import OutputTypeMismatch
+from senselab_core.runtime.execution.pipelines import BUILD, Unknown, add
 from senselab_core.runtime.execution.results import ResultSet
 from senselab_core.runtime.execution.workers import WorkerLoadFailed
 from senselab_core.runtime.folder import holds_contained_sound
@@ -46,7 +50,7 @@ from senselab_core.runtime.vllm_server import AttestationMismatch, VllmStartErro
 from senselab_core.runtime.worker_client import WorkerFatal, WorkerLost
 from senselab_worker.faults import FaultClass, ProtocolError
 
-from senselab._api import slow_tiles
+from senselab._api import doubtful_times, slow_tiles, voices_in_silence
 from senselab._api.languages import warn_of_call
 
 
@@ -136,9 +140,13 @@ ERROR_CODES: tuple[tuple[type[Exception], str, str], ...] = (
         "see the message for the setting that allows it and for the other backends of the task",
     ),
     (NotOnThisComputer, "not_on_this_computer", "see the message for the command that fetches it"),
+    (NoAccess, "no_access", "see the message for the page to sign up at and where to give your token"),
     (ValueError, "invalid_call", "see the message for the value to correct"),
 )
 """Each error `calls.call` documents, with its envelope code and fix; the first row an instance matches wins."""
+
+_OF_LINES = (LicenseRefused, NotOnThisComputer, NoAccess)
+"""The errors of `ERROR_CODES` whose message is several lines."""
 
 _FAULT_FIX = {
     FaultClass.CONTENT: "the backend rejected the input; correct or replace it",
@@ -150,22 +158,21 @@ _FAULT_FIX = {
 def api_error(error: Exception) -> ApiError | None:
     """Return the `ApiError` for an error `calls.call` documents, or None when it documents none such.
 
-    A `WorkerLoadFailed` is `worker_load_failed` with its cause's type and message, or the envelope of its cause
+    A `WorkerLoadFailed` is `worker_load_failed` with its message, or the envelope of its cause
     when that is a server that did not start (`server_start_failed`) or attests another model (`attestation_mismatch`).
-    The message is one line, but for `license_refused` and `not_on_this_computer`, which hold a line to copy.
+    The message is one line, but for those of `_OF_LINES`, which hold a line to copy.
     """
     if isinstance(error, WorkerLoadFailed):
         cause = error.__cause__
         if isinstance(cause, (VllmStartError, AttestationMismatch)):
             return api_error(cause)
-        detail = f"{type(cause).__name__}: {cause}" if cause is not None else str(error)
-        return ApiError("worker_load_failed", " ".join(detail.split()), _LOAD_FIX)
+        return ApiError("worker_load_failed", " ".join(str(error).split()), _LOAD_FIX)
     if isinstance(error, CallFailed):
         fault = error.failure.fault_class
         return ApiError(f"{fault.value}_fault", str(error), _FAULT_FIX[fault])
     for kind, code, fix in ERROR_CODES:
         if isinstance(error, kind):
-            joined = str(error) if kind in (LicenseRefused, NotOnThisComputer) else " ".join(str(error).split())
+            joined = str(error) if kind in _OF_LINES else " ".join(str(error).split())
             return ApiError(code, joined or type(error).__name__, fix)
     return None
 
@@ -213,15 +220,19 @@ def bound(
         ) from None
 
 
-def checked(task: str) -> Callable[[Callable[Given, Returned]], Callable[Given, Returned]]:
-    """Return a decorator of a callable of `task`: arguments that do not fit it are an `ApiError` (`bound`)."""
+def checked(task: str | None = None) -> Callable[[Callable[Given, Returned]], Callable[Given, Returned]]:
+    """Return a decorator of a callable of `task`: arguments that do not fit it are an `ApiError` (`bound`).
+
+    With None it is a method of an object that has the `name`.
+    """
 
     def decorate(function: Callable[Given, Returned]) -> Callable[Given, Returned]:
         signature = inspect.signature(function)
 
         @functools.wraps(function)
         def call(*args: Given.args, **kwargs: Given.kwargs) -> Returned:
-            bound(task, signature, args, kwargs)
+            name = task if task is not None else cast("Any", args[0]).name
+            bound(name, signature, args, kwargs)
             return function(*args, **kwargs)
 
         return call
@@ -264,8 +275,38 @@ def task_spec(name: str, registry: Registry = REGISTRY) -> TaskSpec:
     )
 
 
+def _of_steps(value: object) -> bool:
+    """Whether `value` is, or lists, what the steps of a pipeline being written give."""
+    return any(isinstance(v, Unknown) for v in (value if isinstance(value, list) else [value]))
+
+
 def _is_data(value: object, declared: type | None) -> bool:
     return isinstance(value, str | PathLike) or declared is None or isinstance(value, declared)
+
+
+def check_inputs(
+    name: str, declared: Mapping[str, str], inputs: Mapping[str, Any], accepting: Collection[str] = ()
+) -> None:
+    """Refuse a value of `inputs` that its input of tool or pipeline `name` cannot take.
+
+    `declared` is the type of each input and `accepting` those that take an absent value. In a pipeline being written,
+    what a step gives has no value yet and is checked by its type.
+
+    Raises:
+        ApiError: `wrong_input_type`, naming the input.
+    """
+    types = kernel_types()
+    for port, value in inputs.items():
+        if (isinstance(value, Absent) and port in accepting) or (BUILD.get() is not None and _of_steps(value)):
+            continue
+        if not _is_data(value, types.get(declared[port])):
+            raise ApiError(
+                "wrong_input_type",
+                f"input {port!r} of {name!r} is of type {declared[port]}, got {type(value).__name__}",
+                f"pass {declared[port]}, a path or a URI"
+                + ("; the `signal` tasks take any series" if isinstance(value, RegularSeries) else ""),
+                field=port,
+            )
 
 
 class ConfiguredTask:
@@ -276,11 +317,12 @@ class ConfiguredTask:
 
     name: ClassVar[str]
     registry: ClassVar[Registry] = REGISTRY
-    __slots__ = ("_backend_params", "_given", "_model", "_params")
+    __slots__ = ("_backend_params", "_given", "_model", "_params", "_step_name")
     _backend_params: Mapping[str, Any]
     _given: dict[str, Any]
     _model: ModelRef | None
     _params: TaskParams
+    _step_name: str | None
 
     def __init_subclass__(cls, **kwargs: Any) -> None:  # noqa: ANN401 - passed on
         """Check the arguments of the class's own methods (`checked`)."""
@@ -300,6 +342,7 @@ class ConfiguredTask:
         object.__setattr__(self, "_params", self._validate_params(given))
         object.__setattr__(self, "_model", _model_ref(model))
         object.__setattr__(self, "_backend_params", FrozenMapping(dict(backend_params or {})))
+        object.__setattr__(self, "_step_name", None)
 
     @classmethod
     def from_mapping(
@@ -353,32 +396,37 @@ class ConfiguredTask:
 
     def _replace(self, changes: Mapping[str, Any]) -> Self:
         merged = {**self._given, **{k: v for k, v in changes.items() if v is not UNSET}}
-        return type(self)(self._model, **merged, backend_params=self._backend_params)
+        changed = type(self)(self._model, **merged, backend_params=self._backend_params)
+        object.__setattr__(changed, "_step_name", self._step_name)
+        return changed
+
+    def named(self, name: str) -> Self:
+        """DRAFT: return this task under the step name `name`, for a call inside a pipeline (`sl.pipeline`).
+
+        Raises:
+            ApiError: `name` is not one a step can have.
+        """
+        if not re.fullmatch(PORT_NAME, name):
+            raise ApiError("invalid_pipeline", f"a step cannot be named {name!r}", "use letters, digits, and `_`")
+        named = self._replace({})
+        object.__setattr__(named, "_step_name", name)
+        return named
 
     def _run(self, inputs: Mapping[str, Any]) -> Result:
+        """Run this task on `inputs`; in a pipeline being written, add it as a step, whose outputs read as a result."""
+        if BUILD.get() is not None:
+            inputs = self._present(inputs)
+            check_inputs(self.name, self.spec.inputs, inputs, self.spec.accepting)
+            return cast("Result", add(self, inputs, self._step_name))
         try:
-            result = _session_call(self._call(self._opened(inputs)))
+            result = _session_call(self._call(opened(self.spec.inputs, inputs)))
         except Exception as error:
             reraise(error)
         warn_of_call(self.name, result.language)
         slow_tiles.warn_of_call(self.name, result)
+        doubtful_times.warn_of_call(self.name, result)
+        voices_in_silence.warn_of_call(self.name, result)
         return result
-
-    def _opened(self, inputs: Mapping[str, Any]) -> dict[str, Any]:
-        """Return `inputs`, the sound `multimodal.demux` takes out in place of a path to sound in a container."""
-
-        def opened(port: str, value: object) -> object:
-            if self.spec.inputs.get(port) not in ("Audio", "RegularSeries") or not isinstance(value, str | PathLike):
-                return value
-            if not holds_contained_sound(Path(value)):
-                return value
-            taken = {"task": "multimodal.demux", "inputs": {"video": value}}
-            sound = _session_call(TaskCall.model_validate(taken)).outputs["audio"]
-            if isinstance(sound, Absent):
-                raise InputUnreadable(f"input {port!r}: the file {Path(value).name!r} gives no sound: {sound.cause}")
-            return sound
-
-        return {port: opened(port, value) for port, value in inputs.items()}
 
     def _map(self, dataset: Dataset, bind: Mapping[str, str] | None) -> ResultSet:
         from senselab._api.facade import map_over  # noqa: PLC0415 - the facade imports this module
@@ -397,26 +445,17 @@ class ConfiguredTask:
             backend_params=self._backend_params,
         )
 
+    def _present(self, inputs: Mapping[str, Any]) -> dict[str, Any]:
+        """Return `inputs` without those the call leaves out (`TaskSpec.given`)."""
+        try:
+            return self.spec.given(inputs)
+        except WrongInputs as error:
+            fix = f"see `describe({self.spec.name!r})` for each input"
+            raise ApiError("wrong_inputs", str(error), fix, field=", ".join(error.ports)) from None
+
     def _call(self, inputs: Mapping[str, Any]) -> TaskCall:
-        spec = self.spec
-        if set(inputs) != set(spec.inputs):
-            raise ApiError(
-                "wrong_inputs",
-                f"task {spec.name!r} takes inputs {sorted(spec.inputs)}, got {sorted(inputs)}",
-                f"give exactly the inputs {sorted(spec.inputs)}",
-                field=", ".join(sorted(set(inputs) ^ set(spec.inputs))),
-            )
-        types = kernel_types()
-        for port, value in inputs.items():
-            accepted = isinstance(value, Absent) and port in spec.accepting
-            if not accepted and not _is_data(value, types.get(spec.inputs[port])):
-                raise ApiError(
-                    "wrong_input_type",
-                    f"input {port!r} of {spec.name!r} is of type {spec.inputs[port]}, got {type(value).__name__}",
-                    f"pass {spec.inputs[port]}, a path or a URI"
-                    + ("; the `signal` tasks take any series" if isinstance(value, RegularSeries) else ""),
-                    field=port,
-                )
+        spec, inputs = self.spec, self._present(inputs)
+        check_inputs(spec.name, spec.inputs, inputs, spec.accepting)
         return TaskCall(
             task=spec.name,
             task_version=spec.version,
@@ -425,6 +464,29 @@ class ConfiguredTask:
             model=self._model,
             backend_params=self._backend_params,
         )
+
+
+def opened(ports: Mapping[str, str], inputs: Mapping[str, Any]) -> dict[str, Any]:
+    """Return `inputs`, the sound `multimodal.demux` takes out in place of a path to sound in a container.
+
+    `ports` is the type of each input.
+
+    Raises:
+        InputUnreadable: a container has no sound that can be taken out.
+    """
+
+    def one(port: str, value: object) -> object:
+        if ports.get(port) not in ("Audio", "RegularSeries") or not isinstance(value, str | PathLike):
+            return value
+        if not holds_contained_sound(Path(value)):
+            return value
+        taken = {"task": "multimodal.demux", "inputs": {"video": value}}
+        sound = _session_call(TaskCall.model_validate(taken)).outputs["audio"]
+        if isinstance(sound, Absent):
+            raise InputUnreadable(f"input {port!r}: the file {Path(value).name!r} gives no sound: {sound.cause}")
+        return sound
+
+    return {port: one(port, value) for port, value in inputs.items()}
 
 
 def _session_call(task: TaskCall) -> Result:

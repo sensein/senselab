@@ -46,7 +46,7 @@ OpenStored = Callable[[StoredInput, str], Opened]
 
 
 class NoRecordings(ValueError):
-    """A folder, pattern, list or tree without one file that is a record."""
+    """A source without one record: a folder, pattern, list or tree with no record file, or rows with no row."""
 
 
 class RecordSet:
@@ -173,6 +173,7 @@ def from_records(rows: Iterable[Mapping[str, Any]], *, id_key: str = "id") -> Da
     An input given as a `Path` is a file, used as given; any other is a JSON value, a kernel value or a list of them.
 
     Raises:
+        NoRecordings: if `rows` is empty.
         ValueError: if a row has no `id_key` or two rows share an id.
     """
     records = []
@@ -187,6 +188,8 @@ def from_records(rows: Iterable[Mapping[str, Any]], *, id_key: str = "id") -> Da
                 sidecar=row.get("sidecar", {}),
             )
         )
+    if not records:
+        raise NoRecordings("no records: the rows are empty")
     return RecordSet(records)
 
 
@@ -340,12 +343,16 @@ def from_mapping(
     `json_form`, can.
 
     Raises:
+        NoRecordings: if `mapping` is empty.
         ValueError: if a row lacks a column the profile reads, or `profile` and `entities` are both given.
         UnsupportedCell: if an entity cell is not a string or an integer (a missing one included), or an input
             is neither a path, a JSON value, a kernel value nor a list of kernel values.
     """
     chosen = _shorthand(profile, entities)
-    return RecordSet([_record(str(key), row, chosen) for key, row in mapping.items()])
+    records = [_record(str(key), row, chosen) for key, row in mapping.items()]
+    if not records:
+        raise NoRecordings("no records: the mapping is empty")
+    return RecordSet(records)
 
 
 def from_frame(
@@ -360,12 +367,15 @@ def from_frame(
     A cell is read as its plain Python value, a missing number as None.
 
     Raises:
+        NoRecordings: if `frame` has no rows.
         ValueError: if `id_column` is not a column or two rows share an id; as `from_mapping`.
         UnsupportedCell: as `from_mapping`.
     """
     if id_column not in frame.columns:
         raise ValueError(f"the frame has no column {id_column!r}: {list(frame.columns)}")
     rows = frame.to_dict("records")
+    if not rows:
+        raise NoRecordings("no records: the frame has no rows")
     ids = [_label(f"#{i}", id_column, row[id_column]) for i, row in enumerate(rows)]
     if len(set(ids)) != len(ids):
         raise ValueError(f"record ids repeat: {sorted({i for i in ids if ids.count(i) > 1})}")
@@ -393,6 +403,7 @@ def from_hf(
     and the record's input is that file; without it such a cell is refused.
 
     Raises:
+        NoRecordings: if `dataset` has no rows.
         ValueError: if a row lacks `id_column` or a column named, or two rows share an id; as `from_mapping`.
         UnsupportedCell: as `from_mapping`; a decoded or embedded audio cell is one.
     """
@@ -408,6 +419,8 @@ def from_hf(
         if key in mapping:
             raise ValueError(f"record ids repeat: {[key]}")
         mapping[key] = {name: _on_disk(row[column], embedded) for name, column in wanted.items()}
+    if not mapping:
+        raise NoRecordings("no records: the rows are empty")
     return from_mapping(mapping, profile=profile)
 
 
@@ -421,18 +434,29 @@ def build_manifest(
     return sourced_manifest(dataset, ports, bind=bind)[0]
 
 
-def record_bind(dataset: Dataset, ports: Iterable[str], bind: Mapping[str, str] | None = None) -> dict[str, str]:
+def record_bind(
+    dataset: Dataset, ports: Iterable[str], bind: Mapping[str, str] | None = None, optional: Collection[str] = ()
+) -> dict[str, str]:
     """Return `bind` with the one port that has no input bound to the records' single input.
 
     A port reads `bind[port]`, else the record input of its name. When exactly one port has neither, every record has
-    exactly one input, of one name, and no other port reads it, that port binds to it.
+    exactly one input, of one name, and no other port reads it, that port binds to it. A port in `optional` has no
+    input in a record that lacks it, and binds automatically to none.
 
     Raises:
-        ValueError: if a port has neither and does not bind automatically; the message names the cause, and the
-            `bind` to pass when exactly one input every record has, unread by another port, fits.
+        ValueError: if `bind` gives a port in `optional` a name no record has; if another port has neither and does
+            not bind automatically; the message names the cause, and the `bind` to pass when exactly one input every
+            record has, unread by another port, fits.
     """
     chosen, ports, records = dict(bind or {}), list(ports), list(dataset.records())
-    unbound = [p for p in ports if p not in chosen and any(p not in r.inputs for r in records)]
+    for port in (p for p in ports if p in optional and p in chosen):
+        if records and all(chosen[port] not in r.inputs for r in records):
+            names = sorted({name for r in records for name in r.inputs})
+            raise ValueError(
+                f"bind gives port {port!r} the input {chosen[port]!r}, which no record has; they have {names}"
+            )
+    ports = [p for p in ports if p not in optional or any(chosen.get(p, p) in r.inputs for r in records)]
+    unbound = [p for p in ports if p not in (*chosen, *optional) and any(p not in r.inputs for r in records)]
     if not unbound:
         return chosen
     read = {chosen.get(p, p) for p in ports if p not in unbound}
@@ -441,7 +465,9 @@ def record_bind(dataset: Dataset, ports: Iterable[str], bind: Mapping[str, str] 
     fits = [n for n in shared if n not in read]
     if len(unbound) == 1 and shapes == [tuple(fits)] and len(fits) == 1:
         return {**chosen, unbound[0]: fits[0]}
-    missing = f"no input {', '.join(map(repr, unbound))}"
+    lacking = [r.id for r in records if any(p not in r.inputs for p in unbound)]
+    some = f" in {len(lacking)} of {len(records)} records, first {lacking[0]!r}" if len(lacking) < len(records) else ""
+    missing = f"no input {', '.join(map(repr, unbound))}{some}"
     held = (
         f"record inputs are {shared}"
         if len(shapes) == 1
@@ -480,6 +506,7 @@ def sourced_manifest(  # noqa: PLR0913 - the dataset and what binds its records
     clocks: ClocksGiven | None = None,
     placed: Collection[str] = (),
     open_stored: OpenStored | None = None,
+    optional: Collection[str] = (),
 ) -> tuple[InputManifest, list[dict[str, object]], dict[InputIdentity, object]]:
     """Return the manifest of `dataset` for a graph of inputs `ports`, each row's input sources by port and live values.
 
@@ -491,13 +518,14 @@ def sourced_manifest(  # noqa: PLR0913 - the dataset and what binds its records
     suffix); a single port named for no input binds to the records' single input (`record_bind`). A file input is
     read as `bind_input` reads a path for the port's type, so its identity is the one a run keys on and comes from
     the file's content. An `Absent` is given only to a port in `accepting`. `clocks` holds the run's other inputs
-    and `placed` the ports that a task keys a clip's place by (`refuse_two_clocks`).
+    and `placed` the ports that a task keys a clip's place by (`refuse_two_clocks`). A record without the input of a
+    port in `optional` leaves it out: its row and its sources lack the port.
 
     Raises:
         InputMismatch, InputUnreadable: as `bind_input`, `refuse_absent` and `refuse_two_clocks`, naming the record.
         ValueError: if a record has no input for a port, or a file input is bound to a port type not read from a path.
     """
-    chosen = record_bind(dataset, ports, bind)
+    chosen = record_bind(dataset, ports, bind, optional)
     rows = []
     sources: list[dict[str, object]] = []
     live: dict[InputIdentity, object] = {}
@@ -507,6 +535,8 @@ def sourced_manifest(  # noqa: PLR0913 - the dataset and what binds its records
         read: dict[str, object] = {}
         for port, port_type in ports.items():
             ref = record.inputs.get(chosen.get(port, port))
+            if port in optional and (ref is None or (isinstance(ref, ValueInput) and ref.value is None)):
+                continue
             if ref is None:
                 raise ValueError(
                     f"record {record.id!r} has no input for port {port!r} (looked for {chosen.get(port, port)!r}); "

@@ -1,8 +1,8 @@
 """Score the ways of `text.judge_masking` on texts that no setting was chosen on.
 
-1. Write the texts, with the prompt that the task gives a language model for each. `--ami` adds real meetings:
+1. Write the texts, all made up, with the prompt that the task gives a language model for each:
 
-    python benchmarks/judge_masking.py texts --out DIR --ami
+    python benchmarks/judge_masking.py texts --out DIR
 
 2. On a GPU, ask each model in a process of its own, a language model in an env that holds its vLLM:
 
@@ -15,25 +15,22 @@
     python benchmarks/judge_masking.py report --out DIR
 
 `ask` sends the task's prompts to vLLM many at once, and `report` reads the replies as the task does. `decide` asks
-`text.decide` the task's questions about pieces and about whole texts. `run` calls the task itself.
+`text.decide` the task's questions about pieces and about whole texts. `run` calls the task itself and saves how long
+it took: one text, all texts of the set in one call, and one more text with all loaded that stays loaded.
 
 Every text with something left has a twin with nothing left, and the two are resampled together. The sets are `short`
 (four sentences, one identifier), `several` (eight sentences, three to six), `long` (3,000 to 5,000 words, one or five),
-`near` (twenty texts that hold ages, amounts, and vague times, and nothing left), and `ami` (about 2,500 words of a
-meeting of the AMI corpus, whose labeled names, places, organizations, and dates are masked, but for three names in one
-of the twins). A name of AMI is a labeled person none of whose words is ever written without a capital there.
-`short-plain` and `several-plain` have no capitals and no punctuation.
+and `near` (twenty texts that hold ages, amounts, and vague times, and nothing left). `short-plain` and `several-plain`
+have no capitals and no punctuation.
 """
 
 import argparse
-import hashlib
 import random
 import re
 import sys
-import xml.etree.ElementTree as ET
-import zipfile
+import time
 from collections import defaultdict
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -44,16 +41,8 @@ from left_identifiers import ASKED, DECIDERS, _load, _mapped, _save  # noqa: E40
 SEED = 20261229
 LONG_TEXTS, LONG_WORDS, NEAR_TEXTS = 24, (3000, 5000), 20
 SEVERAL_TEXTS, SEVERAL_LEFT = 60, (3, 6)
-AMI_TEXTS, AMI_WORDS, AMI_LEFT = 30, 2500, 3
-AMI_TYPES = {
-    **dict.fromkeys(("ne_111", "ne_1111", "ne_1112", "ne_1113", "ne_1114", "ne_112", "ne_113"), "PERSON"),
-    "ne_13": "LOCATION",
-    "ne_14": "ORGANIZATION",
-    "ne_22": "DATE_TIME",
-}
 WHOLE = 10**6
 """More words than a text has: `decide` then asks about the whole text at once."""
-_NITE = "{http://nite.sourceforge.net/}"
 _PLACEHOLDER = re.compile(r"(\[[A-Z]+\])")
 
 Part = tuple[str, str | None]
@@ -159,116 +148,13 @@ def made_up(held: Mapping[str, Any]) -> list[dict[str, Any]]:
     return [*found, *(text_row("near", f"near-{n}", parts) for n, parts in enumerate(near))]
 
 
-def _turns(archive: zipfile.ZipFile, meeting: str) -> list[list[tuple[str, bool, str]]]:
-    """Return the turns of `meeting` by start, each a list of words: the text, whether it is punctuation, and the id."""
-    turns = []
-    for name in archive.namelist():
-        if not (name.startswith(f"words/{meeting}.") and name.endswith(".words.xml")):
-            continue
-        last, speaker = None, name.split("/")[1].removesuffix(".words.xml")
-        for node in ET.fromstring(archive.read(name)):  # noqa: S314 - pinned
-            if node.tag != "w" or not (node.text or "").strip():
-                continue
-            start = float(node.get("starttime") or last or 0)
-            if last is None or start - last > 0.5:  # noqa: PLR2004 - a pause
-                turns.append((start, []))
-            word = (
-                node.text.strip().replace("_", ""),
-                node.get("punc") == "true",
-                f"{speaker}#{node.get(_NITE + 'id')}",
-            )
-            turns[-1][1].append(word)
-            last = float(node.get("endtime") or start)
-    return [words for _, words in sorted(turns, key=lambda turn: turn[0])]
-
-
-def _mentions(archive: zipfile.ZipFile, meeting: str) -> Iterator[tuple[str, str, str]]:
-    """Yield the first and the last word and the kind of each labeled mention of `meeting`."""
-    for name in archive.namelist():
-        if not (name.startswith(f"namedEntities/{meeting}.") and name.endswith(".xml")):
-            continue
-        for entity in ET.fromstring(archive.read(name)):  # noqa: S314 - pinned
-            types = [re.findall(r"id\(([^)]+)\)", n.get("href", "")) for n in entity.findall(f"{_NITE}pointer")]
-            for child in entity.findall(f"{_NITE}child"):
-                file, _, ids = child.get("href", "").partition("#")
-                ends = re.findall(r"id\(([^)]+)\)", ids)
-                if types and types[0] and ends and types[0][0] in AMI_TYPES:
-                    speaker = file.removesuffix(".words.xml")
-                    yield f"{speaker}#{ends[0]}", f"{speaker}#{ends[-1]}", AMI_TYPES[types[0][0]]
-
-
-def _masked(turns: Sequence[Any], spans: Mapping[str, tuple[str, str]], kept: Sequence[str]) -> list[Part]:
-    """Return the parts of `turns` with the mention that starts at each word of `spans` masked, but for `kept`."""
-    parts: list[Part] = []
-    for turn in turns:
-        parts.append(("\n" if parts else "", None))
-        words, n = list(turn), 0
-        while n < len(words):
-            said, punctuation, key = words[n]
-            space = "" if punctuation or parts[-1][0] in ("", "\n") else " "
-            if key in spans:
-                last, kind = spans[key]
-                end = next((k for k in range(n, len(words)) if words[k][2] == last), n)
-                said = " ".join(word for word, mark, _ in words[n : end + 1] if not mark)
-                n = end
-                parts += [(space, None), (said, kind) if key in kept else (f"[{kind.split('_')[0]}]", None)]
-            else:
-                parts.append((space + said, None))
-            n += 1
-    return parts
-
-
-def ami(path: Path) -> list[dict[str, Any]]:
-    """Return pieces of the meetings in the archive `path`, two a meeting at most, their labeled mentions masked."""
-    rng, found = random.Random(SEED), []
-    with zipfile.ZipFile(path) as archive:
-        meetings = sorted(
-            {
-                n.split("/")[1].split(".")[0]
-                for n in archive.namelist()
-                if n.startswith("namedEntities/") and ".xml" in n
-            },
-            key=lambda m: hashlib.sha256(m.encode()).hexdigest(),
-        )
-        read = {meeting: _turns(archive, meeting) for meeting in meetings}
-        small = {word for turns in read.values() for turn in turns for word, _, _ in turn if word[:1].islower()}
-        for meeting in meetings:
-            said = [word for turn in read[meeting] for word in turn]
-            at = {key: n for n, (_, _, key) in enumerate(said)}
-            spans = {}
-            for first, last, kind in _mentions(archive, meeting):
-                name = [word for word, mark, _ in said[at.get(first, 0) : at.get(last, -1) + 1] if not mark]
-                if kind != "PERSON" or name and all(w[:1].isupper() and w.lower() not in small for w in name):
-                    spans[first] = (last, kind)
-            pieces: list[list[Any]] = [[]]
-            for turn in read[meeting]:
-                if sum(map(len, pieces[-1])) >= AMI_WORDS:
-                    pieces.append([])
-                pieces[-1].append(turn)
-            for number, piece in enumerate(pieces[:2]):
-                names = [key for turn in piece for _, _, key in turn if spans.get(key, ("", ""))[1] == "PERSON"]
-                if len(names) < AMI_LEFT:
-                    continue
-                for kept in (rng.sample(names, AMI_LEFT), []):
-                    found.append(text_row("ami", f"ami-{meeting}-{number}", _masked(piece, spans, kept)))
-                if len(found) >= 2 * AMI_TEXTS:
-                    return found
-    return found
-
-
-def texts(out: Path, *, meetings: bool) -> None:
+def texts(out: Path) -> None:
     """Save every text with the task's prompt for it, and print how many there are."""
     import yaml  # noqa: PLC0415 - the env of a language model may have none
     from senselab.text.tasks.judge_masking.engine import build_prompt  # noqa: PLC0415 - as below
     from senselab.text.tasks.judge_masking.settings import packaged  # noqa: PLC0415 - as below
-    from senselab_core.runtime.fetch import DataManifest, default_cache_root, fetch  # noqa: PLC0415 - as below
 
-    held = yaml.safe_load((HERE / "judge_masking_texts.yaml").read_text("utf-8"))
-    rows = made_up(held)
-    if meetings:
-        manifest = DataManifest.load(HERE / "manifests" / "ami-name-labels.yaml")
-        [archive] = fetch(manifest, cache_root=default_cache_root(), verify="full", network="online").values()
-        rows += ami(archive)
+    rows = made_up(yaml.safe_load((HERE / "judge_masking_texts.yaml").read_text("utf-8")))
     task = packaged()["task"]
     out.mkdir(parents=True, exist_ok=True)
     _save(out, "texts", [{**r, "prompt": build_prompt(task["instruction"], task["kinds"], r["text"])} for r in rows])
@@ -349,8 +235,8 @@ def decide(name: str, out: Path) -> None:
         )
 
 
-def run(backend: str, out: Path, name: str) -> None:
-    """Save what `text.judge_masking` itself gives on `backend` for the texts of set `name`."""
+def run(backend: str, out: Path, name: str, limit: int | None) -> None:
+    """Save what `text.judge_masking` itself gives on `backend` for the texts of set `name`, and the seconds taken."""
     import senselab as sl  # noqa: PLC0415 - as above
 
     models = {
@@ -359,17 +245,28 @@ def run(backend: str, out: Path, name: str) -> None:
         "clef": DECIDERS["clef"],
     }
     accept = frozenset({models[backend].split("@")[0]} if models[backend] else ())
-    rows = []
+    rows, seconds = [], {}
     with sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept=accept))):
+        task = sl.text.JudgeMasking(model=models[backend])
         read = {row["id"]: row["text"] for row in _load(out / "texts.jsonl") if row["set"] == name}
-        for key, outputs in _mapped(sl.text.JudgeMasking(model=models[backend]), "text", read).items():
-            left = outputs and outputs["left"]
-            chance = [1.0] * len(left.start) if left and left.score is None else left and left.score.tolist()
-            found = left and [
-                list(r) for r in zip(left.start.tolist(), left.end.tolist(), left.label.tolist(), chance, strict=True)
-            ]
-            rows.append({"id": key, "rows": found})
-    _save(out, f"run-{backend}-{name}", rows)
+        read = dict(list(read.items())[:limit])
+        for part, held in (("first", {"a": "[NAME] left."}), ("set", read), ("after", {"b": "[NAME] stayed."})):
+            start = time.monotonic()
+            answers = _mapped(task, "text", held)
+            seconds[part] = time.monotonic() - start
+            if part != "set":
+                continue
+            for key, outputs in answers.items():
+                left = outputs and outputs["left"]
+                chance = [1.0] * len(left.start) if left and left.score is None else left and left.score.tolist()
+                found = left and [
+                    list(r)
+                    for r in zip(left.start.tolist(), left.end.tolist(), left.label.tolist(), chance, strict=True)
+                ]
+                rows.append({"id": key, "rows": found})
+    part = name if limit is None else f"{name}{limit}"
+    _save(out, f"run-{backend}-{part}", rows)
+    print(f"seconds {backend} {part}: {len(rows)} texts, " + ", ".join(f"{k} {v:.1f}" for k, v in seconds.items()))
 
 
 def scored(row: Mapping[str, Any], rows: Sequence[Sequence[Any]] | None, *, pieces: bool) -> dict[str, float]:
@@ -477,16 +374,16 @@ def main() -> None:
     parser.add_argument("command", choices=("texts", "ask", "decide", "run", "report"))
     parser.add_argument("model", nargs="?")
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--ami", action="store_true", help="add the meetings of the AMI corpus")
+    parser.add_argument("--limit", type=int, help="the most texts that `run` reads")
     parser.add_argument("--set", default="short", help="the texts that `run` reads")
     parser.add_argument("--cut", type=float, default=0.1, help="the probability from which a kind is left")
     given = parser.parse_args()
     if given.command == "texts":
-        texts(given.out, meetings=given.ami)
+        texts(given.out)
     elif given.command == "report":
         report(given.out, given.cut)
     elif given.command == "run":
-        run(given.model, given.out, given.set)
+        run(given.model, given.out, given.set, given.limit)
     else:
         {"ask": ask, "decide": decide}[given.command](given.model, given.out)
 

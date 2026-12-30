@@ -1,12 +1,12 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "x-senselab-format": "graph@2.0",
-    "description": "A `graph@2.0` document: typed inputs and their absence modes, nodes, edges and named outputs.\n\nNode ids are distinct and none is `input`; an edge targets a node's input port, and a port is bound by one edge or\nby `collect` edges only. `input_absent` gives each graph input that does not propagate an `Absent` its mode,\n`accept`, or `drop` for a `list[T]` input.",
+    "x-senselab-format": "graph@2.1",
+    "description": "A `graph@2.1` document: typed inputs and their absence modes, nodes, edges and named outputs.\n\nNode ids are distinct and none is `input`; an edge targets a node's input port, and a port is bound by one edge or\nby edges with a `position` only. `input_absent` gives each graph input that does not propagate an `Absent` its mode,\n`accept`, or `drop` for a `list[T]` input. `optional` names the graph inputs that may be left out.",
     "properties": {
         "format": {
             "type": "string",
             "pattern": "^graph@2\\.\\d+$",
-            "description": "Required in a published document; a reader given none reads the document as graph@2.0."
+            "description": "Required in a published document; a reader given none reads the document as graph@2.1."
         },
         "inputs": {
             "patternProperties": {
@@ -33,6 +33,15 @@
             },
             "title": "Input Absent",
             "type": "object"
+        },
+        "optional": {
+            "default": [],
+            "items": {
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                "type": "string"
+            },
+            "title": "Optional",
+            "type": "array"
         },
         "nodes": {
             "default": [],
@@ -127,7 +136,7 @@
         "edges": {
             "default": [],
             "items": {
-                "description": "A wire from an output or graph input to a node's input port.\n\n`map` runs the target once per element of a `list[T]` source; `gather` collects a mapped node's outputs into a\nlist; `collect` edges, each with a distinct `position` from 0, together feed one `list[T]` port their sources in\nposition order.",
+                "description": "A wire from an output or graph input to a node's input port.\n\n`map` runs the target once per element of a `list[T]` source; `gather` collects a mapped node's outputs into a\nlist; `collect` edges, each with a distinct `position` from 0, together feed one `list[T]` port their sources in\nposition order. A `map` edge with a `position` runs the target once per element too, and shares such a port: the\nelement is a member of the list.",
                 "properties": {
                     "source": {
                         "pattern": "^[A-Za-z_][A-Za-z0-9_]*\\.[A-Za-z_][A-Za-z0-9_]*$",
@@ -193,7 +202,7 @@
     ],
     "$defs": {
         "Graph": {
-            "description": "A `graph@2.0` document: typed inputs and their absence modes, nodes, edges and named outputs.\n\nNode ids are distinct and none is `input`; an edge targets a node's input port, and a port is bound by one edge or\nby `collect` edges only. `input_absent` gives each graph input that does not propagate an `Absent` its mode,\n`accept`, or `drop` for a `list[T]` input.",
+            "description": "A `graph@2.1` document: typed inputs and their absence modes, nodes, edges and named outputs.\n\nNode ids are distinct and none is `input`; an edge targets a node's input port, and a port is bound by one edge or\nby edges with a `position` only. `input_absent` gives each graph input that does not propagate an `Absent` its mode,\n`accept`, or `drop` for a `list[T]` input. `optional` names the graph inputs that may be left out.",
             "properties": {
                 "format": {
                     "type": "string",
@@ -224,6 +233,15 @@
                     },
                     "title": "Input Absent",
                     "type": "object"
+                },
+                "optional": {
+                    "default": [],
+                    "items": {
+                        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                        "type": "string"
+                    },
+                    "title": "Optional",
+                    "type": "array"
                 },
                 "nodes": {
                     "default": [],
@@ -318,7 +336,7 @@
                 "edges": {
                     "default": [],
                     "items": {
-                        "description": "A wire from an output or graph input to a node's input port.\n\n`map` runs the target once per element of a `list[T]` source; `gather` collects a mapped node's outputs into a\nlist; `collect` edges, each with a distinct `position` from 0, together feed one `list[T]` port their sources in\nposition order.",
+                        "description": "A wire from an output or graph input to a node's input port.\n\n`map` runs the target once per element of a `list[T]` source; `gather` collects a mapped node's outputs into a\nlist; `collect` edges, each with a distinct `position` from 0, together feed one `list[T]` port their sources in\nposition order. A `map` edge with a `position` runs the target once per element too, and shares such a port: the\nelement is a member of the list.",
                         "properties": {
                             "source": {
                                 "pattern": "^[A-Za-z_][A-Za-z0-9_]*\\.[A-Za-z_][A-Za-z0-9_]*$",

@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from senselab_core.kernel import plan as kernel_plan
 from senselab_core.kernel._base import thawed
 from senselab_core.kernel.absent import UNFITTED, Absent
+from senselab_core.kernel.built import BuiltWith
 from senselab_core.kernel.dataset import CONTAINER_SOUND, DATA_LOSS, Dataset, IgnoredReason, InputManifest
 from senselab_core.kernel.dataset_profile import FITTED_SLICE, DatasetProfile
 from senselab_core.kernel.declare import Registry, TaskSpec, list_item
@@ -32,8 +33,6 @@ from senselab_core.kernel.graph import (
     element_axis,
     group_key,
     grouping_issues,
-    hoisted_nodes,
-    leaf_graph,
     map_tasks,
     node_splits,
     split,
@@ -42,8 +41,9 @@ from senselab_core.kernel.graph import (
     walk,
 )
 from senselab_core.kernel.identity import InputIdentity, ModelRef, ResolvedModel, ReusePolicy
+from senselab_core.kernel.leaves import leaf_graph
 from senselab_core.kernel.placement import NodePlacement, PlanPlacement
-from senselab_core.kernel.plan import LogicalPlan, plan_hash, slice_identity
+from senselab_core.kernel.plan import LogicalPlan, plan_hash, slice_identity, without
 from senselab_core.kernel.refused import Refused
 from senselab_core.runtime import clips
 from senselab_core.runtime.calibration import Estimate, LengthProfile
@@ -64,10 +64,12 @@ from senselab_core.runtime.explain import (
     class_needs,
     explain,
     node_sizing,
+    not_given_lines,
     sized_node,
     store_lines,
     undetermined_lines,
     waits,
+    warn_left_out,
 )
 from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.keys import declared_slices, slice_identities
@@ -140,11 +142,9 @@ class NotRunYet(ValueError):
 def check_runnable(graph: Graph) -> None:
     """Refuse what the runner does not run yet.
 
-    That is a route or loop not at the root or one `leaf_graph` refuses, a pipeline in a pipeline or one reading
-    its input by other than a plain edge or passing it through, an `input_absent` mode, a task's `fill` absent mode,
-    an element split of any but the one shape run (one `map` edge, from a list port of a node not split per element),
-    a gather over a per-element node not itself split over a list, a pipeline whose nodes read a per-record input
-    beside a node split less than it (`_check_hoisted`), the reads `_check_groups` refuses, a route whose splits
+    That is a route or loop not at the root, a node `leaf_graph` refuses, an `input_absent` mode, a task's `fill`
+    absent mode, an element split over more than one list or over one made per element (`_check_element_splits`),
+    the reads `_check_groups` refuses, a route whose splits
     do not pair (`_check_routes`), and a loop `_check_loops` refuses. A pipeline's, route's and loop's nodes are checked
     inlined (`leaf_graph`).
 
@@ -165,15 +165,8 @@ def check_runnable(graph: Graph) -> None:
     except ValueError as err:
         raise NotRunYet(None, f"a pipeline, route or loop the runner does not inline ({err})") from err
     axes = node_splits(flat)
-    element_splits = _check_element_splits(flat, axes)
-    for e in flat.edges:
-        target, source = split(e.target)[0], split(e.source)[0]
-        if e.kind == "collect" and source == INPUT:
-            raise NotRunYet(target, f"a collect of graph input {e.source}")
-        if e.kind == "gather" and any(map(element_axis, axes.get(source, ()))) and source not in element_splits:
-            raise NotRunYet(target, f"a gather over {e.source}, a per-element node not itself split over a list")
+    _check_element_splits(flat, axes)
     _check_groups(graph, axes)
-    _check_hoisted(graph, axes)
     _check_routes(graph, flat, axes)
     _check_loops(graph, flat, axes)
 
@@ -296,48 +289,22 @@ def record_groups(graph: Graph, manifest: InputManifest) -> dict[str, tuple[tupl
     return {key: tuple(tuple(rows[v]) for v in sorted(rows)) for key, rows in found.items()}
 
 
-def _check_hoisted(graph: Graph, axes: Mapping[str, tuple[str, ...]]) -> None:
-    """Refuse a pipeline whose nodes read both a split node it runs beside (`hoisted_nodes`) and a per-record input.
-
-    Raises:
-        NotRunYet: naming the first such pipeline.
-    """
-    for pipeline, hoisted in hoisted_nodes(graph).items():
-        inner = next(n for n in graph.nodes if n.id == pipeline)
-        assert isinstance(inner, PipelineNode)
-        held = [e for e in inner.graph.edges if split(e.target)[0] not in hoisted]
-        beside = [
-            e.source
-            for e in held
-            if split(e.source)[0] in hoisted and axes[f"{pipeline}{PATH_SEPARATOR}{split(e.source)[0]}"]
-        ]
-        ports = {split(e.source)[1] for e in held if split(e.source)[0] == INPUT}
-        fed = [e for e in graph.edges if e.kind == "map" and split(e.source)[0] == INPUT]
-        records = sorted(
-            split(e.target)[1] for e in fed if split(e.target)[0] == pipeline and split(e.target)[1] in ports
-        )
-        if beside and records:
-            raise NotRunYet(
-                pipeline,
-                f"a read of {beside[0]}, split less than the pipeline, beside its per-record input {records[0]!r}",
-            )
-
-
-def _check_element_splits(graph: LeafGraph, axes: Mapping[str, tuple[str, ...]]) -> set[str]:
-    """Return the element splits of `graph`; refuse any but one `map`, from a node not split per element.
+def _check_element_splits(graph: LeafGraph, axes: Mapping[str, tuple[str, ...]]) -> None:
+    """Refuse a node of `graph` run over the elements of two lists, or of a list made per element.
 
     Raises:
         NotRunYet: naming the first such element split.
     """
     element_splits = {split(e.target)[0] for e in graph.edges if e.kind == "map" and split(e.source)[0] != INPUT}
     for node in (n.id for n in graph.nodes if n.id in element_splits):
-        maps = [e for e in graph.edges if e.kind == "map" and split(e.target)[0] == node]
-        if len(maps) != 1 or any(map(element_axis, axes.get(split(maps[0].source)[0], ()))):
+        maps = [
+            e for e in graph.edges if e.kind == "map" and split(e.target)[0] == node and split(e.source)[0] != INPUT
+        ]
+        if len({e.source for e in maps}) != 1 or any(map(element_axis, axes.get(split(maps[0].source)[0], ()))):
             over = ", ".join(f"{e.source} -> {e.target}" for e in maps)
             raise NotRunYet(
                 node, f"an element split over {over}; one runs over one list of a node not split per element"
             )
-    return element_splits
 
 
 class InvalidGraph(ValueError):
@@ -378,7 +345,9 @@ def one_node_graph(call: TaskCall, registry: Registry, *, every_port: bool = Fal
         model=call.model,
     )
     outputs = {port: f"{CALL_NODE}.{port}" for port in spec.outputs}
-    return Graph(inputs=inputs, nodes=(node,), edges=edges, outputs=outputs)
+    optional = tuple(port for port, _ in ports if port in spec.optional)
+    built = BuiltWith(name=spec.name)
+    return Graph(inputs=inputs, optional=optional, nodes=(node,), edges=edges, outputs=outputs, built=built)
 
 
 def _completed(graph: Graph, registry: Registry) -> Graph:
@@ -528,7 +497,8 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
     spec = None if call is None else registry.spec(call.task)
     graph = one_node_graph(target, registry) if isinstance(target, TaskCall) else target
     issues = validate(graph, registry) + output_issues(graph)
-    issues += [] if dataset is None else grouping_issues(graph, dataset.entities())
+    if dataset is not None and next(iter(dataset.records()), None) is not None:  # no record, no entity to check
+        issues += grouping_issues(graph, dataset.entities())
     if issues:
         raise InvalidGraph(issues)
     check_runnable(graph)
@@ -543,6 +513,7 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
         *(graph, dataset, call, spec, bind or {}, inputs or {}),
         accepting=accepting_inputs(leaves, specs),
         placed=placed_inputs(leaves, specs),
+        optional=graph.optional,
         open_stored=open_stored,
     )
     record_groups(graph, manifest)
@@ -618,7 +589,7 @@ class Plan:
     (`overrides`) and the site's placement hook (`hook`, a callable or its `module:callable` path) are not part of its
     identity either; the pool's `Placer` resolves them with the profile's. A plan made on a session or with a store
     holds its result store (`store`) and run root (`run_root`), which `run`, `explain` and `placement_request` use by
-    default (`roots`).
+    default (`roots`). `without` says how to run without a node, by its path (`BuiltWith`); a read plan has none.
     """
 
     logical: LogicalPlan
@@ -636,11 +607,18 @@ class Plan:
     store: Path | None = field(default=None, compare=False, repr=False)
     run_root: Path | None = field(default=None, compare=False, repr=False)
     ignored: Mapping[IgnoredReason, tuple[str, ...]] = field(default_factory=dict, compare=False)
+    without: Mapping[str, str] = field(default_factory=dict, compare=False, repr=False)
 
     @functools.cached_property
     def absent(self) -> Mapping[str, Absent]:
         """The `Absent` of each node absent at plan time, by path (`plan_absent`); pydra completes its jobs absent."""
         return plan_absent(self.logical)
+
+    @functools.cached_property
+    def not_given(self) -> dict[str, tuple[str, ...]]:
+        """The ids of the records without each optional graph input (`Graph.optional`), by input, in order."""
+        rows = self.manifest.rows
+        return {name: tuple(r.id for r in rows if name not in r.inputs) for name in self.logical.graph.optional}
 
     @property
     def groups(self) -> dict[str, tuple[tuple[int, ...], ...]]:
@@ -748,16 +726,18 @@ class Plan:
         Raises:
             As `store_counts`.
         """
+        said = functools.partial(
+            explain,
+            *(self.hash, self.logical, self.placement),
+            absent=self.absent,
+            ignored=self.ignored,
+            empty=not self.manifest.rows,
+            not_given=not_given_lines(self.not_given, len(self.manifest.rows)),
+            refused=self.refusal_text,
+        )
         profile = self.execution
         if profile is None:
-            return explain(
-                self.hash,
-                self.logical,
-                self.placement,
-                absent=self.absent,
-                ignored=self.ignored,
-                refused=self.refusal_text,
-            )
+            return said()
         from senselab_core.runtime.execution import plan_walk  # noqa: PLC0415 - plan_walk imports this module
 
         reading = self._reading(profile, measures, units, hardware, values, (store, root))
@@ -786,17 +766,7 @@ class Plan:
                 )
             )
         )
-        return explain(
-            self.hash,
-            self.logical,
-            self.placement,
-            sizing=sizing,
-            footer=[*counted, *waits(profile)],
-            absent=self.absent,
-            ignored=self.ignored,
-            refused=self.refusal_text,
-            missing=self.missing_text,
-        )
+        return said(sizing=sizing, footer=[*counted, *waits(profile)], missing=self.missing_text)
 
     def _reading(  # noqa: PLR0913 - what a plan is read against
         self,
@@ -978,7 +948,9 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
     run manifest and model identities. `store`, with no session, is the root of the result store the plan will run on,
     which holds its run directory too. `allow_ignored` acknowledges the files of the dataset's source that may be
     data and are not records (`DATA_LOSS`); the plan holds every ignored file (`Plan.ignored`), outside its identity.
-    A warning is logged when the Slurm job this process runs in already has too little time left to start a worker.
+    A warning is logged when the Slurm job this process runs in already has too little time left to start a worker, and
+    for each optional input that some records give and others do not (`Plan.not_given`), and for one that none gives
+    while the records hold an input that nothing reads.
 
     Raises:
         IgnoredInputs, InvalidGraph, NotRunYet, RecordBinding, ValueError, MissingProfileSlice, UnpinnedModel: as
@@ -1021,7 +993,7 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
         [backend] = [b for b in packaged().registry.backends(target.task) if b.name == node.backend]
         clips.refuse_unread(backend, target.inputs)
     _warn_too_short(profile, session)
-    return Plan(
+    planned = Plan(
         logical=found.logical,
         manifest=found.manifest,
         placement=placed,
@@ -1036,7 +1008,13 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
         store=store,
         run_root=root,
         ignored={} if dataset is None else dict(dataset.ignored),
+        without=without(target) if isinstance(target, Graph) else {},
     )
+    read = {planned.logical.bind.get(port, port) for port in planned.logical.graph.inputs}
+    records = () if dataset is None or not planned.not_given else dataset.records()
+    unread = sorted({name for record in records for name in record.inputs} - read)
+    warn_left_out(planned.not_given, len(planned.manifest.rows), unread)
+    return planned
 
 
 def _warn_too_short(profile: ExecutionProfile, session: Any) -> None:  # noqa: ANN401 - a PoolSession

@@ -1,4 +1,4 @@
-"""The `Pipeline` builder: it builds a `graph@2.0` document node by node and lists it without running anything.
+"""The `Pipeline` builder: it builds a `graph@2.1` document node by node and lists it without running anything.
 
 `add` takes a `Composable`, a configured task or a `Pipeline`; `route`, `cases` and `loop` take pipelines as
 branches and bodies. Every call builds the candidate graph and checks it, nested levels included, against the
@@ -33,6 +33,7 @@ from senselab_core.kernel.graph import (
     TaskNode,
     branches,
     collected,
+    optional_ports,
     task_node,
     typed_outputs,
 )
@@ -145,8 +146,8 @@ class NodeRef:
     out: _Outputs
 
 
-Wiring = Port | Mapped | Gathered | Sequence[Port]
-"""What an input of a node takes: a port, a mapped or gathered port, or a list of ports (`collect`)."""
+Wiring = Port | Mapped | Gathered | Sequence[Port | Mapped]
+"""What an input of a node takes: a port, a mapped or gathered port, or a list of ports and mapped ports (`collect`)."""
 
 
 def _wires(value: Wiring) -> list[tuple[Port, EdgeKind, int | None]]:
@@ -159,9 +160,9 @@ def _wires(value: Wiring) -> list[tuple[Port, EdgeKind, int | None]]:
     if isinstance(value, Sequence) and not isinstance(value, str):
         if not value:
             raise PipelineError("a collect list is empty; give at least one port")
-        if not all(isinstance(p, Port) for p in value):
-            raise PipelineError("a collect list holds ports only, not map or gather wrappers")
-        return [(p, "collect", i) for i, p in enumerate(value)]
+        if not all(isinstance(p, (Port, Mapped)) for p in value):
+            raise PipelineError("a collect list holds ports and map(port) only, not gather wrappers")
+        return [(p.port, "map", i) if isinstance(p, Mapped) else (p, "collect", i) for i, p in enumerate(value)]
     raise PipelineError(f"give a port, map(port), gather(port) or a list of ports, not {type(value).__name__}")
 
 
@@ -185,10 +186,13 @@ class Pipeline:
         registry: Registry = REGISTRY,
         settings: Mapping[str, Any] | None = None,
         defaults: Mapping[str, Any] | None = None,
+        without: Mapping[str, str] | None = None,
     ) -> None:
         """Start an empty pipeline; `name` is a node id, which is its default id when added to another.
 
         `settings` and `defaults` are those of a pipeline that reads a run config (`BuiltWith`); its graph carries them.
+        `without` says, by a node's id, how to run without that node and what is then not done: a run whose user may not
+        have the node's model is refused with it (`NoAccess`).
         """
         try:
             TypeAdapter[str](NodeId).validate_python(name)
@@ -197,11 +201,14 @@ class Pipeline:
         self.name = name
         self.registry = registry
         try:
-            self._built: BuiltWith | None = BuiltWith(name=name, settings=settings, defaults=defaults or {})
+            self._built: BuiltWith | None = BuiltWith(
+                name=name, settings=settings, defaults=defaults or {}, without=without or {}
+            )
         except ValidationError as error:
             raise PipelineError(f"pipeline {name!r}: {_message(error)}") from None
         self._inputs: dict[str, str] = {}
         self._input_absent: dict[str, AbsentMode] = {}
+        self._optional: tuple[str, ...] = ()
         self._nodes: list[Node] = []
         self._edges: list[Edge] = []
         self._outputs: dict[str, str] = {}
@@ -221,15 +228,24 @@ class Pipeline:
         built._built = graph.built
         built._inputs = dict(graph.inputs)
         built._input_absent = dict(graph.input_absent)
+        built._optional = graph.optional
         built._nodes = list(graph.nodes)
         built._edges = list(graph.edges)
         built._outputs = dict(graph.outputs)
         return built
 
-    def input(self, name: str, type: str, absent: AbsentMode | None = None) -> Port:  # noqa: A002 - the port's type
+    def input(
+        self,
+        name: str,
+        type: str,  # noqa: A002 - the port's type
+        absent: AbsentMode | None = None,
+        *,
+        optional: bool = False,
+    ) -> Port:
         """Declare the graph input `name` of port type `type` and return its port.
 
-        `absent` is `accept`, or `drop` for a `list[T]` input; with none, an `Absent` propagates.
+        `absent` is `accept`, or `drop` for a `list[T]` input; with none, an `Absent` propagates. Only a port that
+        can do without it reads an `optional` input.
 
         Raises:
             PipelineError: the name is declared, the type is not a port type or the mode does not fit the type.
@@ -245,6 +261,7 @@ class Pipeline:
             raise PipelineError("; ".join(i.message for i in own), own)
         self._inputs[name] = type
         self._input_absent = modes
+        self._optional += (name,) * optional
         return Port(f"input.{name}", type, self)
 
     def map(self, port: Port) -> Mapped:
@@ -429,6 +446,7 @@ class Pipeline:
             return Graph(
                 inputs=self._inputs if inputs is None else inputs,
                 input_absent=self._input_absent if input_absent is None else input_absent,
+                optional=self._optional,
                 nodes=tuple(self._nodes if nodes is None else nodes),
                 edges=tuple(self._edges if edges is None else edges),
                 outputs=self._outputs if outputs is None else outputs,
@@ -487,7 +505,9 @@ class Pipeline:
             raise PipelineError(
                 f"node {node.id!r} has no inputs {unknown}; its inputs are {sorted(declared)}", suggestions=near
             )
-        missing = sorted(declared - set(inputs))
+        optional = optional_ports(node, self.registry)
+        inputs = {p: v for p, v in inputs.items() if v is not None or p not in optional}
+        missing = sorted(declared - set(inputs) - optional)
         if missing:
             raise PipelineError(f"node {node.id!r}: no value for {missing}")
         edges = []
@@ -504,12 +524,12 @@ def _output_names(node: Node) -> list[str]:
 
 
 def _wiring_lines(graph: Graph) -> dict[str, list[str]]:
-    """Each node's input lines `<port> <- <source>`, a `collect` port's sources as one list in position order."""
+    """Each node's input lines `<port> <- <source>`, a list port's sources as one list in position order."""
     lines: dict[str, list[str]] = {}
     done: set[str] = set()
     for edge in graph.edges:
         node, port = edge.target.split(".")
-        if edge.kind == "collect":
+        if edge.position is not None:
             if edge.target not in done:
                 done.add(edge.target)
                 lines.setdefault(node, []).append(f"{port} <- [{', '.join(collected(graph, edge.target))}]")
@@ -544,7 +564,9 @@ def _header(node: Node, segment: str) -> str:
 
 def _lines(graph: Graph, header: str, depth: int) -> list[str]:
     pad, inner = _INDENT * depth, _INDENT * (depth + 1)
-    lines = [pad + header, *(f"{inner}input {name}: {kind}" for name, kind in graph.inputs.items())]
+    lines = [pad + header]
+    for name, kind in graph.inputs.items():
+        lines.append(f"{inner}input {name}: {kind}" + (" (may be left out)" if name in graph.optional else ""))
     wiring = _wiring_lines(graph)
     for node in graph.nodes:
         lines.append(f"{inner}node {node.id}: {_describe(node)}")

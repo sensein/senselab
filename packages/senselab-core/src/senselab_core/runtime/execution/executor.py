@@ -23,7 +23,7 @@ from pydantic import (
     model_serializer,
     model_validator,
 )
-from senselab_worker.faults import FaultClass, error_record, item_error_record, wire_text
+from senselab_worker.faults import FaultClass, error_record, item_error_record, wire_text, without_queries
 
 from senselab_core.kernel._base import Frozen, FrozenMapping, NonEmptyStr, thawed
 from senselab_core.kernel.absent import Absent
@@ -44,8 +44,29 @@ from senselab_core.kernel.time import ClockFrame
 
 logger = logging.getLogger("senselab")
 
-_PATH = re.compile(r"(?<![\w.:/~-])(?:~|/)[^\s'\"`,;)\]}>]*")
+_PATH = re.compile(r"(?:file://|(?<![\w.:/~-])(?:~|/)|(?<=:)/(?!/))[^\s'\"`,;)\]}>]*")
 _OWNER = re.compile(r"owned by \S+ \(uid (\d+)\); as \S+,")
+_SECRET_NAME = r"\w*(?:TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|KEY)S?"
+_SECRET = re.compile(rf"\b({_SECRET_NAME}['\"]?\s*[=:]\s*)(?:'[^'\n]*'|\"[^\"\n]*\"|[^\s'\",;)\]}}]+)")
+_USERINFO = re.compile(r"(?<=://)[^\s/@'\"]+@")
+_HUB_TOKEN = re.compile(r"(?<![A-Za-z0-9])hf_[A-Za-z0-9]{20,}")
+"""A token of the Hugging Face Hub, `hf_` and 34 letters and digits; a package such as `hf_transfer` is shorter."""
+_SWITCH_CHARS = 5
+"""The longest value of a switch, `false`: what a variable named for a secret holds when it holds none."""
+
+
+def _without_secrets(message: str) -> str:
+    """Return `message` less the secrets in it.
+
+    They are the login and the query of a web address, a Hub token, and the value given to a variable named for a
+    secret, or that such a variable has here.
+    """
+    shown = _USERINFO.sub("<secret>@", without_queries(message))
+    shown = _HUB_TOKEN.sub("<secret>", _SECRET.sub(r"\1<secret>", shown))
+    ours = {v for n, v in os.environ.items() if re.fullmatch(_SECRET_NAME, n) and len(v) > _SWITCH_CHARS}
+    for value in sorted(ours, key=len, reverse=True):
+        shown = shown.replace(value, "<secret>")
+    return shown
 
 
 def _token(name: str) -> re.Pattern[str]:
@@ -53,18 +74,18 @@ def _token(name: str) -> re.Pattern[str]:
 
 
 def stored_message(message: str) -> str:
-    """Return `message` for a record other users read: paths, account and host names rendered to labels.
+    """Return `message` for a record other users read: secrets, paths, account and host names rendered to labels.
 
     The log says that a text was changed and not which. An account is the running user's or the owner `owner_remedy`
     names; a host is this one's name or its first label; a path is any absolute one. A name is matched as a whole token.
     """
-    kept = _OWNER.sub(r"owned by uid \1; as its owner,", message)
+    kept = _OWNER.sub(r"owned by uid \1; as its owner,", _without_secrets(message))
     shown = _token(pwd.getpwuid(os.getuid()).pw_name).sub("<account>", _PATH.sub("<path>", kept))
     host = socket.gethostname()
     for name in sorted({host, host.split(".")[0]} - {""}, key=len, reverse=True):
         shown = _token(name).sub("<host>", shown)
     if shown != message:
-        logger.info("a path, account or host name in a fault message is a label in its record")
+        logger.info("a secret, path, account or host name in a fault message is a label in its record")
     return shown
 
 
@@ -150,6 +171,10 @@ class Validation(Frozen):
         if not data.get("spans_ns"):
             data.pop("spans_ns", None)
         return data
+
+    def above_zero(self) -> "Validation":
+        """Return its counts above zero, without their spans."""
+        return Validation(backend=self.backend, counts={name: n for name, n in self.counts.items() if n})
 
 
 class LanguageNote(Frozen):
@@ -423,12 +448,14 @@ class ValueClocks(Frozen):
     """The clocks a stored value carries: their ids (`clocks_in`), and its identity when it is a recording or video.
 
     `origin` is, for a recording on a clock of its own (a clip), the input recording's identity and the offset in ns
-    of its zero from that recording's: a fact of content, from which a run re-applies its absolute start.
+    of its zero from that recording's: a fact of content, from which a run re-applies its absolute start. `step_ns` is
+    the time between two samples of a recording sampled at one rate.
     """
 
     names: tuple[NonEmptyStr, ...] = ()
     recording: NonEmptyStr | None = None
     origin: tuple[NonEmptyStr, int] | None = None
+    step_ns: Annotated[int, Field(ge=1)] | None = None
 
 
 class Producer(Frozen):
@@ -466,7 +493,8 @@ class UpstreamRef(Frozen):
     and `port_hashers`, or `element_identities` and `element_hashers` for an item); `length_ns` is the span of the
     port's value when it is a recording (`ResultRef.lengths_ns`), else None. `clocks` are the clocks the stored value
     carries and `frame` the producing job's live anchor of each of them in this run, unkeyed; `unbound` the clocks
-    the jobs that gave the value bind differently, served canonical.
+    the jobs that gave the value bind differently, served canonical. For a list read whole, `item_clocks` and
+    `item_frames` are those of each of its members, which has a start of its own in the run.
     """
 
     entry: EntryAddress
@@ -480,6 +508,8 @@ class UpstreamRef(Frozen):
     clocks: ValueClocks = ValueClocks()
     frame: ClockFrame = ClockFrame()
     unbound: tuple[NonEmptyStr, ...] = ()
+    item_clocks: tuple[ValueClocks, ...] = ()
+    item_frames: tuple[ClockFrame, ...] = ()
 
     @property
     def producer(self) -> Producer:
@@ -507,8 +537,14 @@ class AbsentRead(Frozen):
         return self
 
 
-Read = UpstreamRef | AbsentRead
-"""What a job reads for one value of an upstream input: a stored port or item, or an accepted `Absent` itself."""
+class GivenRead(Frozen):
+    """A graph input read as one member of a list: the identity the plan's manifest gives it."""
+
+    port_identity: InputIdentity
+
+
+Read = UpstreamRef | AbsentRead | GivenRead
+"""What a job reads for one value: a stored port or item, an accepted `Absent` itself, or a graph input in a list."""
 
 
 class ElementRef(Frozen):
@@ -622,13 +658,15 @@ order for a gather."""
 
 
 class PlanFragment(Formatted):
-    """A `plan-fragment@12.1` document: jobs of one node of one plan, their input identities, the placement.
+    """A `plan-fragment@12.2` document: jobs of one node of one plan, their input identities, the placement.
 
     `inputs` holds one mapping per job, in the order of `jobs`; every job names `plan_hash` and `node`. `reads` holds,
     per job in the same order, where each upstream input's value is stored, by its producer's entry, or the accepted
-    `Absent` it is (`AbsentRead`): one read for a plain edge or for an element of a list port (with its `item`), whose
+    `Absent` it is (`AbsentRead`), or the graph input it is in a list (`GivenRead`): one read for a plain edge or for
+    an element of a list port (with its `item`), whose
     `port_identity` is the input's identity, and the gathered reads in position order for a `gather:` input, whose
-    identity is `gather_identity` over theirs; `reads` is empty when no job reads an upstream node. A `gather:` input
+    identity is `gather_identity` over theirs; `reads` is empty when no job reads an upstream node
+    or has graph inputs in a list. A `gather:` input
     with no reads is a graph input given as a list.
     """
 
@@ -694,7 +732,8 @@ class ResultRef(Frozen):
     port (None for an item that is not a clip), and `port_spans_ns` that of each other port's value; `scalars` holds the
     value of each `bool` port; `lengths_ns` holds the span of each recording output, by port; `absent` holds the
     `Absent` of each port whose whole value is one, `notes` each segment its item left unplaced, and `language` how the
-    language of its item came about, None when the call named it or none matters; `cut` holds each cut file it read.
+    language of its item came about, None when the call named it or none matters; `cut` holds each cut file it read;
+    `validation` the counts above zero its backend noted, without their spans.
     `port_clocks` and `element_clocks` hold the clocks each stored port and item carries. All are taken when the result
     was given.
     `port_frames` and `element_frames` are the live anchors each port and each item is served on in this run, and
@@ -739,6 +778,7 @@ class ResultRef(Frozen):
     notes: tuple[Unplaced, ...] = ()
     language: tuple[LanguageNote, ...] = ()
     cut: tuple[CutFile, ...] = ()
+    validation: tuple[Validation, ...] = ()
     port_clocks: Annotated[Mapping[str, ValueClocks], AfterValidator(FrozenMapping), PlainSerializer(dict)] = (
         FrozenMapping({})
     )
@@ -849,6 +889,7 @@ class QueueHeld(RuntimeError, Refused):
 
     def __init__(self, resource_class: str, jobs: int, reason: str, *, own: bool = True) -> None:
         """Name the class, how many jobs were held, the pool's reason and whether its latest error was the run's own."""
+        reason = stored_message(reason)
         latest = _LATEST.search(reason)
         self.of_call = latest is not None and latest[1] == "call"
         self.own = own or (latest[1] != "call" if latest else _BROKEN.match(reason) is not None)

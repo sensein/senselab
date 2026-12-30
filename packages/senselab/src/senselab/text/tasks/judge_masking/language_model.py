@@ -1,39 +1,19 @@
-"""Worker of the backends of `text.judge_masking` that ask a served language model for a list of what is left.
+"""Worker of backend `vllm` of `text.judge_masking`: a served language model asked for a list of what is left.
 
 Runs in the calling process. `load` takes the running server in `init["server"]` (or `"stub": True`); `handle` sends one
 chat request per text, at temperature 0.
 """
 
 import json
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from senselab.text.tasks.judge_masking.engine import (
-    TEXT_CLOSE,
-    TEXT_OPEN,
-    build_prompt,
-    each_text,
-    read_answer,
-    spans_of,
-)
+from senselab.text.tasks.judge_masking.engine import StubModel, listed
 from senselab.text.tasks.pii_spans import vllm
 
 WORKER_MODULE = "senselab.text.tasks.judge_masking.language_model"
-
-
-class StubServer:
-    """The fake stack's model: every run of digits of the text is left."""
-
-    def generate(self, prompt: str) -> str:
-        """Return the answer to `prompt`."""
-        text = prompt.split(TEXT_OPEN, 1)[1].rsplit(TEXT_CLOSE, 1)[0]
-        kind = re.search(r"^- (\w+):", prompt, re.MULTILINE)
-        found = sorted(set(re.findall(r"\d+", text)))
-        rows = [{"text": run, "kind": kind and kind[1], "reason": "a run of digits"} for run in found]
-        return json.dumps({"left": rows})
 
 
 @dataclass(frozen=True)
@@ -43,10 +23,10 @@ class State:
     server: Any = None  # a `VllmServer`, which a worker module does not import
     ends: tuple[int, ...] = ()
 
-    def model(self, given: Mapping[str, Any]) -> Any:  # noqa: ANN401 - a StubServer or a `ServerModel`
+    def model(self, given: Mapping[str, Any]) -> Any:  # noqa: ANN401 - a StubModel or a `ServerModel`
         """Return the model, asked as the backend params `given` say."""
         if self.server is None:
-            return StubServer()
+            return StubModel()
         sampling = {
             "temperature": 0,
             "max_tokens": given["max_new_tokens"],
@@ -72,19 +52,4 @@ def load(init: Mapping[str, Any]) -> State:
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"left", "reasons"}}` per item, or its typed fault; a text without a word is not sent."""
-    given, kinds = params["backend_params"], params["kinds"]
-    model = state.model(given)
-
-    def judged(text: Mapping[str, Any]) -> dict[str, Any]:
-        content, rows = text["content"], []
-        if content.strip():
-            reply = model.generate(build_prompt(params["instruction"], kinds, content))
-            names = [kind["name"] for kind in kinds]
-            rows = read_answer(reply, content, names, params["placeholder"], opens=given["answer_opens"])
-        places = [(start, end) for start, end, _, _ in rows]
-        return {
-            "left": spans_of(text, places, [kind for _, _, kind, _ in rows]),
-            "reasons": spans_of(text, places, [reason for *_, reason in rows]),
-        }
-
-    return each_text(items, params, judged)
+    return listed(items, params, state.model(params["backend_params"]))

@@ -34,6 +34,7 @@ from senselab_core.runtime.site_placement import (
     UnmeasuredFigure,
 )
 from senselab_core.runtime.sizing import Basis, Grant, RowSizing, Sample, Sizing
+from senselab_core.runtime.uv import UvPolicy
 from senselab_core.testing.leases import packaged_lease
 
 Register = Callable[..., None]
@@ -236,6 +237,10 @@ def _register_sections(register: Register) -> None:
                 {"start_deadline_s": 0},
                 {"start_deadline_failures": 0},
             ],
+        ),
+        UvPolicy: (
+            [UvPolicy.load_default(), UvPolicy(lock_wait_s=1, say_after_s=0)],
+            [{"lock_wait_s": 0}, {"say_after_s": -1}],
         ),
         JobLease: (
             [

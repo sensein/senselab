@@ -32,6 +32,8 @@ import numpy
 
 TASK = "video.face_boxes"
 RUNS: dict[str, tuple[str, dict[str, Any]]] = {
+    "metrika": ("metrika", {}),
+    "retinaface": ("retinaface", {}),
     "mediapipe": ("mediapipe", {}),
     "mediapipe whole": ("mediapipe", {"parts": 1}),
     "mediapipe 3 x 3": ("mediapipe", {"parts": 3, "part_share": 0.45}),

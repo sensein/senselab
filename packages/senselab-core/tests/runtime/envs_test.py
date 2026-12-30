@@ -1,13 +1,17 @@
 """Tests for `senselab_core.runtime.envs`, with `uv` faked by `fake_uv_fixture.py` at its command line."""
 
+import fcntl
 import io
 import itertools
 import json
+import logging
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from collections.abc import Callable, Iterator
@@ -21,7 +25,7 @@ from lease_time_fixture import install, on_create
 from senselab_core.kernel.declare import Env
 from senselab_core.kernel.identity import ExecutionContext
 from senselab_core.runtime import envs as envs_module
-from senselab_core.runtime import locks
+from senselab_core.runtime import locks, uv
 from senselab_core.runtime.clock import Clock, SystemClock
 from senselab_core.runtime.env_builds import EnvDoesNotRun, EnvRootNotWritable
 from senselab_core.runtime.envs import (
@@ -35,7 +39,6 @@ from senselab_core.runtime.envs import (
     LockInputs,
     ManagedPythonMissing,
     TorchIndex,
-    Uv,
     compile_lock,
     current_env,
     ensure_env,
@@ -48,6 +51,7 @@ from senselab_core.runtime.envs import (
 from senselab_core.runtime.execution_settings import JobLease
 from senselab_core.runtime.network import Offline
 from senselab_core.runtime.profiles import Envs, ExecutionProfile
+from senselab_core.runtime.uv import Uv, UvLockTimeout
 from senselab_core.testing.leases import packaged_lease
 from senselab_worker.digest import identity_digest
 from syscall_faults_fixture import displace_before_proof
@@ -197,7 +201,8 @@ _DRIVER = """
 import sys
 from pathlib import Path
 from senselab_core.kernel.declare import Env
-from senselab_core.runtime.envs import Uv, ensure_env
+from senselab_core.runtime.envs import ensure_env
+from senselab_core.runtime.uv import Uv
 from senselab_core.runtime.profiles import ExecutionProfile
 root, lock, fake = sys.argv[1:]
 handle = ensure_env(Env.isolated("demo"), Path(lock), Path(root), settings=ExecutionProfile.load().envs,
@@ -547,6 +552,146 @@ def test_missing_wheel_is_cuda_compatibility_error(
     assert "SENSELAB_TORCH_INDEX_URL" not in str(info.value)
 
 
+HANG_S = 60.0
+AT_ONCE = uv.UvPolicy(lock_wait_s=3600, say_after_s=0)
+LOCKS = "/home/user/.cache/uv/wheels-v8/index/abc"
+HELD = f"{LOCKS}/torch/2.8.0-cp312.lock"
+OTHER = f"{LOCKS}/numpy/2.1.0-cp312.lock"
+TIMED_OUT = (
+    "error: Failed to download `torch==2.8.0`\n"
+    "  cause: Failed to acquire lock on the distribution cache\n"
+    f"  cause: Timeout (42s) when waiting for lock on `{HELD}` at `{HELD}`, is another uv process running? "
+    "You can set `UV_LOCK_TIMEOUT` to increase the timeout.\n"
+)
+
+
+@pytest.fixture
+def said() -> Iterator[threading.Event]:
+    """Set once the log says that a build waits."""
+    event = threading.Event()
+
+    class Seen(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            if "waiting" in record.getMessage():
+                event.set()
+
+    seen = Seen()
+    logging.getLogger("senselab").addHandler(seen)
+    yield event
+    logging.getLogger("senselab").removeHandler(seen)
+
+
+def _uv_that(script: str, waits: uv.UvPolicy = AT_ONCE) -> Uv:
+    """Return a uv that runs `script`, which prints uv's own lock lines with `wait`, `take` and `free`."""
+    lines = (
+        "import os, sys, time\n"
+        "say = lambda text: print(text, file=sys.stderr, flush=True)\n"
+        "wait = lambda at: say(f'INFO Waiting to acquire exclusive lock for `{at}` at `{at}`')\n"
+        "take = lambda at: say(f'TRACE Acquired exclusive lock for `{at}`')\n"
+        "free = lambda at: say(f'TRACE Released lock at `{at}`')\n"
+        f"held, other = {HELD!r}, {OTHER!r}\n"
+    )
+    return Uv((sys.executable, "-c", lines + script), waits)
+
+
+def _after(said: threading.Event, act: Callable[..., None], *given: object) -> None:
+    if said.wait(HANG_S):
+        act(*given)
+
+
+def _timers() -> list[threading.Thread]:
+    return [t for t in threading.enumerate() if t.name == uv.WAIT_TIMER]
+
+
+def test_uv_waits_an_hour_for_a_lock_or_as_long_as_the_user_says(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A value uv cannot read, for which it would wait its own 300 s, counts as none."""
+    fake, seen = Uv((sys.executable, "-c", "import os; print(os.environ['UV_LOCK_TIMEOUT'])")), []
+    for given in (None, "42", "", "1h"):
+        monkeypatch.delenv("UV_LOCK_TIMEOUT", raising=False)
+        if given is not None:
+            monkeypatch.setenv("UV_LOCK_TIMEOUT", given)
+        seen.append(fake().stdout.strip())
+    assert seen == ["3600", "42", "3600", "3600"]
+
+
+def test_a_long_wait_for_locks_is_said_once_with_their_names(
+    tmp_path: Path, said: threading.Event, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The line names no home directory, and uv's lock lines are not in what the caller reads."""
+    go = tmp_path / "go"
+    threading.Thread(target=_after, args=(said, go.touch), daemon=True).start()
+    ran = _uv_that(
+        "say('Resolved'); wait(held)\n"
+        f"while not os.path.exists({str(go)!r}): time.sleep(0.01)\n"
+        "wait(other); take(held); take(other); free(held); say('Prepared'); print('out')"
+    )()
+    assert caplog.messages == ["uv is waiting for another install to release its cache locks: torch/2.8.0-cp312.lock"]
+    assert (ran.returncode, ran.stdout, ran.stderr) == (0, "out\n", "Resolved\nPrepared\n")
+    assert _timers() == []
+
+
+@pytest.mark.parametrize("end", ["take(held)", "sys.exit(2)", "take(held); wait(other); sys.exit(2)"])
+def test_a_wait_that_ends_soon_is_not_said_and_leaves_no_thread(end: str, caplog: pytest.LogCaptureFixture) -> None:
+    """Whether uv got the lock or failed."""
+    ran = _uv_that(f"wait(held); {end}", uv.UvPolicy.load_default())()
+    assert ran.returncode == (2 if "exit" in end else 0) and caplog.messages == [] and _timers() == []
+
+
+def test_a_user_who_stops_a_waiting_build_stops_uv_too(tmp_path: Path, said: threading.Event) -> None:
+    """An interrupt ends uv and the thread that would have said the wait."""
+    main, pid = threading.main_thread().ident, tmp_path / "pid"
+    assert main is not None
+    threading.Thread(target=_after, args=(said, signal.pthread_kill, main, signal.SIGINT), daemon=True).start()
+    with pytest.raises(KeyboardInterrupt):
+        _uv_that(f"open({str(pid)!r}, 'w').write(str(os.getpid())); wait(held); time.sleep({HANG_S})")()
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(pid.read_text()), 0)
+    assert _timers() == []
+
+
+def test_a_lock_uv_did_not_get_is_named_with_its_package(
+    tmp_path: Path, uv_log: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The error has no home directory, its cause has uv's whole text, and the unfinished build is gone."""
+    monkeypatch.setenv("FAKE_UV_STDERR", TIMED_OUT)
+    with pytest.raises(UvLockTimeout, match="UV_LOCK_TIMEOUT") as info:
+        _ensure(tmp_path, _lock(tmp_path))
+    error = info.value
+    assert (error.package, error.lock, error.waited_s) == ("torch==2.8.0", "torch/2.8.0-cp312.lock", 42)
+    assert "another install is probably still running" in str(error) and "/home" not in str(error)
+    assert TIMED_OUT.strip() in str(error.__cause__)
+    assert [p.name for p in (tmp_path / "envs").iterdir() if p.is_dir()] == []
+
+
+def test_a_lock_error_in_other_words_comes_through_whole(
+    tmp_path: Path, uv_log: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The words of uv are its own to change."""
+    text = TIMED_OUT.replace("when waiting for lock on", "while another process held")
+    monkeypatch.setenv("FAKE_UV_STDERR", text)
+    with pytest.raises(RuntimeError) as info:
+        _ensure(tmp_path, _lock(tmp_path))
+    assert type(info.value) is RuntimeError and text.strip() in str(info.value)
+
+
+def test_the_real_uv_names_a_held_lock_in_the_words_read_here(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, said: threading.Event, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A held lock of an empty cache, and no download."""
+    real, cache, python = Uv(Uv.find().command, AT_ONCE), tmp_path / "cache", tmp_path / "venv"
+    monkeypatch.setenv("UV_CACHE_DIR", str(cache))
+    monkeypatch.setenv("UV_LOCK_TIMEOUT", "1")
+    assert real("venv", "--offline", "--python", sys.executable, str(python)).returncode == 0
+    with (cache / ".lock").open("w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        ran = real("pip", "install", "--offline", "--python", str(python), "torch==2.8.0")
+    with pytest.raises(UvLockTimeout) as info:
+        uv.check(ran, "install torch")
+    assert (info.value.lock, info.value.waited_s) == ("cache/.lock", 1)
+    assert said.is_set() and [m for m in caplog.messages if m.endswith("cache/.lock")] == caplog.messages[:1]
+    assert "TRACE" not in ran.stderr and "INFO" not in ran.stderr
+
+
 def test_the_cuda_error_names_the_build_and_no_userinfo(
     tmp_path: Path, uv_log: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -696,10 +841,15 @@ def test_the_build_lease_outlasts_its_stale_bound_while_it_beats(
     assert handle.python and list((tmp_path / "envs").glob("demo-*.json"))
 
 
-def test_a_waiter_behind_a_hung_builder_that_keeps_renewing_gives_up_after_stale_after_plus_wait(
-    tmp_path: Path, uv_log: Path, lease_clock: Callable[..., ManualClock]
+def test_a_waiter_behind_a_hung_builder_that_keeps_renewing_outwaits_the_locks_of_uv_and_says_so(  # noqa: PLR0913
+    tmp_path: Path,
+    uv_log: Path,
+    lease_clock: Callable[..., ManualClock],
+    monkeypatch: pytest.MonkeyPatch,
+    said: threading.Event,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A builder that renews but never finishes holds the waiter `stale_after_s + wait_s`, then `LeaseTimeout`.
+    """A builder that renews but never finishes holds the waiter `stale_after_s + wait_s` and uv's three lock waits.
 
     The holder's mark is stamped afresh at each of the waiter's polls, as its heartbeat would be across that time.
     """
@@ -709,7 +859,10 @@ def test_a_waiter_behind_a_hung_builder_that_keeps_renewing_gives_up_after_stale
     resource.parent.mkdir(parents=True)
     renewals = itertools.count(1)
 
+    monkeypatch.setenv("UV_LOCK_TIMEOUT", "50")
+
     def renew(_: float) -> None:
+        assert said.wait(HANG_S)
         stamp = time.time() + next(renewals)
         [holder] = locks.lockfile(resource).iterdir()
         os.utime(holder, (stamp, stamp))
@@ -717,8 +870,11 @@ def test_a_waiter_behind_a_hung_builder_that_keeps_renewing_gives_up_after_stale
     clock = lease_clock(on_sleep=renew)
     with locks.lease(resource, settings=locks.settings(LEASE)):
         with pytest.raises(locks.LeaseTimeout, match="another process"):
-            _ensure(tmp_path, lock, clock=clock)
-    assert clock.now() == pytest.approx(LEASE.stale_after_s + LEASE.wait_s)
+            _ensure(tmp_path, lock, clock=clock, uv=Uv(FAKE_UV.command, AT_ONCE))
+    assert clock.now() == pytest.approx(LEASE.stale_after_s + LEASE.wait_s + 3 * 50)
+    assert [m for m in caplog.messages if "waiting" in m] == [
+        f"waiting for another process that builds env {resource.name}"
+    ]
 
 
 def test_a_builder_displaced_just_before_publishing_does_not_publish(
@@ -913,7 +1069,9 @@ def test_lock_inputs_file_is_read(tmp_path: Path) -> None:
         "opencv",
         "opencv-face",
         "mediapipe-face",
+        "body-pose",
         "pyfeat",
+        "torch-face",
         "qwen-asr",
         "maai",
         "clairic",

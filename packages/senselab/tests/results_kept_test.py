@@ -50,6 +50,7 @@ def _results(run: Run, size: int) -> tuple[ResultSet, list[EntryAddress], Alive]
     def read(entry: EntryAddress, _: str) -> Mapping[str, object]:
         array = numpy.zeros((1, size // 4), dtype=numpy.float32)
         form: Any = wire_form(Audio.from_array(array, 16_000))
+        form["groups"]["audio"]["data"] = array  # as a file gives it: one the value cannot share
         reads.append(entry)
         given.append(weakref.ref(form["groups"]["audio"]["data"]))
         return {"channels": form}
@@ -67,6 +68,18 @@ def test_a_loop_over_large_values_holds_one_at_a_time(run: Run) -> None:
     assert (results.failures, results.left_out, alive()) == ([], [], 1)
     assert sum(isinstance(given, Output) for _, given in results) == COUNT
     assert len(set(reads)) == COUNT < len(reads)
+
+
+def test_a_loop_over_an_output_holds_one_value_at_a_time(run: Run) -> None:
+    """The decoded sound takes the place of the form it was read from, and is let go when the next one is read."""
+    results, reads, forms = _results(run, KEPT_BYTES + 1)
+    seen: list[weakref.ref[Any]] = []
+    for _name, sound in results.outputs("channels").items():
+        assert isinstance(sound, Audio)
+        seen.append(weakref.ref(sound))
+        del sound
+        assert (sum(ref() is not None for ref in seen), forms()) == (1, 0)
+    assert len(seen) == len(reads) == COUNT
 
 
 def test_the_value_read_last_is_not_read_again(run: Run) -> None:

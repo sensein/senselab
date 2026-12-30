@@ -26,9 +26,10 @@ on:
 permissions:
   contents: read
 
+# A push to a pull request cancels the runs of its older heads. A label call, a merge and a dispatch keep their own group.
 # A call carries its caller's workflow name, and a label call its label, so no call shares the code run's group.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.head.sha || github.sha }}${{ inputs.label == 'limits' && '-limits' || inputs.label == 'full-matrix' && '-full-matrix' || '' }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || inputs.label == '' && github.event.pull_request.number || github.event.pull_request.head.sha || github.sha }}${{ inputs.label == 'limits' && '-limits' || inputs.label == 'full-matrix' && '-full-matrix' || '' }}
   cancel-in-progress: true
 
 env:
@@ -59,7 +60,7 @@ jobs:
 
   pre-commit:
     if: github.event.pull_request.draft != true && inputs.label == ''
-    timeout-minutes: 7
+    timeout-minutes: 9
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v5
@@ -79,8 +80,7 @@ jobs:
     - name: Fetch the 1.x freeze branch
       run: bash .github/scripts/fetch-1x-freeze.sh
     - name: Run pre-commit
-      run: uv run pre-commit run --all-files
-      shell: bash
+      run: bash .github/scripts/run-pre-commit.sh
     - name: List the declarations re-recorded at an unchanged version since the base branch
       if: always() && github.base_ref != ''
       env:

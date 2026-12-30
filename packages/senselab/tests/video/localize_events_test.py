@@ -137,6 +137,16 @@ def test_reversed_and_out_of_window_times_clamped_or_dropped() -> None:
 
 
 @logic
+@pytest.mark.parametrize(("end", "clamped"), [(20.0, 0), (20.1, 1)])
+def test_an_event_up_to_the_end_the_prompt_states_is_not_counted_as_changed(end: float, clamped: int) -> None:
+    """A window of 19.967 s is 20.0 s in its prompt: an event up to there ends with the window."""
+    window = 19_967_000_000
+    assert "20.0" in reply.prompt({"head": "{win}", "rules": ""}, "", [("square", "")], window)
+    rows, counts = reply.parse(json.dumps([{"label": "square", "start_s": 5, "end_s": end}]), list(LABELS), window)
+    assert (rows, counts["clamped"]) == ([("square", 5 * NS, window)], clamped)
+
+
+@logic
 def test_truncated_reply_salvaged() -> None:
     """A list cut off by the token limit keeps its whole objects and is counted as salvaged."""
     text = '[{"label": "square", "start_s": 1.0, "end_s": 2.0}, {"label": "tone", "start_s": 3.0, "end'
@@ -346,8 +356,9 @@ def test_a_video_with_no_audio_is_localized_alone_and_its_absence_counted() -> N
 
 
 @logic
-def test_an_absent_audio_sends_the_video_alone_and_says_so_in_the_prompt() -> None:
-    """With an `Absent` audio the window carries no audio and the prompt's head is the one without sound."""
+@pytest.mark.parametrize("left_out", [False, True])
+def test_an_absent_audio_sends_the_video_alone_and_says_so_in_the_prompt(left_out: bool) -> None:
+    """With an `Absent` audio, or none given, the window carries none and the prompt's head is the one without sound."""
     seen: list[worker.Window] = []
 
     class Recording(worker.StubEngine):
@@ -357,7 +368,11 @@ def test_an_absent_audio_sends_the_video_alone_and_says_so_in_the_prompt() -> No
 
     state, params = worker.load({"stub": True, "device": "cpu"}), _params(fps="5")
     state.engine, state.settings = Recording(), params["backend_params"]["settings"]
-    worker.handle(state, [_item(_video(10))], params)
+    silent = _item(_video(10))
+    if left_out:
+        silent["inputs"]["audio"] = None
+    [result] = worker.handle(state, [silent], params)
+    assert result["notes"][0]["counts"][worker.AUDIO_ABSENT] == 1
     worker.handle(state, [_item(_video(10), _audio(0.4))], params)
     assert seen[0].audio is None and "silent" in seen[0].prompt
     assert seen[1].audio is not None and seen[1].audio.shape == (round(0.4 * RATE),) and "soundtrack" in seen[1].prompt

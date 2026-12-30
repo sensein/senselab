@@ -150,3 +150,34 @@ def each_text(
 ) -> list[dict[str, Any]]:
     """Return one `{"outputs": judged(text)}` per item, `text` its wire form, or its typed fault."""
     return per_item(items, injected(params), lambda item: judged(item["inputs"]["text"]))
+
+
+class StubModel:
+    """The fake stack's model: every run of digits of the text is left."""
+
+    def generate(self, prompt: str) -> str:
+        """Return the answer to `prompt`."""
+        text = prompt.split(TEXT_OPEN, 1)[1].rsplit(TEXT_CLOSE, 1)[0]
+        kind = re.search(r"^- (\w+):", prompt, re.MULTILINE)
+        found = sorted(set(re.findall(r"\d+", text)))
+        rows = [{"text": run, "kind": kind and kind[1], "reason": "a run of digits"} for run in found]
+        return json.dumps({"left": rows})
+
+
+def listed(items: list[dict[str, Any]], params: Mapping[str, Any], model: Any) -> list[dict[str, Any]]:  # noqa: ANN401 - with `generate`
+    """Return the results of `items` from the list that `model` gives for each; a text without a word is not sent."""
+    given, kinds = params["backend_params"], params["kinds"]
+    names = [kind["name"] for kind in kinds]
+
+    def judged(text: Mapping[str, Any]) -> dict[str, Any]:
+        content, rows = text["content"], []
+        if content.strip():
+            reply = model.generate(build_prompt(params["instruction"], kinds, content))
+            rows = read_answer(reply, content, names, params["placeholder"], opens=given["answer_opens"])
+        places = [(start, end) for start, end, _, _ in rows]
+        return {
+            "left": spans_of(text, places, [kind for _, _, kind, _ in rows]),
+            "reasons": spans_of(text, places, [reason for *_, reason in rows]),
+        }
+
+    return each_text(items, params, judged)

@@ -65,8 +65,9 @@ class JudgeMasking:
 
     `text` is the masked text, with a placeholder such as `[NAME]` for each thing masked. `left` is a row for each
     place of something left, labeled with its kind. `reasons` has the same rows, labeled with the model's reason, in
-    which the words found are replaced by `...`. The text is not changed, and nothing says that it is safe: no rows
-    mean that the model found nothing. A reply that cannot be read, or that names something that is not in the text,
+    which the words found are replaced by `...`. The text is not changed, and nothing says that it is safe: an empty
+    list is no proof that nothing is left. The result holds what was left unmasked, so keep it as private as the text.
+    A reply that cannot be read, or that names something that is not in the text,
     fails the item.
 
     The backend `clef` asks about pieces of the text: its rows are whole pieces, with a `score`, the probability that

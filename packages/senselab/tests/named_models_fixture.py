@@ -4,6 +4,7 @@ import ast
 import importlib.util
 import re
 from collections.abc import Iterable, Iterator
+from itertools import zip_longest
 from pathlib import Path
 
 PINNED = re.compile(r"\b(?:[0-9a-f]{40}|[0-9a-f]{64})\b|\w+://[^\s/]|\bhf\.co/")
@@ -27,6 +28,8 @@ LOADERS = frozenset(
     }
 )
 """The calls that fetch weights by a name given to them."""
+OF_ONE_FILE = frozenset({"hf_hub_download", "hf_hub_url", "cached_file"})
+"""The loaders whose second argument, `filename`, is a file of the repo."""
 
 
 def _documentation(tree: ast.AST) -> set[int]:
@@ -62,7 +65,11 @@ def named_models(source: str) -> set[str]:
         if isinstance(target, ast.Name) and isinstance(node.value.value, str)
     }
     for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call) and _loader(n)):
-        for name, value in [(None, a) for a in call.args] + [(k.arg, k.value) for k in call.keywords]:
+        names = (None, "filename") if _called(call) in OF_ONE_FILE else ()
+        given_to = [*zip_longest(names, call.args), *((k.arg, k.value) for k in call.keywords)]
+        for name, value in given_to:
+            if name == "filename":
+                continue
             text = value.value if isinstance(value, ast.Constant) else given.get(getattr(value, "id", ""))
             if isinstance(text, str) and (
                 name == "revision" or REPO.fullmatch(text) or _called(call) == "create_model"

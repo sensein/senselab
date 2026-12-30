@@ -405,7 +405,7 @@ class SenselabWorker(ProcessProvider):  # type: ignore[misc]  # pydra is untyped
                     f"the worker was killed for memory while it loaded: {exc}", returncode=exc.returncode
                 ) from exc
 
-        client = loaded(start)
+        client = loaded(start, found.backend)
         group = client.group
         assert isinstance(group, ProcessGroup)
         procgroup.process_baseline().reset()
@@ -469,7 +469,7 @@ def server_of(
     if isinstance(service, ConsumerLease):
         return service, (service.stop,)
     try:
-        server = loaded(lambda: start(found.backend, found.env, model, found.profile))
+        server = loaded(lambda: start(found.backend, found.env, model, found.profile), found.backend)
         if server.attestation != expected:
             attested = server.attestation
             server.stop()
