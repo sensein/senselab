@@ -11,6 +11,7 @@ from senselab._api.namespaces import generated_attribute
 
 __all__ = [
     "Classify",
+    "Decide",
     "DialogueActs",
     "Disfluencies",
     "PiiSpans",
@@ -18,6 +19,7 @@ __all__ = [
     "Turns",
     "Valence",
     "classify",
+    "decide",
     "dialogue_acts",
     "disfluencies",
     "pii_spans",
@@ -30,6 +32,7 @@ if TYPE_CHECKING:
     from senselab._api.generated import text as _namespace
 
     Classify = _namespace.Classify
+    Decide = _namespace.Decide
     DialogueActs = _namespace.DialogueActs
     Disfluencies = _namespace.Disfluencies
     PiiSpans = _namespace.PiiSpans
@@ -37,6 +40,7 @@ if TYPE_CHECKING:
     Turns = _namespace.Turns
     Valence = _namespace.Valence
     classify = _namespace.classify
+    decide = _namespace.decide
     dialogue_acts = _namespace.dialogue_acts
     disfluencies = _namespace.disfluencies
     pii_spans = _namespace.pii_spans

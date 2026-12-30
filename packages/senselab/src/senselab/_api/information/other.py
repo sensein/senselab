@@ -261,6 +261,67 @@ ABOUT: dict[str, About] = {
             "strictly. `request.max_reply_tokens` there takes the place of `max_new_tokens`.",
         },
     ),
+    "text.decide": About(
+        questions=("private-information", "what-was-said"),
+        inputs={
+            "texts": "The text the questions are about, in a list of one; or several texts, such as an original and "
+            "its masked copy, with a name for each in `names`.",
+        },
+        outputs={
+            "probabilities": Output(
+                measures="How probable each option is as the answer to its question. Those of a question sum to 1.",
+                units="Probabilities from 0 to 1, as the model gives them. Whether they are calibrated for your "
+                "questions is not known.",
+                resolution="One row per question and option.",
+            ),
+            "answers": Output(
+                measures="The most probable option of each question. Options that share the highest probability are a "
+                "row each, so a question with two rows has no single answer.",
+                units="Probabilities from 0 to 1.",
+                resolution="One row per question, more on a tie.",
+            ),
+            "levels": Output(
+                measures="The `expected_level` of each `score`: the mean of its levels weighted by their "
+                "probabilities. Without a `score` there are no rows.",
+                units="Levels, counted from 0 for the first one given. The rows are about no time.",
+                resolution="One row per question of the type `score`.",
+            ),
+            "size": Output(
+                measures="The tokens of the texts, the tokens of the whole input, and the most that are taken.",
+                units="Tokens of the model. The row is about no time.",
+                resolution="One row.",
+            ),
+        },
+        use="Asking closed questions about a transcript: whether something personal is left in it, which topic it is "
+        "about, how severe a complaint is. The threshold and what follows from it are yours.",
+        limits=(
+            "Nothing is decided and no reason is given: the model writes no text.",
+            "The probabilities were not measured on speech transcripts. Measure them on texts whose answers you know "
+            "before a rule reads them.",
+            "All questions are answered together: another question, or another order, can change the probabilities.",
+            "An input over 16,384 tokens, texts and questions together, is refused and never cut. To take more, give "
+            '`backend_params={"clef": {"max_input_tokens": 32768}}` (`"clef-flash"` for the other); how well a longer '
+            "text is answered is not known.",
+            "The wording of a question matters. Asked whether a text holds a name, address, or phone number, both "
+            "models said yes to a text where each was replaced by a placeholder such as `[NAME]`. Told that "
+            "placeholders do not count, they said no, but also when the name was left in beside the other "
+            "placeholders. This was one short text: do not take a low probability as a sign that nothing personal is "
+            "left.",
+            "Needs a GPU with about 62 GB (`clef`) or 23 GB (`clef-flash`) of memory; they were run on an H100. A "
+            "higher `max_input_tokens` needs more.",
+            "A text asked again mostly gets the same numbers. Clef gave the same ones for five texts in two runs, and "
+            "Clef Flash in three; in another run of Clef Flash they moved by up to 0.0009.",
+            "The model cards state no languages, so none is refused. How well a text that is not English is answered "
+            "was not measured: single texts in Spanish, Chinese, and Icelandic got an answer, and nobody checked it.",
+            "Text that holds instructions to the model can change its answers. A text with one of the model's control "
+            "tokens, such as `<|im_end|>`, is refused.",
+        ),
+        backends={
+            "clef": "Clef (27B), the default.",
+            "clef-flash": "Clef Flash (9B): faster, and less memory.",
+        },
+        example=CODE_EXAMPLES["text.decide"],
+    ),
     "text.classify": About(
         questions=("emotion-and-affect",),
         inputs={

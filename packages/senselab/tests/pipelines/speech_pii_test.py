@@ -686,7 +686,7 @@ def test_a_recording_without_speech_gives_an_empty_transcript_no_spans_and_the_s
     given = {name: made.call.params[name] for name in ("pad_s", "expand_to_neighbors", "fill")}
     assert given == {"pad_s": 0.3, "expand_to_neighbors": True, "fill": "silence", **changed}
     assert note is not None and note.message == "no word to place: the transcript has no words"
-    found: dict[str, Any] = {port: from_wire_form(cast(dict[str, Any], results.outputs(port)["a"])) for port in ports}
+    found: dict[str, Any] = {port: results.outputs(port)["a"] for port in ports}
     assert found["transcript"].segments == () and not len(found["spans"].start) and not len(found["masked"].start_ns)
     size = (tmp_path / "recording.avi").stat().st_size
     held = pcm.held(canned_cut_off_fixture.tone(size)[None])
@@ -711,7 +711,7 @@ def test_a_transcript_that_was_cut_off_is_not_masked(tmp_path: Path, monkeypatch
     steps = {f"speech_pii/{step}" for step in ("align", "pii", "redact")}
     assert ended == {("speech_pii/asr", "failed"), *((step, "blocked") for step in steps)}
     audio = results.outputs("audio")
-    assert isinstance(audio["whole"], Mapping) and not isinstance(audio["cut"], Mapping)
+    assert isinstance(audio["whole"], Audio) and audio["cut"] == fault
 
 
 @pytest.mark.logic
@@ -733,10 +733,10 @@ def test_speech_whose_times_cannot_be_right_is_masked_whole_and_warned_of(
     assert (crowded.record, crowded.kind, unheard.kind) == ("a", "crowded_segments", "speech_outside_segments")
     assert crowded.step == unheard.step == "speech_pii/asr" and unheard.start_ns == 0
     assert unheard.end_ns == crowded.start_ns and crowded.end_ns > crowded.start_ns
-    masked = from_wire_form(cast(dict[str, Any], results.outputs("masked")["a"]))
+    masked = results.outputs("masked")["a"]
     assert isinstance(masked, Intervals)
     assert masked.start_ns[0] == 0 and "UNRECOGNIZED_SPEECH" in str(masked.label[0])
-    silent = numpy.asarray(series.samples_of(from_wire_form(cast(dict[str, Any], results.outputs("audio")["a"]))))
+    silent = numpy.asarray(series.samples_of(cast(Audio, results.outputs("audio")["a"])))
     first = round(masked.end_ns[0] * canned_cut_off_fixture.RATE / NS_PER_S)
     assert first > 5 * canned_cut_off_fixture.RATE and not silent[:, :first].any()
 

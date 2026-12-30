@@ -2001,6 +2001,18 @@ The device memory the server holds, in bytes, taken from the 1.x runs of the sam
 
 73 079 MiB, 76 628 885 504 bytes: the card's used memory at its peak while the transformers backend served `text.pii_spans` on an H100 of 81 559 MiB (ORCD job 34209075, the memory step; the worker's request peaks were 67.2 GB for a text of about 2 400 tokens and 65.4 GB for one sentence). The checkpoint is dequantised on load, so the figure holds for any text; a card with less is refused at placement.
 
+## packages/senselab/src/senselab/data/device_memory/decide_clef.yaml
+
+### device_memory_bytes
+
+59127 MiB, 61999153152 bytes: the card's used memory at its peak while the `clef` backend served `text.decide` on an H100 of 81559 MiB (ORCD job 35140251; the worker's request peak was 58.2 GB for an input of 15572 tokens, near the default limit of 16384). A card with less is refused at placement. A raised `max_input_tokens` needs more.
+
+## packages/senselab/src/senselab/data/device_memory/decide_clef_flash.yaml
+
+### device_memory_bytes
+
+22361 MiB, 23447207936 bytes: the card's used memory at its peak while the `clef-flash` backend served `text.decide` on an H100 of 81559 MiB (ORCD job 35140251; the worker's request peak was 21.3 GB for an input of 15572 tokens, near the default limit of 16384). A card with less is refused at placement. A raised `max_input_tokens` needs more.
+
 ## packages/senselab/src/senselab/data/device_memory/describe_scene_transformers.yaml
 
 ### device_memory_bytes
@@ -5216,6 +5228,12 @@ Ten seconds of one hour of stereo at 48 kHz in MP4, each read twice in a process
 | FLAC | from 3590 s | 5.4 s, 4.1 GB | 0.02 s, 62 MB | 106 of 37,500 |
 
 The whole hour takes as long and as much memory as before.
+
+## packages/senselab/src/senselab/data/task_settings/decide_clef.yaml
+
+### max_input_tokens
+
+16384: the default `max_length` of `encode_record` in the model's pinned code, which cuts the state to it without a sign. senselab counts first and refuses. The base models take longer inputs; how well the decision head reads them was not measured.
 
 ## packages/senselab/src/senselab/signal/data/above_background.yaml
 

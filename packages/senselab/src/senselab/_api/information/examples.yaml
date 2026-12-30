@@ -36,6 +36,26 @@ audio.word_consensus: |
   times = {word: span for word, who, span in zip(agreement.word, agreement.recognizer, agreement.span) if who == 1}
   for i in numpy.flatnonzero(agreement.agreement == 1):
       print(words[i].text, times[i], agreement.start_spread_s[i])
+text.decide: |
+  import senselab as sl
+
+  given = sl.text.decide(
+      ["Our checkout returns errors since this morning and orders are blocked."],
+      questions=[
+          {"name": "outage", "type": "noul", "instructions": "Is a service down?"},
+          {
+              "name": "team",
+              "type": "choice",
+              "instructions": "Which team should handle the message?",
+              "criteria": {"billing": "Payments or invoices", "technical": "Bugs or outages"},
+          },
+          {"name": "urgency", "type": "score", "criteria": ["Can wait", "This week", "Today"]},
+      ],
+  ).outputs
+  all_of_them = given["probabilities"]
+  for question, option, probability in zip(all_of_them.question, all_of_them.option, all_of_them.probability):
+      print(question, option, round(float(probability), 3))
+  print(dict(zip(given["levels"].label, given["levels"].values[:, 0])))
 metrics.expected_words: |
   import senselab as sl
 
@@ -346,7 +366,6 @@ signal.group_embeddings: |
   import senselab as sl
   from senselab_core.kernel.absent import Absent
   from senselab_core.kernel.results import EmbeddingRows, Intervals
-  from senselab_core.kernel.wire import from_wire_form
 
   task = sl.signal.GroupEmbeddings(band=(0.4, 0.6))  # an example, not a recommendation: choose it for your model
   files = {"visit1": "visit1.wav", "visit2": "visit2.wav", "visit10": "visit10.wav"}
@@ -355,17 +374,12 @@ signal.group_embeddings: |
   )
 
 
-  def value_of(held):
-      """Return an output as its type; a result that is not there is an `Absent`."""
-      return held if isinstance(held, Absent) else from_wire_form(held)
-
-
   def grouped_families(results):
       """Print what failed, and return the families that were grouped; one failed recording stops its family."""
       for failed, fault in results.failures:
           print("failed:", getattr(failed, "id", failed), fault.message)
-      ran = [(family, held.outputs) for family, held in results.groups["family"] if hasattr(held, "outputs")]
-      found = [(family, value_of(outputs["groups"])) for family, outputs in ran]
+      ran = [(family, held) for family, held in results.groups["family"] if hasattr(held, "outputs")]
+      found = [(family, held.outputs["groups"]) for family, held in ran]
       for family, groups in found:
           if isinstance(groups, Absent):  # none of the family's recordings has an embedding
               print("nothing to group:", family.value, groups.cause)
@@ -399,7 +413,7 @@ signal.group_embeddings: |
   pipeline.output(groups=grouped.out.groups, extents=clips.out.extents)
   results = sl.run(pipeline, dataset)
   for family, groups in grouped_families(results):
-      extents = {recording: value_of(results.outputs("extents")[recording]) for recording in family.records}
+      extents = {recording: results.outputs("extents")[recording] for recording in family.records}
       starts = []
       for recording, turns in extents.items():
           if isinstance(turns, Absent):  # it has no turns, and one place in the list, named by `absent_source`

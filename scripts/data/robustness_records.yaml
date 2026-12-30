@@ -50,6 +50,7 @@ for_children:
 - signal.synchronize
 - signal.track_movement
 - signal.windows
+- text.decide
 - text.pii_spans
 not_for_children:
 - audio.backchannels
@@ -184,6 +185,7 @@ types:
   list[Embedded]: embedding + clean_embedding
   list[Embedding]: embedding + clean_embedding
   list[Intervals]: turns
+  list[Text]: recording
   list[RegularSeries]: recording + filtered
   list[Transcript]: transcript + other_transcript
   TextSpans: text_scores
