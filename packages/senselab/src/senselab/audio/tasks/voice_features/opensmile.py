@@ -166,9 +166,9 @@ def load(init: dict[str, Any]) -> State:
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"features": ..., "tracks": <Absent>}}` per item, or its typed fault.
+    """Return one `{"outputs": {"features": ..., "tracks", "nuclei", "period_marks": <Absent>}}` per item.
 
-    `params` holds the task's `features`; the backend takes no other param and gives no tracks.
+    `params` holds the task's `features`; the backend takes no other param and gives no tracks or events.
 
     Raises:
         ValueError: on a backend param, `output` other than `summary`, or a set `f0_range_hz`, `win_length_s` or
@@ -204,6 +204,8 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
                             features, [UNITS[f] for f in features], values, clock_id, length, round(NS_PER_S / rate)
                         ),
                         "tracks": NOT_REQUESTED,
+                        "nuclei": NOT_REQUESTED,
+                        "period_marks": NOT_REQUESTED,
                     }
                 }
             )

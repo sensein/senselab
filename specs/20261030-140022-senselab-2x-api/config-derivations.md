@@ -1099,7 +1099,7 @@ These are at the default settings; the signal has 0.1 s of silence, the 0.05. `t
 
 ### members left open
 
-`praat_speech_rate`, `praat_cpp_descriptors` and `phonation_period_marks` are not ported in this task. Their 1.x implementations carry their own thresholds (the syllable-nucleus script's 25 dB silence and 4 dB dip, the cepstrogram's 14 settings) which need a derivation each, and the period marks are irregular events, not a series. The group stays open.
+`praat_speech_rate`, `praat_cpp_descriptors` and `phonation_period_marks` are ported with the values of 1.x as defaults. The `speech_rate_*` settings are those of the syllable-nuclei script of de Jong and Wempe (doi:10.3758/BRM.41.2.385), version 3; the `cpp_*` settings are derived in `specs/20260817-triage-workflow-dag/config-derivations.md`, under `praat_features`. The period marks take the f0 range of the call, and have no setting of their own. Equality with 1.x is checked by `new_measures_parity_test.py`.
 ## packages/senselab/src/senselab/data/catalogue.yaml (Task 14)
 
 ### facebook/wav2vec2-base, openai/whisper-large-v3
