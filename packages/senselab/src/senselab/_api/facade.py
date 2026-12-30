@@ -323,12 +323,12 @@ def _target(target: Graph | TaskCall | ConfiguredTask | Pipeline) -> Graph | Tas
 def _over_records(target: Pipeline) -> Graph:
     """Return the graph of `target` to run over records: one with a single input that is no list runs once per record.
 
-    A graph with another input, or with one that is read in another way than whole, is returned as it is.
+    A graph with another input, or with one that is mapped or gathered already, is returned as it is.
     """
     graph = target.graph()
     kinds = list(graph.inputs.values())
     reads = [e for e in graph.edges if e.source.startswith("input.")]
-    if len(kinds) != 1 or kinds[0].startswith("list[") or any(e.kind != "plain" for e in reads):
+    if len(kinds) != 1 or kinds[0].startswith("list[") or any(e.kind not in ("plain", "collect") for e in reads):
         return graph
     [(name, kind)] = graph.inputs.items()
     edges = tuple(e.model_copy(update={"kind": "map"}) if e in reads else e for e in graph.edges)

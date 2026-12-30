@@ -847,3 +847,21 @@ def test_a_result_shows_its_outputs_and_compares(tmp_path: Path) -> None:
     first, result = who(path), who(path)
     assert "origins={'turns': Origin(step='turns'" in repr(result)
     assert (first.entry, result) == (result.entry, who(path))
+
+
+def test_a_list_holds_the_inputs_beside_what_steps_gave(tmp_path: Path) -> None:
+    """A list of inputs and a step's output keeps its order, and holds each recording's own."""
+
+    @sl.pipeline
+    def compared(audio: Audio) -> Any:  # noqa: ANN401
+        low = sl.signal.Filter(kind="lowpass", cutoff_hz=(1000.0,))(series=audio).filtered
+        return {"joined": sl.signal.Concatenate()(series=[low, audio, low]).joined}
+
+    for name, seconds in (("a", 2), ("b", 3)):
+        recording(tmp_path / "r" / f"{name}.wav", seconds=seconds)
+    found = sl.run(compared, sl.Dataset.files(tmp_path / "r")).outputs("joined")
+    for name in ("a.wav", "b.wav"):
+        path = tmp_path / "r" / name
+        low = sl.signal.Filter(kind="lowpass", cutoff_hz=(1000.0,))(series=path).filtered
+        want = sl.signal.Concatenate()(series=[low, path, low]).joined
+        assert found[name] == want, name
