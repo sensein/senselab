@@ -67,15 +67,16 @@ class NumpyCca:
     """Canonical correlations from the singular values of centered sets, in numpy."""
 
 
-def _basis(values: numpy.ndarray) -> numpy.ndarray:
-    """Return the orthonormal basis of the column space of `values`, one column per direction it varies in."""
-    left, singular, _ = numpy.linalg.svd(values, full_matrices=False)
-    return left[:, : rank_of(singular, values.shape)]
+def _basis(values: numpy.ndarray, standardize: bool) -> numpy.ndarray:
+    """Return the orthonormal basis of the centered `values`, one column per direction they vary in."""
+    left, singular, _ = numpy.linalg.svd(_paired.centered(values, standardize), full_matrices=False)
+    centre = values.mean(axis=0) / (numpy.std(values, axis=0) if standardize else 1.0)
+    return left[:, : rank_of(singular, centre, len(values))]
 
 
 def _bases(first: numpy.ndarray, second: numpy.ndarray, standardize: bool) -> tuple[numpy.ndarray, numpy.ndarray]:
     """Return the orthonormal bases of the centered `first` and `second`, each column one direction it varies in."""
-    return _basis(_paired.centered(first, standardize)), _basis(_paired.centered(second, standardize))
+    return _basis(first, standardize), _basis(second, standardize)
 
 
 def _forced(items: int, first_rank: int, second_rank: int) -> int:
