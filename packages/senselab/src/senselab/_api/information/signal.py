@@ -655,6 +655,51 @@ ABOUT: dict[str, About] = {
         backends={"numpy": "The only backend: plain clustering, no model."},
         example=CODE_EXAMPLES["signal.group_embeddings"],
     ),
+    "signal.reduce": About(
+        questions=("who-is-speaking-and-when",),
+        inputs={
+            "embeddings": "The embeddings to reduce together, all of one model: one per recording, or many rows from "
+            "one recording. Give one group at a time: the components are of the group given, and vectors reduced "
+            "apart are not comparable.",
+        },
+        outputs={
+            "reduced": Output(
+                measures="Each embedding in fewer dimensions, by principal components, in the order given: "
+                "`source` is the place of its value in the list, from 0, and `row` its row in that value, always 0 "
+                "for an `Embedding`. `explained_variance_ratio` holds, one per component, the share of the variance "
+                "of all dimensions of the vectors that were reduced that the component explains. `space` names the "
+                "fit, from the input space and the digest of the fit.",
+                units="`vectors` are unitless scores along the components; "
+                "`explained_variance_ratio` is a share from 0 to 1.",
+                resolution="One row for each row of each value that was present, in order. A row without an "
+                "embedding stays as a NaN row, with its cause in `missing`; an absent value is named in "
+                "`absent_source` with its `absent_cause`.",
+            )
+        },
+        use="Seeing the structure of many embeddings at a glance, or putting them in fewer dimensions for a plot.",
+        limits=(
+            "The vectors are centred on their mean: PCA is about the variance around it.",
+            "`scale` is off, so a dimension with a larger spread takes more of the result; set it to scale each "
+            "dimension to equal variance first.",
+            "The sign of each component is fixed so its first largest loading is positive, so the same input gives "
+            "the same result on every computer.",
+            "When two components explain the same share, any turn of those two axes fits equally well, so their "
+            "individual scores can differ between runs or computers, though the shares and the space they span do not.",
+            "`n_components` over the smaller of the numbers of vectors and of dimensions is refused, with the numbers.",
+            "A row without an embedding stays in place as a NaN row and does not take part in the fit. An empty "
+            "list, or present values with no row that has a vector, is refused. With every value absent, the "
+            "result is an absence.",
+            "A constant dimension holds no variance, so it explains no share. With `scale` it is refused, because "
+            "its standard deviation is zero. Vectors that are all the same have no variance to explain and are "
+            "refused.",
+            "Vectors of different models or of different lengths are refused: all of one space and one size.",
+            "Vectors from another fit have another `space`, so tools that compare spaces, such as "
+            "`audio.speaker_similarity`, refuse to compare them.",
+            "Only PCA is here. t-SNE and UMAP are not here.",
+        ),
+        backends={"numpy": "The only backend: principal components in numpy, no model."},
+        example=CODE_EXAMPLES["signal.reduce"],
+    ),
     "signal.summarize": About(
         questions=("preparing-recordings", "how-the-voice-sounds"),
         inputs={

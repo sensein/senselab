@@ -15,6 +15,7 @@ import senselab.signal.tasks.channels
 import senselab.signal.tasks.mask_by_label
 import senselab.signal.tasks.filter
 import senselab.signal.tasks.group_embeddings
+import senselab.signal.tasks.reduce
 import senselab.signal.tasks.rescale
 import senselab.signal.tasks.crop
 import senselab.signal.tasks.crop_pyav_backend
@@ -6344,6 +6345,147 @@ class signal:
             backend_params=backend_params,
         )(embeddings)
 
+    class Reduce(ConfiguredTask):
+        """Reduce `embeddings` of one space together to fewer dimensions, by principal components.
+
+        The configured, immutable task signal.reduce v1 (transform): embeddings -> reduced.
+        `help(senselab.signal.reduce)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.reduce"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            method: Literal["pca"] = "pca",
+            n_components: int = 2,
+            scale: bool = False,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "method": method,
+                    "n_components": n_components,
+                    "scale": scale,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            method: Literal["pca"] = UNSET,
+            n_components: int = UNSET,
+            scale: bool = UNSET,
+        ) -> "signal.Reduce":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "method": method,
+                    "n_components": n_components,
+                    "scale": scale,
+                },
+            )
+
+        def call(
+            self,
+            embeddings: object | Absent,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "embeddings": embeddings,
+                },
+            )
+
+        def __call__(
+            self,
+            embeddings: object | Absent,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "embeddings": embeddings,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.reduce")
+    def reduce(
+        embeddings: object | Absent,
+        *,
+        model: ModelRef | str | None = None,
+        method: Literal["pca"] = "pca",
+        n_components: int = 2,
+        scale: bool = False,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Reduce `embeddings` of one space together to fewer dimensions, by principal components.
+
+        Limits:
+            - The vectors are centred on their mean: PCA is about the variance around it.
+            - `scale` is off, so a dimension with a larger spread takes more of the result; set it to scale
+              each dimension to equal variance first.
+            - The sign of each component is fixed so its first largest loading is positive, so the same
+              input gives the same result on every computer.
+            - When two components explain the same share, any turn of those two axes fits equally well, so
+              their individual scores can differ between runs or computers, though the shares and the space
+              they span do not.
+            - `n_components` over the smaller of the numbers of vectors and of dimensions is refused, with
+              the numbers.
+            - A row without an embedding stays in place as a NaN row and does not take part in the fit. An
+              empty list, or present values with no row that has a vector, is refused. With every value
+              absent, the result is an absence.
+            - A constant dimension holds no variance, so it explains no share. With `scale` it is refused,
+              because its standard deviation is zero. Vectors that are all the same have no variance to
+              explain and are refused.
+            - Vectors of different models or of different lengths are refused: all of one space and one
+              size.
+            - Vectors from another fit have another `space`, so tools that compare spaces, such as
+              `audio.speaker_similarity`, refuse to compare them.
+            - Only PCA is here. t-SNE and UMAP are not here.
+
+        Args:
+            embeddings: The embeddings to reduce together, all of one model: one per recording, or many rows
+                from one recording. Give one group at a time: the components are of the group given, and
+                vectors reduced apart are not comparable.
+
+        Outputs:
+            reduced: Each embedding in fewer dimensions, by principal components, in the order given:
+                `source` is the place of its value in the list, from 0, and `row` its row in that value,
+                always 0 for an `Embedding`. `explained_variance_ratio` holds, one per component, the share
+                of the variance of all dimensions of the vectors that were reduced that the component
+                explains. `space` names the fit, from the input space and the digest of the fit.
+
+        `senselab.describe("signal.reduce")` has every setting, with its default and range.
+
+        Run `signal.Reduce` on the inputs: exactly `signal.Reduce(model, **params)(...)`.
+        """
+        return _signal_Reduce(
+            model,
+            method=method,
+            n_components=n_components,
+            scale=scale,
+            backend_params=backend_params,
+        )(embeddings)
+
     class Rescale(ConfiguredTask):
         """Convert every channel of a regularly sampled series to `to_units`, keeping its rate and class.
 
@@ -12402,6 +12544,7 @@ _signal_Mix = signal.Mix
 _signal_Pad = signal.Pad
 _signal_Place = signal.Place
 _signal_Qc = signal.Qc
+_signal_Reduce = signal.Reduce
 _signal_Regularize = signal.Regularize
 _signal_Resample = signal.Resample
 _signal_Rescale = signal.Rescale
