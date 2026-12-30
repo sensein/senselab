@@ -81,7 +81,7 @@ class TransformersParams(BackendParams):
 @backend(
     task="audio.speech_to_text",
     name="transformers",
-    version="13",
+    version="14",
     audio_channels=1,
     audio_rate=MODEL_RATE,
     stack="transformers",
@@ -430,8 +430,11 @@ def transcript(  # noqa: PLR0913 - the pipeline output, its level, the audio's c
     `word` gives one segment spanning the audio and dividing into words, `segment` one node per timed chunk (never
     shorter than the pipeline timed it; a chunk with no duration spans the gap between its neighbours), `none` one
     untimed segment; an empty text gives no segment. Spans are in integer ns on `clock_id`. A segment alone in the
-    transcript carries `exp(avg_logprob)` as its confidence; each word carries its tokens' joint probability when
-    the captured tokens spell the pipeline's words, and none otherwise.
+    transcript carries `exp(avg_logprob)` as its confidence, `no_speech_prob` as scored, the share of the no-speech
+    token right after the start token, before the first word, and `token_entropy` as the
+    mean entropy, in nats, over its non-special tokens; each word carries its tokens' joint probability when the
+    captured tokens spell the pipeline's words, and none otherwise. With several segments the block is the whole
+    item's, not one chunk's, so no segment carries those scores.
     """
     extent = Span(start_ns=0, end_ns=duration_ns, clock_id=clock_id)
     over = functools.partial(Transcript, extent=extent, time_step_ns=time_step_ns, language=language)
@@ -440,8 +443,12 @@ def transcript(  # noqa: PLR0913 - the pipeline output, its level, the audio's c
         return over(segments=())
     chunks = [c for c in output.get("chunks") or [] if str(c["text"]).strip()]
     mean = None if block is None or block.get("avg_logprob") is None else min(1.0, math.exp(block["avg_logprob"]))
+    no_speech = None if block is None else block.get("no_speech_prob")
+    entropy = _segment_entropy(block, special_token_ids)
     if timestamps == "none" or not chunks:
-        return over(segments=(TranscriptNode(text=text, confidence=mean),))
+        return over(
+            segments=(TranscriptNode(text=text, confidence=mean, no_speech_prob=no_speech, token_entropy=entropy),)
+        )
     timed: list[tuple[str, Span]] = []
     floor = 0
     for chunk in chunks:
@@ -451,13 +458,27 @@ def transcript(  # noqa: PLR0913 - the pipeline output, its level, the audio's c
     if timestamps == "segment":
         spans = _segment_spans([c["timestamp"] for c in chunks], clock_id, duration_ns)
         texts = [t for t, _ in timed]
+        alone = len(texts) == 1
         segments = tuple(
-            TranscriptNode(text=t, span=sp, confidence=mean if len(texts) == 1 else None) for t, sp in zip(texts, spans)
+            TranscriptNode(
+                text=t,
+                span=sp,
+                confidence=mean if alone else None,
+                no_speech_prob=no_speech if alone else None,
+                token_entropy=entropy if alone else None,
+            )
+            for t, sp in zip(texts, spans)
         )
         return over(segments=segments)
     scores = _word_scores(block, decode, special_token_ids, [t for t, _ in timed])
     words = tuple(TranscriptNode(text=t, span=s, confidence=c) for (t, s), c in zip(timed, scores))
-    return over(segments=(TranscriptNode(text=text, span=extent, confidence=mean, children=words),))
+    return over(
+        segments=(
+            TranscriptNode(
+                text=text, span=extent, confidence=mean, no_speech_prob=no_speech, token_entropy=entropy, children=words
+            ),
+        )
+    )
 
 
 def _segment_spans(stamps: Sequence[Sequence[float | None]], clock_id: str, duration_ns: int) -> list[Span]:
@@ -506,3 +527,14 @@ def _word_scores(
     if block is None or decode is None or not block.get("tokens"):
         return [None] * len(words)
     return spelled_confidences(words, block["tokens"], block["token_logprob"], decode, special_token_ids)
+
+
+def _segment_entropy(block: dict[str, Any] | None, special_token_ids: set[int] | None) -> float | None:
+    """Return the mean `token_entropy` of `block` over its non-special tokens, or None where there is none."""
+    if block is None:
+        return None
+    tokens, entropies = block.get("tokens") or [], block.get("token_entropy") or []
+    if len(tokens) != len(entropies):
+        return None
+    values = [e for t, e in zip(tokens, entropies) if t not in (special_token_ids or set())]
+    return sum(values) / len(values) if values else None
