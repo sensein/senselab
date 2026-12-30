@@ -135,7 +135,7 @@ def _said(spec: TaskSpec, registry: Registry) -> list[str]:
     if about := ABOUT.get(spec.name):
         lines += [
             "Limits:",
-            *(w for t in limits_of(about, registry.backends(spec.name)) for w in _wrapped(f"- {t}", "    ", " " * 6)),
+            *(w for t in limits_of(about, spec, registry.backends(spec.name)) for w in _wrapped(f"- {t}", "    ", " " * 6)),
             "",
         ]
         measures = {port: output.measures for port, output in about.outputs.items()}

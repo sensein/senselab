@@ -31,10 +31,6 @@ from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.graph import (
     PATH_SEPARATOR,
     LeafGraph,
-    element_axis,
-    group_key,
-    node_splits,
-    order,
 )
 from senselab_core.kernel.identity import InputIdentity, ReusePolicy
 from senselab_core.kernel.rounds import at_round, loop_round, round_of
@@ -52,6 +48,7 @@ from senselab_core.runtime.execution.compiler import (
     hoisted_paths,
     job_node,
     own_outputs,
+    record_elements,
 )
 from senselab_core.runtime.execution.events import EventKind, EventLog, LoopEnd, run_dir_of
 from senselab_core.runtime.execution.executor import (
@@ -99,6 +96,7 @@ from senselab_core.runtime.execution.providers import Loader
 from senselab_core.runtime.execution.reads import Given, dropped_reads, failed_read, given_by, upstream_reads
 from senselab_core.runtime.execution.records import record_loop_end
 from senselab_core.runtime.execution.run import PYDRA_DIR
+from senselab_core.runtime.execution.unformed import why_unformed
 from senselab_core.runtime.execution.warm import PoolSession, fault_jobs, read_held
 from senselab_core.runtime.execution.workers import service_of
 from senselab_core.runtime.licenses import LicenseRefused
@@ -344,23 +342,6 @@ def graph_result(store: SenselabStore, job: Job, outputs: Mapping[str, object]) 
     return result
 
 
-def _record_elements(placed: Plan) -> list[tuple[str, tuple[int, ...]]]:
-    """Return the jobs known before any runs, in node order: one per record or group, or one.
-
-    None is per element or of a loop's round.
-    """
-    graph = placed.graph
-    axes = node_splits(graph)
-    groups, rows = placed.groups, len(placed.manifest.rows)
-    counts = {n: len(groups[k]) if (k := group_key(a)) is not None else rows for n, a in axes.items()}
-    return [
-        (n, (i,) if axes[n] else ())
-        for n in order(graph)
-        if not any(map(element_axis, axes[n])) and n.split(PATH_SEPARATOR, 1)[0] not in graph.loops
-        for i in (range(counts[n]) if axes[n] else (0,))
-    ]
-
-
 def foreign_errors(
     entries: Sequence[JobErrorEntry], failed: Mapping[str, Collection[tuple[int, ...]]] | None = None
 ) -> list[JobErrorEntry]:
@@ -554,6 +535,18 @@ class _Driver:
             raise WorkflowError(
                 f"pydra errored jobs no pool job failed:\n{listed}", [e.message for e in foreign], foreign
             )
+
+    def end_unformed(self) -> None:
+        """Log each job per record that pydra never formed: blocked by what it reads, else failed (`why_unformed`)."""
+        for node, element in record_elements(self.placed):
+            if any(element in held.get(node, ()) for held in (self.results, self.blocked, self.absent)):
+                continue
+            why = why_unformed(self.placed, node, element, self.results, self.blocked)
+            self.blocked.setdefault(node, set()).add(element)
+            if isinstance(why, FaultRecord):
+                self.log("failed", node, element, failure=why)
+            else:
+                self.log("blocked", node, element, upstream=why)
 
     def _release_holds(self) -> None:
         """Release the holds of the plan's resource classes, looking every `pool.poll_s` while one stays.
@@ -1164,10 +1157,11 @@ class PydraRunner:
             placed, values, session, plan_config(placed), store, events, cancel, pool.cancel_check_s, pool.no_progress_s
         )
         keys = plan_keys(placed, driver.graph_inputs)
-        for node, element in _record_elements(placed):
+        for node, element in record_elements(placed):
             driver.log("queued", node, element, key=keys.get((node, element)))
         with driver.ruled_out, compiled_plan(placed, driver.graph_inputs) as task:
             driver.drive(task)
+        driver.end_unformed()
         return _outcome(placed, driver)
 
 

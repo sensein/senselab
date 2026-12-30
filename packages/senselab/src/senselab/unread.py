@@ -7,6 +7,7 @@ from typing import Any
 from senselab_core.kernel.graph import LeafGraph, split
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.wire import from_wire_form
+from senselab_core.runtime.execution.events import Event
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.results import JobReader, ResultSet
 from senselab_core.runtime.execution.run import Run
@@ -46,32 +47,45 @@ def unread_windows(results: ResultSet) -> list[UnreadWindow]:
     """
     if results.run is None:
         raise ValueError("these results are not of a run: give what senselab.run or senselab.resume returned")
-    plan, found = results.run.plan, []
+    found = []
     for step, element, answers in noted(results.run, "video.localize_events", "unparsed"):
-        jobs = results.run.jobs()
-        of = jobs.records(step, element)
-        record = plan.manifest.rows[of[0]].id if of is not None and len(of) == 1 else None
-        start_ns, end_ns = _times(plan.graph, jobs, step, element)
-        found.append(UnreadWindow(step, record, start_ns, end_ns, answers))
+        start_ns, end_ns = _times(results.run.plan.graph, results.run.jobs(), step, element)
+        found.append(UnreadWindow(step, record_of(results.run, step, element), start_ns, end_ns, answers))
     return found
 
 
+def record_of(run: Run, step: str, element: tuple[int, ...]) -> str | None:
+    """Return the id of the record that job `element` of `step` is about, None for a job of several."""
+    of = run.jobs().records(step, element)
+    return run.plan.manifest.rows[of[0]].id if of is not None and len(of) == 1 else None
+
+
 def noted(run: Run, task: str, count: str) -> Iterator[tuple[str, tuple[int, ...], int]]:
-    """Yield the step, the element, and the `count` its worker noted, of each job of `task` with any.
+    """Yield the step, the element, and the `count` its worker noted, of each job of `task` with any."""
+    for step, element, event in _ended(run, task):
+        if number := sum(note.counts.get(count, 0) for note in event.validation):
+            yield step, element, number
+
+
+def contexts(run: Run, task: str) -> Iterator[tuple[str, tuple[int, ...], Mapping[str, Any]]]:
+    """Yield the step, the element, and the recorded context of each job of `task` that has a result.
 
     Raises:
-        FileNotFoundError, OSError, ValueError, LookupError: as `unread_windows`.
+        FileNotFoundError, OSError, ValueError, LookupError: a stored result is gone or cannot be read.
     """
-    steps = [n.id for n in run.plan.graph.nodes if n.task == task]
-    if not steps:
-        return
-    from senselab_core.runtime.execution.portable import read_context  # noqa: PLC0415 - needs pydra
+    for step, element, event in _ended(run, task):
+        if event.entry is not None:
+            from senselab_core.runtime.execution.portable import read_context  # noqa: PLC0415 - needs pydra
 
+            yield step, element, read_context(run.store(), event.entry)
+
+
+def _ended(run: Run, task: str) -> Iterator[tuple[str, tuple[int, ...], Event]]:
+    """Yield the step, the element, and the last event of each job of `task`."""
     jobs = run.jobs()
-    for step in steps:
+    for step in [n.id for n in run.plan.graph.nodes if n.task == task]:
         for element, event in jobs.by_node.get(step, {}).items():
-            if event.entry is not None and (number := count_in(read_context(run.store(), event.entry), count)):
-                yield step, element, number
+            yield step, element, event
 
 
 def count_in(context: Mapping[str, Any], count: str) -> int:

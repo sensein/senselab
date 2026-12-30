@@ -356,8 +356,9 @@ def _read_upstream(
         )
     except WireFormatRetired as exc:
         return FaultRecord.gap_of("WireFormatRetired", f"input {port!r} reads {ref.outputs}: {exc}")
-    carried = ref.clocks.model_copy(update={"origin": None})
-    if (content_identity(value, policy), value_clocks(value)) != ((ref.port_identity, ref.port_hasher), carried):
+    carried = ref.clocks.model_copy(update={"origin": None, "step_ns": None})
+    found = value_clocks(value).model_copy(update={"step_ns": None})
+    if (content_identity(value, policy), found) != ((ref.port_identity, ref.port_hasher), carried):
         return FaultRecord.gap_of(
             IdentitiesMismatch.__name__,
             f"input {port!r} reads {ref.outputs} port {ref.port!r}, which is no longer {ref.port_identity}",

@@ -2,13 +2,13 @@
 
 import gc
 import importlib
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from types import SimpleNamespace
 from typing import Any
 
 import numpy
 import pytest
-from limited_whisper_fixture import END, Limited
+from limited_whisper_fixture import END, Late, Limited
 from pydantic import ValidationError
 from senselab.audio.tasks.speech_to_text import huggingface as hf
 from senselab.audio.tasks.speech_to_text.crisperwhisper_backend import CrisperWhisperParams
@@ -18,7 +18,7 @@ from senselab.audio.tasks.speech_to_text.token_confidence import (
     drop_encoder_attentions,
     loses_the_end,
     merge_confidence_blocks,
-    word_confidences,
+    spelled_confidences,
 )
 from senselab.audio.tasks.speech_to_text.whisper_frontend import MIN_INPUT_NS, cut_off_message
 from senselab_core.kernel.declare import REGISTRY
@@ -218,22 +218,73 @@ def test_negative_and_inverted_timestamps_are_clamped() -> None:
 
 
 @pytest.mark.logic
-def test_word_confidence_is_joint_token_probability_when_words_align() -> None:
-    """Tokens group into words by leading space; a count that differs from the pipeline's gives no confidence."""
-    pieces = {1: " he", 2: "llo", 3: " there", 4: ".", 9: "<|0.00|>"}
-    block: dict[str, Any] = {
-        "tokens": [9, 1, 2, 3, 4],
-        "token_logprob": [-1.0, -0.5, -0.5, -2.0, 0.0],
-        "avg_logprob": -0.75,
-    }
-    got = word_confidences(block["tokens"], block["token_logprob"], pieces.__getitem__)
-    assert got == pytest.approx([numpy.exp(-1.0), numpy.exp(-2.0)])
-    t = hf.transcript(PIPE_OUT, "word", CLOCK, 10**9, block, pieces.__getitem__, None, time_step_ns=WHISPER_FRAME_NS)
-    assert [w.confidence for w in t.segments[0].children] == pytest.approx(got)
+@pytest.mark.parametrize(
+    ("pieces", "words", "each"),
+    [
+        (["", " he", "llo", " there", ".", ""], ["hello", "there."], [(1, 2), (3, 4)]),
+        (["<|0.00|>", " cross", "-", "talk", ",", " no"], ["cross", "-talk,", "no"], [(1,), (2, 3, 4), (5,)]),
+        ([" caf", b"\xc3", b"\xa9", " no"], ["café", "no"], [(0, 1, 2), (3,)]),
+        (["", " he", b"\xc3", "", " no"], ["he\N{REPLACEMENT CHARACTER}", "no"], [None, (4,)]),
+        ([" he", b"\xc3", " no", ""], ["he", "\N{REPLACEMENT CHARACTER}", "no"], [(0,), None, None]),
+        ([" a", " b", " c"], ["a", "b"], None),
+        ([" a", " x"], ["a", "b"], None),
+    ],
+    ids=[
+        "a-time-is-no-word",
+        "a-hyphen",
+        "a-letter-in-two-tokens",
+        "a-cut-letter",
+        "a-broken-letter",
+        "more-tokens-than-words",
+        "another-text",
+    ],
+)
+def test_a_word_has_the_joint_probability_of_the_tokens_that_spell_it(
+    pieces: list[str | bytes], words: list[str], each: list[tuple[int, ...] | None] | None
+) -> None:
+    """A token that decodes to no text, such as a time, is of no word; tokens of another text give no confidence."""
+    raw = [p if isinstance(p, bytes) else p.encode() for p in pieces]
+    logprobs = [-0.1 * (n + 1) for n in range(len(pieces))]
+    out = {"text": " ".join(words), "chunks": [{"text": f" {w}", "timestamp": (n, n + 1)} for n, w in enumerate(words)]}
+    t = hf.transcript(
+        out,
+        "word",
+        CLOCK,
+        10**10,
+        {"tokens": list(range(len(pieces))), "token_logprob": logprobs, "avg_logprob": -0.75},
+        lambda ids: b"".join(raw[k] for k in ids).decode(errors="replace"),
+        time_step_ns=WHISPER_FRAME_NS,
+    )
+    want = [at and pytest.approx(numpy.exp(sum(logprobs[k] for k in at))) for at in each or [None] * len(words)]
+    assert [w.confidence for w in t.segments[0].children] == want
     assert t.segments[0].confidence == pytest.approx(numpy.exp(-0.75))
-    short = {**block, "tokens": [1, 2], "token_logprob": [-0.5, -0.5]}
-    t = hf.transcript(PIPE_OUT, "word", CLOCK, 10**9, short, pieces.__getitem__, None, time_step_ns=WHISPER_FRAME_NS)
-    assert [w.confidence for w in t.segments[0].children] == [None, None]
+
+
+@pytest.mark.logic
+def test_a_letter_cut_off_is_decoded_no_more_after_the_next_time() -> None:
+    """The work grows with the tokens, not with their square."""
+    raw = [b"\xc3", b"", *[b" a"] * 500]
+    asked: list[int] = []
+
+    def decode(ids: Sequence[int]) -> str:
+        asked.append(len(ids))
+        return b"".join(raw[k] for k in ids).decode(errors="replace")
+
+    found = spelled_confidences(["a"] * 500, range(len(raw)), [0.0] * len(raw), decode)
+    assert found == [1.0] * 500 and max(asked) == 1
+
+
+@pytest.mark.logic
+def test_words_without_a_confidence_are_counted() -> None:
+    """The stub gives words and no scores: the note says of how many; without words there is none."""
+    item = {"id": "a", "inputs": {"audio": _long(5, 3)}}
+    state = hf.State(_Hearing(), 16000, WHISPER_FRAME_NS)
+    for level in ("word", "segment"):
+        [out] = hf.handle(state, [item], {**PARAMS, "timestamps": level})
+        words = [w for s in out["outputs"]["transcript"]["segments"] for w in s.get("children") or []]
+        counts = [n.get("counts", {}) for n in out.get("notes", [])]
+        noted = [c["words_without_confidence"] for c in counts if "words_without_confidence" in c]
+        assert noted == ([len(words)] if words else []) and bool(words) == (level == "word")
 
 
 @pytest.mark.logic
@@ -396,6 +447,37 @@ def test_the_pinned_whisper_says_which_row_lost_its_end(
     assert blocks.cut_off == lost and len(blocks) == len(lost)
     said = {t for decode in decodes for row in decode for t in row if t < END}
     assert said <= set((out["sequences"] if isinstance(out, dict) else out).flatten().tolist())
+
+
+@pytest.mark.env
+@pytest.mark.parametrize(
+    ("decodes", "kept"),
+    [
+        ([[[FIRST, 1, FIRST + 3, FIRST + 3, 2, FIRST + 5, END]]], [FIRST, 1, FIRST + 3, FIRST + 3, 2, FIRST + 5]),
+        (
+            [[[FIRST, 1, FIRST + 3, FIRST + 3, 2, 3, 4]], [[FIRST, 2, 3, FIRST + 5, END]]],
+            [FIRST, 1, FIRST + 3, FIRST + 3, FIRST, 2, 3, FIRST + 5],
+        ),
+    ],
+    ids=["two-segments-of-one-decode", "the-rest-is-decoded-again"],
+)
+def test_a_token_is_scored_once_however_many_segments_its_decode_has(
+    decodes: list[list[list[int]]], kept: list[int]
+) -> None:
+    """The pinned Whisper gives each segment the whole decode; the block has the tokens of the segments, each once."""
+    model, script = _scripted(decodes)
+    transformers, torch = importlib.import_module("transformers"), importlib.import_module("torch")
+    with torch.no_grad(), capture_token_confidence(SimpleNamespace(model=model), special_token_ids={END}) as blocks:
+        model.generate(
+            torch.randn(1, 80, 16),
+            max_new_tokens=7,
+            return_timestamps=True,
+            return_segments=True,
+            logits_processor=transformers.LogitsProcessorList([script]),
+        )
+    [block] = blocks
+    assert [t for t in block["tokens"] if t != END] == kept
+    assert len(block["token_logprob"]) == len(block["tokens"])
 
 
 @pytest.mark.logic
@@ -904,6 +986,24 @@ def test_only_the_piece_that_lost_text_is_named() -> None:
 
 
 @pytest.mark.logic
+def test_times_that_cannot_be_right_are_noted_with_where_they_are() -> None:
+    """One segment is too short for its text, and the speech before it is in none; right times give no note."""
+    item = {"id": "a", "inputs": {"audio": _long(20, 10)}}
+    params = {**PARAMS, "timestamps": "segment"}
+    [late] = hf.handle(hf.State(Late(30 * 16000), 16000, WHISPER_FRAME_NS), [item], params)
+    assert late["notes"][-1] == {
+        "backend": "transformers",
+        "counts": {"doubtful_times": 2, "crowded_segments": 1, "speech_outside_segments": 1},
+        "spans_ns": {
+            "crowded_segments": [[199 * S // 10, 20 * S]],
+            "speech_outside_segments": [[0, 199 * S // 10]],
+        },
+    }
+    [right] = hf.handle(hf.State(_Hearing(), 16000, WHISPER_FRAME_NS), [item], params)
+    assert all("doubtful_times" not in n.get("counts", {}) for n in right.get("notes", []))
+
+
+@pytest.mark.logic
 def test_a_time_after_the_end_of_a_piece_is_its_end() -> None:
     """The model can time the last words of a short piece after its end, and a last segment may have no end."""
     outputs = [
@@ -930,5 +1030,5 @@ def test_a_model_that_detects_no_language_leaves_it_out_unless_it_knows_only_eng
 @pytest.mark.parametrize("language", ["fr", "FR"])
 def test_a_given_language_is_the_transcripts_and_needs_no_note(language: str) -> None:
     """The transcript names it by its lower-case code."""
-    [result] = _run([{"id": "a", "inputs": {"audio": _audio()}}], {**PARAMS, "language": language})
+    [result] = _run([{"id": "a", "inputs": {"audio": _audio(16000)}}], {**PARAMS, "language": language})
     assert result["outputs"]["transcript"]["language"] == "fr" and "notes" not in result

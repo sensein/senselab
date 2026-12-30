@@ -42,5 +42,13 @@ The largest face can be another person from one frame to the next. With `backend
 the model of `video.face_landmarks` follows one face, as in 1.x.
 
 `count_faces` of the scene description is the column `n_faces` of `video.face_boxes`, which also says where the faces
-are. It uses another detector, so the counts differ: 1.x took parts of a coat for faces and missed small and tilted
-ones. The model has to be allowed once, as its training data has non-commercial terms.
+are. It uses another detector, so the counts differ: in a portrait, 1.x took parts of a coat for faces, and the default
+of 2.x, MediaPipe's, does not. Both miss small and tilted faces: in a call with seven, 1.x counted 1 to 6 and the default
+2 to 5. YuNet, the other model, counted 5 to 7. It has to be allowed once, as its training data has non-commercial
+terms; the default needs no permission.
+
+## Poses in a video
+
+`estimate_pose` read one picture and found the people itself, by MediaPipe or YOLO. `video.body_pose` reads a video and
+measures the person in each box you give it, a row per person and frame, so you say who is measured. The places are in
+pixels, not in shares of the picture. YOLO is not in 2.x.

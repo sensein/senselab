@@ -1,32 +1,11 @@
-"""What the `text`, `labels`, `metrics`, `multimodal` and `video` tasks and the packaged pipelines tell you."""
+"""What the `text`, `labels`, `multimodal` and `video` tasks and the packaged pipelines tell you."""
 
 from senselab._api.information.types import CODE_EXAMPLES, About, Output, PipelineAbout
 
-_METRIC_ONLY = "The only backend: the standard computation, no model."
 _NS = "`start_ns`/`end_ns`, integer nanoseconds"
 _FACES_IN = "The video that shows the faces."
 _TILES_IN = "Where to look and when: the output of `video.tiles`, or any spans of the video to look at the whole frame."
-_AGREEMENT_COLUMNS = {"numpy-asr-agreement": "senselab.metrics.tasks._agreement:MEASURES"}
 _FRAMES = "senselab.video.tasks.frame_metrics.pyav"
-
-
-def _metric(measures: str, units: str) -> dict[str, Output]:
-    return {"metric": Output(measures=measures, units=units, resolution="One number per comparison.")}
-
-
-_AGREEMENT = (
-    "The word count of each transcript, the primary scored against the secondary (`inter_system_wer`), the word edits "
-    "over the longer count (`inter_system_disagreement`) and the primary's word confidences"
-)
-
-
-def _agreed(over: str, resolution: str) -> Output:
-    return Output(
-        measures=f"{_AGREEMENT}, {over}.",
-        units=f"{_NS} of what was measured; word counts, ratios and probabilities.",
-        resolution=resolution,
-        columns=_AGREEMENT_COLUMNS,
-    )
 
 
 _STATUS = "Experimental, not for event times: "
@@ -184,176 +163,6 @@ ABOUT: dict[str, About] = {
         ),
         backends={"numpy": "The only backend: no model."},
         example=CODE_EXAMPLES["labels.check_rules"],
-    ),
-    "metrics.wer": About(
-        questions=("evaluating-models", "what-was-said"),
-        inputs={
-            "reference": "The transcript taken as true.",
-            "hypothesis": "The transcript to score.",
-        },
-        outputs=_metric(
-            "Word error rate: substituted, deleted and inserted words over the reference's words.",
-            "A fraction; 0 is perfect, and it can exceed 1.",
-        ),
-        use="Checking a speech recognition model on a hand-transcribed sample of your recordings.",
-        limits=(
-            "The default normalizer is English: a reference in another language is refused, and one that names no "
-            'language is read as English, which the run says. Use `normalise="none"` for other languages.',
-        ),
-        backends={"numpy-wer": _METRIC_ONLY},
-    ),
-    "metrics.expected_words": About(
-        questions=("what-was-said", "evaluating-models"),
-        inputs={
-            "said": "The transcript of what was said.",
-            "expected": "The text that should have been said, such as a reading passage.",
-        },
-        outputs={
-            "words": Output(
-                measures="What was said of each expected word (`status`): it was said `as_expected`, `replaced` by "
-                "another word, or `left_out`. A said word that stands for no expected one is `added`. `expected` and "
-                "`said` are the two words, and `span` is when the word was said.",
-                units="Words as written. `span` has `start_ns` and `end_ns` in integer nanoseconds, on the clock of "
-                "the transcript, and is None for a word left out and for one without a time in the transcript.",
-                resolution="One row per expected word and one per added word, in the order of the texts.",
-            )
-        },
-        use="Checking a reading passage or a sentence to repeat, word by word: which words to listen to, and where in "
-        "the recording they are. The counts of `status` give the share of the text that was said and the word error "
-        "rate, as in the example.",
-        limits=(
-            "The table compares the transcript, not the speech: a mistake of the recognizer looks like one of the "
-            "reader, and a recognizer that tidies speech hides repetitions.",
-            "The words of all speakers count, an examiner's too, so give the transcript of one speaker.",
-            "Only the words are compared. Their times decide nothing, so a pause does not change which word counts.",
-            "The words are matched with the fewest edits (words replaced, left out, or added), and of these matches "
-            "with the most words as expected. If the whole text was said in order, every word is `as_expected`, each "
-            "the first time it can be, and all else is `added`: of `I went, I went home` for `I went home` the first "
-            "`I went` counts. Of one word said several times in a row the first counts. Of two words that changed "
-            "places the one said first is `as_expected`, and the other is both `left_out` and `added`.",
-            "A text read twice therefore shows the first reading, and the second as `added`. If the second reading has "
-            "no mistake, a word that was wrong in the first is taken from the next place it is said, and the words "
-            "after it from there on; the wrong word is then `added`, not `replaced`. With mistakes in both, the words "
-            "shown can come from either. To judge each reading, cut the recording between them.",
-            "Of a text read in part the rest is `left_out`. Whether enough was read is your rule, from the counts.",
-            "Fillers such as `um`, words broken off, and what a recognizer writes in brackets are words like any "
-            "other: most are `added`, but one said where an expected word is missing stands as its replacement. "
-            "Of several words said at one place the first is shown as the replacement: of `the um dog sat` for `the "
-            "cat sat`, `cat` is `replaced` by `um`, with its time, and `dog` is `added`.",
-            "A number written `20` and `twenty`, or two spellings of a word, are different words, and so are `cowshed` "
-            "and `cow shed`, `dont` and `don't`, and `cafe` and `café`. Case and punctuation do not count.",
-            "Signs are ignored: `-5` and `5%` are the word `5`, so of `5 percent off`, said as `5% off`, `percent` is "
-            "`left_out`.",
-            "In scripts written without spaces each letter is a word, with the time of the transcript's word it is "
-            "part of. So are the parts of a compound such as `ice-cream`.",
-            "The rate from the counts can differ from that of `metrics.wer`, which always takes `cowshed` and `cow "
-            "shed` as equal. By default it also rewrites English numbers and spellings and leaves out fillers; with "
-            '`normalise="none"` it counts a difference in case or punctuation as an error.',
-            "An hour of speech, 9,000 words, takes about 5 seconds and 0.1 GB of memory; both grow with the "
-            "square of the length.",
-        ),
-        backends={"numpy": "The only backend: an alignment of the words, no model."},
-        example=CODE_EXAMPLES["metrics.expected_words"],
-    ),
-    "metrics.asr_agreement": About(
-        questions=("what-was-said", "evaluating-models"),
-        inputs={
-            "primary": "The transcript whose words are counted.",
-            "secondary": "The transcript of another recognizer of the same recording.",
-            "spans": "The spans to measure one by one, such as speaker turns; read only when `resolution` is `spans`.",
-        },
-        outputs={
-            "recording": _agreed("over the whole recording", "One row per recording."),
-            "by_span": _agreed("over the words of each span you give, such as a speaker turn", "One row per span."),
-        },
-        use="Finding the recordings or turns where two recognizers disagree, to check by hand, without a reference "
-        "transcript.",
-        limits=(
-            "Agreement is not accuracy: no column is an error rate of either transcript, and the predicted error rate "
-            "(`estimate`) is always absent.",
-            "Measuring by span needs word times in both transcripts, and words are not split by speaker.",
-            "The default hesitation words and low-confidence threshold come from senselab 1.x and are not fitted or "
-            "checked on any 2.x recognizer.",
-        ),
-        backends={"numpy-asr-agreement": "The only backend: word edit distance, no model."},
-    ),
-    "metrics.der": About(
-        questions=("evaluating-models", "who-is-speaking-and-when"),
-        inputs={
-            "reference": "The speaker turns taken as true, labeled by speaker.",
-            "hypothesis": "The speaker turns to score, on the same clock. Its speaker names may differ.",
-        },
-        outputs=_metric(
-            "Diarization error rate: missed speech, false alarm and speaker confusion over the "
-            "reference's speech time.",
-            "A fraction; 0 is perfect.",
-        ),
-        use="Checking diarization on hand-labeled turns from your recordings.",
-        limits=("A forgiveness collar around boundaries changes the result; report the one used.",),
-        backends={"numpy-der": _METRIC_ONLY},
-    ),
-    "metrics.eer": About(
-        questions=("evaluating-models", "who-is-speaking-and-when"),
-        inputs={
-            "trials": "Pairs of embeddings, each marked as the same speaker or not.",
-        },
-        outputs=_metric(
-            "Equal error rate of same-speaker and different-speaker trials scored by cosine.",
-            "A fraction; 0 is perfect.",
-        ),
-        use="Checking a speaker model, or a threshold for `audio.speaker_similarity`, on your data.",
-        limits=("Needs both same-speaker and different-speaker trials.",),
-        backends={"numpy-eer": _METRIC_ONLY},
-    ),
-    "metrics.span_f1": About(
-        questions=("evaluating-models", "private-information"),
-        inputs={
-            "reference": "The labeled text spans taken as true.",
-            "hypothesis": "The labeled text spans to score, of the same text.",
-        },
-        outputs=_metric("Exact-match F1 of found text spans against reference spans.", "A fraction; 1 is perfect."),
-        use="Checking identifier detection against a hand-marked sample.",
-        limits=("Only exact matches count; a span off by one character is a miss.",),
-        backends={"numpy-span-f1": _METRIC_ONLY},
-    ),
-    "metrics.interval_detection": About(
-        questions=("evaluating-models",),
-        inputs={
-            "reference": "The labeled intervals taken as true.",
-            "hypothesis": "The labeled intervals to score.",
-        },
-        outputs=_metric(
-            "Detection of intervals against reference intervals by temporal overlap.",
-            "A fraction (precision, recall, F1 or average precision).",
-        ),
-        use="Checking event or segment detectors against hand-marked intervals.",
-        limits=("Results depend on the overlap threshold; report it.",),
-        backends={"numpy-interval-detection": _METRIC_ONLY},
-    ),
-    "metrics.event_detection": About(
-        questions=("evaluating-models", "events-in-video"),
-        inputs={
-            "reference": "The labeled events taken as true.",
-            "hypothesis": "The labeled events to score.",
-        },
-        outputs=_metric(
-            "Detection of point events against reference events within a time tolerance.",
-            "A fraction (precision, recall or F1).",
-        ),
-        use="Checking peak or event detectors against hand-marked times.",
-        limits=("Results depend on the tolerance; report it.",),
-        backends={"numpy-event-detection": _METRIC_ONLY},
-    ),
-    "metrics.resample_error": About(
-        questions=("evaluating-models",),
-        inputs={
-            "reference": "The series taken as exact.",
-            "hypothesis": "The resampled series to score.",
-        },
-        outputs=_metric("Relative RMS error of a resampled series against its reference.", "A fraction."),
-        use="Checking a resampling chain.",
-        limits=("Both series must have the same rate and length.",),
-        backends={"numpy-resample-error": _METRIC_ONLY},
     ),
     "multimodal.demux": About(
         questions=("events-in-video",),
@@ -785,6 +594,61 @@ ABOUT: dict[str, About] = {
         backends={"numpy": "The only backend: geometry, no model."},
         example=CODE_EXAMPLES["video.gaze"],
     ),
+    "video.body_pose": About(
+        questions=("events-in-video",),
+        inputs={
+            "video": "The video that shows the people.",
+            "boxes": "Who to measure and when: a row for each person in each frame, with columns for the `x`, `y`, "
+            "`width`, and `height` of a box around the whole body, in pixels. They come from a tool that finds people, "
+            "from `video.track` over its rows, or from your own marks. The task finds nobody itself.",
+        },
+        outputs={
+            "poses": Output(
+                measures="The rows given, with the place of each named point of the body and the model's score for it.",
+                units=f"{_NS} on the video's clock; places in pixels of the upright frame; scores without a unit; the "
+                "`_world_` columns of `mediapipe` in meters from the middle of the hips.",
+                resolution="The rows given, in their order, each measured in the first frame that starts in it.",
+                columns={
+                    "mediapipe": "senselab.video.tasks.body_pose.mediapipe:COLUMNS",
+                    "rtmw": "senselab.video.tasks.body_pose.rtmw:COLUMNS",
+                },
+            )
+        },
+        use="Following how a person moves, sits, or holds the arms, as series over time.",
+        limits=(
+            "`mediapipe` needs the head up in the picture. Where the body lies across it or is upside down, or the "
+            "video is turned without saying so, its points are wrong while its scores stay high: for 500 upright "
+            "people of COCO the likeness to the labels, OKS, fell from 0.70 to 0.16, 0.11, and 0.19 when the picture "
+            "was turned by 90, 180, and 270 degrees, with middle scores of 0.96 or more. Lying is no trouble "
+            "in itself: drawn infants on their backs with the head up gave 0.94. Use `rtmw` for the others: it fell "
+            "least, from 0.92 to 0.90, 0.77, and 0.90, so upside down it is worse too.",
+            "Every box gets a pose, also a box with nobody in it. Boxes that a finder got wrong give wrong poses.",
+            "Several people: where they overlap, a point can be on the other person. With the boxes of labeled public "
+            "pictures (COCO val2017), the pose was more like another labeled person's for 14 % of the people whose "
+            "boxes overlap by more than a fifth with `mediapipe`, and for 4.5 % with `rtmw`.",
+            "Hidden limbs get a place too, and it is a guess. The points that people had marked as hidden were off by "
+            "18 % of the box in the middle case with `mediapipe`, against 3 % for those in view; with `rtmw` by 4 % "
+            "against 1.3 %. The scores do not tell them apart well: `mediapipe` gave the hidden ones 0.98 and the "
+            "others 1.00.",
+            "Small people are measured less well. On COCO's scale from 0 to 1, `mediapipe` reached 0.52 for everybody "
+            "and 0.38 for people under 100 pixels high, and `rtmw` 0.87 and 0.83.",
+            "Hardly tested on young children: 12 babies and toddlers and 79 older children of COCO were measured about "
+            "as well as adults of like size. Not tested on people with a movement disorder, in a wheelchair, or with a "
+            "prosthesis.",
+            "The scores of `rtmw` are no probabilities, and those of neither backend are fitted to how often a point "
+            "is right.",
+            "The meters of `mediapipe` are the model's guess from one picture, not a measurement, and were not tested.",
+            "Each frame is measured on its own, so points shake from frame to frame. Smooth the series before you take "
+            "a speed from them.",
+        ),
+        backends={
+            "mediapipe": "33 points of the body, also in meters, by the network of Google's Pose Landmarker. Wrong, "
+            "with high scores, where the head is not up in the picture: use `rtmw` there.",
+            "rtmw": "133 points of body, feet, face, and hands, and closer to the labels than `mediapipe`. Refused "
+            "until you allow it: labels it was trained on are for research and non-commercial use only.",
+        },
+        example=CODE_EXAMPLES["video.body_pose"],
+    ),
     "video.track": About(
         questions=("events-in-video",),
         inputs={
@@ -838,6 +702,41 @@ ABOUT: dict[str, About] = {
         ),
         backends={"numpy": "The only backend: the places of the boxes, no model."},
         example=CODE_EXAMPLES["video.track"],
+    ),
+    "video.match_boxes": About(
+        questions=("events-in-video",),
+        inputs={
+            "rows": "The measures, a row for each face or person in a frame, with its box, such as `gaze` of "
+            "`video.gaze` or `affect` of `video.facial_affect`.",
+            "boxes": "The followed boxes, `boxes` of `video.track`, of the same video and the same tiles.",
+        },
+        outputs={
+            "rows": Output(
+                measures="The rows given, with the track of the box that each belongs to (`track`), how much the two "
+                "boxes overlap (`track_overlap`), and how much the next best ones do (`track_next_overlap`).",
+                units=f"{_NS} on the video's clock; the three without a unit; the other columns as they were given.",
+                resolution="The rows given, in their order. A row that fits no box, or two alike, has no track (NaN).",
+            )
+        },
+        use="Giving each measure of a face the number of the person, when the tool that measured and the tool that "
+        "found the boxes to follow are not the same.",
+        limits=(
+            "Only places are compared. A face on the wrong track stays there: check the tracks first, and read the "
+            "limits of `video.track`.",
+            "Two people whose boxes overlap, such as a child on a lap, are often both left without a track, so follow "
+            "faces where you can. On made clips of moving people, at 10 frames a second, 99 of 100 faces or more got "
+            "their person's track, but of whole bodies 87 of 100 in a room and 67 in a crowd.",
+            "If the person's own box was missed, the row can take a neighbor's track: up to 1 of 1,000 such faces and "
+            "19 of 1,000 such bodies did on those clips. Recorded video was not tried.",
+            'To find faces in boxes of whole bodies, set `overlap="smaller"`: the default finds nothing there. Do not '
+            "set it for two boxes of faces, where a small face can get the track of a larger one around it.",
+            "Read both at 10 frames a second or more. A row takes the track of the nearest frame, up to 0.1 s away, "
+            "and in that time somebody who moves can be where another person was.",
+            "The result's record counts the rows without a track, by reason. Look at it: a measure of a person is "
+            "over the rows that have the track alone.",
+        ),
+        backends={"numpy": "The only backend: the places of the boxes, no model."},
+        example=CODE_EXAMPLES["video.match_boxes"],
     ),
     "video.face_embeddings": About(
         questions=("events-in-video",),
@@ -925,7 +824,9 @@ ABOUT: dict[str, About] = {
             _CAMERAS,
             "By the model's card, AU20 does not work (F1 0.057), and AU06 and AU15 are weak.",
             "`gaze_pitch` (up) and `gaze_yaw` (to the person's right) are the model's own estimate from the face crop, "
-            "not checked here against a known gaze, and not those of `video.gaze`.",
+            "and not those of `video.gaze`. On 1,792 pictures of 15 adults at their laptops, whose gaze was known, "
+            "they were off by 22.9 degrees in the median. To suppose that everyone looks straight at the camera was "
+            "off by 14.8, and `video.gaze` by 13.2. For most of these people they also turned the wrong way.",
             _UNTESTED,
             "The default model is licensed for noncommercial research only.",
             "On another device an action unit can differ by a few hundredths in rare frames.",
@@ -1013,6 +914,11 @@ PIPELINES: dict[str, PipelineAbout] = {
             "No setting of the pipeline marks more kinds: `family` only names a speech task whose own words are left "
             "in. To mark all places and companies, call `text.pii_spans` with a `profile` of your own on the "
             "`transcript`, and `audio.redact` with its spans. That was not measured.",
+            "A small part of what the recognizer left out is masked all the same: where more than 5 s as loud as "
+            "speech are in no segment, they are masked whole, labeled `UNRECOGNIZED_SPEECH`. A name in a segment too "
+            "short for its text, or out of order with a neighbor, is masked from the segment before to the one after. "
+            "`mask_doubtful_times` turns both off. In those meetings they silenced 58 s more of 6,788, 12 of them "
+            "speech. A segment with a wrong time that is long enough for its text is not found.",
             "[A run config](#settings) changes the mask: `expand_to_neighbors: False` masks a word "
             "only at its own times, widened by `pad_s`, which left 10 % of the masked words in those meetings audible "
             "in part. `pad_s`, `fill` (`silence` or `bleep`, with `bleep_hz`) and `align_model` are set there too. "

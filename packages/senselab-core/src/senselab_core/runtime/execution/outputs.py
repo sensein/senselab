@@ -6,10 +6,12 @@ import re
 import typing
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from fractions import Fraction
 from typing import Any
 
 import numpy
 from senselab_worker.faults import ContentFault
+from senselab_worker.units import NS_PER_S
 
 from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.absent import Absent
@@ -18,7 +20,7 @@ from senselab_core.kernel.declare import InconsistentInputs, InputsAgree, TaskSp
 from senselab_core.kernel.formats import FORMAT_PATTERN, readable
 from senselab_core.kernel.identity import IdentityPolicy
 from senselab_core.kernel.media import Video
-from senselab_core.kernel.signals import Audio, Recording, RegularGroup
+from senselab_core.kernel.signals import Audio, Recording, RegularGroup, RegularRecording
 from senselab_core.kernel.time import AmbiguousClock, ClockFrame, TimeAnchor, TimeMap, clocks_in, relabelled
 from senselab_core.kernel.wire import WIRE_FORMATS, WireFormatRetired, from_wire_form, wire_form
 from senselab_core.runtime import pcm
@@ -47,7 +49,13 @@ def value_clocks(value: object, sources: frozenset[str] = frozenset()) -> ValueC
         return ValueClocks(names=tuple(sorted(clocks_in(value))))
     clock, start = value.anchor.clock_id, value.anchor.absolute_start_ns
     origin = (next(iter(sources)), start) if start is not None and clock not in sources and len(sources) == 1 else None
-    return ValueClocks(names=(clock,), recording=value.identity, origin=origin)
+    return ValueClocks(names=(clock,), recording=value.identity, origin=origin, step_ns=_step_ns(value))
+
+
+def _step_ns(value: Recording | Video) -> int | None:
+    if not isinstance(value, RegularRecording):
+        return None
+    return max(1, round(Fraction(NS_PER_S) / Fraction(value.sampling_rate)))
 
 
 def recordings_in(values: Iterable[object]) -> frozenset[str]:
@@ -69,7 +77,7 @@ class InputClocks:
         """Return a graph input's: a recording or video on its identity, bound to the anchor it is given with."""
         if not isinstance(value, Recording | Video):
             return cls(value_clocks(value))
-        own = ValueClocks(names=(value.identity,), recording=value.identity)
+        own = ValueClocks(names=(value.identity,), recording=value.identity, step_ns=_step_ns(value))
         return cls(own, ClockFrame.of({value.identity: value.anchor}))
 
     @classmethod
@@ -97,6 +105,12 @@ class InputClocks:
             live = TimeAnchor(clock_id=names[0], absolute_start_ns=None)
         return (recording,), ClockFrame() if live is None else ClockFrame.of({recording: live})
 
+    def start_ns(self) -> int | None:
+        """Return the absolute start of a recording in the run, None for one that is not known or another value."""
+        _, frame = self.as_read()
+        live = None if self.clocks.recording is None else frame.anchors.get(self.clocks.recording)
+        return None if live is None else live.absolute_start_ns
+
 
 @dataclass(frozen=True)
 class JobClocks:
@@ -110,8 +124,31 @@ class JobClocks:
     unbound: frozenset[str] = frozenset()
 
 
-def _agreements(spec: TaskSpec) -> list[InputsAgree]:
-    return [c for c in spec.constraints if isinstance(c, InputsAgree) and c.property == "clock_id"]
+def _agreements(spec: TaskSpec, on: str = "clock_id") -> list[InputsAgree]:
+    return [c for c in spec.constraints if isinstance(c, InputsAgree) and c.property == on]
+
+
+def _require_one_start(spec: TaskSpec, agree: InputsAgree, inputs: Mapping[str, Sequence[InputClocks]]) -> None:
+    """Raise unless the recordings on `agree`'s ports whose start is known start at most half a sample apart.
+
+    Raises:
+        InconsistentInputs: two of them start further apart.
+    """
+    known = [
+        (f"value {i} of input {port!r}", start, held.clocks.step_ns or 0)
+        for port in dict.fromkeys(agree.ports)
+        for i, held in enumerate(inputs.get(port, ()))
+        if (start := held.start_ns()) is not None
+    ]
+    for name, start, step in known[1:]:
+        first, origin, _ = known[0]
+        if 2 * abs(start - origin) > step:
+            late, early, by = (name, first, start - origin) if start > origin else (first, name, origin - start)
+            raise InconsistentInputs(
+                f"{spec.name!r} takes the first samples of its inputs as one instant, but {late} starts "
+                f"{by / NS_PER_S:g} s after {early}. Cut them to one start with `signal.crop`, or give them without "
+                "an absolute start when the times they were recorded at do not matter"
+            )
 
 
 _Member = tuple[str, tuple[str, ...], ClockFrame, str | None]
@@ -170,12 +207,15 @@ def job_clocks(spec: TaskSpec, inputs: Mapping[str, Sequence[InputClocks]]) -> J
     The values of each `InputsAgree(..., "clock_id")` group must sit on one live clock at one start (`_joined`); their
     values that are not recordings are relabelled onto the group's canonical clock: the first recording's identity,
     else the first port's first clock. Every other value's anchors are merged: a clock two of them bind differently
-    is left unbound.
+    is left unbound. The known starts of each `InputsAgree(..., "start")` group must be one (`_require_one_start`).
 
     Raises:
         AmbiguousClock: an agreeing group binds one clock to two anchors, or one another value binds otherwise.
-        InconsistentInputs: an agreeing group's values sit on two live clocks, or on one at two starts.
+        InconsistentInputs: an agreeing group's values sit on two live clocks, or on one at two starts, or
+            the known starts of a group that starts together are apart.
     """
+    for agree in _agreements(spec, "start"):
+        _require_one_start(spec, agree, inputs)
     read = {port: [value.as_read() for value in values] for port, values in inputs.items()}
     agreeing = {p for c in _agreements(spec) for p in c.ports}
     strict = ClockFrame()

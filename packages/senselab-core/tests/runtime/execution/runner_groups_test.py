@@ -485,6 +485,19 @@ def test_results_give_an_over_output_per_group_by_key_value(
     assert len(entry_contexts(results.run)) == len(joined)
 
 
+def test_a_run_over_no_records_says_so_and_has_no_groups(tmp_path: Path) -> None:
+    """The plan and the printed results say that there are no records; a step over a group runs over none."""
+    placed = _over("", [], outputs={**GROUPED, "titled": "t.value"})
+    assert "\nrecords: none, so " in placed.explain() and "records: none" not in _over("a", ["p1"]).explain()
+    with served(tmp_path / "pool", store=tmp_path / "store") as (session, _):
+        ran = placed.run(session, store=tmp_path / "store")
+        ran.wait(60)
+        results = ran.results()
+    assert repr(results) == "<results of 0 records: there were none to run over>"
+    assert results.outputs("joined") == results.outputs("titled") == {} and results.groups == {"participant": []}
+    assert results.failures == []
+
+
 def test_results_say_what_each_output_is_of_and_name_the_outputs_there_are(tmp_path: Path) -> None:
     """By record, by group, and once for all records; a wrong name lists the outputs also when every record failed."""
     every = (_task("g", JOIN), _edge("t.value", "g.values", "gather"))

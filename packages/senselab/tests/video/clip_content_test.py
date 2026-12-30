@@ -6,6 +6,7 @@ from typing import Any
 import numpy
 import pytest
 from senselab.signal.tasks import crop_video
+from senselab.video.tile_rows import BOX
 from senselab_core.kernel.declare import BackendSpec
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio
@@ -48,7 +49,8 @@ def _inputs(backend: BackendSpec, clip: dict[str, Any]) -> dict[str, Any]:
     """Return the inputs of an item of `clip`, those beside it as the contract tests make them where they fit it."""
     sound = Audio.from_array(numpy.zeros((1, AUDIO_RATE), numpy.float32), AUDIO_RATE)
     start = _spans(200_000_000, clip["anchor"]["clock_id"])
-    fit = {"spans": start, "tiles": start, "audio": wire_form(sound)}
+    box = {"value_names": BOX, "value_units": ("px",) * len(BOX), "values": numpy.array([[1.0, 1.0, 4.0, 4.0]])}
+    fit = {"spans": start, "tiles": start, "boxes": {**start, **box}, "audio": wire_form(sound)}
     ports = backend.inputs_for(REGISTRY.spec(backend.task))
     held = {"Video": clip, "list[Video]": [clip]}
     return {p: held.get(k) or fit.get(p) or WIRE_INPUTS[k]("one", p) for p, k in ports.items()}

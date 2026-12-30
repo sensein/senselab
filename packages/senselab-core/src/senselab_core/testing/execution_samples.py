@@ -100,8 +100,8 @@ def register_execution_samples(register: Register) -> None:
     )
     register(
         ValueClocks,
-        lambda: [ValueClocks(), ValueClocks(names=("a", "b"), recording="a")],
-        invalid_updates=[{"names": ("",)}, {"recording": ""}],
+        lambda: [ValueClocks(), ValueClocks(names=("a", "b"), recording="a", step_ns=1)],
+        invalid_updates=[{"names": ("",)}, {"recording": ""}, {"step_ns": 0}],
     )
     jobs = (JobRef(plan_hash=_PLAN, node="n", element=(0,)), JobRef(plan_hash=_PLAN, node="n", element=(1,)))
     register(JobRef, lambda: list(jobs), invalid_updates=[{"plan_hash": "x"}, {"element": (-1,)}, {"node": "a.b"}])

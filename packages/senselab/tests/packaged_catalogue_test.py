@@ -32,6 +32,7 @@ FACE_MODELS = (
     "opencv/face_detection_yunet",
     "opencv/face_recognition_sface",
 )
+POSE_MODELS = ("litert-community/MediaPipe-PoseLandmarker-Heavy", "Tau-J/RTMPose")
 ENHANCE_MODEL = "speechbrain/sepformer-wham16k-enhancement"
 SCENE_QUALITY_MODEL = "pyannote/brouhaha"
 NEMO_MODELS = ("nvidia/diar_sortformer_4spk-v1", "nvidia/canary-qwen-2.5b")
@@ -42,6 +43,7 @@ FACE_CASCADE = "opencv-python-headless==4.14.0.94/cv2/data/haarcascade_frontalfa
 PITCH_MODEL = "torchfcpe==0.0.4/torchfcpe/assets/fcpe_c_v001.pt"
 TURN_TAKING_ENCODER = "https://dl.fbaipublicfiles.com/librilight/CPC_checkpoints/60k_epoch4-d0f474de.pt"
 QWEN_MODELS = ("Qwen/Qwen3-ASR-1.7B", "drivendata/pasketti-word")
+ROLE_MODELS = ("AlexXu811/whisper-child-adult", "coml/VTC-2")
 ALIGN_MODELS = (
     "Qwen/Qwen3-ForcedAligner-0.6B",
     "facebook/mms-1b-all",
@@ -65,11 +67,13 @@ def test_packaged_catalogue_loads() -> None:
         + TEXT_CLASSIFY_MODELS
         + (ENHANCE_MODEL, SCENE_QUALITY_MODEL, LOCALIZE_MODEL, GLIMMER_MODEL, DESCRIBE_MODEL)
         + FACE_MODELS
+        + POSE_MODELS
         + NEMO_MODELS
         + (NEMO_TOKENIZER,)
         + (TURN_TAKING_MODEL, BACKCHANNEL_MODEL, TURN_TAKING_ENCODER, PITCH_MODEL, JAPANESE_SPLITTER, FACE_CASCADE)
         + QWEN_MODELS
         + ALIGN_MODELS
+        + ROLE_MODELS
     )
     for task in ("audio.speech_to_text", "audio.diarize", "audio.embeddings", "text.pii_spans"):
         assert catalogue.default(task).id in PHASE_2_MODELS
@@ -105,10 +109,15 @@ def test_packaged_catalogue_loads() -> None:
     assert catalogue.default("audio.diarize").id == "pyannote/speaker-diarization-community-1"
     assert catalogue.default("audio.speech_to_text").id == "openai/whisper-large-v3-turbo"
     assert [e.id for e in catalogue.entries if e.tasks == ("audio.align",)] == list(ALIGN_MODELS)
+    assert catalogue.default("audio.speaker_roles").id == ROLE_MODELS[0]
+    assert [catalogue.entry(m).license.commercial_use for m in ROLE_MODELS] == ["yes", "no"]
     assert catalogue.sources() == (
+        "AlexXu811",
         "MIT",
         "Qwen",
+        "Tau-J",
         "cardiffnlp",
+        "coml",
         "dl.fbaipublicfiles.com",
         "drivendata",
         "facebook",

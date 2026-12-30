@@ -38,6 +38,7 @@ from senselab_core.runtime.execution.executor import (
     LanguageNote,
     ResultRef,
     Unplaced,
+    Validation,
 )
 from senselab_core.runtime.revision import NAMESPACE, cache_root
 from senselab_core.runtime.site_placement import (
@@ -167,7 +168,8 @@ class Event(Formatted):
     the attempt and `unbound_clocks` the clocks served canonical because its inputs bound them twice, `upstream` the
     nodes whose failed or cancelled jobs a `blocked` or `cancelled` job reads (pydra's `Unrunnable.upstream`),
     `absent` the `Absent` an `absent` job completed with, never sent, `language` what is known of how the language of
-    its item came about (one note in a line before `@11.4`), and `t_ns` the wall-clock nanoseconds of the event.
+    its item came about (one note in a line before `@11.4`), `validation` the counts above
+    zero of its notes, whose spans are in the stored entry, and `t_ns` the wall-clock nanoseconds of the event.
     """
 
     format: FormatTag = RUN_EVENT_FORMAT
@@ -204,6 +206,7 @@ class Event(Formatted):
     unplaced: Unplaced | None = None
     language: Annotated[tuple[LanguageNote, ...], BeforeValidator(_each)] = ()
     cut: tuple[CutFile, ...] = ()
+    validation: tuple[Validation, ...] = ()
     t_ns: Annotated[int, Field(ge=0)]
 
     @model_validator(mode="after")
@@ -259,7 +262,7 @@ class Event(Formatted):
             )
         if (self.entry is not None) != (self.kind in {"finished", "cache_hit"}):
             raise ValueError("a finished or cache_hit event names the entry of its result, and no other event does")
-        if (self.language or self.cut) and self.entry is None:
+        if (self.language or self.cut or self.validation) and self.entry is None:
             raise ValueError("only an event naming the entry of its result says how it came about")
         if (self.port_frames or self.element_frames or self.unbound_clocks) and self.entry is None:
             raise ValueError("only an event naming the entry of its result names the frames it is served on")
@@ -547,6 +550,7 @@ class EventLog:
             unbound_clocks=served_on.unbound_clocks if served_on is not None else (),
             language=served_on.language if served_on is not None else (),
             cut=served_on.cut if served_on is not None else (),
+            validation=served_on.validation if served_on is not None else (),
             placement=placement,
             replaced=replaced,
             upstream=upstream,
