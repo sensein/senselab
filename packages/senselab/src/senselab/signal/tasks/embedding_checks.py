@@ -15,14 +15,15 @@ ROUNDING = float(numpy.finfo(numpy.float32).eps)
 zero, or of a centre, is rounding noise and has no direction."""
 
 
-def rank_of(singular: numpy.ndarray, shape: tuple[int, ...]) -> int:
-    """Return the rank of a matrix of `shape` with the singular values `singular`.
+def rank_of(singular: numpy.ndarray, centre: numpy.ndarray, count: int) -> int:
+    """Return in how many directions `count` vectors vary, from the `singular` values of the vectors less `centre`.
 
-    A singular value counts when it is over `max(shape) * ROUNDING` times the largest: float32 components that are
-    exactly of rank r, such as with a column that is a sum of others, leave further values up to about that size
-    (the default tolerance of `numpy.linalg.matrix_rank`, at float32 precision).
+    A singular value counts when it is over `ROUNDING` times the length of all the vectors together, before the centre
+    was taken off (the root of the sum of their squares): the rounding of float32 components can add no more than that
+    in any direction, so a column that is a sum of others adds none.
     """
-    return int(numpy.count_nonzero(singular > singular.max(initial=0.0) * max(shape) * ROUNDING))
+    together = numpy.sqrt(numpy.sum(singular**2) + count * numpy.sum(centre**2))
+    return int(numpy.count_nonzero(singular > ROUNDING * together))
 
 
 def varying_columns(values: numpy.ndarray) -> numpy.ndarray:

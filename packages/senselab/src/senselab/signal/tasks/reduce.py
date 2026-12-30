@@ -149,7 +149,7 @@ def _fit_pca(
     values, vectors_of = numpy.linalg.eigh(covariance)
     values = numpy.maximum(values, 0.0)
     total = float(values.sum())
-    rank = min(count - 1, rank_of(numpy.sqrt(values), vectors.shape))
+    rank = min(count - 1, rank_of(numpy.sqrt(values), mean / spread if spread is not None else mean, count))
     if n_components > rank:
         raise ContentFault(
             f"n_components is {n_components}, but these {count} vectors of {dimensions} dimensions vary in {rank} "
