@@ -7,6 +7,7 @@ from senselab_core.kernel.declare import TaskParams, task
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Embedding
 
+from senselab.video.params import READ_COUNTS
 from senselab.video.tasks.rate import DESCRIPTION, ExactRate
 
 
@@ -31,7 +32,7 @@ class EmbeddingsParams(TaskParams):
     pool: Literal["mean"] = Field(default="mean", description="The mean of the output layer's tokens.")
 
 
-@task(name="video.embeddings", version="2", kind="transform")
+@task(name="video.embeddings", version="2", kind="transform", other_counts=READ_COUNTS)
 class Embeddings:
     """Embed one clip of a video in the space of the model that produced it.
 

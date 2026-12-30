@@ -37,12 +37,33 @@ with sl.use(execution=execution):
     spans = sl.text.pii_spans("Call Jordan at 617-555-0142.").outputs["spans"]
 ```
 
+## Default models
+
+A default model is chosen because most people can use it, not for best performance. Most people can use a model when its
+terms are clear and allow general use, it needs no sign-up, and it does not require an NVIDIA GPU. Without one, some are
+slow. Some defaults are exceptions today, and the page of the tool says so.
+
+To choose another model:
+
+- **What it finds**: the [comparisons](comparisons.html) have tools side by side on the same public data. For your own
+  recordings, use [`senselab.evaluation.compare`](api/senselab/reference/evaluation.html).
+- **Its terms**: the [model reference](senselab/reference/models.html#default-models) lists each default with its reason,
+  each model with its license, and what is [refused until you accept the terms](#licenses).
+- **What it runs on**: the tool's page has the devices and the GPU memory, and [Runs on](runs_on.html) the recordings it
+  was tried on.
+
+Then pass it as `model=`. `sl.describe(task)["default_model_why"]` says why a tool has the default it has.
+
 ## Runs
 
 `sl.plan(task, dataset)` turns a task or a pipeline and a dataset into a **plan**: every job, with its model commit
 and params fixed. The plan's hash is the run's id, and it does not depend on where the plan runs. `plan.explain()`
 shows where each job would run on this machine, and `plan.run()` starts it. `sl.run(task, dataset)` plans, runs
 and waits in one call, and returns a `ResultSet` with one row per record.
+
+A filter or a shard can leave a dataset without records. A run over it is no error and ends at once: `plan.explain()` has the
+line `records: none`, and the printed results say `0 records`. A source without records, such as an empty table, is
+refused when you make the dataset.
 
 A `ResultSet` reads each output from the store when you ask for it. It keeps the last one and up to 64 MB of earlier
 ones, so a loop over long recordings does not fill the memory. What was let go is
@@ -58,9 +79,24 @@ record's own steps, so it is as fast in a large run: about 0.1 s in a run of 10,
 all recordings it reads all of them, about 20 s for 1,000. `senselab status <plan hash> --check-provenance` checks the
 whole run, about 7 minutes for 10,000 recordings with two steps each. (Measured on one laptop.)
 
+In a notebook, `result.lineage()` goes back through the calls whose outputs you handed on:
+
+```python
+import senselab as sl
+
+slower = sl.signal.resample("a.wav", target_rate=8000)
+quiet = sl.signal.filter(slower.outputs["series"], kind="lowpass", cutoff_hz=(1000.0,))
+print(quiet.lineage())  # the filter, then the resampling, then the values given to that call
+```
+
+It names an earlier result only when you hand on the very object that a call gave, unchanged, and both calls use one
+store. For a copy, a part, a changed value, a list, plain text, a number, or a value from `sl.run` or a file, it says "no
+earlier result is known for it". It says so too of a value given to, or by, a pipeline written as a function, which is a
+draft. The stored result is the same either way.
+
 Another process can resume a run only if its inputs can be read again. Files can. A value held in memory, such as an
-earlier run's output, cannot, so give it as JSON: `json_form(value)`, from `senselab_core.kernel.wire`, writes a value or
-a run's output so that it reads back as the same value and finds the same stored results. Each array is written with
+earlier run's output, cannot, so give it as JSON: `results.json_forms("turns")` gives an output of a run so, and `json_form(value)`, from
+`senselab_core.kernel.wire`, any value. It reads back as the same value and finds the same stored results. Each array is written with
 its number type. A list of numbers typed by hand is accepted too, but is read as 64-bit numbers, which is another value
 than the 32-bit one most models give. JSON takes about seven times the bytes of the array in the run's directory. Above
 about a million numbers (seconds to write and read, and tens of megabytes per copy), give a recording or a video as its
@@ -146,6 +182,21 @@ again).
 
 By default a task given an `Absent` input gives `Absent` outputs without running. Some tasks declare another mode
 for a port: accept the `Absent` as a value, drop the absent elements of a list, or put a fill value in its place.
+
+## Inputs that may be left out
+
+Some tasks have an input that may be left out, such as the `spans` of `metrics.asr_agreement`. The description of the
+input says so, and what the task then does. Leave it out of the call or the step, or give `None`. In a dataset, the
+records without it are run without it: the plan says for how many records the input is given and names some of the
+others, so that a misspelled name is seen before anything runs. The result names it in `not_given`.
+
+A pipeline says so of its own input by typing it `T | None`, or in the builder by `p.input(name, type, optional=True)`.
+The function of a pipeline is written once for all records, so its steps may not depend on whether an input is given:
+it gives the input to a step that can do without it. Where the steps would differ, write two pipelines. To check this,
+the function is run again with None for the inputs that may be left out.
+
+This is not an `Absent`: a step that could not compute a value gives an `Absent`, and the next task never takes that for
+an input left out.
 
 ## Licenses
 

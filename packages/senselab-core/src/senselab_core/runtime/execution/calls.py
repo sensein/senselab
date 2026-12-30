@@ -1,16 +1,30 @@
 """One task call, run as a one-node plan on a warm pool: `call`."""
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from senselab_core.kernel.declare import TaskSpec
-from senselab_core.runtime.call import Result, RunConfig, TaskCall, bind_input, naming, packaged, refuse_absent
-from senselab_core.runtime.execution.executor import FaultRecord
+from senselab_core.runtime.call import (
+    Origin,
+    Result,
+    RunConfig,
+    TaskCall,
+    bind_input,
+    naming,
+    packaged,
+    refuse_absent,
+)
+from senselab_core.runtime.execution.ancestry import GivenToCall, Lineage, ancestry
+from senselab_core.runtime.execution.executor import FaultRecord, Stored
 from senselab_core.runtime.execution.fragments import check_version, fragment_jobs, node_fragment
-from senselab_core.runtime.execution.lineage import given_records
+from senselab_core.runtime.execution.handed_on import came_from, give_out
+from senselab_core.runtime.execution.lineage import read_records
 from senselab_core.runtime.execution.outputs import InputClocks, job_clocks, served
+from senselab_core.runtime.execution.portable import StoredContexts, reading_store
 from senselab_core.runtime.execution.results import NotRun, Output
 from senselab_core.runtime.execution.run import start
+from senselab_core.runtime.execution.stored_inputs import StoredInputs
 from senselab_core.runtime.planner import plan
 from senselab_core.runtime.profiles import ExecutionProfile
 
@@ -24,12 +38,18 @@ class CallFailed(RuntimeError):
         self.failure = failure
 
 
-def _checked(task: TaskCall) -> TaskSpec:
+def _lineage(result: Result, output: str) -> Lineage:
+    """Return what made `output` of the `result` of a call."""
+    origin = result.origins[output]
+    stored = Stored(origin.entry, origin.output_identity, origin.lineage_digest)
+    return ancestry(StoredContexts(reading_store(result.store)), stored, result.given)
+
+
+def _checked(task: TaskCall) -> tuple[TaskSpec, dict[str, object]]:
+    """Return the declared task of a call and its inputs without those it leaves out (`TaskSpec.given`)."""
     spec = packaged().registry.spec(task.task)
     check_version(spec, task.task_version)
-    if set(task.inputs) != set(spec.inputs):
-        raise ValueError(f"{task.task!r} takes inputs {sorted(spec.inputs)}; the call gives {sorted(task.inputs)}")
-    return spec
+    return spec, spec.given(task.inputs)
 
 
 def call(
@@ -44,8 +64,10 @@ def call(
 
     Each input is bound once (`bind_input`) and its constraints checked. `session` is a `PoolSession` its caller owns,
     whose workers and models stay resident; with none, the process's default session (`default_session`), so one call
-    after another loads its model once. `store`, with no session, is the root of the result store, which holds the run
-    directory too, by default the cache's. The result's outputs are decoded and served on the inputs' clocks.
+    after another loads its model once. An input that an earlier call gave is recorded as read from its stored result,
+    and the lineage goes on behind it (`handed_on.came_from`). `store`, with no session, is the root of the result
+    store, which holds the run directory too, by default the cache's. The result's outputs are decoded and served on
+    the inputs' clocks.
 
     Raises:
         UnknownTask, InconsistentInputs: the task is not declared; the inputs contradict a constraint it declares.
@@ -58,9 +80,9 @@ def call(
             not what its port takes (`InputMismatch`).
         CallFailed: the backend failed the item, or a hold or cancellation kept it from running.
     """
-    spec = _checked(task)
+    spec, inputs = _checked(task)
     with naming(f"task {spec.name!r}"):
-        bound = {port: bind_input(port, spec.inputs[port], value)[:2] for port, value in task.inputs.items()}
+        bound = {port: bind_input(port, spec.inputs[port], value)[:2] for port, value in inputs.items()}
         values = {port: value for port, (_, value) in bound.items()}
         refuse_absent(values, spec.accepting)
     spec.check_inputs(values)
@@ -76,33 +98,49 @@ def call(
     run_config = config or RunConfig()
     execution = profile or ExecutionProfile.load()
     placed = plan(bound_call, config=run_config, execution=execution, session=session, store=store)
+    stored, policy = StoredInputs(placed.store, run_config.identity_policy), run_config.identity_policy
+    earlier = {
+        port: known
+        for port, value in inputs.items()
+        if (known := came_from(value, bound[port][0], spec.inputs[port], stored, policy)) is not None
+    }
+    placed = replace(placed, origins={port: ref for port, (ref, _) in earlier.items()})
     held = dict(bound.values())
     run = start(placed, session, values=held)
     run.wait()
-    [(_, given)] = list(run.results())
-    if isinstance(given, FaultRecord):
-        raise CallFailed(given)
-    if isinstance(given, NotRun):
-        raise CallFailed(FaultRecord.gap_of("NotRun", f"the call was {given.kind}"))
-    assert isinstance(given, Output)
-    fragment = node_fragment(placed)
-    placement = fragment_jobs(fragment, placed, held)[1]
-    entry, identity = next(iter(given.entries.values())), next(iter(given.identities.values()))
+    results = run.results()
+    [(_, gave)] = list(results)
+    if isinstance(gave, FaultRecord):
+        raise CallFailed(gave)
+    if isinstance(gave, NotRun):
+        raise CallFailed(FaultRecord.gap_of("NotRun", f"the call was {gave.kind}"))
+    assert isinstance(gave, Output)
+    [job], placement = fragment_jobs(node_fragment(placed), placed, held)
+    entry, identity = next(iter(gave.entries.values())), next(iter(gave.identities.values()))
     found = run.entry(entry, identity)
     if found is None:
         raise CallFailed(FaultRecord.gap_of("MissingOutput", f"the result of {task.task!r} is not in the store"))
     [event] = [e for e in run.events() if e.entry == entry and e.kind in ("finished", "cache_hit")][-1:]
     outputs = served(spec, found.outputs, event.port_frames, event.element_frames)
-    reused = run.reused(entry.checksum)
-    return Result(
-        outputs=outputs,
+    given = GivenToCall(read_records(job, (), policy), {port: step for port, (_, step) in earlier.items()})
+    give_out(outputs, Stored(entry, identity, found.lineage), given, event.port_frames, event.element_frames)
+    origin = Origin(
+        step=spec.name.rpartition(".")[2],
         output_identity=identity,
         entry=entry,
         context=found.context,
         placement=placement,
-        reused=reused,
-        store=Path(run.store().path),
+        reused=run.reused(entry.checksum),
         lineage_digest=found.lineage,
-        given=given_records(bound, run_config.identity_policy),
         language=event.language,
+        reply_notes=tuple(results.reply_notes),
+    )
+    return Result(
+        outputs=outputs,
+        origins=dict.fromkeys(outputs, origin),
+        store=Path(run.store().path),
+        given=given,
+        _lineage=_lineage,
+        reply_notes=origin.reply_notes,
+        not_given=tuple(p for p in spec.optional if p not in inputs),
     )

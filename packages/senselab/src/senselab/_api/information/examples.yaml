@@ -36,6 +36,26 @@ audio.word_consensus: |
   times = {word: span for word, who, span in zip(agreement.word, agreement.recognizer, agreement.span) if who == 1}
   for i in numpy.flatnonzero(agreement.agreement == 1):
       print(words[i].text, times[i], agreement.start_spread_s[i])
+text.decide: |
+  import senselab as sl
+
+  given = sl.text.decide(
+      ["Our checkout returns errors since this morning and orders are blocked."],
+      questions=[
+          {"name": "outage", "type": "noul", "instructions": "Is a service down?"},
+          {
+              "name": "team",
+              "type": "choice",
+              "instructions": "Which team should handle the message?",
+              "criteria": {"billing": "Payments or invoices", "technical": "Bugs or outages"},
+          },
+          {"name": "urgency", "type": "score", "criteria": ["Can wait", "This week", "Today"]},
+      ],
+  ).outputs
+  all_of_them = given["probabilities"]
+  for question, option, probability in zip(all_of_them.question, all_of_them.option, all_of_them.probability):
+      print(question, option, round(float(probability), 3))
+  print(dict(zip(given["levels"].label, given["levels"].values[:, 0])))
 metrics.expected_words: |
   import senselab as sl
 
@@ -48,6 +68,119 @@ metrics.expected_words: |
   expected_count = len(words.status) - words.status.count("added")
   share_said = words.status.count("as_expected") / expected_count
   error_rate = (len(words.status) - words.status.count("as_expected")) / expected_count
+metrics.tracking: |
+  import numpy
+  from senselab_core.kernel.results import Intervals
+
+  import senselab as sl
+
+  # Your labels: the second of the frame, the left, top, width, and height of the face, and whose it is.
+  labeled = numpy.array(
+      [[0.0, 100, 80, 60, 70, 1], [0.0, 400, 90, 50, 60, 2], [0.5, 104, 80, 60, 70, 1], [0.5, 398, 90, 50, 60, 2]]
+  )
+  start = (labeled[:, 0] * 1e9).round().astype("int64")
+  names, units = ("x", "y", "width", "height"), ("px",) * 4
+
+
+  def rows(columns, values):
+      """A row for each face, with the box and the columns given."""
+      return Intervals(
+          start_ns=start,
+          end_ns=start + 500_000_000,
+          label=["camera"] * len(start),
+          clock_id="home",
+          time_step_ns=1,
+          value_names=(*names, *columns),
+          value_units=(*units, *("1" for _ in columns)),
+          values=values,
+      )
+
+
+  people = rows(("person",), labeled[:, 1:])
+
+  # The trackers get the labeled boxes without the persons, so the finder of the faces does not count.
+  faces = rows((), labeled[:, 1:5])
+  recordings = sl.Dataset.from_records([{"id": "home", "inputs": {"boxes": faces}}])
+  tools = {"margin 0.1": sl.video.Track(margin=0.1), "margin 0.5": sl.video.Track(margin=0.5)}
+  settings = sl.evaluation.CompareSettings(port="boxes")
+  for measure in ("idf1", "swaps", "breaks", "without_track"):
+      metric = sl.metrics.Tracking(measure=measure, min_overlap=0.99)  # near 1: the boxes are the labels
+      print(
+          sl.evaluation.compare(tools, recordings, metric=metric, references={"home": people}, settings=settings)
+      )
+metrics.pose_similarity: |
+  from senselab_core.kernel.results import Intervals
+  from senselab_core.runtime.video_io import open_video
+
+  import senselab as sl
+
+  video = open_video("home.mp4")
+  frames = [0, 500_000_000]  # nanoseconds from the start
+
+
+  def poses(places, area=()):
+      """A row for each frame: the nose and the left wrist of one person, in pixels."""
+      names = ("nose_x", "nose_y", "left_wrist_x", "left_wrist_y") + (("area",) if area else ())
+      return Intervals(
+          start_ns=frames,
+          end_ns=[start + 1 for start in frames],
+          label=["camera"] * len(frames),
+          clock_id=video.anchor.clock_id,
+          time_step_ns=1,
+          value_names=names,
+          value_units=("px",) * 4 + (("px^2",) if area else ()),
+          values=[[*place, *area] for place in places],
+      )
+
+
+  # Your labels, with the area that the person fills in the picture, in square pixels.
+  labeled = poses([(310, 90, 250, 300), (312, 91, 252, 280)], area=(42_000,))
+
+  # What two tools gave: the second found nobody in the second frame, so its values are missing (NaN).
+  nobody = (float("nan"),) * 4
+  tools = {
+      "one": {"home": poses([(311, 92, 262, 310), (313, 90, 240, 285)])},
+      "two": {"home": poses([(310, 91, 251, 301), nobody])},
+  }
+  print(sl.metrics.pose_similarity(labeled, tools["one"]["home"], measure="oks").metric.value)
+
+  # Both, over all your recordings: how alike the poses are, and how many people got none.
+  recordings = sl.Dataset.from_records([{"id": "home", "inputs": {"video": video}}])
+  for measure in ("oks", "without_pose"):
+      metric = sl.metrics.PoseSimilarity(measure=measure)
+      print(sl.evaluation.compare(tools, recordings, metric=metric, references={"home": labeled}))
+metrics.box_detection: |
+  import numpy
+  from senselab_core.kernel.results import Intervals
+  from senselab_core.runtime.video_io import open_video
+
+  import senselab as sl
+
+  # Your labels: the second of the frame, and the left, top, width, and height of the face in pixels.
+  labeled = numpy.array([[0.0, 100, 80, 60, 70], [0.5, 104, 80, 60, 70], [0.5, 400, 90, 50, 60]])
+  start = (labeled[:, 0] * 1e9).round().astype("int64")
+  faces = Intervals(
+      start_ns=start,
+      end_ns=start + 1,
+      label=["camera"] * len(start),  # as the tile below
+      clock_id="labels",
+      time_step_ns=1,
+      value_names=("x", "y", "width", "height"),
+      value_units=("px",) * 4,
+      values=labeled[:, 1:],
+  )
+
+  # One camera: the whole frame, from the start to past the end (a day, in nanoseconds).
+  video = open_video("home.mp4")
+  day_ns = 24 * 3600 * 1_000_000_000
+  whole = Intervals(
+      start_ns=[0], end_ns=[day_ns], label=["camera"], clock_id=video.anchor.clock_id, time_step_ns=1
+  )
+  recordings = sl.Dataset.from_records([{"id": "home", "inputs": {"video": video, "tiles": whole}}])
+  tools = {"boxes": sl.video.FaceBoxes(fps=8), "landmarks": sl.video.FaceLandmarks(fps=8)}
+  for measure in ("recall", "false_per_frame", "frames"):
+      metric = sl.metrics.BoxDetection(measure=measure)
+      print(sl.evaluation.compare(tools, recordings, metric=metric, references={"home": faces}))
 evaluation.compare: |
   import senselab as sl
 
@@ -101,7 +234,11 @@ signal.background_level: |
   background = sl.signal.background_level(level, window_s=0.5).outputs["background"]
   print(background)
 
-  # Outside speech only: the background of each pause, and the lowest of them in each channel.
+  # Outside speech: with the spans of its turns left out.
+  turns = sl.audio.diarize("rec.wav").outputs["turns"]
+  print(sl.signal.background_level(level, turns, window_s=0.5).outputs["background"])
+
+  # The background of each pause, and the lowest of them in each channel.
   one = sl.Pipeline("background_of_pauses")
   audio = one.input("audio", "Audio")
   level = one.add(sl.signal.Envelope(method="rms", smooth_s=0.05, units="dbfs"), series=audio)
@@ -233,7 +370,6 @@ signal.group_embeddings: |
   import senselab as sl
   from senselab_core.kernel.absent import Absent
   from senselab_core.kernel.results import EmbeddingRows, Intervals
-  from senselab_core.kernel.wire import from_wire_form
 
   task = sl.signal.GroupEmbeddings(band=(0.4, 0.6))  # an example, not a recommendation: choose it for your model
   files = {"visit1": "visit1.wav", "visit2": "visit2.wav", "visit10": "visit10.wav"}
@@ -242,17 +378,12 @@ signal.group_embeddings: |
   )
 
 
-  def value_of(held):
-      """Return an output as its type; a result that is not there is an `Absent`."""
-      return held if isinstance(held, Absent) else from_wire_form(held)
-
-
   def grouped_families(results):
       """Print what failed, and return the families that were grouped; one failed recording stops its family."""
       for failed, fault in results.failures:
           print("failed:", getattr(failed, "id", failed), fault.message)
-      ran = [(family, held.outputs) for family, held in results.groups["family"] if hasattr(held, "outputs")]
-      found = [(family, value_of(outputs["groups"])) for family, outputs in ran]
+      ran = [(family, held) for family, held in results.groups["family"] if hasattr(held, "outputs")]
+      found = [(family, held.outputs["groups"]) for family, held in ran]
       for family, groups in found:
           if isinstance(groups, Absent):  # none of the family's recordings has an embedding
               print("nothing to group:", family.value, groups.cause)
@@ -286,7 +417,7 @@ signal.group_embeddings: |
   pipeline.output(groups=grouped.out.groups, extents=clips.out.extents)
   results = sl.run(pipeline, dataset)
   for family, groups in grouped_families(results):
-      extents = {recording: value_of(results.outputs("extents")[recording]) for recording in family.records}
+      extents = {recording: results.outputs("extents")[recording] for recording in family.records}
       starts = []
       for recording, turns in extents.items():
           if isinstance(turns, Absent):  # it has no turns, and one place in the list, named by `absent_source`
@@ -355,6 +486,20 @@ signal.group_embeddings: |
           task = sl.signal.GroupEmbeddings(band=choice.band)  # try it on recordings you kept back
   except ValueError as refused:
       print(refused)  # such as too few people
+signal.reduce: |
+  import numpy
+  import senselab as sl
+  from senselab_core.kernel.results import EmbeddingRows
+
+  # Made-up embeddings of one space: six vectors on two axes, mean zero.
+  rows = EmbeddingRows(
+      vectors=numpy.array([[3, 0, 0], [1, 0, 0], [-1, 0, 0], [-3, 0, 0], [0, 2, 0], [0, -2, 0]], dtype=numpy.float32),
+      missing=(None,) * 6,
+      space="mine",
+  )
+  reduced = sl.signal.reduce([rows], n_components=2).outputs["reduced"]
+  print(reduced)  # the rows, how many components, and how much of the variance they hold
+  print(reduced.explained_variance_ratio)  # the share of the total variance of each component
 labels.check_rules: |
   import senselab as sl
 
@@ -410,6 +555,29 @@ signal.detect_peaks: |
   pipeline = sl.Pipeline("beats")
   found = pipeline.add(beats, series=pipeline.input("ecg", "RegularSeries"))
   pipeline.output(peaks=found.out.peaks)
+signal.synchrony: |
+  import numpy
+  from huggingface_hub import hf_hub_download
+  from senselab_core.kernel.signals import RegularGroup
+
+  import senselab as sl
+
+  # A public recording of one speaker, at the pinned commit of the example data.
+  audio = hf_hub_download(
+      "sensein/senselab-examples",
+      "audio/read_speech.flac",
+      repo_type="dataset",
+      revision="427e01a65937e8b0996a038afb9178a8ea3b8332",
+  )
+  level = sl.signal.envelope(audio, method="rms", smooth_s=0.05).outputs["envelope"]
+  level = sl.signal.resample(level, target_rate=100).outputs["series"]
+  # The same level 0.3 s (30 samples) earlier, so the second series leads the first by 0.3 s.
+  values = numpy.roll(level.group.data, -30, axis=1)
+  earlier = RegularGroup(channels=level.channels, sampling_rate=level.sampling_rate, data=values)
+
+  found = sl.signal.synchrony(level, earlier, max_lag_s=1.0).outputs["synchrony"]
+  r = found.values[:, found.value_names.index("r")]
+  print(found.values[numpy.nanargmax(r), found.value_names.index("lag_s")])  # 0.3
 signal.merge_windows: |
   import senselab as sl
 
@@ -466,22 +634,44 @@ video.face_boxes: |
   n_faces = faces.values[:, faces.value_names.index("n_faces")]
   counts = {(str(tile), int(start)): int(n) for tile, start, n in zip(faces.label, faces.start_ns, n_faces)}
 video.face_landmarks: |
+  import senselab as sl
+
+  # One camera: the whole frame, from start to end.
+  faces = sl.video.face_landmarks("interview.mp4").outputs["faces"]
+
+  # A recorded call: a tile per participant. Look at the tiles before you use them.
+  tiles = sl.video.tiles("call.mp4").outputs["tiles"]
+  faces = sl.video.face_landmarks("call.mp4", tiles).outputs["faces"]
+video.body_pose: |
   from senselab_core.kernel.results import Intervals
   from senselab_core.runtime.video_io import open_video
 
   import senselab as sl
 
-  # One camera: the whole frame, from the start to past the end (a day, in nanoseconds).
-  video = open_video("interview.mp4")
-  day_ns = 24 * 3600 * 1_000_000_000
-  whole = Intervals(
-      start_ns=[0], end_ns=[day_ns], label=["camera"], clock_id=video.anchor.clock_id, time_step_ns=1
+  # Boxes of one person, marked by hand or found by a tool: a row for each, 0.5 s long.
+  video = open_video("home.mp4")
+  half = 500_000_000
+  boxes = Intervals(
+      start_ns=[0, half],
+      end_ns=[half, 2 * half],
+      label=["adult", "adult"],
+      clock_id=video.anchor.clock_id,
+      time_step_ns=1,
+      value_names=("x", "y", "width", "height"),
+      value_units=("px",) * 4,
+      values=[[40.0, 20.0, 180.0, 400.0], [60.0, 20.0, 180.0, 400.0]],
   )
-  faces = sl.video.face_landmarks(video, whole).outputs["faces"]
+  poses = sl.video.body_pose(video, boxes).outputs["poses"]
+  height = poses.values[:, poses.value_names.index("left_wrist_y")]  # in pixels from the top of the frame
 
-  # A recorded call: a tile per participant. Look at the tiles before you use them.
-  tiles = sl.video.tiles("call.mp4").outputs["tiles"]
-  faces = sl.video.face_landmarks("call.mp4", tiles).outputs["faces"]
+  # The feet as well, and a guess of the depth in meters:
+  mediapipe = "litert-community/MediaPipe-PoseLandmarker-Heavy@8a9deee6a176119dbaf22006b4a1db71fd889d82"
+  deep = sl.video.body_pose(video, boxes, model=mediapipe).outputs["poses"]
+
+  # Body, feet, face, and hands, for research and non-commercial use:
+  config = sl.RunConfig(licenses=sl.LicensePolicy(accept={"Tau-J/RTMPose"}))
+  with sl.use(config=config):
+      whole = sl.video.body_pose(video, boxes, model="Tau-J/RTMPose@cd4d7095f5cfc9cfc4f46289bee91ea4a1e1d9fd").outputs["poses"]
 video.track: |
   import numpy
 
@@ -500,6 +690,21 @@ video.track: |
   longest = tracks.values[numpy.argmax(count), tracks.value_names.index("track")]
   mine = sl.signal.select_rows(boxes, column="track", op="==", value=float(longest), unit="1").outputs["rows"]
   seconds = (mine.end_ns - mine.start_ns).sum() / 1e9
+video.match_boxes: |
+  import senselab as sl
+
+  tiles = sl.video.tiles("call.mp4").outputs["tiles"]
+
+  # One tool finds the faces that are followed, another one measures. Both look 10 times a second.
+  faces = sl.video.face_boxes("call.mp4", tiles, fps=10).outputs["faces"]
+  followed = sl.video.track(faces).outputs["boxes"]
+  measured = sl.video.face_landmarks("call.mp4", tiles, fps=10).outputs["faces"]
+
+  # Each measured face gets the track of its person.
+  rows = sl.video.match_boxes(measured, followed).outputs["rows"]
+
+  # The mean of each measure for each track. The last row is of the faces without one.
+  summary = sl.signal.summarize(rows, stats=["mean"], over_column="track").outputs["summary"]
 video.gaze: |
   import numpy
 
@@ -599,23 +804,34 @@ video.face_embeddings: |
       spans = sl.signal.spans([seen], op="union").outputs["spans"]
       print(person, (spans.end_ns - spans.start_ns).sum() / 1e9, "s, in", len(spans.start_ns), "stretches")
 video.facial_affect: |
-  from senselab_core.kernel.results import Intervals
-  from senselab_core.runtime.video_io import open_video
-
   import senselab as sl
 
   # The two models are not for commercial use, or have unclear terms, so senselab asks you to allow them.
   allowed = {"py-feat/face_multitask_v2", "py-feat/retinaface_r34"}
   sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept=allowed)))
 
-  # One camera: the whole frame, from the start to past the end (a day, in nanoseconds).
-  video = open_video("interview.mp4")
-  day_ns = 24 * 3600 * 1_000_000_000
-  whole = Intervals(
-      start_ns=[0], end_ns=[day_ns], label=["camera"], clock_id=video.anchor.clock_id, time_step_ns=1
-  )
-  affect = sl.video.facial_affect(video, whole).outputs["affect"]
+  # One camera: the whole frame, from start to end.
+  affect = sl.video.facial_affect("interview.mp4").outputs["affect"]
 
   # A recorded call: a tile per participant. Look at the tiles before you use them.
   tiles = sl.video.tiles("call.mp4").outputs["tiles"]
   affect = sl.video.facial_affect("call.mp4", tiles).outputs["affect"]
+metrics.cca: |
+  from pathlib import Path
+
+  import senselab as sl
+
+  pipeline = sl.Pipeline("compare-embeddings")
+  audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
+  speaker = pipeline.add(sl.audio.Embeddings(), id="speaker", audio=audio)
+  speech = pipeline.add(sl.audio.Embeddings("facebook/wav2vec2-base"), id="speech", audio=audio)
+  compared = pipeline.add(
+      sl.metrics.Cca(),
+      first=pipeline.gather(speaker.out.embedding),
+      second=pipeline.gather(speech.out.embedding),
+  )
+  pipeline.output(metric=compared.out.metric)
+  # More recordings than the dimensions of either model (768 here), or every correlation is 1 and it is refused.
+  paths = sorted(str(path) for path in Path("recordings").glob("*.wav"))
+  dataset = sl.Dataset.from_records([{"id": p, "inputs": {"audio": p}} for p in paths])
+  results = sl.run(pipeline, dataset)

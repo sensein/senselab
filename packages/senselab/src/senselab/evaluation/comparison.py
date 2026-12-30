@@ -1,7 +1,9 @@
 """`compare`: several tools on the same recordings, by one metric, with every recording accounted for."""
 
 import enum
+import functools
 import itertools
+import json
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -31,7 +33,17 @@ from senselab.evaluation.results import (
     PairRow,
     ScoreRow,
 )
-from senselab.evaluation.scoring import AnyMetric, Scorer, better, kernel_value, on_clock
+from senselab.evaluation.scoring import (
+    AnyMetric,
+    Scorer,
+    better,
+    covers,
+    guarded,
+    kernel_value,
+    of_frames,
+    on_clock,
+    points_given,
+)
 from senselab.evaluation.splits import _likeness
 from senselab.evaluation.tools import Answer, AnyTool, Reading, Tool, ToolRow, prepare, refuse_unbound
 
@@ -59,7 +71,7 @@ class CompareSettings(Frozen):
         failed: What a recording a tool failed on counts for in its score. `left_out`: the score is over the others.
             `nothing_found`: the metric reads an empty output, for spans, intervals, transcripts and text. Only a fault
             of the tool about that recording counts so; a refusal, a fault of the machine, and a recording that was
-            not run or has no output given are left out either way.
+            not run or has no output given are left out either way. It is refused for the metrics of labeled frames.
     """
 
     bind: Annotated[Mapping[str, str], AfterValidator(FrozenMapping), PlainSerializer(dict)] = FrozenMapping({})
@@ -162,9 +174,7 @@ def compare(  # noqa: PLR0913 - the tools, the data, the metric, the references,
     known = _references(references, records, read)
     counted = settings.failed == "nothing_found"
     if counted:
-        if not known:
-            raise ValueError("failed='nothing_found' changes a score, and there is none without references")
-        _nothing(next(iter(known.values())))
+        _check_countable(scorers.values(), known)
     reading = Reading(records, recordings, settings.bind, settings.port, reader.accepts, read)
     prepared = [prepare(name, tool, reading) for name, tool in tools.items()]
     if known:
@@ -174,6 +184,7 @@ def compare(  # noqa: PLR0913 - the tools, the data, the metric, the references,
     rows, answers = [row for row, _ in ran], {row.tool: given for row, given in ran}
     values, known = _on_one_clock(rows, answers, known)
     empty = _counted(answers, known) if counted else {}
+    looked: Looked = {}
 
     def judge(name: str) -> Comparison:
         scorer = scorers[name]
@@ -187,10 +198,10 @@ def compare(  # noqa: PLR0913 - the tools, the data, the metric, the references,
         differences = tuple(_difference(p, scores, people) for p in pairs) if judged else ()
         agreement = tuple(_agreement(p, scores, people) for p in pairs) if between else ()
         estimates = [*(e for s in estimated for e in (s.shared, s.own)), *differences, *agreement]
-        made = thawed(settings.model_dump(mode="json"))
-        if not counted:
-            del made["failed"]
+        made = thawed(settings.model_dump(mode="json", exclude=None if counted else {"failed"}))
         notes = _notes(settings.intervals, estimates, references, people, rows, ordered=ordered)
+        said_of = _pairs(held, expected, between=False)
+        notes = (*_covered(metrics[name], said_of, looked), *_never_given(metrics[name], said_of), *notes)
         return Comparison(
             metric=scorer.name,
             metric_params=scorer.params,
@@ -204,7 +215,7 @@ def compare(  # noqa: PLR0913 - the tools, the data, the metric, the references,
             outputs={tool: {i: a.value for i, a in found.items() if a.none is None} for tool, found in gave.items()},
             settings=made | {"group": group.value if isinstance(group, Grouping) else group},
             versions={name: version(name) for name in ("senselab", "senselab-core", "senselab-worker")},
-            notes=(*notes, *_nothing_note(empty)) if counted else notes,
+            notes=(*notes, *_nothing_note(unfound, scores)) if counted else notes,
         )
 
     if not several:
@@ -268,6 +279,22 @@ def _nothing(reference: object) -> object:
     )
 
 
+def _check_countable(scorers: Iterable[Scorer], known: Mapping[str, object]) -> None:
+    """Refuse `failed='nothing_found'` where a failed recording cannot be counted so.
+
+    Raises:
+        ValueError: there are no references, a metric is of labeled frames, or a reference has no empty form.
+    """
+    if not known:
+        raise ValueError("failed='nothing_found' changes a score, and there is none without references")
+    if names := sorted({s.name for s in scorers if of_frames(s.metric)}):
+        raise ValueError(
+            f"failed='nothing_found' cannot be used with {', '.join(names)}: an output with no row says that the tool "
+            "looked at no frame, not that it found nothing; use failed='left_out'"
+        )
+    _nothing(next(iter(known.values())))
+
+
 def _counted(
     answers: Mapping[str, Mapping[str, Answer]], known: Mapping[str, object]
 ) -> dict[_Pair, tuple[object, object]]:
@@ -287,8 +314,8 @@ def _own_fault(answer: Answer) -> bool:
     return fault.fault == "content" and not fault.refusal and not fault.load
 
 
-def _nothing_note(empty: Mapping[_Pair, object]) -> tuple[str, ...]:
-    counted = Counter(pair.output for pair in empty)
+def _nothing_note(empty: Iterable[_Pair], scores: Scores) -> tuple[str, ...]:
+    counted = Counter(pair.output for pair in empty if isinstance(scores[pair], Metric))
     said = ", ".join(f"{tool} {n}" for tool, n in counted.items()) or "none"
     return (f"failed recordings counted as nothing found: {said}",)
 
@@ -579,6 +606,48 @@ def _full_agreement(values: Values, scorer: Scorer) -> float | None:
             if isinstance(found, Metric) and found.denominator != 0:
                 return found.value
     return None
+
+
+Looked = dict[tuple[str, str], Mapping[_Pair, Metric | FaultRecord]]
+"""The scores of the metrics that count the labels looked at, by name and params."""
+
+
+def _covered(metric: AnyMetric, pairs: Mapping[_Pair, tuple[object, object]], looked: Looked) -> tuple[str, ...]:
+    """Return how much of the labels the scores of each tool are over, where `metric` can leave some out.
+
+    The count is computed once for all metrics that share it, and kept in `looked`.
+    """
+    found = covers(metric)
+    if found is None or not pairs:
+        return ()
+    over, counts = found
+    held: dict[str, list[Metric]] = {}
+    scorer = Scorer(over)
+    key = (scorer.name, json.dumps(scorer.params, sort_keys=True))
+    if key not in looked:
+        looked[key] = scorer.score(pairs)
+    for pair, one in looked[key].items():
+        held.setdefault(pair.output, []).extend([one] if isinstance(one, Metric) else [])
+    shares = [(tool, *parts(ms).sum(axis=0).tolist()) for tool, ms in held.items() if ms]
+    said = ", ".join(f"{tool} {n:g} of {of:g} ({n / of:.0%})".replace("%", " %") for tool, n, of in shares if of)
+    rest = "count as missed" if over.params.model_dump()["skipped"] == "missed" else "are not in the scores"
+    return (f"{counts}: {said}; the others {rest}",) if said else ()
+
+
+def _never_given(metric: AnyMetric, pairs: Mapping[_Pair, tuple[object, object]]) -> tuple[str, ...]:
+    """Return which labeled points each tool gives in no recording, where `metric` compares points."""
+    found = points_given(metric)
+    if found is None:
+        return ()
+    held: dict[str, dict[str, bool]] = {}
+    for pair, (reference, output) in pairs.items():
+        given = guarded(functools.partial(found, reference, output))
+        for point, is_there in given.items() if isinstance(given, dict) else ():
+            of = held.setdefault(pair.output, {})
+            of[point] = of.get(point, False) or is_there
+    never = {tool: [point for point, is_there in of.items() if not is_there] for tool, of in held.items()}
+    said = "; ".join(f"{tool} {', '.join(points)}" for tool, points in never.items() if points)
+    return (f"labeled points that a tool never gives, each of which scores 0: {said}",) if said else ()
 
 
 def _notes(  # noqa: PLR0913 - what each note reads

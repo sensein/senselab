@@ -5,6 +5,7 @@ from typing import Any
 
 import numpy
 from senselab.multimodal.frames import StubFrames
+from senselab.video.found_faces import Face
 from senselab.video.tasks.face_embeddings import sface
 from senselab_core.kernel.wire import wire_form
 
@@ -19,12 +20,12 @@ class Counted:
         """Start at the first frame."""
         self._counts: Iterator[int] = iter(COUNTS)
 
-    def detect(self, pixels: numpy.ndarray, settings: Mapping[str, Any]) -> list[sface.Face]:  # noqa: ARG002 - a Model
+    def detect(self, pixels: numpy.ndarray, settings: Mapping[str, Any]) -> list[Face]:  # noqa: ARG002 - a Model
         """Return the faces of the next frame, each larger than the one before."""
         boxes = [[4 * k, 0, 2, 2 + k, *[4 * k, 1, 4 * k + 2, 2] * 2, 4 * k, 2] for k in range(next(self._counts, 0))]
-        return [sface.Face(numpy.array(box, dtype=numpy.float32), 0.9) for box in boxes]
+        return [Face(numpy.array(box, dtype=numpy.float32), 0.9) for box in boxes]
 
-    def embed(self, pixels: numpy.ndarray, face: sface.Face) -> numpy.ndarray:  # noqa: ARG002 - as above
+    def embed(self, pixels: numpy.ndarray, face: Face) -> numpy.ndarray:  # noqa: ARG002 - as above
         """Return a vector along the axis of the face's height."""
         vector = numpy.zeros(sface.SIZE, dtype=numpy.float32)
         vector[int(face.placed[3])] = 1

@@ -17,9 +17,12 @@ from typing import Any
 
 import numpy
 import pytest
-import senselab.video.tasks.face_boxes.yunet_backend  # noqa: F401 - declares the backend
+import senselab.video.tasks.face_boxes.mediapipe_backend
+import senselab.video.tasks.face_boxes.yunet_backend  # noqa: F401 - these declare the backends
 import senselab.video.tasks.face_embeddings.sface_backend  # noqa: F401 - as above
 from facial_analysis_env_test import MARK_1X, ONE_X_MODULE, ROOT, VARIABLE, _given_to, _in_env, _params, _python
+from senselab.video.tasks.face_boxes.mediapipe_backend import MediapipeBoxesSettings
+from senselab.video.tasks.face_boxes.settings import packaged_settings as boxes_settings
 from senselab.video.tasks.face_embeddings.settings import packaged_settings
 from senselab.video.tile_rows import BOX, rows_wire
 from senselab_core.kernel.results import EmbeddingRows, Intervals
@@ -150,7 +153,7 @@ def look(_, pixels):
         vectors["tile"] = state.model.embed(pixels, ours[0])
         row["tile_height"] = round(float(ours[0].placed[3]), 1)
     if ours and small:
-        row["overlap"] = round(sface.overlap(ours[0], close), 3)
+        row["overlap"] = round(float(sface.overlap(ours[0].placed, close.placed)), 3)
         row["points_apart"] = round(float(abs(ours[0].placed[4:] - close.placed[4:]).max()), 1)
     units = {name: sface.unit(vector) for name, vector in vectors.items()}
     for one, other in (("copy", "tile_by_copy"), ("copy", "tile"), ("tile_by_copy", "tile")):
@@ -485,6 +488,44 @@ def test_the_face_boxes_are_the_faces_that_are_embedded(real_worker: RealWorkers
     numpy.testing.assert_array_equal(boxes.values, faces.values)
     numpy.testing.assert_array_equal(boxes.label, faces.label)
     numpy.testing.assert_array_equal(boxes.start_ns, faces.start_ns)
+
+
+@pytest.mark.env
+@pytest.mark.parametrize("shape", SIZES)
+def test_mediapipes_detector_finds_a_face_from_far_to_close(
+    shape: str, real_worker: RealWorkers, draw: Callable[..., Path], record_property: Callable[[str, object], None]
+) -> None:
+    """MediaPipe's detector gives one face a height, with its points in its box; what it finds is printed.
+
+    From 80 pixels on every face is there once, but those that nearly fill the picture.
+    """
+    (across, down), heights, _ = SIZES[shape]
+    path = draw((across, down), [f"{height}:{across // 2}:{down // 2}" for height in heights])
+    items = [{"id": i, "inputs": _inputs(path, len(heights), [(0, 0, across, down)])} for i in ("a", "b")]
+    given = {**_params("video.face_boxes"), "fps": str(FPS)}
+    given["backend_params"] = {"settings": boxes_settings(MediapipeBoxesSettings).model_dump(mode="json")}
+    results = real_worker("video.face_boxes", "mediapipe").run(items, given)
+    assert all("outputs" in r for r in results), [r.get("error") for r in results]
+    faces, twin = (from_wire_form(r["outputs"]["faces"]) for r in results)
+    assert isinstance(faces, Intervals) and isinstance(twin, Intervals)
+    numpy.testing.assert_array_equal(faces.values, twin.values)
+    held, frame = _columns(faces), faces.start_ns * FPS // NS_PER_S
+    table = {}
+    for i, height in enumerate(heights):
+        row = int(numpy.flatnonzero(frame == i)[0])
+        seen = {"faces": held["n_faces"][row], "of_drawn": held["face_height"][row] / height}
+        table[height] = {k: round(float(v), 2) for k, v in (seen | {"score": held["face_score"][row]}).items()}
+    record_property(f"faces_by_height_mediapipe_{shape}", str(table))
+    print(f"mediapipe, {shape}:", *table.items(), sep="\n")
+    shown = held["face_present"] == 1
+    for name in ("nose", "mouth", "right_eye", "left_eye"):
+        assert (held[f"{name}_x"][shown] > held["face_x"][shown]).all()
+        assert (held[f"{name}_x"][shown] < (held["face_x"] + held["face_width"])[shown]).all()
+    assert (held["right_ear_x"] < held["right_eye_x"])[shown].all()
+    assert (held["right_eye_x"] < held["left_eye_x"])[shown].all() and (held["left_eye_x"] < held["left_ear_x"])[
+        shown
+    ].all()
+    assert all(table[height]["faces"] == 1 for height in heights if 80 <= height <= across / 2)
 
 
 @pytest.mark.usecase

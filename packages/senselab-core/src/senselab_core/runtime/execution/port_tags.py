@@ -6,8 +6,9 @@ from collections.abc import Iterator
 
 from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.absent import Absent
-from senselab_core.kernel.declare import PORT_PROTOCOLS, TaskSpec, kernel_types, member_type
+from senselab_core.kernel.declare import TaskSpec, kernel_types, member_type
 from senselab_core.kernel.graph import _accepts
+from senselab_core.kernel.port_types import PORT_PROTOCOLS
 from senselab_core.kernel.wire import WIRE_FORMATS, type_tag
 
 

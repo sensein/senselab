@@ -358,8 +358,8 @@ def test_a_window_is_the_segment_with_its_real_context_and_noise_only_where_aske
 
 
 @pytest.mark.logic
-def test_a_note_names_the_first_words_left_and_how_many_there_are() -> None:
-    """Seven words left are counted, five are named, and the list says it goes on."""
+def test_a_note_counts_the_words_left_and_names_none() -> None:
+    """Seven words left are counted, and none is named."""
     words = [Word(f"w{i}", 100 + i, 110 + i) for i in range(7)]
     _, left = confine(words, REGION, "aligner")
     assert len(left) == 7
@@ -368,7 +368,7 @@ def test_a_note_names_the_first_words_left_and_how_many_there_are() -> None:
         return "w", words
 
     [note] = _serve(fx.segment("w", (250_000_000, 500_000_000)), place=place, kind="aligner")["notes"]
-    assert note["message"].startswith("7 word(s)") and note["message"].endswith("w0, w1, w2, w3, w4, ...")
+    assert note["message"].startswith("7 word(s)") and not any(w.text in note["message"] for w in words)
 
 
 @pytest.mark.logic

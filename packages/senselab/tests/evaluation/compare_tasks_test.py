@@ -3,17 +3,21 @@
 import platform
 import wave
 from collections.abc import Iterator, Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import numpy
 import pytest
 from senselab._api.call import ApiError, ConfiguredTask
-from senselab.evaluation import CompareSettings, Resampling, Tool, compare
+from senselab.evaluation import CompareSettings, Comparison, Resampling, Tool, check_robustness, compare
 from senselab_core.kernel.declare import REGISTRY, BackendSpec, Env, Registry, TaskParams, TaskSpec
-from senselab_core.kernel.results import Intervals, Transcript, TranscriptNode
+from senselab_core.kernel.results import Events, Intervals, Transcript, TranscriptNode
 from senselab_core.runtime.call import Packaged, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.envs import EnvHandle
+from senselab_core.runtime.execution.executor import QueueHeld
+from senselab_core.runtime.execution.run import start as start_run
 from senselab_core.runtime.execution.warm import PoolSession
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.interpreter import source_tree_python
@@ -65,10 +69,14 @@ def _backend(spec: TaskSpec, stack: str, device: str, worker: str, env: Env = En
     )
 
 
+METRICS = (
+    *("metrics.wer", "metrics.mer", "metrics.wil", "metrics.wip", "metrics.cer", "metrics.der"),
+    *("metrics.event_detection", "metrics.box_detection", "metrics.pose_similarity", "metrics.tracking"),
+)
 TOYS = Registry()
 for _spec in (
     *(TALK, GPU_TALK, FAR_TALK, LISTEN, READ),
-    *(REGISTRY.spec(name) for name in ("metrics.wer", "metrics.der")),
+    *(REGISTRY.spec(name) for name in METRICS),
 ):
     TOYS.add_task(_spec)
 for _backend_spec in (
@@ -78,7 +86,7 @@ for _backend_spec in (
     _backend(FAR_TALK, "one", "cpu", "talker_fixture", Env.isolated("far")),
     _backend(LISTEN, "one", "cpu", "listener_fixture"),
     _backend(READ, "one", "cpu", "reader_fixture"),
-    *(b for name in ("metrics.wer", "metrics.der") for b in REGISTRY.backends(name)),
+    *(b for name in METRICS for b in REGISTRY.backends(name)),
 ):
     TOYS.add_backend(_backend_spec)
 
@@ -169,6 +177,30 @@ def test_a_task_a_function_and_given_outputs_are_scored_by_a_metric_task() -> No
     assert (task.computed, function.computed, given.computed) == (2, 3, 0)
 
 
+@pytest.mark.parametrize(
+    ("name", "expected", "said"),
+    [
+        ("wer", 1 / 5, "counted together"),
+        ("mer", 1 / 5, "counted together"),
+        ("cer", 1 / 8, "counted together"),
+        ("wil", 1 / 2, "counts the same"),
+        ("wip", 1 / 2, "counts the same"),
+    ],
+)
+def test_the_page_of_an_error_rate_says_how_compare_makes_one_value_of_several(
+    name: str, expected: float, said: str
+) -> None:
+    """A recording of four words read right and one of one word read wrong: by their counts, or each the same."""
+    references = {"r0": "a b c d", "r1": "a"}
+    metric = getattr(sl.metrics, name.capitalize())(normalise="none")
+    recordings = sl.Dataset.from_mapping({i: {"payload": {"text": t}} for i, t in references.items()})
+    outputs = {i: _said(t) for i, t in {**references, "r1": "x"}.items()}
+    result = compare({"given": outputs}, recordings, metric=metric, references=references, settings=FEW)
+    assert result.scores[0].own.value == pytest.approx(expected)
+    [line] = [line for line in sl.describe(f"metrics.{name}")["limits"] if "`senselab.evaluation.compare`" in line]
+    assert said in line
+
+
 def test_two_stacks_of_one_task_are_two_tools_and_a_stored_result_has_no_time() -> None:
     """Each stack's own output is scored; compared again, every item is marked reused and takes no time."""
     tools = {name: Tool(Talk(), stack=name) for name in ("one", "two")}
@@ -201,6 +233,32 @@ def test_a_tool_that_an_offline_computer_lacks_is_refused_and_the_others_go_on()
     far, near = result.scores
     assert (far.refused, far.own.value, near.scored) == (3, None, 3)
     assert "environment 'far' for cpu" in (result.tools[0].refusal or "") and "senselab fetch" in str(result)
+
+
+def test_a_tool_whose_interpreter_is_gone_says_so_wherever_it_is_run(tmp_path: Path) -> None:
+    """The run, its record, `compare` and `check_robustness` each hold the error, the tool and the env."""
+
+    def gone(backend: BackendSpec, profile: ExecutionProfile, device: str) -> EnvHandle:
+        handle = _this_interpreter(backend, profile, device)
+        return replace(handle, python=str(tmp_path / "python")) if backend.task == FAR_TALK.name else handle
+
+    use_packaged(Packaged(Catalogue(entries=()), gone, TOYS, mit_lock_records))
+    run = start_run(sl.plan(FarTalk(), _recordings()))
+    with pytest.raises(QueueHeld) as held:
+        run.wait()
+    compared = compare({"far": FarTalk()}, _recordings(), metric=sl.metrics.Wer(), references=TEXTS, settings=FEW)
+    checked = check_robustness({"far": FarTalk()}, _recordings())
+    said = [
+        str(held.value),
+        run.status().held,
+        *(i.message for i in compared.items),
+        *(i.reason for i in checked.items),
+    ]
+    assert len(said) == 2 + 2 * len(TEXTS)
+    for text in said:
+        assert text is not None and "FileNotFoundError" in text and str(tmp_path) not in text
+        assert "backend 'talk-cpu-one' of 'comparison_test.far_talk' in env 'far'" in text
+    assert {i.status for i in checked.items} == {"blocked"}
 
 
 def test_times_given_on_another_clock_are_read_on_the_recordings() -> None:
@@ -296,3 +354,166 @@ def test_a_metric_that_cannot_run_here_is_refused_before_any_tool() -> None:
     use_packaged(Packaged(Catalogue(entries=()), _this_interpreter, Registry(), mit_lock_records))
     with pytest.raises(ApiError, match="metrics.wer"):
         compare({"a": never}, _recordings(), metric=sl.metrics.Wer(), references=TEXTS)
+
+
+def _table(result: Comparison) -> list[str]:
+    """Return the first line and the scores of a comparison's text, a line each, with single spaces."""
+    return [" ".join(line.split()) for line in str(result).split("Notes")[0].splitlines() if line.strip()]
+
+
+def test_the_table_of_a_metric_with_one_direction_is_as_it_was() -> None:
+    """The lines were printed before a metric could have a direction for each of its measures."""
+    told = {"a": TEXTS, "b": TEXTS | {"r0": "red green blue"}}
+    recordings = sl.Dataset.from_records({"id": i, "inputs": {"payload": t}} for i, t in TEXTS.items())
+    unnamed = ["No interval", "- name the person of each recording with `group`, or say `group=ONE_RECORDING_EACH`"]
+    assert _table(compare(told, recordings, sl.metrics.Wer(), TEXTS)) == [
+        "metrics.wer@1 (lower is better) on 3 recordings",
+        "tool value interval scored",
+        "a 0 - 3",
+        "b 0.125 - 3",
+        "Differences, first minus second, on the recordings both have",
+        "first second value interval recordings left out",
+        "a b -0.125 - 3 0",
+        *unnamed,
+    ]
+    beats = {i: Events(time_ns=[0, 10], label=["beat"] * 2, value=None, clock_id="c", time_step_ns=1) for i in TEXTS}
+    metric = sl.metrics.EventDetection(measure="f1")
+    assert _table(compare({"a": beats}, recordings, metric, beats)) == [
+        "metrics.event_detection@1 (higher is better) on 3 recordings",
+        "tool value interval scored",
+        "a 1 - 3",
+        *unnamed,
+    ]
+
+
+def test_two_finders_are_compared_on_labeled_boxes() -> None:
+    """Counts pool over the recordings, and each measure says which way it is better."""
+    a, b, far = (0, 0, 10, 10), (50, 0, 10, 10), (500, 0, 10, 10)
+    labeled = {"r0": _boxes((0, a), (1, a), (1, b)), "r1": _boxes((0, b)), "r2": _boxes((0, NOBODY))}
+    tools = {
+        "slow": {"r0": _boxes((0, a)), "r1": _boxes((0, b)), "r2": _boxes((0, NOBODY))},
+        "eager": {"r0": _boxes((0, a), (1, a), (1, far)), "r1": _boxes((0, b), (0, far)), "r2": _boxes((0, far))},
+    }
+    recordings = sl.Dataset.from_records({"id": i, "inputs": {"payload": i}} for i in labeled)
+    found = {}
+    for measure in ("recall", "precision", "false_per_frame", "frames"):
+        result = compare(tools, recordings, sl.metrics.BoxDetection(measure=measure), labeled)
+        found[measure] = (result.better, *(row.own.value for row in result.scores))
+    assert found == {
+        "recall": ("higher", 1.0, 3 / 4),
+        "precision": ("higher", 1.0, 3 / 6),
+        "false_per_frame": ("lower", 0.0, 3 / 4),
+        "frames": ("higher", 3 / 4, 1.0),
+    }
+
+
+def test_two_pose_tools_are_compared_on_labeled_points() -> None:
+    """A person without a pose counts as 0 in the mean, which pools over people, not recordings."""
+    labeled = {"r0": _noses(10, 20, area=100), "r1": _noses(10, area=100)}
+    tools = {
+        "all": {"r0": _noses(10, 20), "r1": _noses(10)},
+        "some": {"r0": _noses(10, NAN), "r1": _noses(NAN)},
+    }
+    recordings = sl.Dataset.from_records({"id": i, "inputs": {"payload": i}} for i in labeled)
+    found = {}
+    for measure in ("oks", "without_pose"):
+        result = compare(tools, recordings, sl.metrics.PoseSimilarity(measure=measure), labeled)
+        found[measure] = (result.better, *(row.own.value for row in result.scores))
+        assert [note for note in result.notes if note.startswith("labeled frames looked at: all 3 of 3")]
+    assert found == {"oks": ("higher", 1.0, 1 / 3), "without_pose": ("lower", 0.0, 2 / 3)}
+
+
+def test_two_trackers_are_compared_on_labeled_people() -> None:
+    """Swaps and breaks count over the labeled boxes of all recordings, and fewer are better."""
+    a, b = (0, 0, 10, 10), (50, 0, 10, 10)
+    where = [(0, a), (0, b), (1, a), (1, b)]
+    given: dict[str, dict[str, tuple[float, ...]]] = {
+        "keeps": {"r0": (1, 2, 1, 2), "r1": (1, 2, 1, 2)},
+        "swaps": {"r0": (1, 2, 2, 1), "r1": (1, 2, 1, 3)},
+    }
+    boxes = _boxes(*where)
+    labeled = {i: _with(boxes, "person", (7, 8, 7, 8)) for i in ("r0", "r1")}
+    tools = {name: {i: _with(boxes, "track", held) for i, held in of.items()} for name, of in given.items()}
+    recordings = sl.Dataset.from_records({"id": i, "inputs": {"payload": i}} for i in labeled)
+    found = {}
+    for measure in ("idf1", "swaps", "breaks"):
+        result = compare(tools, recordings, sl.metrics.Tracking(measure=measure), labeled)
+        found[measure] = (result.better, *(row.own.value for row in result.scores))
+        assert [note for note in result.notes if note.startswith("labeled frames looked at: keeps 4 of 4")]
+    assert found == {"idf1": ("higher", 1.0, 5 / 8), "swaps": ("lower", 0.0, 2 / 8), "breaks": ("lower", 0.0, 1 / 8)}
+
+
+def _with(rows: Intervals, name: str, column: tuple[float, ...]) -> Intervals:
+    """Return `rows` with one more column."""
+    assert rows.values is not None
+    held = {"value_names": (*rows.value_names, name), "value_units": (*rows.value_units, "1")}
+    return rows.model_copy(update=held | {"values": numpy.column_stack([rows.values, column])})
+
+
+def test_a_comparison_names_the_labeled_points_that_a_tool_never_gives() -> None:
+    """Of two tools one has no nose in any recording; one that lacks it in one recording alone is not named."""
+    two = {name: _noses(10, point=name) for name in ("nose", "left_ear")}
+    both = two["nose"].model_copy(
+        update={
+            "value_names": (*two["nose"].value_names, *two["left_ear"].value_names, "area"),
+            "value_units": ("px",) * 4 + ("px^2",),
+            "values": [[10, 10, 10, 10, 100]],
+        }
+    )
+    labeled = {"r0": both, "r1": both}
+    tools = {"ears": {i: two["left_ear"] for i in labeled}, "mixed": {"r0": two["left_ear"], "r1": two["nose"]}}
+    recordings = sl.Dataset.from_records({"id": i, "inputs": {"payload": i}} for i in labeled)
+    result = compare(tools, recordings, sl.metrics.PoseSimilarity(measure="oks"), labeled)
+    assert [note for note in result.notes if "nose" in note] == [
+        "labeled points that a tool never gives, each of which scores 0: ears nose"
+    ]
+
+
+NAN = float("nan")
+NOBODY = (NAN,) * 4
+
+
+def _noses(*places: float, area: float | None = None, point: str = "nose") -> Intervals:
+    """Return a frame for each place of a nose."""
+    extra = () if area is None else (area,)
+    return Intervals(
+        start_ns=[frame * 1_000_000_000 for frame in range(len(places))],
+        end_ns=[(frame + 1) * 1_000_000_000 for frame in range(len(places))],
+        label=["camera"] * len(places),
+        clock_id="c",
+        time_step_ns=1,
+        value_names=(f"{point}_x", f"{point}_y", "area")[: 2 + len(extra)],
+        value_units=("px", "px", "px^2")[: 2 + len(extra)],
+        values=[[place, place, *extra] for place in places],
+    )
+
+
+def test_a_comparison_says_how_much_of_the_labels_each_tool_looked_at() -> None:
+    """A tool that looked at one labeled frame of three has a recall of 1 on it, and the text says on how many."""
+    a = (0, 0, 10, 10)
+    labeled = {"r0": _boxes((0, a), (1, a)), "r1": _boxes((0, a))}
+    tools = {"often": {"r0": _boxes((0, a), (1, a)), "r1": _boxes((0, a))}, "once": {"r0": _boxes((1, a))}}
+    recordings = sl.Dataset.from_records({"id": i, "inputs": {"payload": i}} for i in labeled)
+    result = compare(tools, recordings, sl.metrics.BoxDetection(measure="recall"), labeled)
+    assert [row.own.value for row in result.scores] == [1.0, 1.0]
+    [said] = [note for note in result.notes if "looked at" in note]
+    assert (
+        said == "labeled frames looked at: often 3 of 3 (100 %), once 1 of 2 (50 %); the others are not in the scores"
+    )
+    assert said in " ".join(str(result).split())
+    frames = compare(tools, recordings, sl.metrics.BoxDetection(measure="frames"), labeled)
+    assert not [note for note in frames.notes if "looked at" in note]
+
+
+def _boxes(*rows: tuple[int, tuple[float, ...]]) -> Intervals:
+    """Return a row for each frame number and box."""
+    return Intervals(
+        start_ns=[frame * 1_000_000_000 for frame, _ in rows],
+        end_ns=[(frame + 1) * 1_000_000_000 for frame, _ in rows],
+        label=["camera"] * len(rows),
+        clock_id="c",
+        time_step_ns=1,
+        value_names=("x", "y", "width", "height"),
+        value_units=("px",) * 4,
+        values=[list(box) for _, box in rows],
+    )

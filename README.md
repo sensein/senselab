@@ -49,7 +49,8 @@ The engine is not to interpret the data or repeat what pydra does.
 ### Not there yet
 
 - Tools are still to be checked for choices senselab added (#1116).
-- A tool can be called directly on a value; a pipeline is run over a dataset or used in another pipeline (#1117).
+- A tool can be called directly on a value; a packaged pipeline is run over a dataset or used in another pipeline. A
+  pipeline written as a function (`sl.pipeline`) can be called on one too; it is a draft, and may change (#1117).
 - `voice_activity` refuses recordings that are not mono at 16 kHz; it is to convert them itself (#1117).
 - Pipelines do not list their rules and defaults in one place yet (#1117).
 - Some defaults and rules cannot be changed yet, and some are written only in the code (#922, #923).
@@ -88,8 +89,9 @@ the first release: use WSL 2 there.
   CSV and Parquet files open as series (`open_series`), regular ones stamped and read lazily, timed ones held with
   their timestamps. `audio.classify` scores each window of a recording against a model's labels (AST and emotion
   models on the host, YAMNet in its own TensorFlow env), and `labels.membership` keeps the top labels of each
-  window; changing `top_k` never reruns the model. `text.classify` scores a text against a model's labels
+  window, or of each span of text scores; changing `top_k` never reruns the model. `text.classify` scores a text against a model's labels
   (sentiment and English emotion models on the host), in overlapping windows when it is longer than the model takes, and
+  `text.decide` gives the probability of each answer to typed questions about a text (Clef, in its own env), and
   `text.valence` reduces sentiment scores to one signed number per span. `audio.enhance` returns speech with its noise suppressed in the
   input's rate, length and clock (SepFormer, in the SpeechBrain env), and `audio.scene_quality` gives a row per model
   frame with voice activity, SNR and C50 (Brouhaha, in its own env). `Video` is a container file read lazily, stamped

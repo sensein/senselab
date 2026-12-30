@@ -373,6 +373,17 @@ def test_contract_cases_load_the_declared_stub() -> None:
         _case(_registry({}, {**worker, "load_stub": weights}), "fake::content_fault_isolated")()
 
 
+@pytest.mark.contract
+@pytest.mark.usefixtures("stub_worker_importable")
+def test_a_count_the_task_does_not_declare_fails_the_case() -> None:
+    """A count in a note is declared, as a change of a reply or as another count."""
+    worker = {"worker": "counting_worker_fixture"}
+    with pytest.raises(AssertionError, match=r"notes \['new_count'\]: say what each means"):
+        _case(_registry({}, worker), "fake::content_fault_isolated")()
+    for kind in ("reply_changes", "other_counts"):
+        _case(_registry({kind: {"new_count": "a count"}}, worker), "fake::content_fault_isolated")()
+
+
 def _reader(monkeypatch: pytest.MonkeyPatch, read: Callable[[Any], object]) -> dict[str, Any]:
     """Return the worker of a toy backend whose `handle` answers what `read` makes of an item's audio."""
     module = ModuleType("toy_reader")
@@ -396,6 +407,18 @@ def test_a_host_backend_that_reads_only_the_wire_form_fails(monkeypatch: pytest.
     _case(_registry(audio, _reader(monkeypatch, lambda v: v.anchor.clock_id)), GIVEN)()
     with pytest.raises(AssertionError, match=r"'fake' cannot read .*{'audio': 'Audio'}.*not subscriptable"):
         _case(_registry(audio, _reader(monkeypatch, lambda v: v["anchor"]["clock_id"])), GIVEN)()
+
+
+@pytest.mark.contract
+@pytest.mark.usefixtures("stub_worker_importable")
+def test_a_worker_that_needs_an_optional_input_fails_its_case() -> None:
+    """Every backend is asked for its result without each optional input; one that reads it anyway is named."""
+    floored = {"inputs": {"audio": "Audio", "floor": "Audio"}, "optional": ("floor",)}
+    worker = {"worker": "optional_input_worker_fixture", "stack": "torch"}
+    name = "fake::runs_without_floor"
+    _case(_registry(floored, {**worker, "load_stub": {"needs_floor": False}}), name)()
+    with pytest.raises(AssertionError, match=r"'fake' does not serve a call of 't.bad' without input 'floor'"):
+        _case(_registry(floored, {**worker, "load_stub": {"needs_floor": True}}), name)()
 
 
 @pytest.mark.logic

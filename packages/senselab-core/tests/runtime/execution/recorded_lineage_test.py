@@ -247,6 +247,22 @@ def test_a_dropped_member_read_through_another_job_names_its_producer(tmp_path: 
     assert found == [(0, "no-speech", _output(given)), (1, "no-speech", _output(given))]
 
 
+def test_an_input_keeps_its_place_in_the_lineage_after_a_dropped_member(tmp_path: Path) -> None:
+    """The place of an input counts the member before it that the step dropped as absent."""
+    nodes = [task("t", MAYBE), task("d", DROPPED)]
+    edges = [
+        edge("input.name", "t.maybe", "map"),
+        edge("t.value", "d.items", "collect") | {"position": 0},
+        edge("input.name", "d.items", "map") | {"position": 1},
+    ]
+    outcome, store = run_plan(lineage_plan(nodes, edges, ["content"]), tmp_path)
+    found = _reads(store, outcome.results["d"][0])
+    assert [(r.kind, r.position) for r in found if not isinstance(r, lineage.ValueRead)] == [
+        ("input", 1),
+        ("dropped", 0),
+    ]
+
+
 def test_a_dropped_member_no_job_stored_has_a_cause_and_no_producer(tmp_path: Path) -> None:
     """A member of a node absent when the plan was made is dropped with its cause; it is not `unnamed`."""
     nodes = [task("t", THRESHOLDED), task("u", TITLE), task("d", DROPPED)]
@@ -361,7 +377,7 @@ def test_what_a_job_reads_is_recorded_in_port_order() -> None:
     """`read_records` orders the ports by name, each followed by what it dropped, whatever order the inputs have."""
     identity = "content:" + "6" * 64
     call = SimpleNamespace(inputs={"b": identity, "a": identity})
-    job: Any = SimpleNamespace(call=call, upstream={}, values={"a": "x", "b": "x"})
+    job: Any = SimpleNamespace(call=call, upstream={}, origins={}, values={"a": "x", "b": "x"})
     dropped = [lineage.DroppedRead(port="a", position=0, cause_class="content", cause="unfitted")]
     given = {p: lineage.InputRead(port=p, port_identity=identity) for p in "ab"}
     assert lineage.read_records(job, dropped, RunConfig().identity_policy) == (given["a"], *dropped, given["b"])

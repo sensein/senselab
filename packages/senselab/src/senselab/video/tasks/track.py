@@ -11,7 +11,7 @@ from typing import Any
 
 import numpy
 from pydantic import Field
-from senselab_core.kernel.declare import TaskParams, task
+from senselab_core.kernel.declare import task
 from senselab_core.kernel.results import Intervals
 from senselab_core.runtime.config import load_yaml
 from senselab_worker.faults import UnsupportedInput
@@ -19,11 +19,10 @@ from senselab_worker.notes import validation
 from senselab_worker.units import NS_PER_S
 
 from senselab.signal.tasks import series
-from senselab.video.tile_rows import BOX
+from senselab.video.params import BoxParams
+from senselab.video.tile_rows import TRACK, box_columns, with_box
 
 WORKER_MODULE = "senselab.video.tasks.track"
-TRACK = "track"
-"""The column of the number of each box's track."""
 TRACKS = {TRACK: "1", "boxes": "1", "longest_gap": "s", "ended_unclear": "1"}
 """The columns of `tracks` and their units."""
 SLOW_TILES = "tiles_with_few_boxes_a_second"
@@ -34,15 +33,9 @@ SETTINGS: dict[str, Any] = load_yaml(resources.files("senselab").joinpath(_SETTI
 FAR = 1e6  # invariant: a cost over that of any match, so that as many boxes as can be are matched
 
 
-class TrackParams(TaskParams):
+class TrackParams(BoxParams):
     """Params of `video.track`; `lost_s` and `margin` have the packaged value when None."""
 
-    box: str | None = Field(
-        default=None,
-        description="What the names of the box's columns start with: `face_` for `face_x`, `face_y`, `face_width`, and "
-        "`face_height`, an empty text for `x`, `y`, `width`, and `height`. None: the only box the rows have.",
-        examples=["face_"],
-    )
     min_score: float | None = Field(
         default=None,
         allow_inf_nan=False,
@@ -64,18 +57,20 @@ class TrackParams(TaskParams):
         ge=0,
         allow_inf_nan=False,
         description="How much worse than the best match the next best must be for a track to go on, in sizes of a box. "
-        "Both tracks end where it is less. 0 always takes the best match: fewer breaks, and people who meet are "
-        "often swapped. None: the packaged value.",
-        examples=[0.25],
+        "Both tracks end where it is less. A lower value gives longer tracks, and in a crowd more of them go "
+        "over to someone else in silence; a higher one ends more tracks. 0 always takes the best match. None: the "
+        "packaged value.",
+        examples=[0.5],
     )
 
 
 @task(
     name="video.track",
-    version="3",
+    version="4",
     kind="transform",
     data_sources=(_SETTINGS_FILE,),
     input_forms={"boxes": "senselab.video.tasks.forms:boxed"},
+    other_counts={"tiles_with_few_boxes_a_second": "tiles with too few boxes a second to follow people well"},
 )
 class Track:
     """Give each box a number, the same for the boxes of one person as long as that is clear, by their places alone.
@@ -94,29 +89,30 @@ class Track:
     of such a doubt and 0 where nobody was found for `lost_s` or the rows end. Which tracks are one person can be asked
     of their faces, by `video.face_embeddings` and `signal.group_embeddings`.
 
-    `margin` says how cautious this is, and what it costs is breaks. In 100 made clips of a room with one to five
-    people, at 12 boxes a second, a track went over to someone else 61 times in 49,091 boxes, and a person got a new
-    track 1,895 times; with 0, which always takes the best match as known trackers do, it was 91 and 1,560. In clips
-    where people meet, cross, hide each other, or leave, at 10 a second, it was 14 and 543 against 83 and 168. So swaps
-    are rarer, not gone.
+    `margin` says how cautious this is. A lower one gives longer tracks, and in a crowd more of them go over to someone
+    else, which nothing shows; a higher one ends more tracks. With 0.1, the packaged value, in 401 real videos of
+    children and adults who play, with at 10 frames a second every head labeled, 867 people got 35 new tracks, and no
+    track went over. Where people overlap it does worse: in 25 videos of dancers, with every body labeled, at 10 a
+    second a track went over 223 times in 112,654 boxes, and 273 people got 2,330 new tracks.
 
-    A camera that turns moves everyone at once, so that each stands where the neighbor was. Where three or more tracks
-    agree on one shift, it is followed; where the boxes fit as well without it, the tracks end. In 40 made clips of
-    three to five people in a row, at 10 boxes a second and a turn of 40 degrees a second, a track still went over 94
-    times in 19,280 boxes, and people got 5,766 new tracks. Two cases stay wrong, as the boxes do not show them: a fast
-    turn while people enter or leave, where most tracks are of no use, and a fast turn with one or two people in view.
-    Where the camera turns fast, look at the video before you use a track.
+    A camera that turns moves everyone at once, so that each stands where the neighbor was. Where three or more
+    tracks agree on one shift, it is followed; where the boxes fit as well without it, the tracks end. In 40 made
+    clips of three to five people in a row, at 10 boxes a second and a turn of 40 degrees a second, a track still
+    went over 93 times in 19,280 boxes, and people got 5,729 new tracks. Two cases stay wrong, as the boxes do not
+    show them: a fast turn while people enter or leave, where most tracks are of no use, and a fast turn with one or
+    two people in view. Where the camera turns fast, look at the video before you use a track.
 
-    Each tile is a camera of its own, and is followed alone. A cut, or another camera in the same tile, is not noticed
-    and can join two people in one track. Two boxes on one face end its track each time. Someone who comes back after
-    `lost_s` has a new track, and someone who sits down in another's place within it can get the other's.
+    Each tile is a camera of its own, and is followed alone. A cut, or another camera in the same tile, is not
+    noticed and can join two people in one track. Of two boxes on one face the track goes on with the better one, or
+    ends where they fit about alike. Someone who comes back after `lost_s` has a new track, and someone who sits
+    down in another's place within it can get the other's.
 
-    The finder's rate matters, and the packaged one of the face tools, 2 frames a second, is too low: in
-    1,000 boxes a track went over about 2 times at 6 boxes a second, 5 at 4, and 8 at 2. Set the finder's `fps` to 10 or
-    more. The result's record counts the tiles with fewer than 6 boxes a second (`tiles_with_few_boxes_a_second`, under
+    The finder's rate matters, and the packaged one of the face tools, 2 frames a second, is too low: in 1,000 boxes
+    a track went over about 2 times at 6 boxes a second, 6 at 4, and 10 at 2. Set the finder's `fps` to 10 or more.
+    The result's record counts the tiles with fewer than 6 boxes a second (`tiles_with_few_boxes_a_second`, under
     `senselab:validation`), and the log says how many there were; they are followed all the same. At 2 a second half
-    of the tracks of the made clips were a single box. With frames further apart than `lost_s` each box is a track of
-    its own.
+    of the tracks of the made clips were a single box. With frames further apart than `lost_s` each box is a track
+    of its own.
 
     The time grows fast with the people in one tile: an hour at 10 frames a second takes about 20 seconds with 5 people,
     and about 20 minutes with 30.
@@ -128,7 +124,7 @@ class Track:
 
 
 @series.host_backend(
-    "video.track", WORKER_MODULE, version="3", requirements=("numpy", "pyyaml", "scipy"), data_sources=(_SETTINGS_FILE,)
+    "video.track", WORKER_MODULE, version="4", requirements=("numpy", "pyyaml", "scipy"), data_sources=(_SETTINGS_FILE,)
 )
 class Numpy:
     """The best assignment of boxes to tracks, and none where the next best is as good."""
@@ -219,8 +215,8 @@ def turned(  # noqa: PLR0913 - the four of `fits`, which tracks count, and the s
 
     A turn moves all boxes by one shift, and each shift that brings a track `seen` to a box is tried. The best is the
     one with the least cost over those tracks, one without a box having its `reach`, and `turn_cost` more for each size
-    of a box that it is long. Another within `margin` of it, that gives as many tracks a box, leaves unclear those it
-    gives another one. The best shift of fewer than `turn_tracks` is not taken out, and leaves them unclear too.
+    of a box that it is long. Another within `turn_margin` of it, that gives as many tracks a box, leaves unclear those
+    it gives another one. The best shift of fewer than `turn_tracks` is not taken out, and leaves them unclear too.
     So does one where the boxes fit without a shift as well, but for a track that has none: a box may just be missed.
     """
     cost = fits(off, had, sizes, reach)
@@ -232,7 +228,7 @@ def turned(  # noqa: PLR0913 - the four of `fits`, which tracks count, and the s
         cost = fits(off - shift, had, sizes, reach)
         far = settings["turn_cost"] * float(numpy.linalg.norm(shift)) / usual
         least = numpy.minimum(cost[seen].min(axis=1), reach[seen]).sum() + far
-        if tried and least >= min(tried, key=itemgetter(0))[0] + settings["margin"]:
+        if tried and least >= min(tried, key=itemgetter(0))[0] + settings["turn_margin"]:
             continue
         pairs = matched(cost)
         if not tried or sum(i in pairs for i in each) > 1:
@@ -244,10 +240,10 @@ def turned(  # noqa: PLR0913 - the four of `fits`, which tracks count, and the s
     others = [
         found
         for total, _, found in tried
-        if total < best + settings["margin"] and sum(i in found for i in each) >= count
+        if total < best + settings["turn_margin"] and sum(i in found for i in each) >= count
     ]
     _, still, unmoved = tried[0]
-    if sum(still[i, unmoved[i]] for i in each if i in unmoved) < best + settings["margin"]:
+    if sum(still[i, unmoved[i]] for i in each if i in unmoved) < best + settings["turn_margin"]:
         others.append(unmoved)
     return cost, {i for i in range(len(had)) if any(found.get(i) != pairs.get(i) for found in others)}
 
@@ -310,40 +306,19 @@ def follow(
     return numbers, ended
 
 
-def box_columns(rows: Intervals, start: str | None) -> tuple[str, list[int]]:
-    """Return what the names of the box's columns start with, and their positions in `BOX`'s order.
-
-    Raises:
-        UnsupportedInput: the rows have no such box, or several and `start` is None, or its units differ, or they have a
-            track already.
-    """
-    names = rows.value_names
-    held = [n.removesuffix(BOX[0]) for n in names if n.endswith(BOX[0])]
-    held = [s for s in held if all(s + side in names for side in BOX)]
-    if TRACK in names:
-        raise UnsupportedInput(f"the rows have a column {TRACK!r} already: give the rows of the finder")
-    if start is None and len(held) != 1:
-        choice = f"name one with `box`: {held}" if held else f"a box is the columns {', '.join(BOX)}, as in `face_x`"
-        raise UnsupportedInput(f"the rows have the columns {list(names)}; {choice}")
-    start = held[0] if start is None else start
-    if start not in held:
-        raise UnsupportedInput(f"the rows have no box whose columns start with {start!r}, only {held}")
-    columns = [names.index(start + side) for side in BOX]
-    if len({rows.value_units[c] for c in columns}) != 1:
-        raise UnsupportedInput(f"the four columns of the box {start!r} are not of one unit")
-    return start, columns
-
-
 def _boxes(rows: Intervals, params: TrackParams) -> tuple[numpy.ndarray, numpy.ndarray]:
     """Return the box of every row, and which rows are followed.
 
     Raises:
-        UnsupportedInput: as `box_columns`, or `min_score` is given and the rows have no score.
+        UnsupportedInput: as `box_columns`, or the rows have a track already, or `min_score` is given and they have no
+            score.
     """
-    start, columns = box_columns(rows, params.box)
+    if TRACK in rows.value_names:
+        raise UnsupportedInput(f"the rows have a column {TRACK!r} already: give the rows of the finder")
+    start, columns = box_columns(rows.value_names, rows.value_units, params.box)
     values = rows.values if rows.values is not None else numpy.zeros((0, len(rows.value_names)))
     boxes = values[:, columns].astype(numpy.float64)
-    use = numpy.isfinite(boxes).all(axis=1) & (boxes[:, 2:] > 0).all(axis=1)
+    use = with_box(boxes)
     if params.min_score is not None:
         if f"{start}score" not in rows.value_names:
             raise UnsupportedInput(f"`min_score` reads the column {start + 'score'!r}, and the rows have none")
@@ -380,7 +355,7 @@ def tracked(rows: Intervals, params: TrackParams) -> tuple[Intervals, Intervals]
     """Return `rows` with the column `TRACK`, and the table of the tracks.
 
     Raises:
-        UnsupportedInput: as `box_columns`, or `min_score` is given and the rows have no score.
+        UnsupportedInput: as `_boxes`.
     """
     boxes, use = _boxes(rows, params)
     given = params.model_dump(exclude={"box", "min_score"}, exclude_none=True)

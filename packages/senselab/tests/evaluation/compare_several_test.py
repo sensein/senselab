@@ -4,9 +4,10 @@ from typing import Any
 
 import numpy
 import pytest
-from senselab.evaluation import CompareSettings, Comparisons, Resampling, compare
+from senselab.evaluation import CompareSettings, Comparisons, Resampling, compare, scoring
 from senselab.metrics.tasks import span_f1
-from senselab_core.kernel.results import Metric, TextSpans
+from senselab.video.tile_rows import BOX
+from senselab_core.kernel.results import Intervals, Metric, TextSpans
 from senselab_core.kernel.signals import PlainText
 from senselab_core.runtime.execution.executor import FaultRecord
 
@@ -178,3 +179,112 @@ def test_a_measure_other_than_f1_and_a_label_are_printed() -> None:
     rows = sl.Dataset.from_records([{"id": "d", "inputs": {"text": text}}])
     result = compare({"a": {"d": spans}}, rows, sl.metrics.SpanF1(measure="recall", label="PERSON"), {"d": spans})
     assert str(result).startswith("metrics.span_f1@1, recall of PERSON")
+
+
+def _boxes(frames: int) -> Intervals:
+    """Return one box in each of `frames` frames."""
+    start = numpy.arange(frames, dtype=numpy.int64) * 40_000_000
+    return Intervals(
+        start_ns=start,
+        end_ns=start + 40_000_000,
+        label=numpy.array(["frame"] * frames),
+        clock_id="recording",
+        time_step_ns=1,
+        value_names=BOX,
+        value_units=("px",) * 4,
+        values=numpy.tile((0.0, 0.0, 10.0, 10.0), (frames, 1)),
+    )
+
+
+ROW = sl.Dataset.from_records([{"id": "v", "inputs": {"payload": 0}}])
+
+
+@pytest.mark.parametrize(
+    "metric",
+    [
+        sl.metrics.BoxDetection(measure="recall"),
+        sl.metrics.PoseSimilarity(measure="oks"),
+        sl.metrics.Tracking(measure="swaps"),
+        {"length": _length, "frames": sl.metrics.BoxDetection(measure="frames")},
+    ],
+)
+def test_nothing_found_is_refused_for_a_metric_of_labeled_frames(metric: Any) -> None:  # noqa: ANN401
+    """An output with no row says no frame was looked at, so it is not one that found nothing; no tool runs."""
+    calls: list[int] = []
+
+    def tool(payload: int) -> Intervals:
+        calls.append(payload)
+        return _boxes(1)
+
+    settings = CompareSettings(failed="nothing_found")
+    with pytest.raises(ValueError, match="looked at no frame"):
+        compare({"a": tool}, ROW, metric, {"v": _boxes(1)}, settings=settings)
+    assert not calls
+
+
+def test_the_labeled_frames_are_counted_once_for_the_metrics_that_share_the_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every metric says it, as it does by itself, from one run of the metric that counts."""
+    runs: list[str] = []
+    real = scoring._run  # noqa: SLF001
+
+    def recorded(metric: Any, rows: Any) -> Any:  # noqa: ANN401
+        runs.append(metric.params.model_dump()["measure"])
+        return real(metric, rows)
+
+    monkeypatch.setattr(scoring, "_run", recorded)
+    metrics: dict[str, Any] = {
+        name: sl.metrics.BoxDetection(measure=name)  # type: ignore[arg-type]
+        for name in ("recall", "precision", "false_per_frame")
+    }
+    tools: dict[str, Any] = {"a": {"v": _boxes(1)}}
+    both = compare(tools, ROW, metrics, {"v": _boxes(2)})
+    assert runs.count("frames") == 1
+    for name, metric in metrics.items():
+        alone = compare(tools, ROW, metric, {"v": _boxes(2)})
+        assert both.by_metric[name].notes == alone.notes
+        assert alone.notes[0].startswith("labeled frames looked at: a 1 of 2")
+
+
+def test_the_count_of_failed_recordings_is_of_those_the_metric_has_a_value_for() -> None:
+    """A metric that fails on the empty output leaves the recording out, and does not say it counted it."""
+
+    def first_letter(reference: str, output: str) -> float:
+        return float(output[0] == reference[0])
+
+    broke = FaultRecord(fault="content", type="Broke", message="broke", gap=False, charged=True)
+    counted = FEW.model_copy(update={"failed": "nothing_found"})
+    both = compare(
+        {"a": {**TEXTS, "r0": broke}}, RECORDINGS, {"found": _found, "first": first_letter}, TEXTS, "speaker", counted
+    )
+    assert "counted as nothing found: a 1" in str(both.by_metric["found"])
+    assert "counted as nothing found: none" in str(both.by_metric["first"])
+
+
+def test_nothing_found_in_intervals_and_transcripts_is_scored_by_every_metric() -> None:
+    """Each error is a miss, for every metric of intervals and of transcripts."""
+    turns = Intervals(
+        start_ns=[0],
+        end_ns=[1_000_000_000],
+        label=["a"],
+        clock_id="recording",
+        time_step_ns=1,
+        value_names=(),
+        value_units=(),
+        values=None,
+    )
+    broke = FaultRecord(fault="content", type="Broke", message="broke", gap=False, charged=True)
+    counted = CompareSettings(failed="nothing_found")
+    turns_metrics = {
+        "der": sl.metrics.Der(),
+        "f1": sl.metrics.IntervalDetection(measure="f1"),
+        "ap": sl.metrics.IntervalDetection(measure="ap"),
+    }
+    words_metrics = {name: getattr(sl.metrics, name)() for name in ("Wer", "Mer", "Wil", "Wip", "Cer")}
+    found: dict[str, float | None] = {}
+    cases: tuple[tuple[dict[str, Any], object], ...] = ((turns_metrics, turns), (words_metrics, "red green"))
+    for metrics, reference in cases:
+        both = compare({"a": {"v": broke}}, ROW, metrics, {"v": reference}, settings=counted)
+        found |= {name: held.scores[0].own.value for name, held in both.by_metric.items()}
+    assert found == {"der": 1.0, "f1": 0.0, "ap": 0.0, "Wer": 1.0, "Mer": 1.0, "Wil": 1.0, "Wip": 0.0, "Cer": 1.0}

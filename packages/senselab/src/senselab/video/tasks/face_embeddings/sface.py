@@ -5,11 +5,10 @@
 `params["backend_params"]["settings"]`. `cv2` and `huggingface_hub` load with the model.
 """
 
-import hashlib
 from array import array
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, NamedTuple, Protocol
+from typing import Any, Protocol
 
 import numpy
 from senselab_worker.fake import injected
@@ -18,8 +17,19 @@ from senselab_worker.precision import check_precision
 from senselab.item_faults import init_companion, init_model, per_item
 from senselab.multimodal.frame_notes import noted
 from senselab.multimodal.frames import PyAvFrames, StubFrames
+from senselab.video.found_faces import (
+    BOX,
+    Detector,
+    Face,
+    StubFaces,
+    areas_of,
+    columns_of,
+    drawn,
+    overlap,
+    rows_of,
+    shares,
+)
 from senselab.video.tile_frames import Rows, Sample, Sampling, each
-from senselab.video.tile_rows import Box, in_video, lengths_in_video
 
 WORKER_MODULE = "senselab.video.tasks.face_embeddings.sface"
 BACKEND = "sface"
@@ -29,39 +39,15 @@ DETECTOR = "face_detector"
 """The companion that finds the faces."""
 DETECTOR_FILE = "face_detection_yunet_2023mar.onnx"
 SIZE = 128  # invariant: the components of an SFace embedding
-_BOX = ("face_x", "face_y", "face_width", "face_height")
 _POINTS = ("right_eye", "left_eye", "nose", "mouth_right", "mouth_left")
 """The detector's five points in its order, right and left being the person's."""
-SEEN = "face_height_read"
-"""The column with the height of the face in the picture it was found in, in pixels of that picture."""
-COLUMNS = {
-    **dict.fromkeys(("face_present", "n_faces", "face_score"), "1"),
-    **dict.fromkeys((*_BOX, SEEN, *(f"{point}_{axis}" for point in _POINTS for axis in "xy")), "px"),
-}
+COLUMNS = columns_of(_POINTS)
 """The columns of `faces` and their units."""
 OUTPUTS = ("faces", "embeddings")
 NO_FACE, TOO_SMALL, INVALID = "no-face", "too-small", "invalid-vector"
 """Why a row has no embedding."""
 EVERY = 0  # invariant: the `top_k` with which OpenCV joins every box the detector gives into faces
 _INIT_KEYS = frozenset({"stub", "model", "companions", "device", "dtype", "array_dir"})
-
-
-class Face(NamedTuple):
-    """One face the detector found: its box and five points in pixels of the tile, as it gives them, and its score."""
-
-    placed: numpy.ndarray
-    """The box `(x, y, width, height)`, then `x, y` of each of `_POINTS`."""
-    score: float
-    reduction: int = 1
-    """How many times smaller than the tile the picture was that it was found in."""
-
-
-class Detector(Protocol):
-    """Finds the faces of a tile."""
-
-    def detect(self, pixels: numpy.ndarray, settings: Mapping[str, Any]) -> list[Face]:
-        """Return the faces that `settings` let through in the RGB `pixels`."""
-        ...
 
 
 class Model(Detector, Protocol):
@@ -72,21 +58,16 @@ class Model(Detector, Protocol):
         ...
 
 
-class StubModel:
-    """The fake stack's model: one face made from the digest of the tile, none in a black one."""
+class StubModel(StubFaces):
+    """The fake stack's model: the face of `StubFaces`, and a vector made from the tile."""
 
-    def detect(self, pixels: numpy.ndarray, settings: Mapping[str, Any]) -> list[Face]:  # noqa: ARG002 - a Model
-        """Return the face of `pixels`."""
-        return [Face(self._drawn(pixels, len(_BOX) + 2 * len(_POINTS)), 1.0)] if pixels.any() else []
+    def __init__(self) -> None:
+        """Give each face the detector's five points."""
+        super().__init__(len(_POINTS))
 
-    def embed(self, pixels: numpy.ndarray, face: Face) -> numpy.ndarray:  # noqa: ARG002 - as above
+    def embed(self, pixels: numpy.ndarray, face: Face) -> numpy.ndarray:  # noqa: ARG002 - a Model
         """Return a vector made from `pixels`."""
-        return self._drawn(pixels, SIZE)
-
-    @staticmethod
-    def _drawn(pixels: numpy.ndarray, count: int) -> numpy.ndarray:
-        seed = int.from_bytes(hashlib.sha256(pixels.tobytes()).digest()[:8], "big")
-        return numpy.random.default_rng(seed).random(count)
+        return drawn(pixels, SIZE)
 
 
 def computed(library: Any, path: str) -> Iterator[str]:  # noqa: ANN401 - the cv2 module
@@ -157,31 +138,20 @@ def reduced(pixels: numpy.ndarray, times: int) -> numpy.ndarray:
     return numpy.asarray(total / times**2).round().astype(numpy.uint8)
 
 
-def _areas(one: Face, other: Face) -> tuple[float, float, float]:
-    """Return the area that the two boxes share, and that of each."""
-    (ax, ay, aw, ah), (bx, by, bw, bh) = one.placed[:4].tolist(), other.placed[:4].tolist()
-    shared = max(0.0, min(ax + aw, bx + bw) - max(ax, bx)) * max(0.0, min(ay + ah, by + bh) - max(ay, by))
-    return shared, aw * ah, bw * bh
-
-
-def overlap(one: Face, other: Face) -> float:
-    """Return the intersection of the two boxes over their union."""
-    shared, first, second = _areas(one, other)
-    return shared / (first + second - shared)
-
-
 def _repeats(face: Face, close: Face, settings: Mapping[str, Any]) -> bool:
     """Return whether `face`, found in the tile, is the face `close` of the copy, at times with too low a box."""
-    shared, area, _ = _areas(face, close)
+    shared, area, _ = areas_of(face.placed, close.placed)
     low = face.placed[3] > settings["close_height"] and shared > settings["close_share"] * area
-    return bool(low or overlap(face, close) > settings["face_overlap"])
+    return bool(low or overlap(face.placed, close.placed) > settings["face_overlap"])
 
 
 def _shown(face: Face, kept: Sequence[Face], settings: Mapping[str, Any]) -> bool:
     """Return whether `face`, of the copy and not close, is one of the faces `kept` of the tile, at times cut short."""
     for one in kept:
-        shared, *areas = _areas(face, one)
-        if overlap(face, one) > settings["face_overlap"] or shared > settings["close_share"] * min(areas):
+        if (
+            overlap(face.placed, one.placed) > settings["face_overlap"]
+            or shares(face.placed, one.placed) > settings["close_share"]
+        ):
             return True
     return False
 
@@ -205,7 +175,7 @@ def find(model: Detector, pixels: numpy.ndarray, settings: Mapping[str, Any]) ->
     kept = [
         f
         for f in faces
-        if any(overlap(f, o) > settings["face_overlap"] for o in others)
+        if any(overlap(f.placed, o.placed) > settings["face_overlap"] for o in others)
         or not any(_repeats(f, c, settings) for c in close)
     ]
     unseen = (o for o in others if o.placed[3] > settings["unseen_height"])
@@ -220,28 +190,9 @@ def unit(vector: numpy.ndarray) -> numpy.ndarray | None:
 
 def _cause(face: Face) -> str:
     """Return why the model gave no vector for `face`: `TOO_SMALL` when its five points lie within one pixel."""
-    points = face.placed[len(_BOX) :].reshape(-1, 2)
+    points = face.placed[len(BOX) :].reshape(-1, 2)
     one_pixel = 1.0  # invariant: points this close leave nothing to turn upright
     return TOO_SMALL if (numpy.ptp(points, axis=0) < one_pixel).all() else INVALID
-
-
-def rows_of(faces: Sequence[Face], shape: Sequence[int], region: Box) -> list[list[float]]:
-    """Return the rows of `COLUMNS` of a tile in which `faces` were found, in their order.
-
-    `shape` (height, width) is the tile's as it was read, `region` its part of the video's frame. With no face, the one
-    row has no measures.
-    """
-    if not faces:
-        return [[0.0, 0.0] + [numpy.nan] * (len(COLUMNS) - 2)]
-    size = (shape[1], shape[0])
-    rows = []
-    for found in faces:
-        corner, sides, *points = found.placed.astype(numpy.float64).reshape(-1, 2)
-        corner, *points = in_video(numpy.array([corner, *points]), size, region)
-        box = [*corner, *lengths_in_video(sides, size, region), found.placed[3] / found.reduction]
-        measured = [1.0, len(faces), found.score, *box, *numpy.ravel(points)]
-        rows.append([float(value) for value in measured])
-    return rows
 
 
 @dataclass(frozen=True)
@@ -281,7 +232,7 @@ class _Found:
     def visit(self, sample: Sample, pixels: numpy.ndarray) -> None:
         """Find and embed the faces of one tile in one frame."""
         faces = find(self._model, pixels, self._settings)
-        self.rows.add(*rows_of(faces, pixels.shape, sample.region))
+        self.rows.add(*rows_of(faces, pixels.shape, sample.region, COLUMNS))
         if not faces:
             self._add(None, NO_FACE)
         for face in faces:

@@ -107,8 +107,14 @@ far a sample of its sound moved, and so does `lineage()` of a result.
 a single call or of a run. Samples of a 16-bit file read back equal; others are rounded to 24 bits, or to 16 with
 `bits=16`, and the report says by how much they moved. Sound above full scale is refused unless you pass `out_of_range="normalize"` or `"warn"`.
 
-`results.outputs("turns")` gives the whole output of each record by its id, held as JSON, unlike a single call's, which
-are objects ([#791](https://github.com/sensein/senselab/issues/791)). A record
+`results.outputs("turns")` gives the whole output of each record by its id, as a single call gives it: turns are an
+`Intervals`, a transcript is a `Transcript`, and sound is an `Audio`. So does a loop, `for record, given in results`,
+in `given.outputs["turns"]`. A value is read from the store when you ask for it, so a loop over long recordings holds
+one at a time. `results.json_forms("turns")` gives the same outputs as JSON, which tasks take as inputs too.
+
+You can read the results of a colleague's run, or of an older release, also where a task of it is not declared or has
+another name now. Two limits are left. To start such a run again, first import the module that declares the task. And
+what a group was computed without may name a recording whose absent value such a task had taken as it was. A record
 that failed has a fault in place of its output, and `results.failures` lists them. It also lists a group that was
 computed without one of its records, or without one element of it such as a single clip, because a value could not be
 made at that time (`ComputedWithout`). Keep such a result: `results.groups` and `results.outputs` hold it like any
@@ -116,6 +122,17 @@ other. To take the value in, start the same run again once the cause is gone; on
 group is computed anew if there is a value now. Two cases are not listed yet, and only the lineage shows them: a step
 before the group that takes an absent value itself and gives a result for the recording, and a second step over the same
 group that takes the first one's absent result.
+
+`results.outputs` always gives a mapping, and its keys say what each value is of:
+
+| The step runs | Such as | Read it with |
+|---|---|---|
+| once for each recording | `sl.audio.Diarize()` over a folder | `results.outputs("turns")["visit1.wav"]`, by the record's id |
+| once for each group | `sl.signal.GroupEmbeddings(...)` added with `over="family"` | `results.outputs("groups")["f1"]`, by the group's value |
+| once for all recordings | a step that gathers the outputs of every recording, such as `sl.audio.EmbeddingMean()` with `pipeline.gather(...)` | `results.outputs("mean")["all records"]` |
+
+A step that gathers the pieces of one recording, such as its clips, runs once for each recording. `results.table` has the
+same keys in its first column. A name the run does not have raises an error that lists the outputs there are.
 
 A video file that cannot be read as one is no failure: its record has an `Absent` output with the cause `unreadable`,
 which is stored. `results.left_out` lists each such file by record and input, for any pipeline, with what each group

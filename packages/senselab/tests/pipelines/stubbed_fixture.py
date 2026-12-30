@@ -28,7 +28,7 @@ def stubbed(stubs: Mapping[tuple[str, str], str], folder: Path, monkeypatch: pyt
             registry.add_backend(type(backend)(**{**dict(backend), **hosted}) if worker else backend)
     previous = use_packaged(Packaged(CATALOGUE, _this_interpreter, registry, mit_lock_records))
     profile = ExecutionProfile.load(
-        "laptop", {"devices": ["cpu"], "stack_preferences": {t: ["pyav"] for t, _ in stubs}}
+        "laptop", {"devices": ["cpu"], "stack_preferences": {task: [name] for task, name in stubs}}
     )
     try:
         with sl.use(execution=profile, store=folder / "store"):

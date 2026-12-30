@@ -31,6 +31,11 @@ _NONE_REPLY = re.compile(r"(?i)\W*(none|no events?|nothing|\[\s*\])\W*")
 _LISTS = ("segments", "events", "items", "result", "results")
 
 
+def _stated(window_ns: int) -> str:
+    """Return the length of a window in seconds as its prompt says it."""
+    return f"{window_ns / NS_PER_S:.1f}"
+
+
 def prompt(
     template: Mapping[str, str],
     instruction: str,
@@ -45,7 +50,7 @@ def prompt(
     `points`, the labels that are instants, `template["points"]` follows the rules, naming them (`{points}`) and
     showing the first as an instant (`{point}`).
     """
-    win = f"{window_ns / NS_PER_S:.1f}"
+    win = _stated(window_ns)
     lines = [template["head"].format(win=win), "", instruction, "", "Labels:"]
     lines += [f"- {name}: {definition}" for name, definition in labels]
     lines += ["", template["rules"].format(win=win, example=labels[0][0])]
@@ -135,7 +140,8 @@ def parse(  # noqa: C901, PLR0912 - one pass over the reply's items, each check 
     The reply is a JSON list, alone, in a code fence, after a `<think>` block, or a mapping's `segments` list. A list
     cut off mid-way keeps its whole objects (`salvaged`). An item is dropped when it is no object or has no usable
     time (`bad_item`), names no label of `labels` (`bad_label`), or ends before it starts (`bad_order`); times outside
-    the window are moved to its edge (`clamped`); an item of zero length is kept only for a label in `point_labels`.
+    the window are moved to its edge, which is counted (`clamped`) unless they are up to the end the prompt states; an
+    item of zero length is kept only for a label in `point_labels`.
     Times may be numbers or `2.5s` or `1:02.5` text. Without `strict` a label is matched after case, space, hyphen and
     underscore folding (`folded`) and times are read under several keys; with `strict` only exact labels count, and
     times only under `start_s` and `end_s`. `unparsed`:
@@ -156,6 +162,7 @@ def parse(  # noqa: C901, PLR0912 - one pass over the reply's items, each check 
         return [], counts
     exact = {str(x): str(x) for x in labels}
     fold = {_folded(x): str(x) for x in labels}
+    stated_ns = max(window_ns, round(Fraction(_stated(window_ns)) * NS_PER_S))
     rows: list[Row] = []
     for item in items:
         if not isinstance(item, dict):
@@ -181,8 +188,7 @@ def parse(  # noqa: C901, PLR0912 - one pass over the reply's items, each check 
             continue
         first, last = round(start * NS_PER_S), round(end * NS_PER_S)
         kept = (min(max(first, 0), window_ns), min(max(last, 0), window_ns))
-        if kept != (first, last):
-            counts["clamped"] += 1
+        counts["clamped"] += first < 0 or last > stated_ns
         if kept[1] <= kept[0] and label not in point_labels:
             counts["bad_order"] += 1
             continue

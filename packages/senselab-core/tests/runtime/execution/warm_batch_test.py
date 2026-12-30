@@ -10,13 +10,17 @@ from typing import Any
 import pytest
 from pool_stack_fixture import host_env, packaged, planned, registry, scoring
 from senselab_core.kernel.declare import BackendParams, Registry
+from senselab_core.runtime import call as runtime
+from senselab_core.runtime.call import TaskCall
 from senselab_core.runtime.catalogue import Catalogue, backend_params_digest
+from senselab_core.runtime.datasets import from_mapping
 from senselab_core.runtime.execution import warm
 from senselab_core.runtime.execution.events import read_events
 from senselab_core.runtime.execution.nodes import node_class, node_inputs, plan_config
 from senselab_core.runtime.execution.portable import JOB
 from senselab_core.runtime.execution.providers import Loader, SenselabHost
 from senselab_core.runtime.execution.run import start
+from senselab_core.runtime.planner import one_node_graph, plan
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.testing.pools import NEVER_IDLE, POOL_PROFILE, entry_contexts, served
 from senselab_core.vendor.pydra.utils.identity import task_record
@@ -199,6 +203,21 @@ def test_batched_outputs_equal_single_outputs(tmp_path: Path, planted: Path) -> 
     assert batched == single
     assert sorted(batched.values()) == sorted(texts)
     assert max(map(int, _lines(planted / "sizes"))) > 1
+
+
+@pytest.mark.contract
+def test_records_with_and_without_an_optional_input_share_a_batched_call(tmp_path: Path, planted: Path) -> None:
+    """Jobs that give an optional input and jobs that leave it out go to the worker in one request."""
+    task = TASK.model_copy(update={"inputs": {"text": "json", "note": "json"}, "optional": ("note",)})
+    rows = {f"r{i}": {"text": f"t{i}"} | ({"note": "x"} if i % 2 else {}) for i in range(BATCH)}
+    with packaged(registry(task, worker=BACKEND), tmp_path / "cache", EVIDENCE), served(tmp_path) as (session, _):
+        call = TaskCall.model_validate({"task": task.name, "inputs": {}})
+        graph = one_node_graph(call, runtime.packaged().registry, every_port=True)
+        run = start(plan(graph, from_mapping(rows), execution=POOL_PROFILE), session)
+        assert run.wait(timeout=180).done
+        assert sorted(_values(run).values()) == sorted(f"{r['text']}{r.get('note', '')}" for r in rows.values())
+        batches = [c["pool"]["batch"] for c in entry_contexts(run)]
+    assert all(b["batched"] for b in batches) and {b["size"] for b in batches} == {BATCH}
 
 
 @pytest.mark.contract

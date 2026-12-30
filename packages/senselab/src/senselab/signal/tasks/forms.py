@@ -6,10 +6,13 @@ from typing import Any
 
 import numpy
 from senselab_core.kernel.absent import Absent
-from senselab_core.kernel.results import Intervals
+from senselab_core.kernel.results import EmbeddingRows, Intervals
 from senselab_core.kernel.signals import ChannelInfo, IrregularGroup, Recording, RegularGroup
 
 from senselab.signal.tasks import impute, qc, regularize, series
+
+LINEAR_BINS = 513  # invariant: `n_fft // 2 + 1` for `n_fft` 1024, above the default `n_mels` of 128
+"""The bins of the linear spectrogram the contract input of `signal.mel_filter_bank` takes."""
 
 NOISE_SHARE = 0.25  # invariant: a level below every planted run's, so no noise sample joins one
 """The share of the range's top the noise peaks at."""
@@ -43,6 +46,23 @@ def faulted(group: RegularGroup) -> RegularGroup:
     return RegularGroup(channels=(channel,), sampling_rate=rate, data=x[None, :].astype(numpy.float32))
 
 
+def linear_spectrogram(turns: Intervals) -> Intervals:
+    """Return the rows of `turns` as a linear spectrogram: one `ch0.bin<k>` column per bin, holding its first value.
+
+    Raises:
+        ValueError: `turns` has no column.
+    """
+    if turns.values is None:
+        raise ValueError("the rows have no column to make bins of")
+    return turns.model_copy(
+        update={
+            "value_names": tuple(f"ch0.bin{k}" for k in range(LINEAR_BINS)),
+            "value_units": ("FS^2",) * LINEAR_BINS,
+            "values": numpy.repeat(turns.values[:, :1], LINEAR_BINS, axis=1),
+        }
+    )
+
+
 def short_gaps(turns: Intervals) -> Intervals:
     """Return a gap from the middle of each of `turns`, half the longest the contract params of impute fill."""
     middles = (turns.start_ns + turns.end_ns) // 2
@@ -59,6 +79,17 @@ def short_gaps(turns: Intervals) -> Intervals:
 def last_absent(elements: Sequence[Any]) -> list[Any]:
     """Return `elements` with an absence in place of the last one."""
     return [*elements[:-1], Absent(cause_class="content", cause="not-measured")]
+
+
+def five_rows(elements: Sequence[Any]) -> list[Any]:
+    """Return five rows that vary in four directions and one without an embedding, and an absence."""
+    first = elements[0].vectors[0]
+    steps = numpy.diag(numpy.arange(1.0, 6.0))
+    vectors = numpy.tile(first, (6, 1))
+    vectors[:5, :5] += steps.astype(vectors.dtype)
+    vectors[5] = numpy.nan
+    rows = EmbeddingRows(vectors=vectors, missing=(None,) * 5 + ("too-short",), space=elements[0].space)
+    return last_absent([rows, None])
 
 
 def with_gap(recording: Recording) -> Recording:

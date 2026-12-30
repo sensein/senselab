@@ -12,7 +12,7 @@ from senselab_core.kernel.declare import (
     TaskSpec,
     call_identity,
 )
-from senselab_core.kernel.embedding_space import centred_space, embedding_purpose
+from senselab_core.kernel.embedding_space import centred_space, embedding_purpose, reduced_space
 from senselab_core.kernel.identity import ModelRef, ResolvedModel
 
 VOICE, CONTENT, SHARED, UNDECLARED, HALF = "org/voice", "org/content", "org/shared", "org/undeclared", "org/half"
@@ -68,6 +68,15 @@ DECLARED = _registry(
     _backend("voice", models=(VOICE, SHARED), embedding_purpose=PEOPLE),
     _backend("undeclared", models=(UNDECLARED, HALF, VOICE)),
 )
+
+
+@pytest.mark.logic
+def test_a_reduced_space_keeps_the_purpose_of_its_model() -> None:
+    """Reducing names the fit in the space and does not hide the model."""
+    reduced = reduced_space(f"{VOICE}@{REVISION}", CENTRE)
+    assert reduced == f"{VOICE}@{REVISION}-reduced@{CENTRE}"
+    assert embedding_purpose(reduced, DECLARED) == PEOPLE
+    assert embedding_purpose(reduced_space(centred_space(f"{VOICE}@{REVISION}", CENTRE), CENTRE), DECLARED) == PEOPLE
 
 
 @pytest.mark.logic

@@ -221,6 +221,10 @@ def contract_cases(
                 (f"{label}::block_{name}_given", functools.partial(_block_given, key_builder, name, task, backend))
                 for name in (*blocks(task.params), *blocks(backend.params))
             ]
+            cases += [
+                (f"{label}::runs_without_{port}", functools.partial(_runs_without, port, task, backend))
+                for port in task.optional
+            ]
     return cases
 
 
@@ -365,6 +369,7 @@ def _batch_invariant(  # noqa: PLR0913 - the task and backend, then the case's s
         alone = [worker.run([item], params)[0] for item in items]
         for item, one in zip(items, alone, strict=True):
             assert "outputs" in one, f"item {item['id']} failed alone: {one.get('error')}"
+        _check_counts(task, alone)
         _check_filled([one["outputs"] for one in alone], backend.empty_outputs_allowed)
         for size in sizes:
             batched = [r for i in range(0, len(items), size) for r in worker.run(items[i : i + size], params)]
@@ -831,6 +836,13 @@ def _fingerprint(value: object) -> str:
     return json.dumps(_comparable(value), sort_keys=True, default=repr)
 
 
+def _check_counts(task: TaskSpec, results: Sequence[Mapping[str, Any]]) -> None:
+    """Refuse a count in the notes of `results` that `task` declares as neither a change of a reply nor another one."""
+    given = {name for r in results for note in r.get("notes", ()) for name in note.get("counts", ())}
+    missing = sorted(given - task.reply_changes.keys() - task.other_counts.keys())
+    assert not missing, f"{task.name!r} notes {missing}: say what each means in its reply_changes or other_counts"
+
+
 def _content_fault_isolated(task: TaskSpec, backend: BackendSpec) -> None:
     """Run the backend's worker on its load stub; a content fault on one item leaves its batch-mates unchanged."""
     items = contract_items(task, backend=backend)
@@ -841,6 +853,7 @@ def _content_fault_isolated(task: TaskSpec, backend: BackendSpec) -> None:
             faulted = w.run(items, {**params, FAULT_KEY: {"fail_items": [FAULTED_ITEM]}})
         assert not any(Path(scratch).iterdir()), "the worker's array directory was left behind"
     assert all("outputs" in r for r in clean), f"a fault-free run failed: {clean}"
+    _check_counts(task, clean)
     assert faulted[1].get("error", {}).get("fault") is FaultClass.CONTENT, f"item b did not fail as content: {faulted}"
     assert _comparable((faulted[0], faulted[2])) == _comparable((clean[0], clean[2])), (
         "a content fault on b changed its batch-mates"
@@ -864,6 +877,20 @@ def _reads_the_values_of_a_call(task: TaskSpec, backend: BackendSpec) -> None:
         f"{backend.name!r} cannot read the values a call gives it, objects of {dict(backend.inputs_for(task))}: "
         f"{failed[0]['type']}: {failed[0]['message']}"
     )
+
+
+def _runs_without(port: str, task: TaskSpec, backend: BackendSpec) -> None:
+    """Run the backend's worker on its load stub: an item is served with its optional input `port` None, as with it.
+
+    One request holds an item with every input, one with all but `port`, and one with no optional input.
+    """
+    given, some, none = (item["inputs"] for item in contract_items(task, backend=backend))
+    requests = [given, {**some, port: None}, {**none, **dict.fromkeys(task.optional)}]
+    items = [{"id": f"i{i}", "inputs": inputs} for i, inputs in enumerate(requests)]
+    with tempfile.TemporaryDirectory(prefix="senselab-contract-") as scratch, stub_worker(backend, Path(scratch)) as w:
+        results = w.run(items, probe_request(task, backend))
+    failed = [f"{r['error']['type']}: {r['error']['message']}" for r in results if "error" in r]
+    assert not failed, f"{backend.name!r} does not serve a call of {task.name!r} without input {port!r}: {failed[0]}"
 
 
 def _retargeted(value: object, clock: str) -> object:

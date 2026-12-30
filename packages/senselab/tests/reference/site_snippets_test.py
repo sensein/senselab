@@ -25,10 +25,14 @@ from senselab._api import facade
 from senselab._api.call import ConfiguredTask, callable_names
 from senselab._api.information import ABOUT
 from senselab._api.packaged import packaged_registry
-from senselab.evaluation import Comparison, RobustnessCheck, check_robustness, compare, conditions
+from senselab.evaluation import CompareSettings, Comparison, RobustnessCheck, check_robustness, compare, conditions
 from senselab.evaluation.conditions import recordings_of
 from senselab.reference import _site, _specs
 from senselab.signal.tasks.group_embeddings import GroupEmbeddingsParams, group
+from senselab.signal.tasks.synchrony import COLUMNS as SYNCHRONY_COLUMNS
+from senselab.signal.tasks.synchrony import UNITS as SYNCHRONY_UNITS
+from senselab.video.tasks.body_pose import movenet as body_pose
+from senselab.video.tasks.face_boxes import metrika
 from senselab.video.tasks.face_embeddings import sface
 from senselab.video.tasks.facial_affect import pyfeat
 from senselab.video.tasks.gaze import KEPT
@@ -40,14 +44,14 @@ from senselab_core.kernel.declare import TaskSpec
 from senselab_core.kernel.graph import split
 from senselab_core.kernel.results import Embedded, Embedding, EmbeddingRows, Intervals
 from senselab_core.kernel.signals import Audio
-from senselab_core.kernel.wire import from_wire_form, wire_form
+from senselab_core.kernel.wire import from_wire_form
 from senselab_core.kernel.word_comparison import WordComparison
 from senselab_core.runtime.call import bind_input
 from senselab_core.runtime.downloads import Fetched
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.results import Group, NotRun, Output, ResultSet
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
-from senselab_core.runtime.planner import Plan
+from senselab_core.runtime.planner import Plan, one_node_graph
 from senselab_core.testing.contracts import _on_clock, contract_items
 from senselab_core.testing.synth_video import write_avi
 from senselab_core.testing.values import samples_of
@@ -148,10 +152,10 @@ def _ran(plan: Any, records: list[Record]) -> ResultSet:  # noqa: ANN401 - a `Pl
         if (key := nodes[node].over) is not None:
             of_turns = any(n.task == "signal.crop" for n in nodes.values())
             grouped.setdefault(key, {})[name] = _groups(len(records) * (INTERVALS if of_turns else 1))
-        elif kind == "RegularSeries":  # audio, as the run's JSON form holds it
-            outputs[name] = wire_form(Audio.from_array(numpy.zeros((1, 8000), numpy.float32), 8000))
+        elif kind == "RegularSeries":
+            outputs[name] = Audio.from_array(numpy.zeros((1, 8000), numpy.float32), 8000)
         else:
-            outputs[name] = WIRE_INPUTS[kind]("a", port) if kind in WIRE_INPUTS else {}
+            outputs[name] = _value(WIRE_INPUTS[kind]("a", port) if kind in WIRE_INPUTS else {})
     fault = FaultRecord(fault="content", type="ValueError", message="a sample fault", gap=False, charged=True)
     ids, stopped = tuple(r.id for r in records), NotRun("blocked", because=fault)
     silent = Absent(cause_class="content", cause="no-speech")
@@ -186,8 +190,8 @@ def _alike(rows: int) -> EmbeddingRows:
 
 
 def _grouped(embeddings: Sequence[Embedded]) -> object:
-    """Return the groups of `embeddings`, as a run's JSON form holds them."""
-    return wire_form(group(list(embeddings), GroupEmbeddingsParams(band=(0.4, 0.6))))
+    """Return the groups of `embeddings`."""
+    return group(list(embeddings), GroupEmbeddingsParams(band=(0.4, 0.6)))
 
 
 def _groups(count: int) -> object:
@@ -221,8 +225,19 @@ SAMPLES = {
         value_units=("deg", "deg", "1", "1", *("px",) * 4),
         values=numpy.zeros((80, 3 + len(KEPT))),
     ),
+    ("signal.synchrony", "synchrony"): Intervals(
+        start_ns=[0],
+        end_ns=[1_000_000_000],
+        label=[0],
+        clock_id="sample",
+        time_step_ns=1,
+        value_names=SYNCHRONY_COLUMNS,
+        value_units=SYNCHRONY_UNITS,
+        values=numpy.zeros((1, len(SYNCHRONY_COLUMNS))),
+    ),
     ("video.track", "boxes"): FOLLOWED[0],
     ("video.track", "tracks"): FOLLOWED[1],
+    ("video.match_boxes", "rows"): FOLLOWED[0],
     ("video.tiles", "tiles"): Intervals(
         start_ns=[0],
         end_ns=[INTERVALS * 500_000_000],
@@ -245,7 +260,8 @@ SAMPLES = {
             values=numpy.array([[100.0 if unit == "px" else 0.2 for unit in columns.values()]] * INTERVALS),
         )
         for output, columns in (
-            (("video.face_boxes", "faces"), sface.COLUMNS),
+            (("video.body_pose", "poses"), body_pose.COLUMNS),
+            (("video.face_boxes", "faces"), metrika.COLUMNS),
             (("video.face_embeddings", "faces"), sface.COLUMNS),
             (("video.facial_affect", "affect"), pyfeat.COLUMNS),
         )
@@ -276,7 +292,7 @@ class _Called:
                 continue
             if kind == "EmbeddingGroups":  # a row per embedding given, from the same place
                 given = [_alike(len(e.missing)) if isinstance(e, EmbeddingRows) else ONE for e in inputs["embeddings"]]
-                self.outputs[port] = _value(_grouped(given))
+                self.outputs[port] = _grouped(given)
                 continue
             if kind == "EmbeddingRows":  # a row for each of the sample `Intervals`
                 self.outputs[port] = _alike(INTERVALS)
@@ -411,14 +427,20 @@ class _StandIn:
 
     def _compare(self, tools: Mapping[str, Any], recordings: Any, **given: Any) -> Comparison:  # noqa: ANN401
         """Compare as the package does, with a sample output of each task for each recording in the task's place."""
+        settings = given.pop("settings", None) or CompareSettings()
 
         def answers(task: ConfiguredTask) -> dict[str, Any]:
-            [port] = task.spec.outputs
-            ran = self._run(task, recordings)
-            return {r.id: _value(out.outputs[port]) for r, out in ran if isinstance(out, Output)}
+            [port] = task.spec.outputs if settings.port is None else [settings.port]
+            each = one_node_graph(task._task_call(), task.registry, every_port=True)  # noqa: SLF001 - as `compare`
+            ran = self._run(each, recordings)
+            return {
+                r.id: SAMPLES.get((task.name, port)) or _value(out.outputs[port])
+                for r, out in ran
+                if isinstance(out, Output)
+            }
 
         held = {name: answers(tool) if isinstance(tool, ConfiguredTask) else tool for name, tool in tools.items()}
-        made: Comparison = compare(held, recordings, **given)
+        made: Comparison = compare(held, recordings, settings=settings.model_copy(update={"port": None}), **given)
         return made
 
     def _check(self, tools: Mapping[str, Any], recordings: Any, **given: Any) -> RobustnessCheck:  # noqa: ANN401
@@ -448,7 +470,7 @@ class _StandIn:
         """Return the task class `real` with its calls and `map` answered here."""
         stand_in = self
 
-        class Answered(real):  # type: ignore[misc, valid-type]
+        class Answered(real):  # type: ignore[misc, valid-type, unused-ignore]
             def _run(self, inputs: Mapping[str, Any]) -> Any:  # noqa: ANN401
                 return stand_in._call(self, inputs)
 
@@ -462,7 +484,7 @@ class _StandIn:
 
         def call(*args: object, **kwargs: object) -> object:
             given = dict(inspect.signature(function).bind(*args, **kwargs).arguments)
-            inputs = {port: given.pop(port) for port in spec.inputs}
+            inputs = {port: given.pop(port) for port in spec.inputs if port in given}
             return self._answered(task)(**given)._run(inputs)  # noqa: SLF001
 
         return call
@@ -510,3 +532,27 @@ def test_each_python_snippet_on_a_page_plans(name: str, scratch: Path) -> None:
     contextvars.copy_context().run(exec, compile(code, name, "exec"), namespace)
     assert plans, "the snippet plans nothing"
     shutil.rmtree(scratch / "cache", ignore_errors=True)
+
+
+@pytest.mark.logic
+def test_the_reads_in_the_quick_start_table_work(tmp_path: Path) -> None:
+    """Each names an output of the step beside it, by a key a run gives: a file of a folder, a group or all records."""
+    with wave.open(str(tmp_path / "visit1.wav"), "wb") as out:
+        out.setparams((1, 2, 16000, 0, "NONE", ""))
+        out.writeframes(bytes(3200))
+    records = list(senselab.Dataset.files(tmp_path).records())
+    results = ResultSet(
+        [(record, Output({"turns": "record"})) for record in records],
+        shared={"mean": Output({"mean": "all"})},
+        groups={"family": (["groups"], [(Group("family", "f1", ("visit1.wav",)), Output({"groups": "group"}))])},
+    )
+    root = _specs.checkout_root()
+    assert root is not None
+    page = (root / _site.SOURCES / "quickstart.md").read_text("utf-8")
+    rows = re.findall(
+        r'^\| once for .*?`sl\.\w+\.(\w+)\(.*`results\.outputs\("(\w+)"\)\["(.+?)"\]`', page, re.MULTILINE
+    )
+    assert [results.outputs(name)[key] for _, name, key in rows] == ["record", "group", "all"]
+    for task, name, _ in rows:
+        specs = [PACKAGED_REGISTRY.spec(full) for full in ABOUT if full.split(".")[1].replace("_", "") == task.lower()]
+        assert [name in spec.outputs for spec in specs] == [True], task

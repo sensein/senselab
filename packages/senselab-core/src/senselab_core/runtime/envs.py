@@ -57,6 +57,7 @@ from senselab_core.runtime.execution_settings import JobLease
 from senselab_core.runtime.network import Network, require_online
 from senselab_core.runtime.profiles import Envs
 from senselab_core.runtime.storage import write_atomically
+from senselab_core.runtime.uv import Uv, UvPolicy, check, said_if_long
 
 logger = logging.getLogger("senselab")
 
@@ -84,6 +85,7 @@ _NO_WHEEL = re.compile(
     re.IGNORECASE,
 )
 _NO_INTERPRETER = re.compile(r"no interpreter found|no download found", re.IGNORECASE)
+UV_BUILD_STEPS = 3  # invariant: the uv calls of `_build`, each of which may wait for a lock
 OVERLAY_DIGEST_TAG = "env-overlay@1"
 """The `identity_digest` tag of an env's overlay: the worker runtime identity and each worker module's digest."""
 LOCK_DIGEST_TAG = "env-lock@1"
@@ -227,30 +229,6 @@ class EnvHandle:
         return {"env_lock": self.lock_sha, "wheel_set": self.wheel_set, "driver": driver}
 
 
-@dataclass(frozen=True)
-class Uv:
-    """The `uv` command line every build runs through."""
-
-    command: tuple[str, ...]
-
-    @classmethod
-    def find(cls) -> "Uv":
-        """Return `uv` from `PATH`, else `~/.local/bin/uv` or `~/.cargo/bin/uv`.
-
-        Raises:
-            FileNotFoundError: none of them is an executable.
-        """
-        home = Path.home()
-        for candidate in (shutil.which("uv"), home / ".local" / "bin" / "uv", home / ".cargo" / "bin" / "uv"):
-            if candidate and os.access(candidate, os.X_OK):
-                return cls((str(candidate),))
-        raise FileNotFoundError("uv not found on PATH, in ~/.local/bin or in ~/.cargo/bin")
-
-    def __call__(self, *args: str) -> subprocess.CompletedProcess[str]:
-        """Run `uv <args>`, capturing its output; the caller reads `returncode`."""
-        return subprocess.run([*self.command, *args], capture_output=True, text=True, check=False)
-
-
 PIXI_LOCK_SUFFIX = ".pixi.lock"
 """The suffix of the lock of a pixi env; its manifest sits beside it as `<name>.pixi.toml`."""
 CONDA_SET_TAG = "conda-set@1"
@@ -343,7 +321,7 @@ def ensure_env(  # noqa: PLR0913 - the env, its lock, root and profile settings,
             `worker.hello_s`): a build whose interpreter does not run is not used, one that has not answered by then is.
             None where they run on other hosts, whose interpreters cannot be tried from here.
         lease: The profile's `lease`: the build's lease is taken under it at the delay measured on `root`, and a
-            waiter gives up after `stale_after_s + wait_s`.
+            waiter gives up after `stale_after_s + wait_s` and, with uv, `UV_BUILD_STEPS` times `Uv.lock_wait_s`.
         requirements: The backend's requirements; required for a host env, which is refused unless `lock` covers each.
         workers: The backend's worker modules, dotted name to source file; each is copied into the env's
             site-packages as that module, beside the worker runtime, when the env is built.
@@ -358,6 +336,7 @@ def ensure_env(  # noqa: PLR0913 - the env, its lock, root and profile settings,
         CudaCompatibilityError: the routed index has no wheel for the lock's torch pins.
         EnvLockError: the lock's header lacks what a build needs, or a host env got no `requirements`.
         HostLockLacksBackend: a host env whose `lock` does not pin every one of `requirements`.
+        UvLockTimeout: uv gave up waiting for another install that uses its cache.
         RuntimeError: another `uv` step failed; the message carries uv's stderr.
         LeaseTimeout: as `locks.lease`.
         Offline: the env is not built and `network` is `offline`.
@@ -395,6 +374,8 @@ def ensure_env(  # noqa: PLR0913 - the env, its lock, root and profile settings,
         try_s,
         network,
         clock,
+        uv.waits.say_after_s,
+        UV_BUILD_STEPS * uv.lock_wait_s,
     )
 
 
@@ -425,6 +406,8 @@ def _ensure_pixi(  # noqa: PLR0913 - the env, its lock and root, the lease, the 
         try_s,
         network,
         clock,
+        UvPolicy.load_default().say_after_s,
+        0,
     )
 
 
@@ -439,8 +422,13 @@ def _ensure_built(  # noqa: PLR0913 - the env, its lock and root and name, the b
     try_s: float | None,
     network: Network,
     clock: Clock,
+    say_after_s: float,
+    lock_waits_s: float,
 ) -> EnvHandle:
-    """Return the handle of the build of `stem` to use (`find_build`), else of `build(lock_sha)`."""
+    """Return the handle of the build of `stem` to use (`find_build`), else of `build(lock_sha)`.
+
+    A wait for another build is logged after `say_after_s`; `lock_waits_s` is how long that build may wait itself.
+    """
     lock_sha = lock_file_sha(lock)
     wanted = (lock_sha, torch_url)
     current, unfit = find_build(root, stem, wanted, try_s)
@@ -449,15 +437,16 @@ def _ensure_built(  # noqa: PLR0913 - the env, its lock and root and name, the b
     with contextlib.ExitStack() as building:
         with writing(root, stem, unfit):
             root.mkdir(parents=True, exist_ok=True)
-            held = building.enter_context(
-                locks.lease(
-                    root / stem,
-                    settings=locks.settings_on(lease, root),
-                    mode=lease.mode,
-                    max_wait=lease.stale_after_s + lease.wait_s,
-                    clock=clock,
+            with said_if_long(say_after_s, lambda: f"waiting for another process that builds env {stem}"):
+                held = building.enter_context(
+                    locks.lease(
+                        root / stem,
+                        settings=locks.settings_on(lease, root),
+                        mode=lease.mode,
+                        max_wait=lease.stale_after_s + lease.wait_s + lock_waits_s,
+                        clock=clock,
+                    )
                 )
-            )
         current, unfit = find_build(root, stem, wanted, try_s)
         if current is None:
             why = "; ".join(unfit)
@@ -554,7 +543,7 @@ def lock_file_sha(lock: Path) -> str:
 
 def _host_env(lock: Path | None, uv: Uv, requirements: Sequence[str]) -> EnvHandle:
     suffix = "t" if sysconfig.get_config_var("Py_GIL_DISABLED") else ""
-    managed = _check(uv("python", "dir"), "find the uv-managed interpreters").stdout.strip()
+    managed = check(uv("python", "dir"), "find the uv-managed interpreters").stdout.strip()
     if not managed or not Path(sys.base_prefix).resolve().is_relative_to(Path(managed).resolve()):
         raise ManagedPythonMissing(
             f"{sys.version_info.major}.{sys.version_info.minor}{suffix}",
@@ -589,16 +578,16 @@ def _build(  # noqa: PLR0913 - one build's inputs
                 f"uv has no managed Python {lock.python} "
                 f"(--python-preference {PYTHON_PREFERENCE}): {created.stderr.strip()}",
             )
-        _check(created, f"create a venv on Python {lock.python}")
+        check(created, f"create a venv on Python {lock.python}")
         python = str(python_of(directory))
         if index is not None:
             torch = uv("pip", "install", "--index-url", index.url, "--python", python, *lock.torch_pins)
             missing = _NO_WHEEL.findall(torch.stderr)
             if torch.returncode and missing:
                 raise CudaCompatibilityError(device, index, list(dict.fromkeys(missing)))
-            _check(torch, "install torch")
+            check(torch, "install torch")
         body = ("pip", "install", "--python", python, "--no-deps", "--no-sources", "--requirement", str(lock.path))
-        _check(uv(*body), "install the lock")
+        check(uv(*body), "install the lock")
         _overlay(_site(directory), workers)
         _group_readable(directory)
         version = re.search(r"^version(?:_info)?\s*=\s*(\S+)", (directory / "pyvenv.cfg").read_text(), re.MULTILINE)
@@ -624,7 +613,7 @@ def _build_pixi(  # noqa: PLR0913 - one build's inputs
         directory.mkdir(parents=True)
         shutil.copyfile(manifest, directory / "pixi.toml")
         shutil.copyfile(lock, directory / "pixi.lock")
-        _check(pixi("install", "--locked", "--manifest-path", str(directory / "pixi.toml")), "install", "pixi")
+        check(pixi("install", "--locked", "--manifest-path", str(directory / "pixi.toml")), "install", "pixi")
         _overlay(_site(directory), workers)
         _group_readable(directory)
         prefix = directory / PIXI_PREFIX
@@ -646,12 +635,6 @@ def _conda_set(prefix: Path) -> str:
     """Return `identity_digest("conda-set@1", [...])` over the `conda-meta/*.json` names in `prefix`."""
     names = sorted(p.name.removesuffix(".json") for p in (prefix / "conda-meta").glob("*.json"))
     return identity_digest(CONDA_SET_TAG, names)
-
-
-def _check(result: subprocess.CompletedProcess[str], what: str, tool: str = "uv") -> subprocess.CompletedProcess[str]:
-    if result.returncode:
-        raise RuntimeError(f"{tool} could not {what} (exit {result.returncode}): {result.stderr.strip()}")
-    return result
 
 
 def _site(directory: Path) -> Path:
@@ -983,7 +966,7 @@ def _pip_compile(uv: Uv, in_file: Path, python: str, flags: Sequence[str]) -> st
         "--python-preference", PYTHON_PREFERENCE, "--no-header", "--quiet", "--color", "never", "--no-sources",
         *flags,
     ]  # fmt: skip
-    return _check(uv(*args), f"compile {in_file.name}").stdout
+    return check(uv(*args), f"compile {in_file.name}").stdout
 
 
 def _resolved(annotated: str) -> dict[str, tuple[str, set[str]]]:
@@ -1065,6 +1048,7 @@ def compile_lock(  # noqa: PLR0913 - the inputs, then keyword-only checks, bound
 
     Raises:
         EnvLockError: no torch within the requirements is served on every index.
+        UvLockTimeout: as `ensure_env`.
         RuntimeError: `uv pip compile` failed; the message carries uv's stderr.
     """
     uv = uv or Uv.find()
@@ -1112,7 +1096,7 @@ def compile_lock(  # noqa: PLR0913 - the inputs, then keyword-only checks, bound
         f"# torch: {' '.join(pins) if pins else 'none'}",
         f"# torch-index: {tag if pins else 'none'}",
         f"# exclude-newer: {inputs.exclude_newer}",
-        f"# uv: {_check(uv('--version'), 'report its version').stdout.strip()}",
+        f"# uv: {check(uv('--version'), 'report its version').stdout.strip()}",
         *([f"# exclude: {' '.join(sorted(_normalize(n) for n in inputs.excluded))}"] if inputs.excluded else []),
         *(f"# note: {note}" for note in notes),
     ]
@@ -1136,7 +1120,6 @@ __all__ = [
     "LockInputs",
     "ManagedPythonMissing",
     "TorchIndex",
-    "Uv",
     "compile_lock",
     "current_env",
     "ensure_env",

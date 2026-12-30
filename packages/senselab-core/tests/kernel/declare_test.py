@@ -33,6 +33,7 @@ from senselab_core.kernel.declare import (
     TaskParams,
     TaskSpec,
     UnknownTask,
+    WrongInputs,
     backend,
     call_identity,
     check_canonical_params,
@@ -42,6 +43,7 @@ from senselab_core.kernel.declare import (
     task,
 )
 from senselab_core.kernel.identity import CallIdentity, ModelIdentity, ModelRef, ResolvedModel, UnpinnedModel
+from senselab_core.kernel.media import Video
 from senselab_core.kernel.offers import Fixed, Offers
 from senselab_core.kernel.results import Annotation, Embedding, Metric, TextSpans
 from senselab_core.kernel.schemas import SCHEMA_DIALECT, json_schema
@@ -139,6 +141,15 @@ def test_a_task_that_gives_rows_and_embeddings_says_whether_they_are_of_the_same
         _task(outputs=outputs)
     assert _task(outputs=outputs, same_rows=()).same_rows == ()
     assert [_task(outputs={p: k}).same_rows for p, k in outputs.items()] == [None, None]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("counts", [{"": "what it says"}, {"cut_off": " "}])
+def test_a_count_without_a_name_or_a_meaning_is_refused(counts: dict[str, str]) -> None:
+    """A result's note would say nothing with it."""
+    for field in ("reply_changes", "other_counts"):
+        with pytest.raises(ValueError, match="no name or no meaning"):
+            _task(**{field: counts})
 
 
 @pytest.mark.logic
@@ -667,6 +678,40 @@ def test_task_ports_may_name_protocols() -> None:
 
     assert _Pii.spec.inputs == {"text": "Text", "series": "RegularSeries"}  # type: ignore[attr-defined]
     assert {"Text", "RegularSeries"} <= kernel_types().keys()
+
+
+@pytest.mark.logic
+def test_an_input_of_a_type_or_none_may_be_left_out() -> None:
+    """`T | None` declares a port of type `T` that a call may leave out or give None; the schema does not require it."""
+    registry = Registry()
+
+    @task(name="t.floored", version="1", kind="transform", registry=registry)
+    class _Floored:
+        inputs = {"series": RegularSeries, "floor": RegularSeries | None}
+        outputs = {"metric": Metric}
+
+    spec = _Floored.spec  # type: ignore[attr-defined]
+    assert (spec.inputs["floor"], spec.optional) == ("RegularSeries", ("floor",))
+    assert spec.given({"series": 1, "floor": None}) == spec.given({"series": 1}) == {"series": 1}
+    assert spec.given({"series": 1, "floor": 0}) == {"series": 1, "floor": 0}
+    for given, ports in (({"floor": 0}, ["series"]), ({"series": 1, "level": None}, ["level"])):
+        with pytest.raises(WrongInputs, match=r"takes inputs \['series'\], and \['floor'\] may be left out") as refused:
+            spec.given(given)
+        assert refused.value.ports == ports
+    assert json_schema(spec, registry)["inputs"]["required"] == ["series"]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "inputs",
+    [{"floor": Audio | None, "series": Audio}, {"series": Audio | None}, {"series": Audio, "f": Audio | Video}],
+)
+def test_an_optional_input_follows_one_that_every_call_gives(inputs: dict[str, object]) -> None:
+    """An optional input before a required one, a task of optional ones alone and any other union are refused."""
+    with pytest.raises((ValueError, TypeError)):
+        task(name="t.bad", version="1", kind="transform", registry=Registry())(
+            type("_Bad", (), {"inputs": inputs, "outputs": {"metric": Metric}})
+        )
 
 
 @pytest.mark.logic
