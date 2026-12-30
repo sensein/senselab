@@ -3,6 +3,7 @@
     "modules": {
         "senselab._api.declarations": "c93b0eb1e5b497f1398b25f5071e76a05684c4d16e09e9928f4c721db076c5db",
         "senselab.absences": "8e042924b988c69dac8ba984a45a3cb0df258a827cd2c418ee2f9e20da35d29f",
+        "senselab.audio.tasks.augment": "6cebe2e1e10a1731152481961089bc6c9a3ae7c033d48e9a9b2dbe8a941ccc38",
         "senselab.audio.tasks.classify.common": "8806b0363f3532e331e91216c7c03084baae01189b6b5d2489284184e96b060e",
         "senselab.audio.tasks.classify.transformers": "5d45cac2f51eb78da646984f026c0d1ad3658c72656a2d8c2ca61b57513d16d4",
         "senselab.audio.tasks.classify.transformers_backend": "df65be94f12e4bfc72bb1b09694e458e56c1add592c51e5ead2fedb941c9923d",
@@ -514,6 +515,56 @@
                 "senselab_worker.container",
                 "senselab_worker.fake",
                 "senselab_worker.notes",
+                "senselab_worker.ownership"
+            ]
+        },
+        "audio.augment": {
+            "version": "1",
+            "sources": [
+                "senselab.audio.tasks.augment",
+                "senselab.signal.tasks.series",
+                "senselab.signal.tasks.windowing",
+                "senselab_core.kernel.embedding_groups",
+                "senselab_core.kernel.embedding_space",
+                "senselab_core.kernel.media",
+                "senselab_core.kernel.option_probabilities",
+                "senselab_core.kernel.places",
+                "senselab_core.kernel.wire",
+                "senselab_core.kernel.word_agreement",
+                "senselab_core.kernel.word_comparison",
+                "senselab_core.runtime.audio_io",
+                "senselab_core.runtime.stamping",
+                "senselab_worker._raw_digest",
+                "senselab_worker.chunked",
+                "senselab_worker.codec",
+                "senselab_worker.fake",
+                "senselab_worker.files",
+                "senselab_worker.hashing",
+                "senselab_worker.ownership"
+            ]
+        },
+        "audio.augment/numpy": {
+            "version": "1",
+            "sources": [
+                "senselab.audio.tasks.augment",
+                "senselab.signal.tasks.series",
+                "senselab.signal.tasks.windowing",
+                "senselab_core.kernel.embedding_groups",
+                "senselab_core.kernel.embedding_space",
+                "senselab_core.kernel.media",
+                "senselab_core.kernel.option_probabilities",
+                "senselab_core.kernel.places",
+                "senselab_core.kernel.wire",
+                "senselab_core.kernel.word_agreement",
+                "senselab_core.kernel.word_comparison",
+                "senselab_core.runtime.audio_io",
+                "senselab_core.runtime.stamping",
+                "senselab_worker._raw_digest",
+                "senselab_worker.chunked",
+                "senselab_worker.codec",
+                "senselab_worker.fake",
+                "senselab_worker.files",
+                "senselab_worker.hashing",
                 "senselab_worker.ownership"
             ]
         },

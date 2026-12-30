@@ -1,5 +1,6 @@
 # Unreleased
 - The page of `video.facial_affect` (2.x) says how far off its `gaze_pitch` and `gaze_yaw` are: 22.9 degrees in the median for 15 people with known gazes, more than the 14.8 of supposing that everyone looks at the camera ([#957](https://github.com/sensein/senselab/issues/957)).
+- `audio.augment` (2.x) changes a recording one way per call: noise of a stated color at a stated signal-to-noise ratio, reverberation by an impulse response you give, gain, polarity, clipping at a stated share, or a time shift. Each random choice takes a `seed`, and the values applied are in the result ([#901](https://github.com/sensein/senselab/issues/901)).
 
 #### Known Limits
 

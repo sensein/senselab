@@ -584,6 +584,45 @@ ABOUT: dict[str, About] = {
         ),
         backends={"numpy": "The only backend: no model."},
     ),
+    "audio.augment": About(
+        questions=("preparing-recordings", "evaluating-models"),
+        inputs={
+            "audio": "The recording to change, any number of channels.",
+        },
+        outputs={
+            "audio": Output(
+                measures="The recording with one change, named by `transform`, at its rate and length unless "
+                "`reverberate` lengthens it. Every channel gets the same change; `add_noise` draws its noise "
+                "independently per channel.",
+                units="Audio samples, in full scale, as the input.",
+                resolution="Sample by sample, on the input's clock.",
+            ),
+            "applied": Output(
+                measures="One row over the whole result, labeled with the transform, with the values used: `gain_db`, "
+                "`snr_db` (the ratio achieved), `clip_share` (the share clipped), `shift_samples`, `polarity` or "
+                "`impulse_length`. NaN where a transform sets no such value.",
+                units="`dB` for `gain_db` and `snr_db`, `1` for `clip_share` and `polarity`, `samples` for "
+                "`shift_samples` and `impulse_length`.",
+                resolution="One row over the whole recording.",
+            ),
+        },
+        use="Testing how robust a tool is, one change at a time: noise at a stated ratio, reverberation by an "
+        "impulse response you give, or gain, polarity, clipping or timing.",
+        limits=(
+            "`add_noise` refuses silence: a recording of all zeros has no signal-to-noise ratio.",
+            "A setting of another transform is refused, not ignored.",
+            "`seed` affects `add_noise` only.",
+            "The result is float and is never scaled down or cut off, so sound above full scale stays above full "
+            "scale: `write_audio` refuses it until you say to scale it or to clip it.",
+            "`reverberate` lengthens the recording by `len(impulse_response) - 1` samples; the first sample stays "
+            "at its time.",
+            "Time stretch and pitch shift are not offered.",
+            "`clip` holds the largest absolute values at one rail, a quantile of the whole recording, so the rail "
+            "is not full scale and the share in `applied` is the share measured, not the one asked for.",
+            "`shift` by at least the recording's length gives only zeros.",
+        ),
+        backends={"numpy": "The only backend: plain signal processing, no model."},
+    ),
     "audio.turn_taking": About(
         questions=("who-is-speaking-and-when",),
         inputs={

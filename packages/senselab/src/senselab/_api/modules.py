@@ -71,6 +71,7 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.audio.tasks.scene_quality.brouhaha_backend",
     "senselab.audio.tasks.word_consensus.consensus",
     "senselab.audio.tasks.redact.mask",
+    "senselab.audio.tasks.augment",
     "senselab.audio.tasks.turn_taking.backchannels",
     "senselab.audio.tasks.turn_taking.maai_backend",
     "senselab.audio.tasks.turn_taking.events",

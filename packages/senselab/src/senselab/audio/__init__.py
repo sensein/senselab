@@ -11,6 +11,7 @@ from senselab._api.namespaces import generated_attribute
 
 __all__ = [
     "Align",
+    "Augment",
     "Backchannels",
     "Classify",
     "Diarize",
@@ -29,6 +30,7 @@ __all__ = [
     "VoiceFeatures",
     "WordConsensus",
     "align",
+    "augment",
     "backchannels",
     "classify",
     "diarize",
@@ -52,6 +54,7 @@ if TYPE_CHECKING:
     from senselab._api.generated import audio as _namespace
 
     Align = _namespace.Align
+    Augment = _namespace.Augment
     Backchannels = _namespace.Backchannels
     Classify = _namespace.Classify
     Diarize = _namespace.Diarize
@@ -70,6 +73,7 @@ if TYPE_CHECKING:
     VoiceFeatures = _namespace.VoiceFeatures
     WordConsensus = _namespace.WordConsensus
     align = _namespace.align
+    augment = _namespace.augment
     backchannels = _namespace.backchannels
     classify = _namespace.classify
     diarize = _namespace.diarize
