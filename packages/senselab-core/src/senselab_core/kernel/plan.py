@@ -18,7 +18,7 @@ from senselab_core.kernel.formats import (
     Formatted,
     later_minor,
 )
-from senselab_core.kernel.graph import Graph, NodePath, PortName, TaskNode, map_tasks, walk
+from senselab_core.kernel.graph import PATH_SEPARATOR, Graph, NodePath, PortName, TaskNode, map_tasks, nested, walk
 from senselab_core.kernel.graph_form import graph_digest
 from senselab_core.kernel.identity import ProfileSliceIdentity, ResolvedModel, ReusePolicy
 
@@ -45,6 +45,13 @@ ReuseName = Annotated[Literal["exact", "equivalent", "tolerant"], BeforeValidato
 """A `ReusePolicy` by its value; given a `ReusePolicy`, its value is held."""
 
 Slices = Annotated[Mapping[str, ProfileSliceIdentity], AfterValidator(_frozen), PlainSerializer(dict)]
+
+
+def without(graph: Graph) -> dict[str, str]:
+    """Return what the pipelines in `graph` say of a run without a node (`BuiltWith.without`), by the node's path."""
+    levels = [("", graph), *((path + PATH_SEPARATOR + s, g) for path, node in walk(graph) for s, g in nested(node))]
+    built = [(prefix, held.built.without) for prefix, held in levels if held.built is not None]
+    return {prefix + node: str(said) for prefix, said_of in built for node, said in said_of.items()}
 
 
 class LogicalPlan(Formatted):
