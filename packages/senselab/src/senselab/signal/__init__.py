@@ -23,6 +23,7 @@ __all__ = [
     "GroupEmbeddings",
     "Impute",
     "MaskByLabel",
+    "MelFilterBank",
     "MergeWindows",
     "Mix",
     "Pad",
@@ -34,6 +35,7 @@ __all__ = [
     "SelectEmbeddings",
     "SelectRows",
     "Spans",
+    "Spectrogram",
     "Spectrum",
     "Stack",
     "Summarize",
@@ -53,6 +55,7 @@ __all__ = [
     "group_embeddings",
     "impute",
     "mask_by_label",
+    "mel_filter_bank",
     "merge_windows",
     "mix",
     "pad",
@@ -64,6 +67,7 @@ __all__ = [
     "select_embeddings",
     "select_rows",
     "spans",
+    "spectrogram",
     "spectrum",
     "stack",
     "summarize",
@@ -88,6 +92,7 @@ if TYPE_CHECKING:
     GroupEmbeddings = _namespace.GroupEmbeddings
     Impute = _namespace.Impute
     MaskByLabel = _namespace.MaskByLabel
+    MelFilterBank = _namespace.MelFilterBank
     MergeWindows = _namespace.MergeWindows
     Mix = _namespace.Mix
     Pad = _namespace.Pad
@@ -99,6 +104,7 @@ if TYPE_CHECKING:
     SelectEmbeddings = _namespace.SelectEmbeddings
     SelectRows = _namespace.SelectRows
     Spans = _namespace.Spans
+    Spectrogram = _namespace.Spectrogram
     Spectrum = _namespace.Spectrum
     Stack = _namespace.Stack
     Summarize = _namespace.Summarize
@@ -118,6 +124,7 @@ if TYPE_CHECKING:
     group_embeddings = _namespace.group_embeddings
     impute = _namespace.impute
     mask_by_label = _namespace.mask_by_label
+    mel_filter_bank = _namespace.mel_filter_bank
     merge_windows = _namespace.merge_windows
     mix = _namespace.mix
     pad = _namespace.pad
@@ -129,6 +136,7 @@ if TYPE_CHECKING:
     select_embeddings = _namespace.select_embeddings
     select_rows = _namespace.select_rows
     spans = _namespace.spans
+    spectrogram = _namespace.spectrogram
     spectrum = _namespace.spectrum
     stack = _namespace.stack
     summarize = _namespace.summarize

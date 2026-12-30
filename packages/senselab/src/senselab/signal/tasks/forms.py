@@ -11,6 +11,9 @@ from senselab_core.kernel.signals import ChannelInfo, IrregularGroup, Recording,
 
 from senselab.signal.tasks import impute, qc, regularize, series
 
+LINEAR_BINS = 513  # invariant: `n_fft // 2 + 1` for `n_fft` 1024, above the default `n_mels` of 128
+"""The bins of the linear spectrogram the contract input of `signal.mel_filter_bank` takes."""
+
 NOISE_SHARE = 0.25  # invariant: a level below every planted run's, so no noise sample joins one
 """The share of the range's top the noise peaks at."""
 FLAT_SHARE = 0.5  # invariant: between the noise and the clip, so its edges are steps and it is no clip
@@ -41,6 +44,23 @@ def faulted(group: RegularGroup) -> RegularGroup:
         x[first + i * run : first + (i + 1) * run] = level
     channel = ChannelInfo(name=group.channels[0].name, type=kind, units=settings["units"])
     return RegularGroup(channels=(channel,), sampling_rate=rate, data=x[None, :].astype(numpy.float32))
+
+
+def linear_spectrogram(turns: Intervals) -> Intervals:
+    """Return the rows of `turns` as a linear spectrogram: one `ch0.bin<k>` column per bin, holding its first value.
+
+    Raises:
+        ValueError: `turns` has no column.
+    """
+    if turns.values is None:
+        raise ValueError("the rows have no column to make bins of")
+    return turns.model_copy(
+        update={
+            "value_names": tuple(f"ch0.bin{k}" for k in range(LINEAR_BINS)),
+            "value_units": ("FS^2",) * LINEAR_BINS,
+            "values": numpy.repeat(turns.values[:, :1], LINEAR_BINS, axis=1),
+        }
+    )
 
 
 def short_gaps(turns: Intervals) -> Intervals:

@@ -24,6 +24,8 @@ import senselab.signal.tasks.envelope
 import senselab.signal.tasks.windows
 import senselab.signal.tasks.windows_pyav_backend
 import senselab.signal.tasks.spectrum
+import senselab.signal.tasks.spectrogram
+import senselab.signal.tasks.mel_filter_bank
 import senselab.signal.tasks.above_background
 import senselab.signal.tasks.activity
 import senselab.signal.tasks.background_level
@@ -7181,6 +7183,255 @@ class signal:
             backend_params=backend_params,
         )(series, spans)
 
+    class Spectrogram(ConfiguredTask):
+        """Power spectra of each centred frame of a regular series, as value columns of the frames.
+
+        The configured, immutable task signal.spectrogram v1 (transform): series -> spectrogram.
+        `help(senselab.signal.spectrogram)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.spectrogram"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            scale: Literal["linear", "mel", "mfcc"] = "linear",
+            frame_s: float | None = None,
+            win_s: float | None = None,
+            hop_s: float | None = None,
+            n_mels: int = 128,
+            n_mfcc: int = 40,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "scale": scale,
+                    "frame_s": frame_s,
+                    "win_s": win_s,
+                    "hop_s": hop_s,
+                    "n_mels": n_mels,
+                    "n_mfcc": n_mfcc,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            scale: Literal["linear", "mel", "mfcc"] = UNSET,
+            frame_s: float | None = UNSET,
+            win_s: float | None = UNSET,
+            hop_s: float | None = UNSET,
+            n_mels: int = UNSET,
+            n_mfcc: int = UNSET,
+        ) -> "signal.Spectrogram":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "scale": scale,
+                    "frame_s": frame_s,
+                    "win_s": win_s,
+                    "hop_s": hop_s,
+                    "n_mels": n_mels,
+                    "n_mfcc": n_mfcc,
+                },
+            )
+
+        def call(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                },
+            )
+
+        def __call__(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.spectrogram")
+    def spectrogram(
+        series: RegularSeries | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        scale: Literal["linear", "mel", "mfcc"] = "linear",
+        frame_s: float | None = None,
+        win_s: float | None = None,
+        hop_s: float | None = None,
+        n_mels: int = 128,
+        n_mfcc: int = 40,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Power spectra of each centred frame of a regular series, as value columns of the frames.
+
+        Limits:
+            - `linear` and `mel` power is in the samples' units, so it depends on recording gain.
+            - Frames at the ends are reflected, so they read the sound mirrored.
+            - A mel band holding no bin is refused.
+            - `mfcc` floors mel power at 1e-10, then at 80 dB below the highest value in each channel.
+            - A series too short to reflect a window is refused.
+
+        Args:
+            series: The sound or other evenly sampled series to transform.
+
+        Outputs:
+            spectrogram: Power per frame: bins (`linear`), mel bands (`mel`) or MFCC coefficients (`mfcc`).
+
+        `senselab.describe("signal.spectrogram")` has every setting, with its default and range.
+
+        Run `signal.Spectrogram` on the inputs: exactly `signal.Spectrogram(model, **params)(...)`.
+        """
+        return _signal_Spectrogram(
+            model,
+            scale=scale,
+            frame_s=frame_s,
+            win_s=win_s,
+            hop_s=hop_s,
+            n_mels=n_mels,
+            n_mfcc=n_mfcc,
+            backend_params=backend_params,
+        )(series)
+
+    class MelFilterBank(ConfiguredTask):
+        """Mel bands of a linear spectrogram, one column per band, on the spectrogram's own frame cells.
+
+        The configured, immutable task signal.mel_filter_bank v1 (transform): spectrogram -> mel_spectrogram.
+        `help(senselab.signal.mel_filter_bank)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.mel_filter_bank"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            n_mels: int = 128,
+            rate: float,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "n_mels": n_mels,
+                    "rate": rate,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            n_mels: int = UNSET,
+            rate: float = UNSET,
+        ) -> "signal.MelFilterBank":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "n_mels": n_mels,
+                    "rate": rate,
+                },
+            )
+
+        def call(
+            self,
+            spectrogram: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "spectrogram": spectrogram,
+                },
+            )
+
+        def __call__(
+            self,
+            spectrogram: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "spectrogram": spectrogram,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.mel_filter_bank")
+    def mel_filter_bank(
+        spectrogram: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        n_mels: int = 128,
+        rate: float,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Mel bands of a linear spectrogram, one column per band, on the spectrogram's own frame cells.
+
+        Limits:
+            - `rate` must be the sampling rate the spectrogram was made at: its rows do not carry one.
+            - A mel band holding no bin is refused.
+            - A table without `bin` columns is refused.
+            - Bins must run `0, 1, 2, ...` in order, the same count in every channel.
+
+        Args:
+            spectrogram: A `linear` spectrogram from `signal.spectrogram`, one `bin` column per frequency.
+
+        Outputs:
+            mel_spectrogram: The bins weighted into HTK mel bands, one column per band.
+
+        `senselab.describe("signal.mel_filter_bank")` has every setting, with its default and range.
+
+        Run `signal.MelFilterBank` on the inputs: exactly `signal.MelFilterBank(model, **params)(...)`.
+        """
+        return _signal_MelFilterBank(
+            model,
+            n_mels=n_mels,
+            rate=rate,
+            backend_params=backend_params,
+        )(spectrogram)
+
     class AboveBackground(ConfiguredTask):
         """A track less its own running background: at each sample, the `percentile` of the track in the window
         around it.
@@ -12397,6 +12648,7 @@ _signal_Filter = signal.Filter
 _signal_GroupEmbeddings = signal.GroupEmbeddings
 _signal_Impute = signal.Impute
 _signal_MaskByLabel = signal.MaskByLabel
+_signal_MelFilterBank = signal.MelFilterBank
 _signal_MergeWindows = signal.MergeWindows
 _signal_Mix = signal.Mix
 _signal_Pad = signal.Pad
@@ -12408,6 +12660,7 @@ _signal_Rescale = signal.Rescale
 _signal_SelectEmbeddings = signal.SelectEmbeddings
 _signal_SelectRows = signal.SelectRows
 _signal_Spans = signal.Spans
+_signal_Spectrogram = signal.Spectrogram
 _signal_Spectrum = signal.Spectrum
 _signal_Stack = signal.Stack
 _signal_Summarize = signal.Summarize
