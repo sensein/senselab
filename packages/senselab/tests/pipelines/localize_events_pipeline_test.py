@@ -337,8 +337,8 @@ def test_the_windows_of_several_videos_are_gathered_in_one_graph_as_in_an_inner_
             run = sl.plan(form, records).run()
             assert run.wait(60).done
             assert not run.results().failures
-            placed = cast("dict[str, dict[str, Any]]", run.results().outputs("placed"))
-            assert {r: len(found["start_ns"]) for r, found in placed.items()} == {"a": 3, "b": 5}
+            placed = cast("dict[str, Intervals]", run.results().outputs("placed"))
+            assert {r: found.start_ns.size for r, found in placed.items()} == {"a": 3, "b": 5}
     assert {e.kind for e in run.events() if e.output is not None} == {"cache_hit"}
 
 

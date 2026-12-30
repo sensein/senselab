@@ -36,6 +36,7 @@ from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.provenance import ProvStore
 from senselab_core.testing.interpreter import source_tree_python
 from senselab_core.testing.pools import POOL_PROFILE, served, session_root
+from senselab_core.testing.undeclared import without_tasks
 
 NOTING = TaskSpec(
     name="notes_test.align",
@@ -237,7 +238,7 @@ KEYS_BEFORE = {
 
 @pytest.mark.contract
 def test_the_counts_of_an_item_are_on_the_event_of_its_result_and_in_reply_notes(tmp_path: Path) -> None:
-    """They are there when the job ran and when it was served; plan hash and keys are as before the declaration."""
+    """They are there when it ran and when it was served, and unnamed where the task is not declared; no key moves."""
     placed, values = _plan("fine", "counted")
     assert placed.hash == BEFORE
     for name, kind in (("first", "finished"), ("second", "cache_hit")):
@@ -252,6 +253,8 @@ def test_the_counts_of_an_item_are_on_the_event_of_its_result_and_in_reply_notes
             "<results of 2 records\n  notes_test.align: part of a model's reply was left out or changed (bad_label 2) "
             "for 1 record: see results.reply_notes>"
         )
+        with without_tasks(NOTING.name):
+            assert results.reply_notes == [ReplyNote("r1", "a", (1,), NOTING.name, {}, 1)]
 
 
 @pytest.mark.contract
