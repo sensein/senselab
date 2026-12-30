@@ -56,7 +56,7 @@ class Pipeline(CorePipeline):
         return super().with_params(**settings)
 
     def write(self) -> Written:
-        """Run the function once and return its graph, as it is planned.
+        """Return the graph of the function, as it is planned.
 
         Raises:
             ApiError: the function has a mistake; the message names the step and the line.

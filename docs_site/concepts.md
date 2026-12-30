@@ -174,8 +174,9 @@ records without it are run without it: the plan says for how many records the in
 others, so that a misspelled name is seen before anything runs. The result names it in `not_given`.
 
 A pipeline says so of its own input by typing it `T | None`, or in the builder by `p.input(name, type, optional=True)`.
-The function of a pipeline is written once for all records, so it cannot test whether an input is there; it gives the
-input to a step that can do without it.
+The function of a pipeline is written once for all records, so its steps may not depend on whether an input is given:
+it gives the input to a step that can do without it. Where the steps would differ, write two pipelines. To check this,
+the function is run again with None for the inputs that may be left out.
 
 This is not an `Absent`: a step that could not compute a value gives an `Absent`, and the next task never takes that for
 an input left out.

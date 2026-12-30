@@ -423,7 +423,13 @@ def _pipeline(target: FunctionPipeline, registry: Registry) -> dict[str, Any]:
         "task": target.name,
         "kind": "pipeline",
         "description": inspect.getdoc(target.function) or "",
-        "inputs": _link_ports(_ports_schema(f"{target.name} inputs", target.inputs), target.inputs, given=True),
+        "inputs": _say(
+            _link_ports(
+                _ports_schema(f"{target.name} inputs", target.inputs, target.optional), target.inputs, given=True
+            ),
+            dict.fromkeys(target.optional, OPTIONAL),
+            "Give",
+        ),
         "params": create_model("Settings", __config__=config, **fields).model_json_schema(
             schema_generator=_SettingSchema
         ),
@@ -467,7 +473,9 @@ def validate(
 
 
 def packaged_pipelines(package: str = "senselab.pipelines") -> list[dict[str, Any]]:
-    """Return the pipelines the modules of `package` build, by module name, as `{name, inputs, outputs, listing}`.
+    """Return the pipelines the modules of `package` build, by module name, as `{name, inputs, outputs, ...}`.
+
+    Each also has `optional`, the inputs that may be left out, and `listing`.
 
     Each module's `build()` is called under an empty run config, or one with its `EXAMPLE` settings when it
     declares some (a pipeline whose settings have no default); `listing` is the pipeline's `listing()`, nothing runs.
@@ -490,6 +498,7 @@ def packaged_pipelines(package: str = "senselab.pipelines") -> list[dict[str, An
                 "name": module.name,
                 "inputs": dict(graph.inputs),
                 "outputs": typed_outputs(graph, built.registry)[0],
+                "optional": list(graph.optional),
                 "listing": built.listing(),
             }
         )
