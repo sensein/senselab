@@ -40,10 +40,13 @@ def say_of_run(results: ResultSet) -> None:
     if (found := _silenced(results)) is None:
         return
     without = [name for name, ns in found.items() if not ns]
+    if any(node.task == TASK for node in results.run.plan.graph.nodes):
+        left = "Part of the speech that was not written, and words that were missed, can still be audible"
+    else:
+        left = "Speech that was not written was not looked for and stays audible, as can words that were missed"
     results.remark = (
         f"silenced: {sum(found.values()) / NS_PER_S:.1f} s in {len(found) - len(without)} of {len(found)} "
-        f"recording{'' if len(found) == 1 else 's'}. Part of the speech that was not written, and words that were "
-        "missed, can still be audible: listen before sharing."
+        f"recording{'' if len(found) == 1 else 's'}. {left}: listen before sharing."
     )
     if without:
         logger.warning(

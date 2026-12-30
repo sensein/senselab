@@ -446,7 +446,10 @@ def run_once(target: FunctionPipeline, inputs: Mapping[str, object]) -> Result:
     except (InputMismatch, InputUnreadable) as err:
         said = str(err).removeprefix(f"record {ITEM_ID!r}: ")
         raise type(err)(f"pipeline {target.name!r}: {said}") from err
-    return pipeline_result(planned, _ended(start(planned, current.pool, store=planned.store, values=values)), values)
+    results = _ended(start(planned, current.pool, store=planned.store, values=values))
+    if results.remark:  # a `Result` does not print it
+        logger.warning(results.remark)
+    return pipeline_result(planned, results, values)
 
 
 def _ended(started: Run) -> ResultSet:

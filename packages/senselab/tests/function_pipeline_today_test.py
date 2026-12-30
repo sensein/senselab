@@ -13,6 +13,7 @@ from senselab.pipelines.draft.speech_pii import speech_pii
 from senselab.pipelines.draft.voice_activity import voice_activity
 from senselab_core.kernel.graph import Graph, leaf_graph
 from senselab_core.kernel.pipeline import Pipeline as TodayPipeline
+from senselab_core.kernel.pipeline import PipelineError
 from senselab_core.kernel.signals import Audio
 from senselab_core.runtime.execution.results import Output, ResultSet
 from senselab_core.runtime.layers import load_profile
@@ -87,16 +88,35 @@ def test_the_graph_checksums_and_results_are_todays(pipeline: Any, today: Any, t
 
 
 @pytest.mark.usefixtures("every_step")
-def test_speech_pii_is_todays(tmp_path: Path) -> None:
-    """All seven steps and four outputs, on two videos and on the session's pool; then called on one of them."""
+@pytest.mark.parametrize("unwritten", ["both", "gaps", "overlaps", "none"])
+def test_speech_pii_is_todays(unwritten: str, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """The same steps, outputs, and printed line, on two videos and on the session's pool; then called on one."""
     videos = {n: {"video": synth_video(tmp_path / f"{n}.avi", frames=4 + i, seed=i)} for i, n in enumerate("ab")}
     data = sl.Dataset.from_mapping(videos)
-    assert _said(speech_pii.with_params(**GIVEN).write().graph) == _said(
-        _over_records(packaged_speech_pii.build(CONFIG))
-    )
-    assert _said(speech_pii.write().graph) == _said(_over_records(packaged_speech_pii.build()))
-    given, today = sl.run(speech_pii.with_params(**GIVEN), data), sl.run(packaged_speech_pii.build(CONFIG), data)
-    assert not given.failures and _outcomes(given) == _outcomes(today) and keys(given) == keys(today)
-    called = speech_pii(videos["a"]["video"], **GIVEN)
+    given_to = {**GIVEN, "mask_unwritten": unwritten}
+    config = load_profile("run", "default", overrides={"pipelines": {"speech_pii": given_to}})
+    function = speech_pii.with_params(**given_to)
+    assert _said(function.write().graph) == _said(_over_records(packaged_speech_pii.build(config)))
+    default = speech_pii.with_params(mask_unwritten=unwritten).write().graph
+    alone = load_profile("run", "default", overrides={"pipelines": {"speech_pii": {"mask_unwritten": unwritten}}})
+    assert _said(default) == _said(_over_records(packaged_speech_pii.build(alone)))
+    given, today = sl.run(function, data), sl.run(packaged_speech_pii.build(config), data)
+    assert not given.failures, [(f.fault, f.message) for _, f in given.failures]
+    assert _outcomes(given) == _outcomes(today) and keys(given) == keys(today)
+    line = repr(given).splitlines()[1]
+    assert line == repr(today).splitlines()[1] and line.startswith("silenced: ")
+    assert ("was not looked for and stays audible" in line) == (unwritten == "none")
+    assert ("Part of the speech that was not written" in line) == (unwritten != "none")
+    caplog.clear()
+    called = speech_pii(videos["a"]["video"], **given_to)
     checksums = {name: origin.entry.checksum for name, origin in called.origins.items()}
     assert checksums == {name: checksum for name, (checksum, _) in dict(_outcomes(given))["a"].items()}
+    [said] = [r.getMessage() for r in caplog.records if r.getMessage().startswith("silenced: ")]
+    assert "in 1 of 1 recording. " in said or "in 0 of 1 recording. " in said
+    assert ("was not looked for" in said) == (unwritten == "none")
+
+
+def test_a_wrong_mask_unwritten_is_named() -> None:
+    """As by the packaged pipeline: nothing is silenced on a guess."""
+    with pytest.raises(PipelineError, match=r"pipelines\.speech_pii\.mask_unwritten .*'all', not one of"):
+        speech_pii.with_params(mask_unwritten="all").write()

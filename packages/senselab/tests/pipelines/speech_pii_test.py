@@ -37,6 +37,7 @@ from senselab_core.runtime import pcm
 from senselab_core.runtime.audio_io import READER
 from senselab_core.runtime.execution.ancestry import EntryNode
 from senselab_core.runtime.execution.job import as_declared
+from senselab_core.runtime.execution.results import ResultSet
 from senselab_core.runtime.hardware import GpuInfo, HardwareInfo
 from senselab_core.runtime.layers import LoadedProfile, load_profile
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -771,7 +772,7 @@ def test_a_recording_without_speech_gives_an_empty_transcript_no_spans_and_the_s
     assert repr(results).splitlines()[1].startswith("silenced: 0.0 s in 0 of 1 recording. ")
     [left] = [r.getMessage() for r in caplog.records if "nothing was silenced" in r.getMessage()]
     assert "in 1 recording: a." in left and "comes back as it was" in left
-    found: dict[str, Any] = {port: from_wire_form(cast(dict[str, Any], results.outputs(port)["a"])) for port in ports}
+    found: dict[str, Any] = {port: _output(results, port) for port in ports}
     assert found["transcript"].segments == () and not len(found["spans"].start) and not len(found["masked"].start_ns)
     size = (tmp_path / "recording.avi").stat().st_size
     held = pcm.held(canned_cut_off_fixture.tone(size)[None])
@@ -810,7 +811,7 @@ def test_words_where_nobody_was_heard_to_speak_are_warned_of(
     with silent_recording(built, ports, tmp_path, canned_unheard_fixture.__name__, _canned()) as (made, records):
         results = sl.run(made, records)
     assert not results.failures, results.failures
-    found = [from_wire_form(cast(dict[str, Any], results.outputs(port)["a"])) for port in ports]
+    found = [_output(results, port) for port in ports]
     assert [len(rows.start_ns) for rows in found if isinstance(rows, Intervals)] == [0, 0]
     [said] = [r.getMessage() for r in caplog.records if "heard nobody speak" in r.getMessage()]
     assert "in 1 recording: a." in said and len(repr(results).splitlines()) == 1
@@ -836,6 +837,12 @@ def test_who_may_not_have_the_diarizer_is_told_how_to_run_without_it(tmp_path: P
     assert '"mask_unwritten": "none"' in text and "not masked" in text
     assert "`diarize_model`" in text and "nvidia/diar_sortformer_4spk-v1" in text
     assert said(mask_unwritten="none") == {}
+
+
+def _output(results: ResultSet, port: str) -> Any:  # noqa: ANN401 - the value of the port
+    """Return output `port` of record `a` as its typed value."""
+    held: Any = results.outputs(port)["a"]
+    return from_wire_form(held) if isinstance(held, Mapping) else held
 
 
 def _covered(rows: Intervals) -> int:
@@ -864,7 +871,7 @@ def test_speech_whose_times_cannot_be_right_is_masked_whole_and_warned_of(
     assert (crowded.record, crowded.kind, unheard.kind) == ("a", "crowded_segments", "speech_outside_segments")
     assert crowded.step == unheard.step == "speech_pii/asr" and unheard.start_ns == 0
     assert unheard.end_ns == crowded.start_ns and crowded.end_ns > crowded.start_ns
-    masked = from_wire_form(cast(dict[str, Any], results.outputs("masked")["a"]))
+    masked = _output(results, "masked")
     assert isinstance(masked, Intervals)
     assert masked.start_ns[0] == 0 and "UNRECOGNIZED_SPEECH" in str(masked.label[0])
     seconds = _covered(masked) / NS_PER_S
@@ -873,7 +880,7 @@ def test_speech_whose_times_cannot_be_right_is_masked_whole_and_warned_of(
         "missed, can still be audible: listen before sharing."
     )
     assert not [r for r in caplog.records if "nothing was silenced" in r.getMessage()]
-    silent = numpy.asarray(series.samples_of(from_wire_form(cast(dict[str, Any], results.outputs("audio")["a"]))))
+    silent = numpy.asarray(series.samples_of(_output(results, "audio")))
     first = round(masked.end_ns[0] * canned_cut_off_fixture.RATE / NS_PER_S)
     assert first > 5 * canned_cut_off_fixture.RATE and not silent[:, :first].any()
 

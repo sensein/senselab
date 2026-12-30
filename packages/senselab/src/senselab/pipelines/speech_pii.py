@@ -92,12 +92,20 @@ def settings(config: Config) -> dict[str, Any]:
         if key in found and not isinstance(found[key], str):
             raise PipelineError(f"pipelines.{NAME}.{key} of the run config is text, not {type(found[key]).__name__}")
     given = {**packaged_settings(), **found}
-    if given["mask_unwritten"] not in tuple(MASKED):
-        raise PipelineError(
-            f"pipelines.{NAME}.mask_unwritten of the run config is {given['mask_unwritten']!r}, not one of "
-            f"{sorted(MASKED)}"
-        )
+    _masked(given["mask_unwritten"], " of the run config")
     return given
+
+
+def _masked(mask_unwritten: object, of: str = "") -> tuple[str, ...]:
+    """Return the outputs that `mask_unwritten` masks (`MASKED`); an error says where it is from by `of`."""
+    if mask_unwritten not in tuple(MASKED):
+        raise PipelineError(f"pipelines.{NAME}.mask_unwritten{of} is {mask_unwritten!r}, not one of {sorted(MASKED)}")
+    return MASKED[str(mask_unwritten)]
+
+
+def _diarizer(model: str | None) -> Any:  # noqa: ANN401 - a configured tool
+    """Return `audio.diarize` with `model`, keeping the speech of several people at once."""
+    return sl.audio.Diarize(model, backend_params={"pyannote": {"exclusive": False}})
 
 
 def _model(model: str | None, key: str, pipeline: str = NAME) -> tuple[str | None, str]:
@@ -160,10 +168,10 @@ def build(config: Config = None) -> Pipeline:
             mask_doubtful_times=given["mask_doubtful_times"],
         )
         compare = sl.audio.UnwrittenSpeech(margin_s=given["unwritten_margin_s"])
-        diarizer = sl.audio.Diarize(diarize, backend_params={"pyannote": {"exclusive": False}})
+        diarizer = _diarizer(diarize)
     except ApiError as err:
         raise PipelineError(f"pipelines.{NAME}: {err}") from err
-    ports = MASKED[given["mask_unwritten"]]
+    ports = _masked(given["mask_unwritten"])
     without = {"turns": WITHOUT_TURNS} if ports else {}
     pipeline = Pipeline(NAME, settings=given, defaults=packaged_settings(), without=without)
     sound = pipeline.add(sl.multimodal.Demux(), id="demux", video=pipeline.input("video", "Video"))
