@@ -212,6 +212,21 @@ def _gray(frame: numpy.ndarray) -> numpy.ndarray:
     raise ValueError(f"a frame must be gray or RGB, got shape {values.shape}")
 
 
+def resize(cut: numpy.ndarray, size: tuple[int, int]) -> numpy.ndarray:
+    """Return the gray image `cut` at the `(width, height)` of `size`: bilinear, without antialiasing, in bytes.
+
+    It is `cv2.resize`'s default, up to rounding.
+    """
+    held = numpy.asarray(cut, dtype=numpy.float64)
+    for axis, wanted in ((0, size[1]), (1, size[0])):
+        length = held.shape[axis]
+        at = numpy.clip((numpy.arange(wanted) + 0.5) * length / wanted - 0.5, 0, length - 1)
+        low = numpy.floor(at).astype(numpy.int64)
+        share = (at - low).reshape((-1, 1) if axis == 0 else (1, -1))
+        held = held.take(low, axis) * (1 - share) + held.take(numpy.minimum(low + 1, length - 1), axis) * share
+    return numpy.rint(numpy.clip(held, 0, 255)).astype(numpy.uint8)
+
+
 def crop_face(
     frame: numpy.ndarray,
     center: tuple[float, float],

@@ -1,14 +1,19 @@
 """The active-speaker network and input features, against hand-derived values."""
 
+import importlib
 import math
 from typing import Any
 
 import numpy
 import pytest
-from senselab.video.tasks.active_speaker import features, network
+from senselab.video.tasks.active_speaker import features
 from senselab.video.tasks.active_speaker.settings import SETTINGS, ActiveSpeakerSettings
 
 logic = pytest.mark.logic
+
+
+def _network() -> Any:  # noqa: ANN401 - a module that imports torch
+    return importlib.import_module("senselab.video.tasks.active_speaker.network")
 
 
 def _settings() -> ActiveSpeakerSettings:
@@ -251,10 +256,10 @@ def _checkpoint(model: Any) -> dict[str, Any]:  # noqa: ANN401 - a torch state d
 
 def _scored_track(frames: int, size: int = 16) -> numpy.ndarray:
     torch = pytest.importorskip("torch")  # noqa: F841 - the importorskip guard of this helper
-    model = network.ActiveSpeakerNetwork()
+    model = _network().ActiveSpeakerNetwork()
     audio = numpy.zeros((4 * frames, 13), dtype=numpy.float32)
     video = numpy.zeros((frames, size, size), dtype=numpy.float32)
-    scores = numpy.asarray(network.score_track(model, audio, video, settings=_settings()))
+    scores = numpy.asarray(_network().score_track(model, audio, video, settings=_settings()))
     assert scores.shape == (frames,) and numpy.isfinite(scores).all()
     return scores
 
@@ -278,8 +283,8 @@ def test_score_track_at_the_original_112_size() -> None:
 def test_score_track_with_fewer_than_one_video_frame_of_sound_gives_no_scores() -> None:
     """Three audio features for five video frames give no scores."""
     torch = pytest.importorskip("torch")  # noqa: F841 - the importorskip guard of this test
-    scores = network.score_track(
-        network.ActiveSpeakerNetwork(),
+    scores = _network().score_track(
+        _network().ActiveSpeakerNetwork(),
         numpy.zeros((3, 13), dtype=numpy.float32),
         numpy.zeros((5, 16, 16), dtype=numpy.float32),
         settings=_settings(),
@@ -291,8 +296,8 @@ def test_score_track_with_fewer_than_one_video_frame_of_sound_gives_no_scores() 
 def test_score_track_with_sound_shorter_than_picture_gives_one_score_per_whole_video_frame() -> None:
     """100 audio features for 30 video frames give 25 scores, one for each whole video frame."""
     torch = pytest.importorskip("torch")  # noqa: F841 - the importorskip guard of this test
-    scores = network.score_track(
-        network.ActiveSpeakerNetwork(),
+    scores = _network().score_track(
+        _network().ActiveSpeakerNetwork(),
         numpy.zeros((100, 13), dtype=numpy.float32),
         numpy.zeros((30, 16, 16), dtype=numpy.float32),
         settings=_settings(),
@@ -305,8 +310,8 @@ def test_score_track_refuses_a_chunk_whose_audio_and_video_do_not_match() -> Non
     """400 audio features for 10 video frames give chunks of 100 for 10, refused, not a torch error."""
     torch = pytest.importorskip("torch")  # noqa: F841 - the importorskip guard of this test
     with pytest.raises(ValueError, match="expected 4 audio features per video frame"):
-        network.score_track(
-            network.ActiveSpeakerNetwork(),
+        _network().score_track(
+            _network().ActiveSpeakerNetwork(),
             numpy.zeros((400, 13), dtype=numpy.float32),
             numpy.zeros((10, 16, 16), dtype=numpy.float32),
             settings=_settings(),
@@ -317,31 +322,45 @@ def test_score_track_refuses_a_chunk_whose_audio_and_video_do_not_match() -> Non
 def test_fill_from_state_dict_fills_every_tensor_once() -> None:
     """A state dict in checkpoint names, with or without `module.`, fills the network."""
     torch = pytest.importorskip("torch")  # noqa: F841 - the importorskip guard of this test
-    model = network.ActiveSpeakerNetwork()
-    filled = network.fill_from_state_dict(model, _checkpoint(model))
+    model = _network().ActiveSpeakerNetwork()
+    filled = _network().fill_from_state_dict(model, _checkpoint(model))
     assert filled is model
     for name, tensor in model.state_dict().items():
         assert tensor is not None
     prefixed = {f"module.{name}": tensor for name, tensor in _checkpoint(model).items()}
-    network.fill_from_state_dict(network.ActiveSpeakerNetwork(), prefixed)
+    _network().fill_from_state_dict(_network().ActiveSpeakerNetwork(), prefixed)
 
 
 @logic
 def test_fill_from_state_dict_refuses_a_missing_tensor() -> None:
     """Deleting `lossAV.FC.bias` is refused, naming it."""
     torch = pytest.importorskip("torch")  # noqa: F841 - the importorskip guard of this test
-    model = network.ActiveSpeakerNetwork()
+    model = _network().ActiveSpeakerNetwork()
     state = _checkpoint(model)
     del state["lossAV.FC.bias"]
     with pytest.raises(ValueError, match="lossAV.FC.bias"):
-        network.fill_from_state_dict(model, state)
+        _network().fill_from_state_dict(model, state)
 
 
 @logic
 def test_fill_from_state_dict_refuses_an_extra_tensor() -> None:
     """An added tensor is refused, naming it."""
     torch = pytest.importorskip("torch")
-    model = network.ActiveSpeakerNetwork()
+    model = _network().ActiveSpeakerNetwork()
     state = _checkpoint(model) | {"model.bogus.weight": torch.zeros(1)}
     with pytest.raises(ValueError, match="model.bogus.weight"):
-        network.fill_from_state_dict(model, state)
+        _network().fill_from_state_dict(model, state)
+
+
+@logic
+def test_the_resize_is_torchs_bilinear_one_without_antialiasing() -> None:
+    """Larger, smaller, and one-pixel images give torch's bytes, or one off where a value is halfway."""
+    torch = pytest.importorskip("torch")
+    rng = numpy.random.default_rng(0)
+    for height, width in ((37, 53), (300, 260), (224, 224), (1, 5)):
+        cut = rng.integers(0, 256, (height, width)).astype(numpy.uint8)
+        made = features.resize(cut, (224, 224))
+        wanted = torch.nn.functional.interpolate(
+            torch.from_numpy(cut.astype(numpy.float64))[None, None], size=(224, 224), mode="bilinear"
+        )
+        assert made.shape == (224, 224) and numpy.abs(made - wanted[0, 0].numpy()).max() <= 0.5 + 1e-6

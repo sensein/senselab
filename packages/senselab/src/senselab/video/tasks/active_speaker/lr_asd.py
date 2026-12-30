@@ -1,11 +1,11 @@
 """Worker of backend `lr-asd` of `video.active_speaker`: LR-ASD on tracked face boxes and the sound.
 
-`load` takes the pinned file at a URL in `init["model"]`, or `"stub": True` for a network with fresh weights and
-the stub frame reader; `handle` takes `box` and `longest_gap_s` in `params`. `torch`, `huggingface_hub` and `av`
-load with the model. The resize is torch's bilinear interpolation without antialiasing, which the env already has;
-the original uses `cv2.resize` bilinear, and the two agree up to rounding.
+`load` takes the pinned file at a URL in `init["model"]`, or `"stub": True` for made-up scores and the stub
+frame reader; `handle` takes `box` and `longest_gap_s` in `params`. `torch`, `huggingface_hub` and `av` load with the
+model.
 """
 
+import hashlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -23,8 +23,14 @@ from senselab.multimodal.frame_notes import noted
 from senselab.multimodal.frames import PyAvFrames, StubFrames, fitted, rgb
 from senselab.url_files import staged
 from senselab.url_weights import url_weights
-from senselab.video.tasks.active_speaker.features import crop_face, interpolate_boxes, mfcc, smoothed_track
-from senselab.video.tasks.active_speaker.network import ActiveSpeakerNetwork, fill_from_state_dict, score_track
+from senselab.video.tasks.active_speaker.features import (
+    align_features,
+    crop_face,
+    interpolate_boxes,
+    mfcc,
+    resize,
+    smoothed_track,
+)
 from senselab.video.tasks.active_speaker.settings import SETTINGS, ActiveSpeakerSettings
 from senselab.video.tile_rows import box_columns, nearest, with_box
 
@@ -46,32 +52,11 @@ Score = Callable[[numpy.ndarray, numpy.ndarray], numpy.ndarray]
 """Return one score per video frame of one piece, from its MFCC features and its crops."""
 
 
-def resize(cut: numpy.ndarray, size: tuple[int, int]) -> numpy.ndarray:
-    """Return `cut` resized to `(width, height)` of `size`, as `cv2.resize` bilinear would, up to rounding.
-
-    Torch's bilinear interpolation without antialiasing is used, and the result is rounded to bytes.
-    """
-    import torch  # noqa: PLC0415 - loads with the model
-    from torch.nn import functional  # noqa: PLC0415 - as above
-
-    tensor = torch.from_numpy(numpy.ascontiguousarray(cut, dtype=numpy.float32))[None, None]
-    resized = functional.interpolate(
-        tensor, size=(size[1], size[0]), mode="bilinear", align_corners=False, antialias=False
-    )
-    held: numpy.ndarray = numpy.rint(numpy.clip(resized[0, 0].numpy(), 0, 255))
-    return held.astype(numpy.uint8)
-
-
-class _NetworkScorer:
-    """The active-speaker network, scoring one piece from its MFCC features and its crops."""
-
-    def __init__(self, model: Any, settings: ActiveSpeakerSettings) -> None:  # noqa: ANN401 - a torch module
-        """Run `model` under `settings`."""
-        self._model, self._settings = model, settings
-
-    def __call__(self, audio_features: numpy.ndarray, crops: numpy.ndarray) -> numpy.ndarray:
-        """Return `score_track` of `audio_features` and `crops`."""
-        return score_track(self._model, audio_features, crops, settings=self._settings)
+def stub_score(audio_features: numpy.ndarray, crops: numpy.ndarray) -> numpy.ndarray:
+    """Return a made-up score for each frame of `crops` that has sound, the same for the same input."""
+    sound, seen = align_features(audio_features, crops, settings=SETTINGS)
+    digest = hashlib.sha256(sound.tobytes() + seen.tobytes()).digest()
+    return numpy.random.default_rng(int.from_bytes(digest[:8], "big")).normal(size=len(seen))
 
 
 @dataclass(frozen=True)
@@ -86,18 +71,25 @@ def _pinned(model: Mapping[str, Any], device: str, dtype: str) -> Score:
     """Return the scorer of the pinned file at a URL (`id`, `identity` its sha256), on `device` in `dtype`."""
     import torch  # noqa: PLC0415 - loads with the model
 
+    from senselab.video.tasks.active_speaker.network import (  # noqa: PLC0415 - it imports torch
+        ActiveSpeakerNetwork,
+        fill_from_state_dict,
+        score_track,
+    )
+
     path = staged(str(model["id"]), str(model["identity"]))
     held = torch.load(path, map_location="cpu", weights_only=True)
     built = fill_from_state_dict(ActiveSpeakerNetwork(), held)
     check_module(built, dtype, str(model["id"]))
-    return _NetworkScorer(built.to(device).eval(), SETTINGS)
+    ready = built.to(device).eval()
+    return lambda sound, crops: score_track(ready, sound, crops, settings=SETTINGS)
 
 
 def load(init: dict[str, Any]) -> State:
     """Return the worker's state from `init`.
 
-    `init` holds `model`, a file at a URL pinned by its sha256, `device` and `dtype`, or `"stub": True` for a
-    network with fresh weights.
+    `init` holds `model`, a file at a URL pinned by its sha256, `device` and `dtype`, or `"stub": True` for
+    made-up scores.
 
     Raises:
         ValueError: on an unknown key, a model that is not a URL pinned by its sha256, one without its `dtype`, or
@@ -107,10 +99,7 @@ def load(init: dict[str, Any]) -> State:
     if unknown := sorted(init.keys() - _INIT_KEYS):
         raise ValueError(f"{BACKEND} init takes only {sorted(_INIT_KEYS)}, got {unknown}")
     if init.get("stub") and init.get("model") is None:
-        import torch  # noqa: PLC0415 - loads with the model
-
-        torch.manual_seed(0)
-        return State(_NetworkScorer(ActiveSpeakerNetwork(), SETTINGS), StubFrames())
+        return State(stub_score, StubFrames())
     return State(_pinned(url_weights(init, BACKEND), str(init["device"]), str(init["dtype"])), PyAvFrames())
 
 
