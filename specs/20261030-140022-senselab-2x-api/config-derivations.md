@@ -5342,3 +5342,40 @@ span.
 
 With these values the probabilities are those of the original on the same 23 recordings, to 0.002. Of 165,000 frames of a
 label, 54 differ in the first or last frame of a window and 5 elsewhere, where two classes are nearly as likely as each other.
+
+## packages/senselab/src/senselab/audio/tasks/speaker_diarization/sortformer.py: STREAMING
+
+The streaming settings of the backend `sortformer` of `audio.diarize` (#1294), for
+`nvidia/diar_streaming_sortformer_4spk-v2` at `84edd514b8ef68004c10086918cd62f2148cbd59`. Its card, read on 2026-12-29,
+gives four configurations in frames of 80 ms: very high latency (chunk 340, right context 40, FIFO 40, update period
+300), high (124, 1, 124, 124), low (6, 7, 188, 144), and ultra low (3, 1, 188, 144), each with a speaker cache of 188.
+The first is taken: senselab reads recorded files, and the card gives it the lowest error of the four for recordings
+with five or more speakers, and on the full DIHARD III set without post-processing tuned to a dataset (19.68 %).
+
+### chunk_len
+
+340: the card's very high latency configuration.
+
+### chunk_right_context
+
+40: as `chunk_len`.
+
+### fifo_len
+
+40: as `chunk_len`.
+
+### spkcache_update_period
+
+300: as `chunk_len`. NeMo 3.0.0 pops `min(max(period, forced), queued)` frames from its queue, so only periods from
+`m - fifo_len` to `m` differ in effect, `m` being the first multiple of `chunk_len` above `fifo_len`: 300 to 340 at
+these settings. Its own warning names `chunk_len` to `chunk_len + fifo_len`, which its code does not follow. On the
+VoxConverse recording `ralnu` (175 s), 100 and 300 gave the same turns, 340 and 380 the same, and 340 others than 300.
+
+### spkcache_len
+
+188: the card, for all four configurations.
+
+The card also says: a newer model, `nvidia/nemotron-3-diarization`, tells eight speakers apart (not in senselab);
+license CC-BY-4.0 and no sign-up; training data includes the AMI meeting corpus and VoxConverse v0.3; the repository holds a `.nemo` file and
+a `.gguf` file, and senselab fetches the first. The NeMo of the locked env (3.0.0) loads it. The cutoffs of a turn are
+those of version 1; the post-processing settings of the card's tables that are tuned to a dataset are not used.
