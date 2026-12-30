@@ -113,7 +113,9 @@ class BoxDetection:
 
     In each frame the tool's boxes go in the order of their `score`, the highest first, or as given without one. Each
     takes the labeled box that it overlaps most, by `min_overlap` or more, and that no other has taken. One that takes
-    none is false, a second box on one face too. This is how COCO counts, at one overlap.
+    none is false, a second box on one face too. This is how COCO counts, at one
+    overlap, but for a label to be ignored together with a height limit or `only`: a box can then take a label of
+    another height before the ignored one, and a second box there is false.
 
     A labeled box with a value above 0 in a column `ignore`, such as a crowd or a drawing, is not to be found. Any
     number of boxes that find nobody else, and have at least `min_overlap` of their own area in it, count nowhere.

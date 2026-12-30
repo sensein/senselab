@@ -116,9 +116,13 @@ def _notes(report: BoxReport) -> Iterator[str]:
     if report.frames_not_looked_at:
         missed = report.settings["skipped"] == "missed"
         yield (
-            f"The tool did not look at {report.frames_not_looked_at} of "
-            f"{_count(report.labeled_frames, 'labeled frame')}: "
-            + ("their boxes count as missed." if missed else "they are left out.")
+            f"The tool gave no row for {report.frames_not_looked_at} of "
+            f"{_count(report.labeled_frames, 'labeled frame')}, which is read as not looked at: "
+            + (
+                "their boxes count as missed."
+                if missed
+                else 'they are left out. If it looked and found nothing, set `skipped="missed"`.'
+            )
         )
     if report.without_labels:
         yield f"{_count(report.without_labels, 'recording')} of predictions= not in truth=: left out."
@@ -143,14 +147,16 @@ def box_report(
     `precision`, and `f1`; of `false_per_frame`, lower is better.
 
     `metrics.box_detection` says which boxes are right, are false, or count nowhere: a box on a frame that has no label
-    counts nowhere, and so does one on a box marked in a column `ignore` of `truth`, such as a crowd, which is not to be
-    found. A labeled frame the tool did not look at is left out, or with `skipped="missed"` its boxes are missed. For
-    the average precision this is done at each of `thresholds`, and the boxes of all recordings are ranked together.
-    The precision at a recall is the best one there or at any higher recall, and boxes of equal score are one step of
-    the curve. COCO reads the curve at 101 places and orders equal scores as they come, so its values differ a little.
+    counts nowhere, and so does one on a box marked in a column `ignore` of `truth`, such as a crowd.
 
-    A tool without scores has no average precision: `ap` and `mean_ap` are None, `reason` says why, and the counts and
-    the other scores stay.
+    A labeled frame for which the tool gives no row is read as not looked at, and left out. A tool that writes no row
+    where it finds nothing then scores too high: give it a row with a missing (NaN) box for such a frame, or a metric
+    with `skipped="missed"`, which counts the boxes there as missed, as COCO does. Tools of senselab write such rows.
+
+    For the average precision this is done at each of `thresholds`, and the boxes of all recordings are ranked together.
+    The precision at a recall is the best one there or at any higher recall, and boxes of equal score are one step of
+    the curve. COCO reads it at 101 places and orders equal scores as they come: its values were up to 0.01 off ours.
+    A tool without scores has no average precision: `ap` and `mean_ap` are None, and `reason` says why.
 
     All boxes are of one kind: call it for each, such as faces and bodies. To see tools side by side, with an interval
     for each score, give the same metric to `compare`, which has no average precision. The outputs of a run go in as
@@ -169,9 +175,7 @@ def box_report(
         return Intervals(
             start_ns=start,
             end_ns=start + 1,
-            label=["camera"] * len(rows),
-            clock_id="recording",
-            time_step_ns=1,
+            label=["camera"] * len(rows), clock_id="recording", time_step_ns=1,
             value_names=("x", "y", "width", "height", *more),
             value_units=("px",) * 4 + ("1",) * len(more),
             values=numpy.array([row[1:] for row in rows], dtype=float),
@@ -194,8 +198,7 @@ def box_report(
         thresholds: The overlaps to give the average precision at, increasing. None: 0.5 to 0.95 by 0.05, as COCO.
 
     Raises:
-        TypeError: `metric` is not `metrics.box_detection`, or a value is not an `Intervals`, such as the fault of a
-            recording that failed.
+        TypeError: `metric` is not `metrics.box_detection`, or a value is no `Intervals`, such as a recording's fault.
         ValueError: there is no recording; `predictions` lacks one of `truth`; one cannot be scored; some have scores
             and others have none; the tool looked at no labeled frame; or `thresholds` are not increasing overlaps.
     """

@@ -112,7 +112,7 @@ def test_frames_not_looked_at_are_left_out_or_missed() -> None:
     truth, found = {"a": labels((0, A), (5, A))}, {"a": rows((0, A, 0.9))}
     report = box_report(found, truth, thresholds=[0.5])
     assert (report.ap, report.labeled_frames, report.frames_not_looked_at) == ((1.0,), 2, 1)
-    assert any("1 of 2 labeled frames" in note for note in report.notes)
+    assert any("1 of 2 labeled frames" in note and 'skipped="missed"' in note for note in report.notes)
     missed = box_report(found, truth, metric=boxes(skipped="missed"), thresholds=[0.5])
     assert (missed.ap, missed.scores["recall"]) == ((0.5,), 0.5)
 
