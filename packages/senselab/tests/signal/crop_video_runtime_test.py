@@ -148,6 +148,7 @@ def test_only_the_backends_that_honour_a_span_declare_that_they_read_clips() -> 
     import senselab.video.tasks.face_boxes.yunet_backend  # noqa: F401, PLC0415 - as above
     import senselab.video.tasks.face_embeddings.sface_backend  # noqa: F401, PLC0415 - as above
     import senselab.video.tasks.face_landmarks.mediapipe_backend  # noqa: F401, PLC0415 - as above
+    import senselab.video.tasks.facial_affect.emotieff_backend  # noqa: F401, PLC0415 - as above
     import senselab.video.tasks.facial_affect.pyfeat_backend  # noqa: F401, PLC0415 - as above
     import senselab.video.tasks.localize_events.glimmer_backend  # noqa: F401, PLC0415 - as above
     import senselab.video.tasks.localize_events.vllm_backend  # noqa: F401, PLC0415 - as above
@@ -171,6 +172,7 @@ def test_only_the_backends_that_honour_a_span_declare_that_they_read_clips() -> 
         ("video.face_boxes", "yunet"),
         ("video.face_embeddings", "sface"),
         ("video.face_landmarks", "mediapipe"),
+        ("video.facial_affect", "emotieff"),
         ("video.facial_affect", "pyfeat"),
         *FRAME_BACKENDS,
     }

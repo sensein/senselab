@@ -124,6 +124,7 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.video.tasks.body_pose.movenet_backend",
     "senselab.video.tasks.body_pose.rtmw_backend",
     "senselab.video.tasks.facial_affect.api",
+    "senselab.video.tasks.facial_affect.emotieff_backend",
     "senselab.video.tasks.facial_affect.pyfeat_backend",
     "senselab.labels.tasks.membership",
     "senselab.labels.tasks.floor_transfers",

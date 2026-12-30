@@ -672,6 +672,18 @@ entries:
     source: py-feat/face_multitask_v2 LICENSE at d710b6f48edfed379ba422953ee2f123e250e698 (noncommercial research; README license other, license_name research-only)
     verified: {date: 2026-12-26, how: manual}
     gated: false
+- id: https://raw.githubusercontent.com/sb-ai-lab/EmotiEffLib/8de2d590c5d6174cd6c381848db64da54daff46f/models/affectnet_emotions/onnx/enet_b0_8_va_mtl.onnx
+  revision: c43e056ad388d4a8dc911832b8291435b2af537f967e5870ebd731574ec7e812
+  tasks: [video.facial_affect]
+  backends: [emotieff]
+  stacks: [torch-face]
+  default_for: []
+  license:
+    expression: Apache-2.0
+    source: LICENSE and README.md of https://github.com/sb-ai-lab/EmotiEffLib at 8de2d590c5d6174cd6c381848db64da54daff46f ("The code of EmotiEffLib is released under the Apache-2.0 License"); the README says that the models were pre-trained on VGGFace2 and fine-tuned on AffectNet
+    verified: {date: 2026-12-30, how: manual}
+    gated: false
+  unclear: the repository states Apache-2.0, but the weights were trained on AffectNet, whose agreement (http://mohammadmahoor.com/pages/databases/affectnet/) allows non-commercial research only, and on VGGFace2
 - id: py-feat/retinaface_r34
   revision: 15191e03665fbf49e7610a1aee8d643f8a9119ca
   tasks: []

@@ -1,0 +1,255 @@
+{
+    "format": "robustness-record@2.0",
+    "task": "video.facial_affect",
+    "backend": "emotieff",
+    "model": "https://raw.githubusercontent.com/sb-ai-lab/EmotiEffLib/8de2d590c5d6174cd6c381848db64da54daff46f/models/affectnet_emotions/onnx/enet_b0_8_va_mtl.onnx",
+    "versions": {
+        "task_version": "4",
+        "backend_version": "1",
+        "env_lock": "927a64596c3b46ff5d3ed18d07fbd03ad2c2f2575847510045723c6bb70afa1a",
+        "model_revision": "c43e056ad388d4a8dc911832b8291435b2af537f967e5870ebd731574ec7e812",
+        "recordings": "3221afa5813bb0cbf3377ab03a281471f1cf7ba126032d0400ebe3555c8431b1",
+        "setting": "74c3ecc0de543f6a874242c23eaeb427d4db54c248444432b3d0594c2cb93b7f"
+    },
+    "commit": "e3fa05cfef1d0c69697814d38dffb6e6b21b2fd8",
+    "date": "2026-12-30",
+    "kind": "video",
+    "device": "NVIDIA A100 80GB PCIe",
+    "inputs": {
+        "tiles": "video.tiles"
+    },
+    "seconds": 148.7,
+    "tried": [
+        {
+            "recording": "clip",
+            "status": "ran",
+            "generated": true,
+            "reason": "no row has a value of face_score, face_x, face_y, face_width, face_height and 10 more",
+            "repeat": "same",
+            "missing": [
+                "face_score",
+                "face_x",
+                "face_y",
+                "face_width",
+                "face_height",
+                "neutral",
+                "happy",
+                "sad",
+                "surprise",
+                "fear",
+                "disgust",
+                "anger",
+                "contempt",
+                "valence",
+                "arousal"
+            ]
+        },
+        {
+            "recording": "large_frames",
+            "status": "ran",
+            "generated": true,
+            "reason": "no row has a value of face_score, face_x, face_y, face_width, face_height and 10 more",
+            "repeat": "same",
+            "missing": [
+                "face_score",
+                "face_x",
+                "face_y",
+                "face_width",
+                "face_height",
+                "neutral",
+                "happy",
+                "sad",
+                "surprise",
+                "fear",
+                "disgust",
+                "anger",
+                "contempt",
+                "valence",
+                "arousal"
+            ]
+        },
+        {
+            "recording": "low_rate_sound",
+            "status": "ran",
+            "generated": true,
+            "reason": "no row has a value of face_score, face_x, face_y, face_width, face_height and 10 more",
+            "repeat": "same",
+            "missing": [
+                "face_score",
+                "face_x",
+                "face_y",
+                "face_width",
+                "face_height",
+                "neutral",
+                "happy",
+                "sad",
+                "surprise",
+                "fear",
+                "disgust",
+                "anger",
+                "contempt",
+                "valence",
+                "arousal"
+            ]
+        },
+        {
+            "recording": "meeting_room",
+            "status": "ran",
+            "repeat": "same"
+        },
+        {
+            "recording": "no_person",
+            "status": "ran",
+            "generated": true,
+            "reason": "no row has a value of face_score, face_x, face_y, face_width, face_height and 10 more",
+            "repeat": "same",
+            "missing": [
+                "face_score",
+                "face_x",
+                "face_y",
+                "face_width",
+                "face_height",
+                "neutral",
+                "happy",
+                "sad",
+                "surprise",
+                "fear",
+                "disgust",
+                "anger",
+                "contempt",
+                "valence",
+                "arousal"
+            ]
+        },
+        {
+            "recording": "no_sound",
+            "status": "ran",
+            "generated": true,
+            "reason": "no row has a value of face_score, face_x, face_y, face_width, face_height and 10 more",
+            "repeat": "same",
+            "missing": [
+                "face_score",
+                "face_x",
+                "face_y",
+                "face_width",
+                "face_height",
+                "neutral",
+                "happy",
+                "sad",
+                "surprise",
+                "fear",
+                "disgust",
+                "anger",
+                "contempt",
+                "valence",
+                "arousal"
+            ]
+        },
+        {
+            "recording": "nobody",
+            "status": "ran",
+            "repeat": "same"
+        },
+        {
+            "recording": "one_frame",
+            "status": "ran",
+            "generated": true,
+            "reason": "no row has a value of face_score, face_x, face_y, face_width, face_height and 10 more",
+            "repeat": "same",
+            "missing": [
+                "face_score",
+                "face_x",
+                "face_y",
+                "face_width",
+                "face_height",
+                "neutral",
+                "happy",
+                "sad",
+                "surprise",
+                "fear",
+                "disgust",
+                "anger",
+                "contempt",
+                "valence",
+                "arousal"
+            ]
+        },
+        {
+            "recording": "one_person",
+            "status": "ran",
+            "repeat": "same"
+        },
+        {
+            "recording": "phone",
+            "status": "ran",
+            "generated": true,
+            "reason": "no row has a value of face_score, face_x, face_y, face_width, face_height and 10 more",
+            "repeat": "same",
+            "missing": [
+                "face_score",
+                "face_x",
+                "face_y",
+                "face_width",
+                "face_height",
+                "neutral",
+                "happy",
+                "sad",
+                "surprise",
+                "fear",
+                "disgust",
+                "anger",
+                "contempt",
+                "valence",
+                "arousal"
+            ]
+        },
+        {
+            "recording": "small_frames",
+            "status": "ran",
+            "generated": true,
+            "reason": "no row has a value of face_score, face_x, face_y, face_width, face_height and 10 more",
+            "repeat": "same",
+            "missing": [
+                "face_score",
+                "face_x",
+                "face_y",
+                "face_width",
+                "face_height",
+                "neutral",
+                "happy",
+                "sad",
+                "surprise",
+                "fear",
+                "disgust",
+                "anger",
+                "contempt",
+                "valence",
+                "arousal"
+            ]
+        },
+        {
+            "recording": "uneven_rate",
+            "status": "ran",
+            "generated": true,
+            "reason": "no row has a value of face_score, face_x, face_y, face_width, face_height and 10 more",
+            "repeat": "same",
+            "missing": [
+                "face_score",
+                "face_x",
+                "face_y",
+                "face_width",
+                "face_height",
+                "neutral",
+                "happy",
+                "sad",
+                "surprise",
+                "fear",
+                "disgust",
+                "anger",
+                "contempt",
+                "valence",
+                "arousal"
+            ]
+        }
+    ]
+}
