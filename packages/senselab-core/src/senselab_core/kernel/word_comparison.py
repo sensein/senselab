@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import model_validator
+from pydantic import ConfigDict, model_validator
 
 from senselab_core.kernel._base import NonEmptyStr
 from senselab_core.kernel.formats import FormatTag, Formatted
@@ -20,6 +20,8 @@ class WordComparison(Formatted):
     `added` row, and `said` on a `left_out` one. `span` is the time of the said word, None where there is none.
     """
 
+    model_config = ConfigDict(hide_input_in_errors=True)
+
     format: FormatTag = "word-comparison@1.0"
 
     status: tuple[Status, ...]
@@ -35,7 +37,7 @@ class WordComparison(Formatted):
             zip(self.status, self.expected, self.said, self.span, strict=True)
         ):
             if (expected is None) != (status == "added") or (said is None) != (status == "left_out"):
-                raise ValueError(f"row {row} is {status} with expected {expected!r} and said {said!r}")
+                raise ValueError(f"row {row} is {status}, which its expected and said words do not fit")
             if said is None and span is not None:
                 raise ValueError(f"row {row} is left out, so it has no span")
         if len({span.clock_id for span in self.span if span is not None}) > 1:

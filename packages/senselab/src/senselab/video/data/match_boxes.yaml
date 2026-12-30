@@ -1,0 +1,9 @@
+format: match-boxes-settings@1.0
+# The most seconds between the frame of a row and that of the box it is given.
+tolerance_s: 0.1
+# The least overlap of a row's box with the one it is given, by what the overlap is a share of.
+min_overlap:
+  smaller: 0.5
+  union: 0.3
+# How much larger that overlap must be than any other of the same row, or of the same box.
+margin: 0.25

@@ -9,8 +9,8 @@ from pathlib import Path
 import senselab as sl
 
 # A one-second 440 Hz tone at 16 kHz, written with the standard library.
-folder = Path(tempfile.mkdtemp())
-tone = folder / "tone.wav"
+folder = tempfile.TemporaryDirectory()  # deleted when Python ends
+tone = Path(folder.name) / "tone.wav"
 with wave.open(str(tone), "wb") as out:
     out.setnchannels(1)
     out.setsampwidth(2)
@@ -27,5 +27,5 @@ print(audio.sampling_rate, audio.read().shape)  # 8000.0 (1, 8000)
 # The same task over a dataset: one job per record, its results in a ResultSet.
 dataset = sl.Dataset.from_records([{"id": "tone", "inputs": {"series": str(tone)}}])
 results = sl.signal.Resample(target_rate=8000).map(dataset)
-stored = results.outputs("series")["tone"]  # a run returns each output in its JSON form
-print(stored["identity"] == audio.identity)  # True: the same content has the same identity
+again = results.outputs("series")["tone"]  # read from the store, as the call gave it
+print(again.identity == audio.identity)  # True: the same content has the same identity

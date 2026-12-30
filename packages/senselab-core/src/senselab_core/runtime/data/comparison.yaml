@@ -244,3 +244,10 @@ types:
       span*.end_ns: {close: time_ns}
       span*.clock_id: exact
       span*: optional
+  option-probabilities@1:
+    holds: question*
+    fields:
+      format: exact
+      question*: exact
+      option*: exact
+      probability: {close: probability}

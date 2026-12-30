@@ -13,7 +13,7 @@ __all__ = ["handle", "load", "state_bytes"]
 
 def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Do the step whose inputs the items have."""
-    if frozenset(items[0]["inputs"]) != {"audio"}:
+    if frozenset(items[0]["inputs"]) != {"audio"} or "num_speakers" in params:
         return canned_cut_off_fixture.handle(state, items, params)
     heard = hf.State(Late(30 * RATE), RATE, 20_000_000)
     return hf.handle(heard, stub_crop_fixture.wired(items), {**params, "backend_params": {}})

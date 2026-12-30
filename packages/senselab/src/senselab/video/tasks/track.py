@@ -11,7 +11,7 @@ from typing import Any
 
 import numpy
 from pydantic import Field
-from senselab_core.kernel.declare import TaskParams, task
+from senselab_core.kernel.declare import task
 from senselab_core.kernel.results import Intervals
 from senselab_core.runtime.config import load_yaml
 from senselab_worker.faults import UnsupportedInput
@@ -19,11 +19,10 @@ from senselab_worker.notes import validation
 from senselab_worker.units import NS_PER_S
 
 from senselab.signal.tasks import series
-from senselab.video.tile_rows import BOX
+from senselab.video.params import BoxParams
+from senselab.video.tile_rows import TRACK, box_columns, with_box
 
 WORKER_MODULE = "senselab.video.tasks.track"
-TRACK = "track"
-"""The column of the number of each box's track."""
 TRACKS = {TRACK: "1", "boxes": "1", "longest_gap": "s", "ended_unclear": "1"}
 """The columns of `tracks` and their units."""
 SLOW_TILES = "tiles_with_few_boxes_a_second"
@@ -34,15 +33,9 @@ SETTINGS: dict[str, Any] = load_yaml(resources.files("senselab").joinpath(_SETTI
 FAR = 1e6  # invariant: a cost over that of any match, so that as many boxes as can be are matched
 
 
-class TrackParams(TaskParams):
+class TrackParams(BoxParams):
     """Params of `video.track`; `lost_s` and `margin` have the packaged value when None."""
 
-    box: str | None = Field(
-        default=None,
-        description="What the names of the box's columns start with: `face_` for `face_x`, `face_y`, `face_width`, and "
-        "`face_height`, an empty text for `x`, `y`, `width`, and `height`. None: the only box the rows have.",
-        examples=["face_"],
-    )
     min_score: float | None = Field(
         default=None,
         allow_inf_nan=False,
@@ -313,40 +306,19 @@ def follow(
     return numbers, ended
 
 
-def box_columns(rows: Intervals, start: str | None) -> tuple[str, list[int]]:
-    """Return what the names of the box's columns start with, and their positions in `BOX`'s order.
-
-    Raises:
-        UnsupportedInput: the rows have no such box, or several and `start` is None, or its units differ, or they have a
-            track already.
-    """
-    names = rows.value_names
-    held = [n.removesuffix(BOX[0]) for n in names if n.endswith(BOX[0])]
-    held = [s for s in held if all(s + side in names for side in BOX)]
-    if TRACK in names:
-        raise UnsupportedInput(f"the rows have a column {TRACK!r} already: give the rows of the finder")
-    if start is None and len(held) != 1:
-        choice = f"name one with `box`: {held}" if held else f"a box is the columns {', '.join(BOX)}, as in `face_x`"
-        raise UnsupportedInput(f"the rows have the columns {list(names)}; {choice}")
-    start = held[0] if start is None else start
-    if start not in held:
-        raise UnsupportedInput(f"the rows have no box whose columns start with {start!r}, only {held}")
-    columns = [names.index(start + side) for side in BOX]
-    if len({rows.value_units[c] for c in columns}) != 1:
-        raise UnsupportedInput(f"the four columns of the box {start!r} are not of one unit")
-    return start, columns
-
-
 def _boxes(rows: Intervals, params: TrackParams) -> tuple[numpy.ndarray, numpy.ndarray]:
     """Return the box of every row, and which rows are followed.
 
     Raises:
-        UnsupportedInput: as `box_columns`, or `min_score` is given and the rows have no score.
+        UnsupportedInput: as `box_columns`, or the rows have a track already, or `min_score` is given and they have no
+            score.
     """
-    start, columns = box_columns(rows, params.box)
+    if TRACK in rows.value_names:
+        raise UnsupportedInput(f"the rows have a column {TRACK!r} already: give the rows of the finder")
+    start, columns = box_columns(rows.value_names, rows.value_units, params.box)
     values = rows.values if rows.values is not None else numpy.zeros((0, len(rows.value_names)))
     boxes = values[:, columns].astype(numpy.float64)
-    use = numpy.isfinite(boxes).all(axis=1) & (boxes[:, 2:] > 0).all(axis=1)
+    use = with_box(boxes)
     if params.min_score is not None:
         if f"{start}score" not in rows.value_names:
             raise UnsupportedInput(f"`min_score` reads the column {start + 'score'!r}, and the rows have none")
@@ -383,7 +355,7 @@ def tracked(rows: Intervals, params: TrackParams) -> tuple[Intervals, Intervals]
     """Return `rows` with the column `TRACK`, and the table of the tracks.
 
     Raises:
-        UnsupportedInput: as `box_columns`, or `min_score` is given and the rows have no score.
+        UnsupportedInput: as `_boxes`.
     """
     boxes, use = _boxes(rows, params)
     given = params.model_dump(exclude={"box", "min_score"}, exclude_none=True)

@@ -6,7 +6,6 @@ from typing import Any
 
 from senselab_core.kernel.graph import LeafGraph, split
 from senselab_core.kernel.results import Intervals
-from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.execution.events import Event
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.results import JobReader, ResultSet
@@ -104,6 +103,6 @@ def _times(graph: LeafGraph, jobs: JobReader, step: str, element: tuple[int, ...
     found = jobs.value("extents", cut)
     if isinstance(found, FaultRecord):
         return None, None
-    extents = from_wire_form(found[2]) if isinstance(found[2], Mapping) else found[2]
+    extents = found[2].served()
     assert isinstance(extents, Intervals)
     return int(extents.start_ns[element[-1]]), int(extents.end_ns[element[-1]])

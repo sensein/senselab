@@ -15,9 +15,7 @@ from senselab_core.runtime.sound_files import (
     AudioWriteReport,
     Writing,
     flac_holds,
-    is_sound,
     prepared,
-    sound_of,
     written,
 )
 
@@ -25,16 +23,16 @@ logger = logging.getLogger("senselab")
 
 Of = Record | Group | None
 """What gave a value; None for one made once for the run."""
-Sound = tuple[str, str, object]
+Sound = tuple[str, str, Audio]
 """A sound: its output, its file name without suffix, and its value."""
 
 
-def _sounds(value: object, name: str) -> Iterator[tuple[str, object]]:
+def _sounds(value: object, name: str) -> Iterator[tuple[str, Audio]]:
     """Yield each sound of `value`, itself one or a list of them, with its file name; its place in a list ends it."""
     if isinstance(value, list | tuple):
         for i, item in enumerate(value):
             yield from _sounds(item, f"{name}_{i}")
-    elif is_sound(value):
+    elif isinstance(value, Audio):
         yield name, value
 
 
@@ -49,9 +47,9 @@ def _given(results: ResultSet, outputs: Sequence[str] | None) -> Iterator[tuple[
             of,
             [
                 (output, name, sound)
-                for output, value in given.outputs.items()
+                for output in given.outputs
                 if outputs is None or output in outputs
-                for name, sound in _sounds(value, f"{start}{output}")
+                for name, sound in _sounds(given.outputs[output], f"{start}{output}")
             ],
         )
 
@@ -103,10 +101,9 @@ def _checked(
             failed += 1
         elif not found:
             silent[kind] += of is not None
-        for output, name, value in found or ():
+        for output, name, sound in found or ():
             gave.add(output)
             with_sound.add(kind)
-            sound = sound_of(value)
             path = _path(folder, name, sound, wav_if_needed=wav_if_needed)
             paths.append(path)
             writings[path] = sound.identity, prepared(sound, path, **how)
@@ -149,8 +146,7 @@ def write_audios(  # noqa: PLR0913 - what to write, then how
     how = {"out_of_range": out_of_range, "replace": replace, "bits": bits}
     writings = _checked(results, outputs, Path(folder), how, wav_if_needed=wav_if_needed)
     reports: list[AudioWriteReport] = []
-    for name, value in ((name, value) for _, found in _given(results, outputs) for _, name, value in found or ()):
-        sound = sound_of(value)
+    for name, sound in ((name, sound) for _, found in _given(results, outputs) for _, name, sound in found or ()):
         path = _path(Path(folder), name, sound, wav_if_needed=wav_if_needed)
         identity, writing = writings.get(path, (None, None))
         if writing is None or sound.identity != identity:

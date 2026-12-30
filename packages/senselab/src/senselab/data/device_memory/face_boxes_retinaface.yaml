@@ -1,0 +1,4 @@
+format: device-memory@1.0
+# The most device memory in use on an H100 while retinaface read tiles of up to 1707 x 960 pixels, in bytes, the CUDA context
+# and torch's cache included; a card with less is not used.
+device_memory_bytes: 1776353280
