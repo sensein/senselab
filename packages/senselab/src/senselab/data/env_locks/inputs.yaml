@@ -165,6 +165,15 @@ envs:
     - av>=19.0.2,<20
     - opencv-python-headless>=4.10,<5
     - huggingface-hub>=1.0
+  body-pose:
+    python: '3.12'
+    exclude_newer: '2026-12-15T00:00:00Z'
+    requirements:
+    - av>=19.0.2,<20
+    - ai-edge-litert>=2.1
+    - onnxruntime>=1.20
+    - opencv-python-headless>=4.10,<5
+    - huggingface-hub>=1.0
   mediapipe-face:
     python: '3.12'
     exclude_newer: '2026-12-15T00:00:00Z'

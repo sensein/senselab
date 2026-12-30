@@ -48,3 +48,9 @@ The default before it, MediaPipe's, is still there. In a portrait, 1.x took part
 not. In a call with seven faces, 1.x counted 1 to 6 and MediaPipe 2 to 5: both miss small and tilted faces. YuNet counted
 5 to 7; it has to be allowed once, as its training data has non-commercial terms. Metrika's counts on these two files are
 not recorded.
+
+## Poses in a video
+
+`estimate_pose` read one picture and found the people itself, by MediaPipe or YOLO. `video.body_pose` reads a video and
+measures the person in each box you give it, a row per person and frame, so you say who is measured. The places are in
+pixels, not in shares of the picture. YOLO is not in 2.x.

@@ -449,6 +449,30 @@ entries:
     source: litert-community/MediaPipe-FaceLandmarker README.md at cfb66f449dc5cb9f8dada3d52174d4cdae1c9ef1 (license apache-2.0, stated as the license of the bundled Google model cards; the repository ships no license file)
     verified: {date: 2026-12-26, how: hf-card}
     gated: false
+- id: litert-community/MediaPipe-PoseLandmarker-Heavy
+  revision: 8a9deee6a176119dbaf22006b4a1db71fd889d82
+  tasks: [video.body_pose]
+  backends: [mediapipe]
+  stacks: [body-pose]
+  default_for: [video.body_pose]
+  license:
+    expression: Apache-2.0
+    source: litert-community/MediaPipe-PoseLandmarker-Heavy README.md at 8a9deee6a176119dbaf22006b4a1db71fd889d82 (license apache-2.0, stated as the license of the bundled Google model card; the repository ships no license file)
+    verified: {date: 2026-12-29, how: hf-card}
+    gated: false
+- id: Tau-J/RTMPose
+  revision: cd4d7095f5cfc9cfc4f46289bee91ea4a1e1d9fd
+  tasks: [video.body_pose]
+  backends: [rtmw]
+  stacks: [body-pose]
+  unused: [rtmo/*, rtmposev1/*, rtmw/onnx_sdk/rtmw-x_*, rtmw/onnx_sdk/*-256x192_*]
+  default_for: []
+  license:
+    expression: Apache-2.0
+    source: Tau-J/RTMPose README.md at cd4d7095f5cfc9cfc4f46289bee91ea4a1e1d9fd (license apache-2.0; the repository ships no license file)
+    verified: {date: 2026-12-29, how: hf-card}
+    gated: false
+  unclear: the file is named for its training data, Cocktail14, which holds COCO-WholeBody, whose terms allow research and non-commercial use only (https://github.com/jin-s13/COCO-WholeBody)
 - id: opencv-python-headless==4.14.0.94/cv2/data/haarcascade_frontalface_default.xml
   revision: 0f7d4527844eb514d4a4948e822da90fbb16a34a0bbbbc6adc6498747a5aafb0
   tasks: []

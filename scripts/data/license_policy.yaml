@@ -68,6 +68,9 @@ distributions:
   env-lock/opencv-face:
     allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok]
     allow_bundled: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, copyleft-ok]
+  env-lock/body-pose:
+    allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok]
+    allow_bundled: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, copyleft-ok]
   env-lock/mediapipe-face:
     allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula]
     allow_bundled: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula, copyleft-ok]
@@ -390,6 +393,104 @@ bundled_libraries:
       expression: MIT AND ISC AND MIT-open-group AND HPND AND HPND-sell-variant
       source: https://github.com/xkbcommon/libxkbcommon/blob/master/LICENSE
       verified: {date: '2026-12-26', how: manual}
+  ai-edge-litert:
+    LiteRt:
+      expression: Apache-2.0
+      source: The ai-edge-litert 2.4.1 wheel's licenses/LICENSE; the wheel lists none of the libraries linked into it
+      verified: {date: '2026-12-29', how: manual}
+    LiteRtCompilerPlugin_IntelOpenvino:
+      expression: Apache-2.0
+      source: https://github.com/google-ai-edge/LiteRT/tree/main/litert/vendors (license headers) and the ai-edge-litert 2.4.1 wheel's licenses/LICENSE; the wheel lists none of the libraries linked into it
+      verified: {date: '2026-12-29', how: manual}
+    LiteRtCompilerPlugin_MediaTek:
+      expression: Apache-2.0
+      source: https://github.com/google-ai-edge/LiteRT/tree/main/litert/vendors (license headers) and the ai-edge-litert 2.4.1 wheel's licenses/LICENSE; the wheel lists none of the libraries linked into it
+      verified: {date: '2026-12-29', how: manual}
+    LiteRtCompilerPlugin_Qualcomm:
+      expression: Apache-2.0
+      source: https://github.com/google-ai-edge/LiteRT/tree/main/litert/vendors (license headers) and the ai-edge-litert 2.4.1 wheel's licenses/LICENSE; the wheel lists none of the libraries linked into it
+      verified: {date: '2026-12-29', how: manual}
+    LiteRtCompilerPlugin_google_tensor:
+      expression: Apache-2.0
+      source: https://github.com/google-ai-edge/LiteRT/tree/main/litert/vendors (license headers) and the ai-edge-litert 2.4.1 wheel's licenses/LICENSE; the wheel lists none of the libraries linked into it
+      verified: {date: '2026-12-29', how: manual}
+    LiteRtDispatch_IntelOpenvino:
+      expression: Apache-2.0
+      source: https://github.com/google-ai-edge/LiteRT/tree/main/litert/vendors (license headers) and the ai-edge-litert 2.4.1 wheel's licenses/LICENSE; the wheel lists none of the libraries linked into it
+      verified: {date: '2026-12-29', how: manual}
+    LiteRtWebGpuAccelerator:
+      expression: Apache-2.0
+      source: The ai-edge-litert 2.4.1 wheel's licenses/LICENSE; the wheel lists none of the libraries linked into it
+      verified: {date: '2026-12-29', how: manual}
+    format_converter_wrapper_pybind11:
+      expression: Apache-2.0
+      source: The ai-edge-litert 2.4.1 wheel's licenses/LICENSE; the wheel lists none of the libraries linked into it
+      verified: {date: '2026-12-29', how: manual}
+    pywrap_analyzer_wrapper:
+      expression: Apache-2.0
+      source: The ai-edge-litert 2.4.1 wheel's licenses/LICENSE; the wheel lists none of the libraries linked into it
+      verified: {date: '2026-12-29', how: manual}
+    pywrap_genai_ops:
+      expression: Apache-2.0
+      source: The ai-edge-litert 2.4.1 wheel's licenses/LICENSE; the wheel lists none of the libraries linked into it
+      verified: {date: '2026-12-29', how: manual}
+    pywrap_litert_common:
+      expression: Apache-2.0
+      source: The ai-edge-litert 2.4.1 wheel's licenses/LICENSE; the wheel lists none of the libraries linked into it
+      verified: {date: '2026-12-29', how: manual}
+    pywrap_litert_compiled_model_wrapper:
+      expression: Apache-2.0
+      source: The ai-edge-litert 2.4.1 wheel's licenses/LICENSE; the wheel lists none of the libraries linked into it
+      verified: {date: '2026-12-29', how: manual}
+    pywrap_litert_converter:
+      expression: Apache-2.0
+      source: The ai-edge-litert 2.4.1 wheel's licenses/LICENSE; the wheel lists none of the libraries linked into it
+      verified: {date: '2026-12-29', how: manual}
+    pywrap_litert_environment_wrapper:
+      expression: Apache-2.0
+      source: The ai-edge-litert 2.4.1 wheel's licenses/LICENSE; the wheel lists none of the libraries linked into it
+      verified: {date: '2026-12-29', how: manual}
+    pywrap_litert_interpreter_wrapper:
+      expression: Apache-2.0
+      source: The ai-edge-litert 2.4.1 wheel's licenses/LICENSE; the wheel lists none of the libraries linked into it
+      verified: {date: '2026-12-29', how: manual}
+    pywrap_litert_model:
+      expression: Apache-2.0
+      source: The ai-edge-litert 2.4.1 wheel's licenses/LICENSE; the wheel lists none of the libraries linked into it
+      verified: {date: '2026-12-29', how: manual}
+    pywrap_litert_tensor_buffer_wrapper:
+      expression: Apache-2.0
+      source: The ai-edge-litert 2.4.1 wheel's licenses/LICENSE; the wheel lists none of the libraries linked into it
+      verified: {date: '2026-12-29', how: manual}
+    pywrap_modify_model_interface:
+      expression: Apache-2.0
+      source: The ai-edge-litert 2.4.1 wheel's licenses/LICENSE; the wheel lists none of the libraries linked into it
+      verified: {date: '2026-12-29', how: manual}
+    pywrap_string_util:
+      expression: Apache-2.0
+      source: The ai-edge-litert 2.4.1 wheel's licenses/LICENSE; the wheel lists none of the libraries linked into it
+      verified: {date: '2026-12-29', how: manual}
+    pywrap_tensorflow_lite_calibration_wrapper:
+      expression: Apache-2.0
+      source: The ai-edge-litert 2.4.1 wheel's licenses/LICENSE; the wheel lists none of the libraries linked into it
+      verified: {date: '2026-12-29', how: manual}
+    pywrap_tensorflow_lite_metrics_wrapper:
+      expression: Apache-2.0
+      source: The ai-edge-litert 2.4.1 wheel's licenses/LICENSE; the wheel lists none of the libraries linked into it
+      verified: {date: '2026-12-29', how: manual}
+    pywrap_tfl_calibration:
+      expression: Apache-2.0
+      source: The ai-edge-litert 2.4.1 wheel's licenses/LICENSE; the wheel lists none of the libraries linked into it
+      verified: {date: '2026-12-29', how: manual}
+  onnxruntime:
+    onnxruntime:
+      expression: MIT
+      source: onnxruntime 1.32.0 wheel LICENSE; ThirdPartyNotices.txt has the libraries linked into it
+      verified: {date: '2026-12-29', how: manual}
+    onnxruntime_providers_shared:
+      expression: MIT
+      source: onnxruntime 1.32.0 wheel LICENSE; ThirdPartyNotices.txt has the libraries linked into it
+      verified: {date: '2026-12-29', how: manual}
   mediapipe:
     mediapipe:
       expression: Apache-2.0

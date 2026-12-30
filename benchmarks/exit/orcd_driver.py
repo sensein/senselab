@@ -346,6 +346,7 @@ def cmd_suite(args: argparse.Namespace) -> int:
 
 ENV_IMPORTS = {
     "av": ("isolated", ["av"]),
+    "body-pose": ("isolated", ["cv2", "av", "onnxruntime", "ai_edge_litert.interpreter", "huggingface_hub"]),
     "brouhaha": ("isolated", ["torch", "pyannote.audio", "brouhaha"]),
     "crisperwhisper": ("isolated", ["torch", "crisperwhisper"]),
     "maai": ("isolated", ["torch", "einops", "transformers"]),

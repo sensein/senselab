@@ -1,4 +1,4 @@
-"""The params of the tasks that measure the faces in the tiles of a video, and what the counts of frames say."""
+"""The params that several tasks on a video share, and what the counts of frames say."""
 
 from collections.abc import Mapping
 from typing import Final
@@ -31,4 +31,15 @@ class TileParams(TaskParams):
         description=f"{DESCRIPTION} None: the backend's `max_fps`.",
         examples=["15/2"],
         json_schema_extra={"contract_probe": "5"},
+    )
+
+
+class BoxParams(TaskParams):
+    """Params of a task that reads the box of each row it is given."""
+
+    box: str | None = Field(
+        default=None,
+        description="What the names of the box's columns start with: `face_` for `face_x`, `face_y`, `face_width`, and "
+        "`face_height`, an empty text for `x`, `y`, `width`, and `height`. None: the only box the rows have.",
+        examples=["face_"],
     )

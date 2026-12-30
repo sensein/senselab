@@ -35,6 +35,7 @@ NON_COMMERCIAL = {
 }
 ENCODER = "https://dl.fbaipublicfiles.com/librilight/CPC_checkpoints/60k_epoch4-d0f474de.pt"
 UNKNOWN = {
+    "Tau-J/RTMPose",
     "akhaliq/RetinaFace-R50",
     "j-hartmann/emotion-english-distilroberta-base",
     "pyannote/brouhaha",

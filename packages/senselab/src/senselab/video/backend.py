@@ -17,7 +17,7 @@ def tile_backend(
     imported: tuple[str, ...] = (),
     **fields: Any,  # noqa: ANN401 - the backend's other fields
 ) -> Callable[[type], type]:
-    """Return the decorator that declares a backend of `task`, the module `worker`, measuring faces in tiles.
+    """Return the decorator that declares a backend of `task`, the module `worker`, reading a video's tiles or boxes.
 
     The worker reads the tiles by `tile_frames`. `data_sources` are the packaged files it reads, `imported` the other
     modules of senselab it imports. Each item is run alone, and a clip is read from its span.
