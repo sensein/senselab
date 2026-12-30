@@ -40,7 +40,7 @@ def _seen(
     weights = FACE.weights / FACE.weights.sum()
     origin = middle - turned @ (weights @ FACE.points)
     camera = FACE.points @ turned.T + origin
-    focal = SIZE[1] / 2 / numpy.tan(numpy.radians(fov) / 2)
+    focal = max(SIZE) / 2 / numpy.tan(numpy.radians(fov) / 2)
     flat = camera[:, :2] / -camera[:, 2:] * focal
     return flat * (1, -1) + numpy.array(SIZE) / 2, origin
 
@@ -64,6 +64,14 @@ def test_the_field_of_view_is_the_one_given() -> None:
     points, _ = _seen((0.0, 0.0, 0.0), (35.0, 0.0), 90.0)
     assert pose.fit_pose(points, SIZE, 90.0, FACE)[:3] == pytest.approx((0, 0, 0), abs=0.01)
     assert abs(pose.fit_pose(points, SIZE, 63.0, FACE)[1]) > 1
+
+
+@logic
+def test_the_field_of_view_is_along_the_longer_side_of_the_picture() -> None:
+    """One camera held upright or across has one focal length: the same face gives the same pose in both."""
+    points, _ = _seen((10.0, -25.0, 5.0), (0.0, 0.0), 63.0)
+    upright = pose.fit_pose(points - numpy.array(SIZE) / 2 + numpy.array(SIZE[::-1]) / 2, SIZE[::-1], 63.0, FACE)
+    assert upright == pytest.approx(pose.fit_pose(points, SIZE, 63.0, FACE))
 
 
 @logic

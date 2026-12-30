@@ -2732,16 +2732,37 @@ times, as in 1.x.
 
 160, a 1.x prior with no reason given. 1.x thinned every tile by one stride, set by the widest; here each tile has its own.
 
-### vertical_fov_deg
+### long_side_fov_deg
 
-63, the vertical field of view that MediaPipe's face geometry assumes (`face_geometry_from_landmarks_graph.cc`).
-MediaPipe 0.10.33 spreads the mesh by its depth and does not turn it, so its own head angles held about half of the
-direction from the camera to the face. The angles are therefore fitted here to the points' x and y by a perspective
-camera, with the canonical face and weights of the pinned model, and given against the line to the camera.
+The field of view along the longer side of a tile, so that one value holds for a picture held upright or across. 67,
+from published figures of phones' main cameras and of webcams, none of them chosen on face pictures:
 
-Pictures of 429 faces of FairFace turned to places up to 35 degrees off the middle, as cameras of 50 to 90 degrees show
-them, fitted with 63: the angles changed by 2.7 degrees in the median and 7.0 at the 90th percentile (MediaPipe's: 10.8
-and 18.0). A camera of 90 degrees taken as 63 shifted yaw by 2.3 degrees at 20 off the middle and 3.8 at 35.
+| Camera | Published figure | Along the longer side |
+| --- | --- | --- |
+| iPhone 13 Pro Max, main camera, video format | [67.1, what iOS reports to an app](https://developer.apple.com/forums/thread/714978) (`videoFieldOfView`, a developer's report) | 67.1 |
+| iPhone 16, main camera | [26 mm, 35 mm equivalent](https://support.apple.com/en-us/121029) | 67.3 |
+| Pixel 9, main camera | [82 degrees](https://store.google.com/us/product/pixel_9_specs), taken as diagonal; the page does not say | 69.6 |
+| Logitech C920 webcam | [78 diagonal, 70.42 horizontal](https://support.logi.com/hc/en-hk/articles/360023307294-C920-Technical-Specifications) | 70.4 |
+| Logitech Brio webcam | [90 diagonal, 82.1 horizontal; adjustable to 78 and 65](https://hub.sync.logitech.com/brio/post/brio-brio-4k-specifications-BJKhhCqWmecRhPD) | 82.1 |
+| Logitech C270 webcam | [55 diagonal](https://www.logitech.com/en-sg/products/webcams/c270-hd-webcam.html) | 48.8 |
+
+A phone's equivalent focal length f is by the diagonal of 36 x 24 mm (43.27 mm), so the long side of its 4:3 sensor is
+2 atan(17.3 / f), and a 4:3 diagonal d gives 2 atan(0.8 tan(d / 2)). A 16:9 webcam's diagonal d gives
+2 atan(0.872 tan(d / 2)). Video with stabilization crops a phone's frame further. The median of the six is 68.5; 67 is
+the one figure stated for video.
+
+A wrong value, computed with the fit on a face turned to the camera 20 degrees off the middle, fitted with 67:
+
+| The camera's true value | Head yaw off by | Gaze yaw off by | Distance |
+| --- | --- | --- | --- |
+| 49 | 8.7 | 5.8 | 74 % |
+| 82 | 2.4 | 1.6 | 130 % |
+| 95 | 3.2 | 2.1 | 160 % |
+
+MediaPipe's face geometry assumes 63 from top to bottom, and its release 0.10.33 spreads the mesh by its depth without
+turning it, so its own head angles held about half of the direction from the camera to the face. The angles are
+therefore fitted here to the points' x and y by a perspective camera, with the canonical face and weights of the pinned
+model, and given against the line to the camera.
 
 ### num_faces
 
@@ -2802,8 +2823,27 @@ estimate is not calibrated to a person or a camera.
 | | 5.84 | inner corner before the outer one | MediaPipe's canonical face |
 
 So the iris turns on a radius r = R - I = 10.3, the pupil is P = 3.7 - 1.95 / 2 = 2.725 above the middle of the two
-corners, and that middle is c = 10 - 5.84 / 2 = 7.08 behind the front of the cornea. The eyelid values are of the study's
-figures; its text gives the 0.7 mm between men and women.
+corners, and that middle is c = 10 - 5.84 / 2 = 7.08 behind the front of the cornea.
+
+Of the eyelid study only the abstract and the captions of its figures were read: the paper's PDF could not be fetched
+without a browser. The abstract gives the method, the 0.7 mm between men and women, and the eye's growth of 3 mm from
+about 12 to 25 years. The values of its rows in the table (25.8, 25.1, 3.7, 1.9, 2.0, and 10) are not verified against
+the paper.
+
+How far each constant moves the angle, over a plausible spread of its measure:
+
+| Measure | Spread | Constant | Angle |
+| --- | --- | --- | --- |
+| Pupil above the corners' middle | 2.725 +- 1 mm | `eye_vertical_neutral` -0.068 to -0.146 | 5.6 degrees of pitch in every row |
+| Center of rotation | 12.5 to 15.3 mm | `eye_gain_deg` 164 to 125, `head_gain` 0.61 to 0.70 | the eye's part by +16 to -12 %; 1 degree at a head turned 20 degrees |
+| Eye width | 23 to 28 mm | `eye_gain_deg` 128 to 156, `eye_vertical_neutral` -0.118 to -0.097 | the eye's part by -10 to +10 % |
+| Corners' depth | 7.08 +- 1 mm | `head_gain` 0.76 to 0.57 | 2 degrees at a head turned 20 degrees |
+
+A tilted head was measured along the picture's axes before: the offsets are now taken along and across the line between
+the corners, over its length in the picture, summed over both eyes and divided by the summed lengths, and turned by
+`head_roll`. On a made eye with these measures the error of each angle is then at most 0.1 degrees at any roll at the
+middle of the picture, and 0.5 degrees 10 degrees off it. Further out, the eye is seen at an angle and its offsets
+shear: up to 1.7 degrees 20 degrees off the middle, and 3 to 5.5 at 35.
 
 On 1,792 pictures of 15 adults with known gazes (MPIIFaceGaze, fields of view as 63 degrees), the angle to the true gaze
 was 6.8 degrees in the median and 12.6 at the 90th percentile; with one radius each way (15.3 and 12.5), 6.7 and 12.6;
@@ -2822,6 +2862,15 @@ W / r in degrees: 141.571.
 
 (R - c) / r: 0.662. As the head turns, the iris, behind the corners, moves against them, so the eye's offset holds a
 share of the head's angle.
+
+### max_head_turn_deg
+
+28 degrees of the head's turn from the line to the camera, yaw and pitch together. On a made eye with the measures
+above, at the middle of the picture, gazes on the camera and 10 degrees off it each way, rolls of 0 and 45 degrees either way,
+and 48 directions of the head's turn, the largest error of pitch or yaw is 4.6 degrees up to a turn of 28, 5.4 up to 30,
+8.0 up to 35, and 11.3 up to 40. The bound is 5 degrees. The error is that of the made eye's geometry alone (the eye
+seen at an angle, and its width narrowing with the turn), without the model's error. With the eyes on the camera only,
+5 degrees would hold up to 32.
 
 ## The detector of video.face_boxes
 

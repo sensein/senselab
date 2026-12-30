@@ -21,7 +21,7 @@ class MediapipeParams(BackendParams):
     SETTINGS_SOURCE,
     imported=(POSE,),
     name="mediapipe",
-    version="4",
+    version="5",
     stack="mediapipe",
     env=Env.isolated("mediapipe-face"),
     models=(MODEL_ID,),

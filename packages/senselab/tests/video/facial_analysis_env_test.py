@@ -76,7 +76,7 @@ the angle of the affect model's gaze is that of its pitch and yaw."""
 ONLY_2X = {"geometry": {"gaze_off_camera"}, "affect": set[str]()}
 """The columns of 2.x that 1.x has none for."""
 REDEFINED = {
-    "geometry": {"mouth_aspect", "gaze_pitch", "gaze_yaw"}
+    "geometry": {"mouth_aspect", "gaze_pitch", "gaze_yaw", "eye_horizontal", "eye_vertical"}
     | {f"head_{n}" for n in ("pitch", "yaw", "roll", "x", "y", "z")},
     "affect": set[str](),
 }

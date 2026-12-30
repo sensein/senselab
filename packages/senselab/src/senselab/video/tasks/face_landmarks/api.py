@@ -9,7 +9,7 @@ from senselab.video.params import READ_COUNTS, TileParams
 
 @task(
     name="video.face_landmarks",
-    version="5",
+    version="6",
     kind="transform",
     constraints=(InputsAgree(ports=("video", "tiles"), property="clock_id"),),
     input_forms={"tiles": "senselab.video.tasks.forms:timed"},
@@ -43,8 +43,9 @@ class FaceLandmarks:
     `head_pitch` (up), `head_yaw` (to the person's right) and `head_roll` (to their right) in degrees, against the line
     from the face to the camera (0, 0, 0 is a face turned to the camera, wherever in the picture it is), its position
     `head_x` (to the image's right), `head_y` (up), `head_z` (negative in front) in cm from the camera, the face's box
-    in pixels of the video at the size of its first frame, as the boxes in `tiles`, the iris offset in eye widths
-    (`eye_horizontal` to the image's right, `eye_vertical` down), `mouth_aspect` (opening over width), and the model's
+    in pixels of the video at the size of its first frame, as the boxes in `tiles`, the iris offset in eye widths from
+    the middle of the eye's corners (`eye_horizontal` along the line between them, to the person's left; `eye_vertical`
+    across it, toward the chin), `mouth_aspect` (opening over width), and the model's
     52 blendshapes, 0 to 1, by their own names.
 
     The result's record, under `senselab:validation`, says how much time of the tiles was covered
@@ -69,22 +70,15 @@ class FaceLandmarks:
     longer side wide (37 of 320 pixels; 62 of 640 was enough), and never below 8 %.
 
     The head's angles and position are fitted to the mesh points' places in the picture (not to MediaPipe's depth) by
-    a camera whose picture is the whole tile and spans `vertical_fov_deg` degrees from top to bottom, the backend's
-    setting, 63 unless given. A head for which no pose fits has no angles and no position (NaN). When pictures of 429
-    faces of FairFace were turned to places up to 35 degrees off the middle, as cameras of 50 to 90 degrees show them,
-    the angles changed by 2.7 degrees in the median and 7.0 at the 90th percentile (MediaPipe's own angles: 10.8 and
-    18.0). For a camera of 63 degrees the yaw shifted by 0.8 degrees at 20 off the middle and 1.3 at 35. On rendered
-    faces with known head angles the yaw was off by 2.1 and 7.0 degrees, and the pitch by 3.8 and 8.9 once a fixed
-    offset of 6.5 degrees is removed. No pictures of real children with known angles were available.
-
-    Limit: a wrong field of view shifts the angles off the middle: for a camera of 90 degrees taken as 63, yaw by 2.3
-    degrees at 20 off and 3.8 at 35. The position in cm assumes a face of standard size.
+    a camera whose picture is the whole tile and spans `long_side_fov_deg` degrees along its longer side, the backend's
+    setting, 67 unless given. A head for which no pose fits has no angles and no position (NaN). The accuracy, and
+    what a wrong field of view costs, are on the task's page (`video.face_landmarks`).
 
     Limit: do not give boxes of faces as `tiles`: each would be taken for the whole picture of a camera, and the
     angles would be against the line to another camera.
 
-    Limit: the size of the smallest face was found on one photograph of one adult, and nothing was tested in dark
-    scenes or on side views.
+    Limit: the size of the smallest face was found on one photograph of one adult, and dark scenes and side views were
+    not tested.
 
     Limit: `mediapipe` has no build for Linux on ARM (aarch64) or for Macs with an Intel processor. A plan for such a
     host is accepted all the same. It fails when the env is built or its worker starts, before any video is read.

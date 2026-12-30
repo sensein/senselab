@@ -7,3 +7,6 @@ eye_gain_deg: 141.571
 eye_vertical_neutral: -0.107
 # The share of the head's angle in the gaze, the iris moving against the eye's corners as the head turns.
 head_gain: 0.662
+# The head's turn from the camera, of yaw and pitch together, up to which the angles of a made eye are within 5
+# degrees; a head turned further gets no gaze.
+max_head_turn_deg: 28

@@ -11118,7 +11118,7 @@ class video:
     class FaceLandmarks(ConfiguredTask):
         """Measure each face in each tile of a video: head pose, eyes, mouth and expression, frame by frame.
 
-        The configured, immutable task video.face_landmarks v5 (transform): video, tiles -> faces.
+        The configured, immutable task video.face_landmarks v6 (transform): video, tiles -> faces.
         `help(senselab.video.face_landmarks)` says what it takes and gives and where it fails.
         """
 
@@ -11263,7 +11263,7 @@ class video:
         """Estimate where each face looks, from head pose and iris offset, against the line from the face to
         the camera.
 
-        The configured, immutable task video.gaze v4 (transform): faces -> gaze.
+        The configured, immutable task video.gaze v5 (transform): faces -> gaze.
         `help(senselab.video.gaze)` says what it takes and gives and where it fails.
         """
 
@@ -11372,6 +11372,8 @@ class video:
               known. A tile is not a person: several can be in it.
             - A tile can show several faces: keep one person's rows by the face's box. It runs no model.
             - With a camera above the screen, looking at the screen reads as looking down.
+            - The result's record, under `senselab:validation`, counts: `faces_beyond_range`, faces given no
+              gaze, their head turned too far or an angle past 90 degrees.
 
         Args:
             faces: The faces of `video.face_landmarks`, with head pose and iris offset.

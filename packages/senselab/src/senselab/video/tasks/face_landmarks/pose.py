@@ -157,13 +157,13 @@ def fit_pose(points: numpy.ndarray, size: tuple[float, float], fov_deg: float, f
     """Return `pitch, yaw, roll` in degrees and `x, y, z` in cm of the head whose mesh is at `points`, or six NaN.
 
     `points`, `(468, 2)` or more, are in pixels of a picture of `size` (width, height), x right and y down, taken by a
-    camera that spans `fov_deg` degrees from its top to its bottom. The angles are against the line from the face to
+    camera that spans `fov_deg` degrees along the longer side. The angles are against the line from the face to
     the camera: pitch up, yaw to the person's right, roll to their right. The position is that of the canonical face's
     origin from the camera: x to the picture's right, y up, z negative in front.
     """
     used = numpy.flatnonzero(face.weights)
     weights = face.weights[used] / face.weights[used].sum()
-    focal = size[1] / 2 / numpy.tan(numpy.radians(fov_deg) / 2)
+    focal = max(size) / 2 / numpy.tan(numpy.radians(fov_deg) / 2)
     seen = (numpy.asarray(points, dtype=numpy.float64)[used, :2] - numpy.asarray(size) / 2) * (1, -1) / focal
     none = numpy.full(6, numpy.nan)
     if not numpy.isfinite(seen).all():

@@ -38,7 +38,7 @@ SETTINGS = packaged_settings().model_dump(mode="json")
 STEP = 1_000_000_000 // AVI_FPS
 NAMES = list(worker.COLUMNS)
 POSE = ("head_pitch", "head_yaw", "head_roll", "head_x", "head_y", "head_z")
-FIT = worker.Fit(63.0, pose.stub_face())
+FIT = worker.Fit(67.0, pose.stub_face())
 PARAMS: dict[str, Any] = {"fps": str(AVI_FPS), "backend_params": {"settings": SETTINGS}}
 
 
@@ -77,7 +77,7 @@ def test_the_head_is_fitted_to_the_mesh_in_the_tile_with_the_settings_field_of_v
     face, size = FIT.face, numpy.array([640.0, 360.0])
     origin = (0, 0, -50) - face.weights @ face.points / face.weights.sum()
     ahead = face.points + origin
-    focal = size[1] / 2 / numpy.tan(numpy.radians(FIT.vertical_fov_deg) / 2)
+    focal = max(size) / 2 / numpy.tan(numpy.radians(FIT.long_side_fov_deg) / 2)
     mesh = numpy.zeros((478, 3))
     mesh[: len(ahead), :2] = (ahead[:, :2] / -ahead[:, 2:] * focal * (1, -1) + size / 2) / size
     seen = worker.Face(mesh, dict.fromkeys(worker.BLENDSHAPES, 0.5))
@@ -96,20 +96,41 @@ def test_a_mesh_that_fits_no_head_has_no_pose() -> None:
 
 
 @logic
-def test_the_field_of_view_is_a_setting_of_63_degrees() -> None:
+def test_the_field_of_view_is_a_setting_of_67_degrees_along_the_longer_side() -> None:
     """The setting stands in the backend's params, so a result records it; another value changes the pose."""
-    assert SETTINGS["vertical_fov_deg"] == 63
+    assert SETTINGS["long_side_fov_deg"] == 67
     item = _item("a", [("T0", (0, STEP), (0, 0, 16, 16))])
-    wide = {"backend_params": {"settings": SETTINGS | {"vertical_fov_deg": 90.0}}}
+    wide = {"backend_params": {"settings": SETTINGS | {"long_side_fov_deg": 90.0}}}
     narrow, broad = (_faces(_run([item], None, **more)[0]) for more in ({}, wide))
     assert _column(narrow, "head_z") != _column(broad, "head_z")
 
 
 @logic
-def test_the_iris_offset_is_in_eye_widths_right_and_down_positive() -> None:
-    """Both eyes are averaged; an eye of no width gives no offset."""
+def test_the_iris_offset_is_in_eye_widths_along_and_across_the_eye() -> None:
+    """Both eyes count; an eye of no width gives no offset."""
     assert worker.eye_offset(_points(iris=(0.2, -0.1))) == pytest.approx((0.2, -0.1))
     assert numpy.isnan(worker.eye_offset(numpy.full((478, 3), 0.5))).all()
+
+
+@logic
+@pytest.mark.parametrize("turn", [20.0, 85.0, 180.0, -45.0])
+def test_the_iris_offset_turns_with_the_eyes(turn: float) -> None:
+    """A tilted head with the same eyes has the same offset, along and across the line between the corners."""
+    a = numpy.radians(turn)
+    mesh = _points(iris=(0.2, -0.1)) * 200
+    mesh[:, :2] = mesh[:, :2] @ numpy.array([[numpy.cos(a), numpy.sin(a)], [-numpy.sin(a), numpy.cos(a)]])
+    assert worker.eye_offset(mesh) == pytest.approx((0.2, -0.1))
+
+
+@logic
+def test_the_offsets_of_the_eyes_are_summed_over_their_widths() -> None:
+    """An eye seen nearly edge on counts by its width, not as much as the other: no ratio of its own."""
+    mesh = _points(iris=(0.2, -0.1)) * 100
+    iris, left, right = worker.EYES[1]
+    mesh[right] = mesh[left] + (0.001, 0, 0)
+    mesh[iris] = mesh[left] + (3.0, 0, 0)
+    across, down = worker.eye_offset(mesh)
+    assert across == pytest.approx((2.0 + 2.9995) / 10.001) and down == pytest.approx(-1.0 / 10.001)
 
 
 @logic

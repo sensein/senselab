@@ -77,9 +77,9 @@ class Face(NamedTuple):
 
 
 class Fit(NamedTuple):
-    """What a head is fitted with: the camera's field of view from top to bottom, and the canonical face."""
+    """What a head is fitted with: the camera's field of view along the longer side, and the canonical face."""
 
-    vertical_fov_deg: float
+    long_side_fov_deg: float
     face: CanonicalFace
 
 
@@ -100,18 +100,21 @@ class Tracker(Protocol):
 
 
 def eye_offset(points: numpy.ndarray) -> Pair:
-    """Return how far the irises are to the image's right of and below the middle of their eyes, in eye widths.
+    """Return how far the irises are along and across their eyes from the middle of the corners, in eye widths.
 
-    `points` are the mesh in pixels. It is the mean over the eyes whose corners are apart; NaN when none are.
+    `points` are the mesh in pixels. Along is from the corner on an upright face's image left toward the other one,
+    across is toward the chin. Both eyes' offsets are summed and divided by their summed widths, corner to corner.
+    NaN when no eye's corners are apart.
     """
-    found = []
+    along = across = width = 0.0
     for iris, left, right in EYES:
-        width = points[right, 0] - points[left, 0]
-        if width != 0:
-            middle = (points[left, :2] + points[right, :2]) / 2
-            found.append(((points[iris, 0] - points[left, 0]) / width - 0.5, (points[iris, 1] - middle[1]) / width))
-    across, down = numpy.mean(found, axis=0) if found else (numpy.nan, numpy.nan)
-    return float(across), float(down)
+        line = points[right, :2] - points[left, :2]
+        length = float(numpy.linalg.norm(line))
+        if not length:
+            continue
+        (ux, uy), (dx, dy) = line / length, points[iris, :2] - (points[left, :2] + points[right, :2]) / 2
+        along, across, width = along + dx * ux + dy * uy, across + dy * ux - dx * uy, width + length
+    return (float(along / width), float(across / width)) if width else (numpy.nan, numpy.nan)
 
 
 def mouth_aspect(points: numpy.ndarray) -> float:
@@ -146,7 +149,7 @@ def _measures(face: Face, region: Box, fit: Fit) -> list[float]:
     points, scores = face
     if points.shape != (MESH, 3) or set(scores) != set(BLENDSHAPES):
         raise ValueError(f"the model gave a mesh of {points.shape} and the blendshapes {sorted(scores)}")
-    head = fit_pose(points[:, :2] * region[2:], region[2:], fit.vertical_fov_deg, fit.face)
+    head = fit_pose(points[:, :2] * region[2:], region[2:], fit.long_side_fov_deg, fit.face)
     pixels = in_video(points[:, :2], (1, 1), region)
     corner = pixels.min(axis=0)
     box = [*corner, *(pixels.max(axis=0) - corner)]
@@ -337,7 +340,7 @@ class _Tracks:
             self._last_ms = max(round(1000 * sample.start_ns / NS_PER_S), self._last_ms + 1)
         faces = self._held[key].detect(pixels, self._last_ms)
         counted = self._held[key].count(pixels)
-        fit = Fit(self._settings["vertical_fov_deg"], self._model.face)
+        fit = Fit(self._settings["long_side_fov_deg"], self._model.face)
         self.rows.add(*rows_of(faces, counted, self._motion(key, sample.at, pixels), sample.region, fit))
         if counted > (self._settings["num_faces"] or PROPOSED):
             self.over.add(sample.start_ns)

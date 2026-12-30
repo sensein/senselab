@@ -18,11 +18,11 @@ class LandmarksSettings(SampledSettings):
 
     model_config = ConfigDict(json_schema_extra=packaged_defaults(_FILE))
 
-    vertical_fov_deg: float = Field(
+    long_side_fov_deg: float = Field(
         gt=0,
         lt=180,
-        description="The degrees that the camera of a tile spans from the top of the tile to its bottom. The head's "
-        "angles and position are fitted with it.",
+        description="The degrees that the camera of a tile spans along the longer side of the tile (its width, or its "
+        "height for an upright one). The head's angles and position are fitted with it.",
     )
     motion_width: int = Field(
         ge=1,
