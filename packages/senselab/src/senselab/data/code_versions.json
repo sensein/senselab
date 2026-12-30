@@ -109,7 +109,7 @@
         "senselab.metrics.tasks._paired": "f4373d8185cfd88d77d06c033b727b0adb011848a7171ddb88873dff1f0a9c35",
         "senselab.metrics.tasks._worker": "4d897f101185c7816a7b8644f6f8fabf11b9445d80d09ac92affc04d26185801",
         "senselab.metrics.tasks.asr_agreement": "840185b4b530b6f67ff339678b8a47634b8b9d6726bc9b054992daae91bdb954",
-        "senselab.metrics.tasks.box_detection": "dcd1b8c5b4a7a05ba9051a771b73b7388bb208d7a6eec132882b2f5fdf70040f",
+        "senselab.metrics.tasks.box_detection": "a7f79c5e423ee5969689a4ab0b594614b904538b28a6203ae9b9becb065ab0e4",
         "senselab.metrics.tasks.cca": "083101ba9c871df3223c098620d2badfeea4eefde074dd7c291a6fce17ddfc2b",
         "senselab.metrics.tasks.cer": "b1fa045c43ea5f452861d53c4f09f0474b97bc3e33c73759435629db409168a6",
         "senselab.metrics.tasks.cka": "df8aecf63c0f52a5aeac77432011912746050458a47a1f273ad2616b7610c70d",

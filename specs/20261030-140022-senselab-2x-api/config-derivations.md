@@ -4054,6 +4054,10 @@ miss in .100, 30 in .096 (.105 with the error added), and 40 in .077. With .99 a
 The minimum is 40, the same as `min_label_groups`, which holds over the same range, and the page and `help` say what happens at .99. Two
 equally good classifiers need fewer (.086 with 10), so a p-value is safer than the bounds. `missed` holds these shares for the page.
 
+### boxes
+
+`thresholds` are COCO's ten overlaps, 0.5 to 0.95 by 0.05 (`cocoeval.Params.setDetParams`), so that `mean_ap` can be put beside published numbers. They are choices of that benchmark, not measured here.
+
 ### detection
 
 `shuffle_draws` is 10, the default of `shuffle_floor` in the 1.x module of #636; `seed` is any fixed number, so that a report repeats, and the report records both. More draws only make the mean score of the shuffled detections steadier: the time of a report grows with them.
