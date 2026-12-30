@@ -1906,13 +1906,18 @@ class audio:
               `signal.resample`.
             - The numbers are not measures of what a person feels, of mood, or of any clinical state. Not
               evaluated by senselab.
-            - On natural podcast speech (MSP-Podcast, test set 3 of the Odyssey 2024 challenge), the model's
-              card gives a concordance correlation (CCC) with the raters' average of 0.58 for `valence`,
-              0.41 for `arousal`, and 0.58 for `dominance`
-              (https://huggingface.co/3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes). Raters agreed only
-              moderately: Krippendorff's alpha, a different measure, was 0.59, 0.61, and 0.58 on test set 3
-              of MSP-Podcast 2.0 (https://arxiv.org/abs/2509.09791).
-            - English only, and trained on podcasts. No evidence for children under six years of age.
+            - On natural podcast speech (MSP-Podcast, test set 3 of the Odyssey 2024 challenge), the authors
+              give a concordance correlation (CCC) with the raters' average of 0.577 for `valence`, 0.577
+              for `arousal`, and 0.405 for `dominance` (multi-task model;
+              https://github.com/MSP-UTD/MSP-Podcast_Challenge/blob/main/Baseline_Model.pdf). The column
+              labels of the model's card give `arousal` and `dominance` the other way round. Raters agreed
+              only moderately: Krippendorff's alpha, a different measure, was 0.59, 0.61, and 0.58 on test
+              set 3 of MSP-Podcast 2.0 (https://arxiv.org/abs/2509.09791).
+            - English only, and trained on podcasts. Tried on no children.
+            - The default model is refused until you allow it: its card gives MIT, but it was trained on
+              MSP-Podcast, whose academic agreement allows non-commercial research only. To allow it:
+              `allowed = {"3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes"}`, then
+              `sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept=allowed)))`.
             - Do not read low values in speech affected by a speech or voice disorder as feelings. A sibling
               of this model, which names emotions, called 69 to 82 % of the less intelligible read speech of
               people with Parkinson's disease, cerebral palsy, ALS, or similar conditions "sad", and 49 to

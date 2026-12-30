@@ -300,7 +300,7 @@
         "senselab/audio/data/speech_to_text_pieces.yaml": "b911f756e1573f34f6555de3e3d76fcf8a355ca5eb2e774a08db02c838dbfbba",
         "senselab/audio/data/turn_taking.yaml": "f83117534f7c7cdfff7603659eef7b8d4845397168dfeb046c6df43cab8a16fc",
         "senselab/audio/data/vocal_affect.yaml": "c0b00d5fde0b8673dae86ee86eb0082ebc4e9a2937e47c4f77bbe30330a64b5f",
-        "senselab/data/catalogue.yaml": "c00070afe793ca2e5fbc1bf92c778ccaf82ec84cc63b04ff20f2c30b99d9b3f9",
+        "senselab/data/catalogue.yaml": "eb7f2ebf88d661fd1c24dd825dcae2b8c2b4929f273126f3a355fa81e9ae508e",
         "senselab/data/device_memory/decide_clef.yaml": "2c9f7e400b17b3097863eb36e5bcc45646ae9fbe24a92500d9fdfcd7f8a1fdf7",
         "senselab/data/device_memory/decide_clef_flash.yaml": "e8492c9634e3309d27a55f83e9563c636fd62e282af658c13f552268694dc359",
         "senselab/data/device_memory/describe_scene_transformers.yaml": "c1adeb1753e82faae4fe71d9b4da5c4bf5226342f710dd8a6d696c23fff1ae2e",

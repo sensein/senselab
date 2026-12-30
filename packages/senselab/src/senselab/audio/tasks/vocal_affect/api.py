@@ -64,18 +64,25 @@ class VocalAffect:
     than `min_length_s` (1 second unless set) or than 25 milliseconds, or whose samples are all equal, has missing
     values (NaN).
 
+    The default model is refused until you allow it: its card gives MIT, but it was trained on MSP-Podcast, whose
+    academic agreement allows non-commercial research only. To allow it:
+    `allowed = {"3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes"}`, then
+    `sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept=allowed)))`.
+
     It does not look for a voice: noise or music gets numbers too. The numbers describe how a voice was heard by
     raters of other recordings; they do not measure what a person feels.
 
-    Limit: on natural podcast speech, the model's card gives a concordance correlation (CCC) with the raters' average
-    of 0.58 for `valence`, 0.41 for `arousal`, and 0.58 for `dominance` (test set 3 of the Odyssey 2024 challenge, from
-    MSP-Podcast; https://huggingface.co/3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes). Raters agreed with each
-    other only moderately: Krippendorff's alpha was 0.59, 0.61, and 0.58 on test set 3 of MSP-Podcast 2.0
+    Limit: on natural podcast speech (test set 3 of the Odyssey 2024 challenge, from MSP-Podcast), the authors give a
+    concordance correlation (CCC) with the raters' average of 0.577 for `valence`, 0.577 for `arousal`, and 0.405 for
+    `dominance` (multi-task model;
+    https://github.com/MSP-UTD/MSP-Podcast_Challenge/blob/main/Baseline_Model.pdf). The column labels of the model's
+    card give `arousal` and `dominance` the other way round. Raters agreed with each other only moderately:
+    Krippendorff's alpha was 0.59, 0.61, and 0.58 on test set 3 of MSP-Podcast 2.0
     (https://arxiv.org/abs/2509.09791). Alpha and CCC are different measures. Not evaluated by senselab.
 
     Limit: trained on English podcasts, and not tested on other languages.
 
-    Limit: no evidence for children under six years of age.
+    Limit: tried on no children.
 
     Limit: do not read low values in speech affected by a speech or voice disorder as feelings. A sibling of this
     model, which names emotions, called 69 to 82 % of the less intelligible read speech of people with Parkinson's
