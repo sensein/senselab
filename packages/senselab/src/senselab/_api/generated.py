@@ -8648,7 +8648,7 @@ class signal:
         """Where each channel of a regularly sampled series is broken, and per window how much it is, with no
         verdict.
 
-        The configured, immutable task signal.qc v1 (transform): series -> clipping, gaps, flatline, discontinuities, measures.
+        The configured, immutable task signal.qc v2 (transform): series -> clipping, gaps, flatline, discontinuities, measures.
         `help(senselab.signal.qc)` says what it takes and gives and where it fails.
         """
 
@@ -8757,8 +8757,23 @@ class signal:
 
         Limits:
             - It reports where and how much; deciding what to exclude is yours.
-            - `snr_db` takes the quietest tenth of the frames as noise, so it reads too low for speech
-              without pauses. It ignores silent frames; `snr_frames_left_out` is their share.
+            - `snr_db` takes the quietest tenth of its frames as noise, so it reads low without pauses.
+              Silent frames are left out; `snr_frames_left_out` is their share.
+            - A measure undefined on a window, such as a crest factor of silence, reads NaN, not 0; `snr_db`
+              and `line_noise_db` with nothing to measure read the floor.
+            - A constant window reads NaN for the spectral SNRs (every frame is silent), skew and kurtosis,
+              0 for entropy and modulation depth, and the floor for `snr_db` and `line_noise_db`.
+            - The spectral SNRs leave silent frames out; `spectral_frames_left_out` is their share. A window
+              of a few frames reads lower: steady noise about 1 dB lower over 0.3 seconds than over 10
+              seconds.
+            - Values are per channel. To give one number for a recording, take the smallest headroom and
+              lead and tail, not their mean.
+            - The spectral SNRs and modulation depth hold the whole window in memory, about 3 GiB for an
+              hour at 16 kHz; `window_s` bounds it.
+            - Silence measures are refused off audio. `clipped_fraction` is audio only too, and `clipping`
+              is absent, not empty, on other types.
+            - `line_noise_db` needs `line_hz`, and its band must lie below Nyquist.
+            - Variance, skew and kurtosis are population values.
 
         Args:
             series: The sound or other evenly sampled series to check.
@@ -8768,9 +8783,12 @@ class signal:
             gaps: Runs of exact zeros (dropouts).
             flatline: Runs of one repeated non-zero value.
             discontinuities: Sudden steps between two samples.
-            measures: Per window, the measures named in `measures`: by default the shares of samples out of
-                range and at the range limit; on request the signal-to-noise ratio, the share of frames it
-                ignores, mains hum level and clipped share.
+            measures: Per window, the measures named in `measures`: by default out-of-range and at-range
+                shares; on request SNRs (frame, spectral-gating and peak), mains hum, clipped share, silence
+                shares and lead and tail, headroom, RMS, variance, dynamic range, mean absolute, mean
+                absolute deviation, crest factor, skew, kurtosis, entropy, interquartile range,
+                zero-crossing rate, modulation depth, and `channel_correlation`, one column per window
+                rather than per channel.
 
         `senselab.describe("signal.qc")` has every setting, with its default and range.
 
