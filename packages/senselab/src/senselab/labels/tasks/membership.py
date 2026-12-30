@@ -5,7 +5,7 @@ model, so changing `top_k` never reruns the classifier.
 """
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, overload
 
 import numpy
 from senselab_core.kernel.results import Intervals, Labeled, TextSpans
@@ -63,6 +63,12 @@ def _top_text_spans(scores: TextSpans, top_k: int) -> TextSpans:
     )
 
 
+@overload
+def top_labels(scores: Intervals, top_k: int) -> Intervals: ...
+@overload
+def top_labels(scores: TextSpans, top_k: int) -> TextSpans: ...
+@overload
+def top_labels(scores: Labeled, top_k: int) -> Intervals | TextSpans: ...
 def top_labels(scores: Labeled, top_k: int) -> Intervals | TextSpans:
     """Return the `top_k` largest-scoring labels of each window or span of `scores`, best first, one row each.
 
