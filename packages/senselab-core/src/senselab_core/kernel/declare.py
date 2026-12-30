@@ -6,7 +6,7 @@ Declarations only: no graph, planner or execution (ADR-001).
 import re
 import types
 import typing
-from collections.abc import Callable, Mapping, Set
+from collections.abc import Callable, Iterable, Mapping, Set
 from enum import Enum
 from typing import Annotated, Any, Final, Literal, TypeVar
 
@@ -45,9 +45,12 @@ from senselab_core.kernel.identity import (
     SliceName,
 )
 from senselab_core.kernel.offers import Offers, check_offers
-from senselab_core.kernel.results import Embedded, Timed
-from senselab_core.kernel.signals import Recording, RegularSeries, Sequenced, Text
+from senselab_core.kernel.port_types import PORT_PROTOCOLS, optional_ports, port_types
+from senselab_core.kernel.signals import Recording
 from senselab_core.kernel.variations import Reproducibility, Variation
+
+C = TypeVar("C", bound=type)
+V = TypeVar("V")
 
 TaskKind = Literal["transform", "fit"]
 
@@ -103,6 +106,18 @@ class InconsistentInputs(ContentFault, ValueError):
 
 WHOLE_KEY = "given_whole"
 """The `json_schema_extra` key that declares a block param as one unit: given whole or not at all."""
+
+
+class WrongInputs(ValueError):
+    """A call that does not give a task's inputs: `ports` are those it lacks or that the task does not have."""
+
+    def __init__(self, spec: "TaskSpec", given: Iterable[str]) -> None:
+        """Say what `spec` takes, which of it may be left out, and what was `given`."""
+        held = set(given)
+        self.ports = sorted((set(spec.inputs) - held - set(spec.optional)) | (held - set(spec.inputs)))
+        takes = f"{sorted(set(spec.inputs) - set(spec.optional))}"
+        takes += f", and {list(spec.optional)} may be left out" if spec.optional else ""
+        super().__init__(f"task {spec.name!r} takes inputs {takes}; got {sorted(held)}")
 
 
 def is_whole(field: FieldInfo) -> bool:
@@ -287,16 +302,21 @@ def _check_plain(t: object, where: str, seen: set[type[BaseModel]]) -> None:
         raise NonCanonicalParams(f"{where}: {t!r} has no canonical JSON form; declare a canonical type")
 
 
+BY_REFERENCE = ("clock_id", "start")
+"""The properties of `InputsAgree` that are of a run, not of a value, checked before a job is looked up."""
+
+
 class InputsAgree(Frozen):
     """The two input ports `ports` hold values with equal `property`; one list port named twice, its members.
 
     For `clock_id`, a recording's clock and every clock any other value carries (`clocks_in`) are one live clock in the
-    run, which the runtime checks from references before a job is looked up.
+    run. For `start`, recordings whose absolute start is known start at most half a sample apart; one of unknown start
+    agrees with any.
     """
 
     kind: Literal["inputs_agree"] = "inputs_agree"
     ports: tuple[str, str]
-    property: Literal["clock_id", "text", "sampling_rate", "channels", "frames"]
+    property: Literal["clock_id", "start", "text", "sampling_rate", "channels", "frames"]
 
 
 class ParamsOrdered(Frozen):
@@ -334,6 +354,8 @@ class TaskSpec(Frozen):
 
     `inputs` and `outputs` map port names to kernel type names. `constraints` name only declared ports and params.
     `profile_slices` names the profile slices a call of the task reads; each enters its key by identity.
+    `optional` names the input ports a call may leave out, declared after the others (`T | None` in a task class): the
+    worker reads None there, the call's key holds nothing of the port, and its provenance names it (`given`).
     `absent` gives the mode of each input port that does not propagate an `Absent`; a `fill` port's value is the
     params field `fill_<port>`. `like` maps an output port to the input port whose concrete type it takes in a graph:
     the output is declared as that input's type, or a list of it, and the worker returns the input's class.
@@ -353,6 +375,8 @@ class TaskSpec(Frozen):
     `same_rows` names output ports of `ROWED` types whose rows are of the same things, in one order, such as faces and
     their embeddings: outputs that differ in their number of rows are refused. A task with an output of each of these
     types has to say it, or `()` when their rows are of different things.
+    `reply_changes` and `other_counts` map each count a backend may give in its `senselab_worker.notes.validation` to
+    what it says: that something was left out of a model's reply or changed in it, or anything else.
     """
 
     name: NonEmptyStr
@@ -373,6 +397,27 @@ class TaskSpec(Frozen):
     input_forms: StrMap = FrozenMapping({})
     by_position: tuple[NonEmptyStr, ...] = ()
     same_rows: tuple[NonEmptyStr, ...] | None = None
+    optional: tuple[NonEmptyStr, ...] = ()
+    reply_changes: StrMap = FrozenMapping({})
+    other_counts: StrMap = FrozenMapping({})
+
+    @model_validator(mode="after")
+    def _optional_inputs_come_last(self) -> "TaskSpec":
+        required = len(self.inputs) - len(self.optional)
+        if self.optional and (required < 1 or list(self.inputs)[required:] != list(self.optional)):
+            raise ValueError(
+                f"{self.name}: optional names {self.optional}; they are the last of the inputs {list(self.inputs)}, "
+                "after at least one that every call gives"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _counts_have_a_name_and_one_meaning(self) -> "TaskSpec":
+        if both := sorted(self.reply_changes.keys() & self.other_counts.keys()):
+            raise ValueError(f"{self.name}: {both} are in both reply_changes and other_counts: keep each in one")
+        if not all(name.strip() and what.strip() for name, what in {**self.reply_changes, **self.other_counts}.items()):
+            raise ValueError(f"{self.name}: a count in reply_changes or other_counts has no name or no meaning")
+        return self
 
     @model_validator(mode="after")
     def _same_rows_name_outputs_with_rows(self) -> "TaskSpec":
@@ -517,14 +562,27 @@ class TaskSpec(Frozen):
                 raise ValueError(f"{self.name}: constraint {c.kind} names {unknown}, which the task does not declare")
         return self
 
+    def given(self, inputs: Mapping[str, V]) -> dict[str, V]:
+        """Return the `inputs` of a call without the optional ones that are None, which is leaving them out.
+
+        Raises:
+            WrongInputs: `inputs` names a port the task does not have, or lacks one that every call gives.
+        """
+        found = {p: v for p, v in inputs.items() if v is not None or p not in self.optional}
+        if set(found) - set(self.inputs) or set(self.inputs) - set(found) - set(self.optional):
+            raise WrongInputs(self, found)
+        return found
+
     def check_inputs(self, values: Mapping[str, object]) -> None:
-        """Check each `InputsAgree` constraint but clock agreement, which the runtime checks by reference, on `values`.
+        """Check each `InputsAgree` constraint on `values`, but for those of a property `BY_REFERENCE`.
+
+        A constraint on an optional input that is left out is not checked.
 
         Raises:
             InconsistentInputs: two inputs differ in a property the task declares they share.
         """
         for c in self.constraints:
-            if isinstance(c, InputsAgree) and c.property != "clock_id":
+            if isinstance(c, InputsAgree) and c.property not in BY_REFERENCE and set(c.ports) <= set(values):
                 first, second = (getattr(values[p], c.property) for p in c.ports)
                 if first != second:
                     raise InconsistentInputs(
@@ -957,10 +1015,6 @@ REGISTRY = Registry()
 """The process-wide registry: what discovery merges the declaring packages' `register` calls into."""
 
 
-PORT_PROTOCOLS: tuple[type, ...] = (Embedded, RegularSeries, Sequenced, Text, Timed)
-"""The protocols a port may name (ADR-005); a value of any type implementing one is accepted."""
-
-
 def kernel_types() -> dict[str, type]:
     """Return the kernel value types a port may name, by name: every `Recording` and `Formatted` subclass and protocol.
 
@@ -974,9 +1028,6 @@ def kernel_types() -> dict[str, type]:
                 found[sub.__name__] = sub
             pending.append(sub)
     return found
-
-
-C = TypeVar("C", bound=type)
 
 
 def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraints, slices, modes and registry
@@ -997,6 +1048,8 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
     input_forms: Mapping[str, str] = FrozenMapping({}),
     by_position: tuple[str, ...] = (),
     same_rows: tuple[str, ...] | None = None,
+    reply_changes: Mapping[str, str] = FrozenMapping({}),
+    other_counts: Mapping[str, str] = FrozenMapping({}),
     registry: Registry | None = None,
 ) -> Callable[[C], C]:
     """Set the decorated class's `spec` to its `TaskSpec`, and declare it in `registry` when one is given.
@@ -1009,11 +1062,12 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
     `span_keyed` the Video ports keyed by a clip's span (`TaskSpec.span_keyed`), `source_keyed`
     those keyed by its source file too; `input_forms` the contract harness's
     form of a port's value (`TaskSpec.input_forms`); `by_position` the list ports read by position and
-    `same_rows` the outputs with a row for each of the same things (`TaskSpec`).
+    `same_rows` the outputs with a row for each of the same things (`TaskSpec`); `reply_changes` and `other_counts` say
+    what the counts of its backends mean (`TaskSpec`).
 
     The class holds `inputs` and `outputs`, each mapping port names to kernel value types (a port protocol, a
     `Recording` or a `Formatted` result), to `bool`, or to `list[T]` of one, and may hold `Params`, a `TaskParams`
-    subclass (`TaskParams` when absent).
+    subclass (`TaskParams` when absent). An input of type `T | None` may be left out of a call (`TaskSpec.optional`).
 
     Raises:
         TypeError: if `inputs` or `outputs` is missing or maps a port to anything but a kernel value type or a list
@@ -1021,12 +1075,13 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
     """
 
     def declare(cls: C) -> C:
+        optional = optional_ports(cls)
         spec = TaskSpec(
             name=name,
             version=version,
             kind=kind,
-            inputs=_port_types(cls, "inputs"),
-            outputs=_port_types(cls, "outputs"),
+            inputs=port_types(cls, "inputs", optional),
+            outputs=port_types(cls, "outputs"),
             params=getattr(cls, "Params", TaskParams),
             constraints=constraints,
             profile_slices=profile_slices,
@@ -1040,6 +1095,9 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
             input_forms=input_forms,
             by_position=by_position,
             same_rows=same_rows,
+            optional=tuple(optional),
+            reply_changes=reply_changes,
+            other_counts=other_counts,
         )
         if registry is not None:
             registry.add_task(spec, replaces, cls.__module__)
@@ -1048,34 +1106,6 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
         return cls
 
     return declare
-
-
-def _port_type(t: object) -> str | None:
-    """Return the port type name of `t`, a kernel value type, `bool` or `list[T]` of one, or None for anything else."""
-    if t is bool:
-        return "bool"
-    if typing.get_origin(t) is list:
-        (item,) = typing.get_args(t) or (None,)
-        named = _port_type(item)
-        return None if named is None or named.startswith("list[") else f"list[{named}]"
-    if (
-        isinstance(t, type)
-        and (t in PORT_PROTOCOLS or issubclass(t, (Recording, Formatted)))
-        and getattr(t, "port_value", True)
-    ):
-        return t.__name__
-    return None
-
-
-def _port_types(cls: type, ports: str) -> dict[str, str]:
-    declared = getattr(cls, ports, None)
-    if not isinstance(declared, Mapping):
-        raise TypeError(f"task class {cls.__qualname__} must map {ports} port names to kernel value types")
-    named = {p: _port_type(t) for p, t in declared.items()}
-    bad = sorted(p for p, n in named.items() if n is None)
-    if bad:
-        raise TypeError(f"{cls.__qualname__}.{ports}: ports {bad} are not kernel value types or lists of one")
-    return {p: n for p, n in named.items() if n is not None}
 
 
 def backend(*, name: str, version: str, registry: Registry | None = None, **fields: Any) -> Callable[[C], C]:  # noqa: ANN401

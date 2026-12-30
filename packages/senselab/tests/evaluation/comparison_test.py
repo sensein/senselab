@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from senselab._api.call import ApiError
@@ -51,7 +51,8 @@ def _says(**changed: object) -> dict[str, object]:
 
 def _compare(tools: Mapping[str, Any], **given: Any) -> Comparison:  # noqa: ANN401 - arguments of `compare`
     held = {"metric": _errors, "references": TEXTS, "group": "speaker", "settings": FEW, **given}
-    return compare(tools, RECORDINGS, **held)
+    made: Comparison = compare(tools, RECORDINGS, **held)
+    return made
 
 
 def test_scores_pool_as_the_ratio_of_sums_with_an_interval_over_groups() -> None:
@@ -604,6 +605,17 @@ def test_the_metric_is_named_with_its_direction() -> None:
     }
     assert judging - {"metrics.resample_error"} == set(DEFAULTS["better"])
     assert "is better" not in str(_compare({"a": TEXTS})) and _compare({"a": TEXTS}).better is None
+
+
+def test_every_measure_of_a_metric_has_a_direction() -> None:
+    """Where a metric's measures go both ways, each has its own; the others have one."""
+    ways = {name: way for name, way in DEFAULTS["better"].items() if not isinstance(way, str)}
+    measures = {name: REGISTRY.spec(name).params.model_fields["measure"].annotation for name in ways}
+    assert {name: set(get_args(held)) for name, held in measures.items()} == {
+        name: set(way) for name, way in ways.items()
+    }
+    assert better(sl.metrics.BoxDetection(measure="recall")) == "higher"
+    assert better(sl.metrics.BoxDetection(measure="false_per_frame")) == "lower"
 
 
 def test_a_function_that_does_not_take_the_inputs_is_refused_before_any_tool_runs() -> None:

@@ -24,6 +24,7 @@ from senselab_core.kernel.declare import TaskSpec
 from senselab_core.kernel.embedding_groups import EmbeddingGroups
 from senselab_core.kernel.formats import ABSENT_CAUSES_FORMAT, readable
 from senselab_core.kernel.identity import IdentityPolicy
+from senselab_core.kernel.reduced_embeddings import ReducedEmbeddings
 from senselab_core.kernel.results import EmbeddingRows, Intervals
 from senselab_core.kernel.wire import from_wire_form
 from senselab_core.kernel.word_agreement import WordAgreement
@@ -103,8 +104,8 @@ def check_cause(absent: Absent) -> Absent:
 def check_rows(value: object) -> None:
     """Return when what `value`, or each member of a list, says to be missing has content causes.
 
-    That is the rows without an embedding of `EmbeddingRows`, and the absent values of `EmbeddingGroups` and
-    `WordAgreement`.
+    That is the rows without an embedding of `EmbeddingRows` and `ReducedEmbeddings`, and the absent values of
+    `EmbeddingGroups`, `ReducedEmbeddings` and `WordAgreement`.
 
     Raises:
         UnknownCause: naming the cause and the vocabulary.
@@ -113,6 +114,8 @@ def check_rows(value: object) -> None:
         causes: tuple[str | None, ...] = ()
         if isinstance(held, EmbeddingRows):
             causes = held.missing
+        elif isinstance(held, ReducedEmbeddings):
+            causes = (*held.missing, *held.absent_cause)
         elif isinstance(held, EmbeddingGroups | WordAgreement):
             causes = held.absent_cause
         for cause in sorted({cause for cause in causes if cause is not None}):

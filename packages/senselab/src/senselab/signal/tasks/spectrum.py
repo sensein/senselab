@@ -6,7 +6,7 @@ channel. Transform sizes, band tables and the auditory filterbank are per channe
 """
 
 import math
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from enum import StrEnum
 from fractions import Fraction
 from importlib import resources
@@ -25,6 +25,7 @@ from senselab_worker.units import NS_PER_S, frame_at
 from senselab.signal.tasks import series
 from senselab.signal.tasks.envelope import envelope
 from senselab.signal.tasks.floor import FLOOR_AMPLITUDE, FLOOR_DBFS
+from senselab.signal.tasks.framing import frame_spectra
 
 __all__ = ["FLOOR_DBFS", "SETTINGS", "SpectrumParams", "frame_continuity", "ltas_bands", "mean_power"]
 WORKER_MODULE = "senselab.signal.tasks.spectrum"
@@ -45,8 +46,6 @@ class Measure(StrEnum):
 
 MIN_SAMPLES = 2
 """The fewest samples a window holds for a spectrum: one sample is a level, not a frequency content."""
-BLOCK_FRAMES = 4096
-"""Frames transformed at once; it bounds memory and changes no value."""
 ERB_RATE = 21.4
 ERB_SCALE = 4.37e-3
 """The ERB-rate scale of Glasberg and Moore, `21.4 log10(4.37e-3 f + 1)` for `f` in Hz."""
@@ -235,25 +234,11 @@ def _columns(channels: Sequence[ChannelInfo], rate: float, params: SpectrumParam
     return columns
 
 
-def _frames(x: numpy.ndarray, n_fft: int, hop: int, remove_mean: bool) -> Iterator[numpy.ndarray]:
-    """Yield the spectra `(frames, bins)` of `x`'s `1 + n // hop` reflect-padded, periodic-Hann frames, in blocks."""
-    pad = n_fft // 2
-    padded = numpy.pad(x, pad, mode="reflect")
-    count = 1 + x.size // hop
-    view = numpy.lib.stride_tricks.sliding_window_view(padded, n_fft)[::hop][:count]
-    taper = scipy_signal.get_window("hann", n_fft, fftbins=True)
-    for first in range(0, count, BLOCK_FRAMES):
-        block = view[first : first + BLOCK_FRAMES]
-        if remove_mean:
-            block = block - block.mean(axis=1, keepdims=True)
-        yield numpy.fft.rfft(block * taper, axis=1)
-
-
 def mean_power(x: numpy.ndarray, n_fft: int, hop: int, remove_mean: bool) -> numpy.ndarray:
     """Return the power per bin of `x`, averaged over its frames: `mean |STFT|^2`, `n_fft // 2 + 1` bins."""
     total = numpy.zeros(n_fft // 2 + 1)
     count = 0
-    for spectra in _frames(x, n_fft, hop, remove_mean):
+    for spectra in frame_spectra(x, n_fft, hop, remove_mean):
         total += (spectra.real**2 + spectra.imag**2).sum(axis=0)
         count += spectra.shape[0]
     return total / count
@@ -266,7 +251,7 @@ def frame_continuity(x: numpy.ndarray, n_fft: int, hop: int, remove_mean: bool) 
     """
     out: list[numpy.ndarray] = []
     carry: numpy.ndarray | None = None
-    for spectra in _frames(x, n_fft, hop, remove_mean):
+    for spectra in frame_spectra(x, n_fft, hop, remove_mean):
         logs = numpy.log1p(numpy.abs(spectra))
         if carry is not None:
             logs = numpy.vstack([carry, logs])

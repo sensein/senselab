@@ -406,21 +406,25 @@ def _changed(fakes: _Fakes, **params: Any) -> tuple[str, list[Any]]:  # noqa: AN
 def test_repeats_the_library_cut_are_counted_between_the_words_around_them(fakes: _Fakes) -> None:
     """`pa` said 30 times becomes one: 29 are gone, between the end of `say` and the start of `now`."""
     fakes.wrote = "say " + "pa " * 30 + "now"
-    text, [note] = _changed(fakes)
+    cut = {"cut_repeats": True}
+    text, [note] = _changed(fakes, backend_params=cut)
     assert text == "say pa now"
     where = {REPEATS_REMOVED: [[160_000_000, 240_000_000]]}
     assert note == {"backend": "qwen-asr", "counts": {REPEATS_REMOVED: 29}, "spans_ns": where}
-    [untimed] = _changed(fakes, timestamps="none")[1]
+    [untimed] = _changed(fakes, timestamps="none", backend_params=cut)[1]
     assert untimed["spans_ns"] == {REPEATS_REMOVED: [[0, 4_000_000_000]]}
 
 
 @pytest.mark.logic
-def test_every_repeat_stays_when_they_are_not_cut_and_nothing_cut_is_nothing_counted(fakes: _Fakes) -> None:
-    """The setting keeps the 30; 19 copies are fewer than the library cuts."""
-    fakes.wrote = "say " + "pa " * 30 + "now"
-    assert _changed(fakes, backend_params={"cut_repeats": False}) == (fakes.wrote, [])
-    fakes.wrote = "say " + "pa " * 19 + "now"
+def test_every_repeat_is_kept_by_default_and_cut_and_counted_when_asked(fakes: _Fakes) -> None:
+    """45 copies stay unless `cut_repeats` is True; 19 are fewer than the library cuts."""
+    assert QwenAsrParams().cut_repeats is False
+    fakes.wrote = "say " + "pa " * 45 + "now"
     assert _changed(fakes) == (fakes.wrote, [])
+    text, [note] = _changed(fakes, backend_params={"cut_repeats": True})
+    assert (text, note["counts"]) == ("say pa now", {REPEATS_REMOVED: 44})
+    fakes.wrote = "say " + "pa " * 19 + "now"
+    assert _changed(fakes, backend_params={"cut_repeats": True}) == (fakes.wrote, [])
 
 
 @pytest.mark.logic

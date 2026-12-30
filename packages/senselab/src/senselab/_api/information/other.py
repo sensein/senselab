@@ -1,10 +1,13 @@
-"""What the `text`, `labels`, `multimodal` and `video` tasks and the packaged pipelines tell you."""
+"""What the `multimodal` and `video` tasks and the packaged pipelines tell you."""
 
 from senselab._api.information.types import CODE_EXAMPLES, About, Output, PipelineAbout
 
 _NS = "`start_ns`/`end_ns`, integer nanoseconds"
 _FACES_IN = "The video that shows the faces."
 _TILES_IN = "Where to look and when: the output of `video.tiles`, or any spans of the video to look at the whole frame."
+_TILES_OR_FRAME = (
+    f"Without it, the whole frame is one tile: right for one camera, wrong for a recorded call. {_TILES_IN}"
+)
 _FRAMES = "senselab.video.tasks.frame_metrics.pyav"
 
 
@@ -85,85 +88,6 @@ _REDUCE = (
 )
 
 ABOUT: dict[str, About] = {
-    "text.pii_spans": About(
-        questions=("private-information",),
-        inputs={
-            "text": "The text to search, such as the text of a transcript.",
-        },
-        outputs={
-            "spans": Output(
-                measures="The stretches of a text that identify a person (names, places, dates, contact details, ID "
-                "numbers, organizations, rare conditions), each with its category and a score.",
-                units="Character offsets into the text; categories such as PERSON or LOCATION.",
-                resolution="Character-exact.",
-            )
-        },
-        use="Finding identifiers in transcripts before sharing them, and choosing what `audio.redact` removes.",
-        limits=(
-            "A language model finds most but not all identifiers; review before releasing data.",
-            "The packaged guidance is written for English and for the speech tasks it names.",
-            "Needs a GPU with about 43 GB (vLLM) or 77 GB (transformers) of memory.",
-        ),
-        backends={
-            "vllm": "Gemma 4 31B served by vLLM, the faster choice when the GPU has room.",
-            "transformers": "The same model through transformers, without a server.",
-        },
-    ),
-    "labels.membership": About(
-        questions=("emotion-and-affect", "recording-quality"),
-        inputs={
-            "scores": "One row per window and one score column per label, as `audio.classify` gives them.",
-        },
-        outputs={
-            "labels": Output(
-                measures="The top labels of each window, from a classifier's scores.",
-                units="Labels with the classifier's scores: shares or sigmoid scores from 0 to 1, or "
-                "unbounded logits where the classifier gives those.",
-                resolution="One row per kept label per window.",
-            )
-        },
-        use="Turning per-label scores into a readable list of what was detected where.",
-        limits=("Keeps the top `top_k` labels whatever their scores; filter low scores yourself.",),
-        backends={"numpy": "The only backend: no model."},
-    ),
-    "labels.check_rules": About(
-        questions=("recording-quality",),
-        inputs={
-            "measures": "The measurements to judge, one set per entry of `names`, in that order.",
-        },
-        outputs={
-            "answer": Output(
-                measures="True when any rule fires, False when none does.",
-                units="A boolean.",
-                resolution="One value per call.",
-            ),
-            "evidence": Output(
-                measures="Which rules fired, and what each read. A row's label is the whole rule, such as "
-                "`loud: mean of frames.level > 0.5 [dB]`; `value` is what it read, `threshold` what that was compared "
-                "with, `fired` and `missing` are 1 or 0, and `missing_count` is how many readings were left out.",
-                units="`value` and `threshold` in the unit in brackets in the row's label, `s` for durations and none "
-                "for a `count`; the others have none.",
-                resolution="One row per rule, on no recording's clock.",
-            ),
-        },
-        use="Deciding whether a pipeline takes a step, such as asking a person to look at a recording: `answer` can be "
-        "the gate of a `route`. The rules stand in one place, where you read and change them.",
-        limits=(
-            "A `Metric`, such as `metrics.wer` gives, is not taken: write its value as one row of an `Intervals`.",
-            "A missing measure, an empty one, or a column in which nothing was measured has no value, and `if_missing` "
-            "says whether the rule fires. The exception is `count` over a measure that is there, which reads 0.",
-            "In a dB column a reading without power, as in digital silence, is left out of every statistic, `min` too. "
-            "`missing_count` says how many were, so a recording that is mostly silent is judged on the rest.",
-            "A rule in another unit than its column is refused. Two measures that share a column name and a unit, "
-            "given in another order than `names`, are not noticed.",
-            "Readings are finite or missing: an `Intervals` holds no infinite value.",
-            "A column that a measure does not carry is an error, also in a measure with no rows; so is a rule on the "
-            "spans of a measure without times, such as a single value.",
-            "Comparisons are exact, with no tolerance.",
-        ),
-        backends={"numpy": "The only backend: no model."},
-        example=CODE_EXAMPLES["labels.check_rules"],
-    ),
     "multimodal.demux": About(
         questions=("events-in-video",),
         inputs={
@@ -213,8 +137,8 @@ ABOUT: dict[str, About] = {
         questions=("events-in-video",),
         inputs={
             "video": "The clip to search: a video, or a part of one, short enough for the model.",
-            "audio": "The sound of the whole video, from `multimodal.demux`, made one channel at the model's rate. "
-            "An `Absent` one sends the video alone. `glimmer` does not use it.",
+            "audio": "Without it, the video goes alone. The sound of the whole video, from `multimodal.demux`, "
+            "made one channel at the model's rate. `glimmer` does not use it.",
         },
         outputs={
             "segments": Output(
@@ -260,57 +184,6 @@ ABOUT: dict[str, About] = {
             "and `strict` do nothing here: it has a prompt of its own in `backend_params`, and always reads a reply "
             "strictly. `request.max_reply_tokens` there takes the place of `max_new_tokens`.",
         },
-    ),
-    "text.classify": About(
-        questions=("emotion-and-affect",),
-        inputs={
-            "text": "The text to score, such as an utterance.",
-        },
-        outputs={
-            "scores": Output(
-                measures="A probability for each of the model's labels (sentiment or emotion) over the text, summing "
-                "to one.",
-                units="Probabilities from 0 to 1; `start`/`end` are character offsets into the text.",
-                resolution="One row per label for the text scored.",
-            ),
-            "windows": Output(
-                measures="The same probabilities for each window of a long text.",
-                units="As `scores`.",
-                resolution="One row per window and label; a window is at most the text the model reads at once.",
-            ),
-        },
-        use="Scoring the sentiment or emotion expressed in the words of a transcript.",
-        limits=(
-            "Scores the words only, not how they sound.",
-            "The default model gives sentiment; for emotion, pick `j-hartmann/emotion-english-distilroberta-base`, "
-            "which states no license.",
-            "A text longer than the model takes (512 tokens for both packaged models) is scored in windows, or on the "
-            'first alone with `long_text="truncate"`.',
-            "Both packaged models are for English. A text in another language is refused: one with that `language`, "
-            "or a transcript that names it. With no language known the result records that English was assumed; "
-            "with a model of your own, that its languages are not known to senselab.",
-            "A model whose labels do not exclude each other is refused.",
-        ),
-        backends={"transformers": "Hugging Face sequence classifiers, on a CPU or a GPU."},
-    ),
-    "text.valence": About(
-        questions=("emotion-and-affect",),
-        inputs={
-            "scores": "Spans of a text with a score per label, positive and negative among them.",
-        },
-        outputs={
-            "valence": Output(
-                measures="The positive score less the negative score of each scored span of a text.",
-                units="From -1 to 1; `start`/`end` are character offsets into the text.",
-                resolution="One row per span of the scores given.",
-            )
-        },
-        use="One signed number per transcript, or per window of it, from `text.classify` sentiment scores.",
-        limits=(
-            "Other labels, such as neutral, do not enter the number.",
-            "Every span needs both labels; with an emotion model, name them in `positive` and `negative`.",
-        ),
-        backends={"numpy": "The only backend: a subtraction, no model."},
     ),
     "video.sample_frames": About(
         questions=("events-in-video", "preparing-recordings"),
@@ -468,14 +341,17 @@ ABOUT: dict[str, About] = {
         },
         outputs={
             "faces": Output(
-                measures="Each face found in each tile: its box, the detector's score, and the places of the eyes and "
-                "the nose, with the number of faces found (`n_faces`). `yunet` also gives the corners of the mouth, "
-                "`mediapipe` its middle and the ears.",
+                measures="Each face found in each tile: its box and the detector's score, with the number of faces "
+                "found (`n_faces`). `retinaface` also gives the eyes, the nose, and the corners of the mouth; `yunet` "
+                "the same; `mediapipe` the eyes, the nose, the middle of the mouth, and the ears; `metrika`, the "
+                "default, gives no points.",
                 units=f"{_NS} on the video's clock; boxes and points in pixels of the upright frame; scores without a "
                 "unit; `face_height_read` in pixels of the picture the face was found in.",
                 resolution="One row per face, tile and analyzed frame: 2 frames a second unless you set `fps`, or "
                 "every frame of a slower video. A tile without a face is one row.",
                 columns={
+                    "metrika": "senselab.video.tasks.face_boxes.metrika:COLUMNS",
+                    "retinaface": "senselab.video.tasks.face_boxes.retinaface:COLUMNS",
                     "yunet": "senselab.video.tasks.face_embeddings.sface:COLUMNS",
                     "mediapipe": "senselab.video.tasks.face_boxes.mediapipe:COLUMNS",
                 },
@@ -484,40 +360,61 @@ ABOUT: dict[str, About] = {
         use="Counting the faces in view over time, and saying where they are. It does not say who they are or what "
         "they show.",
         limits=(
-            "`n_faces` is the number of faces the detector found: people who turn away or stand far off are not in it. "
-            "Of one portrait, `yunet` found faces from 30 pixels high in a picture 960 wide, from 22 in an upright "
-            "one, none at 10 or 20.",
-            "Found in 4,469 labeled pictures of Open Images V7 (4,812 faces, 1,347 of them of children), by the height "
-            "of the face in pixels, below 32, to 64, to 128, to 256, and above: `mediapipe` 6, 48, 76, 84, and 81 %, "
-            "with 447 boxes where no face is labeled; `yunet` at its `score_threshold` of 0.6 51, 76, 86, 88, and "
-            "90 %, with 1,072; `yunet` at 0.8 29, 65, 77, 82, and 85 %, with 352. Some of these boxes are faces that "
-            "nobody labeled. Children's faces were found as often as adults'. Of faces cut by the border of the "
-            "picture, from 64 pixels high, `mediapipe` found 36 %, `yunet` 63 % at 0.6 and 52 % at 0.8.",
-            "For small, distant, or turned-away faces take YuNet: give its line of the table of models as `model=`. "
-            "In 25 videos of dancers, whose faces are small and often turned away, `mediapipe` gave the least usable "
-            "tracks in `video.track`: 8,471 new tracks in 40,488 boxes, where `yunet` gave 3,874 in 50,127 at 0.8, "
-            "and 8,059 in 91,633 at 0.6.",
+            "`n_faces` is the number of faces the detector found: people who turn away or stand far off are not in it.",
+            "The default is the most widely usable detector, not the most accurate: Metrika's has the Apache 2.0 "
+            "license, asks for no sign-up or permission, and runs on an ordinary computer. For more small and turned "
+            "faces with fewer wrong boxes, take `retinaface` (RetinaFace with a ResNet-50): give its line of the table "
+            "of models as `model=`.",
+            "COCO val2017, 5,000 pictures, faces found by height in pixels (below 32, 32 to 64, from 32), and wrong "
+            "boxes per 100 pictures: Metrika 82, 95, and 96 %, with 10; RetinaFace 91, 99, and 99 %, with 2; "
+            "`mediapipe` 60, 94, and 94 %, with 11; `yunet` at 0.8 72, 93, and 93 %, with 1. From 32 pixels at 10 "
+            "wrong boxes per 100 pictures, WIDER FACE (12,662 faces): Metrika 73, RetinaFace 90, `yunet` 82, "
+            "`mediapipe` 57 %; Open Images (4,627 faces): Metrika 80, RetinaFace 87, `yunet` 81, `mediapipe` 75 %.",
+            "Read those figures with their training pictures in mind: Metrika was trained on Open Images, on a part "
+            "it does not name, so its Open Images figure may be too good; RetinaFace and YuNet were trained on the "
+            "training part of WIDER FACE. COCO was not used by either Metrika or RetinaFace as far as is known. The "
+            "figures are of single pictures, not of video, and were made with our own scripts, which search and "
+            "merge boxes a little differently from senselab; senselab reads a tile at 960 pixels wide at most.",
+            "`metrika` shrinks each tile to 640 pixels on its longer side before it searches it: a face 32 pixels high "
+            "in a 1920 x 1080 video reaches the network at about 11 pixels. The COCO pictures are at most 640 wide, so "
+            "its 82 % below 32 pixels does not carry over to larger video. `face_height_read`, in pixels of the tile, "
+            "does not show this, and with `parts: 1` a larger `tile_width` does not help. For small faces set "
+            '`backend_params={"settings": {"parts": 2}}`: on COCO it found 97 % of the faces below 32 pixels instead '
+            "of 82 %, with 37.7 wrong boxes per 100 pictures instead of 10.4.",
+            "Time for one picture, on 8 CPU cores and on an H100: `metrika` 8 and 4 ms, `retinaface` 193 and 12 ms. "
+            "`metrika` and `retinaface` install torch, several GB on Linux, and have no build for Macs with an Intel "
+            "processor.",
+            "`yunet` finds more small faces than `metrika` too: at 0.6, its packaged threshold, 93 % of the COCO faces "
+            "below 32 pixels, with 8.5 wrong boxes per 100 pictures. In 25 videos of dancers, whose faces are small "
+            "and often turned away, `mediapipe` gave the least usable tracks in `video.track`: 8,471 new tracks in "
+            "40,488 boxes, where `yunet` gave 3,874 in 50,127 at 0.8, and 8,059 in 91,633 at 0.6. `metrika` and "
+            "`retinaface` were not compared on tracks.",
             "A low `score_threshold` keeps more true faces and more wrong boxes. `signal.select_rows` drops rows by "
             "`face_score` later; a face that was not found cannot be brought back.",
-            "In both backends two boxes that share more than 0.3 of the area they cover together (`face_overlap`) are"
-            " taken for one face, and in `mediapipe` a box of which more than 0.6 lies in another (`face_share`) too:"
-            " a face in front of a much larger one can be left out. `n_faces` does not say so. With `yunet`, a face "
-            "close to the camera, higher than 480 pixels, can also hide one in front of it: a row whose "
-            "`face_height_read` is well above 480 is worth a look.",
+            "In every backend two boxes that share more than 0.3 of the area they cover together (`face_overlap`) are"
+            " taken for one face, and in `metrika`, `retinaface`, and `mediapipe` a box of which more than 0.6 lies "
+            "in another (`face_share`) too: a face in front of a much larger one can be left out. `n_faces` does not "
+            "say so. With `yunet`, a face close to the camera, higher than 480 pixels, can also hide one in front of "
+            "it: a row whose `face_height_read` is well above 480 is worth a look.",
             "A face on a poster, a screen or a photograph in the room is a face, and a box need not be a face: look at "
             "`face_score`.",
             "Nothing says who a face is, and the order of the rows says nothing about it.",
             _CAMERAS,
-            "`yunet` is refused until you allow it. Its file has the MIT license, but it was trained on WIDER FACE, "
-            "pictures with non-commercial terms. `mediapipe` has the Apache 2.0 license, was trained on pictures "
-            "whose people agreed, and runs without a permission.",
+            "`retinaface` and `yunet` are refused until you allow them. Nobody states terms for the weights of "
+            "`retinaface`; YuNet's file has the MIT license; both were trained on WIDER FACE, pictures with "
+            "non-commercial terms.",
         ),
         backends={
-            "mediapipe": "The default: MediaPipe's full-range face detector, on the CPU, in the tile whole and in 2 x"
-            " 2 overlapping parts (`parts`). It is made for faces within about 5 meters, asks for no permission, and "
-            "does not run on Linux on ARM.",
+            "metrika": "The default: Metrika's FaceDetector Medium, on a GPU or the CPU. Apache 2.0, no permission; "
+            "boxes and scores, no points.",
+            "retinaface": "RetinaFace with a ResNet-50, on a GPU or the CPU, and slower on a CPU. It finds more small "
+            "and turned faces with fewer wrong boxes, gives five points, and asks for your permission.",
+            "mediapipe": "MediaPipe's full-range face detector, on the CPU, in the tile whole and in 2 x 2 "
+            "overlapping parts (`parts`). It is made for faces within about 5 meters, asks for no permission, gives "
+            "the ears too, and does not run on Linux on ARM.",
             "yunet": "OpenCV's YuNet, on the CPU, as in `video.face_embeddings`. It finds more small and distant "
-            "faces, and more of those cut by the border, and asks for your permission.",
+            "faces than `metrika` and `mediapipe` (on COCO below 32 pixels, 93 % at its threshold of 0.6), and asks "
+            "for your permission.",
         },
         example=CODE_EXAMPLES["video.face_boxes"],
     ),
@@ -525,7 +422,7 @@ ABOUT: dict[str, About] = {
         questions=("emotion-and-affect", "events-in-video"),
         inputs={
             "video": _FACES_IN,
-            "tiles": _TILES_IN,
+            "tiles": _TILES_OR_FRAME,
         },
         outputs={
             "faces": Output(
@@ -540,7 +437,8 @@ ABOUT: dict[str, About] = {
         },
         use="Following head movement, blinks, mouth movement and expression of each face.",
         limits=(
-            "Small faces are neither counted nor measured: one photograph, at five places in tiles of 640 and 320 "
+            "Small faces are neither counted nor measured (13 % of the rendered ones in whole pictures of 1280 x 720 "
+            "were found at a `tile_width` of 640): one photograph, at five places in tiles of 640 and 320 "
             "pixels, was always found when the face was 12 % of the tile's longer side wide (37 of 320 pixels; 62 of "
             "640 was enough), and never below 8 %.",
             "`n_faces` is the number of faces the model could find: 1 does not mean that one person is in view.",
@@ -550,11 +448,24 @@ ABOUT: dict[str, About] = {
             "tile with more faces than the limit (`frames_over_num_faces`).",
             _TWO_PEOPLE,
             _CAMERAS,
-            "The head's position, in cm from the camera (right in the image, up, and negative in front), and its "
-            "angles are estimates for an assumed camera and a face of standard size. A head that keeps facing the "
-            "camera reads as turned about 5 degrees for each 10 degrees it is off the middle of the picture: compare "
-            "them within one tile, for a face that stays about where it is.",
-            _UNTESTED,
+            "The head's angles are against the line from the face to the camera, fitted for a camera that spans "
+            "`long_side_fov_deg` (67 unless set) along the tile's longer side. On 432 faces of FairFace turned to "
+            "places up to 35 degrees off the middle, with each view's own value, they changed by 2.2 degrees in the "
+            "median and 7.3 at the 90th percentile (with 67 for views of 79 to 121 degrees: 3.4 and 8.1; MediaPipe's "
+            "own angles: 10.8 and 18.0).",
+            "On rendered heads, whole views of 1280 x 720, yaw was off by 1.9 and 5.9 degrees, and pitch by 3.7 and "
+            "8.5 after a fixed offset is removed: pitch reads low by 6 to 7 degrees on them. No pictures of real "
+            "children with known angles were available.",
+            "A wrong field of view, for a face 20 degrees to the side: a camera of 49 degrees taken as 67 is 2.1 "
+            "degrees off in yaw and gives 73 % of the distance; one of 95 is 1.4 degrees off and gives 159 %. The "
+            "distance also assumes a face of standard size.",
+            "To find your camera's value, from the focal length f in 35 mm terms of its specification, for a phone's "
+            "full-width video: `2 * atan(17.3 / f)`; from a 16:9 webcam's diagonal d: `2 * atan(0.872 * tan(d / 2))`.",
+            "`eye_horizontal` and `eye_vertical` are along and across the line between the eye's corners, so a tilted "
+            "head reads as an upright one. Far off the middle of the picture the eye is seen at an angle: on a made "
+            "eye they shift the gaze by up to 1.9 degrees 20 degrees off and 6 at 35.",
+            "Do not give boxes of faces as tiles: each would be taken for a camera's whole picture.",
+            "The smallest size was found on one photograph of one adult; dark scenes and side views were not tested.",
             "No build for Linux on ARM or for Macs with an Intel processor.",
         ),
         backends={"mediapipe": "The only backend: Google's Face Landmarker, on the CPU."},
@@ -567,32 +478,118 @@ ABOUT: dict[str, About] = {
         },
         outputs={
             "gaze": Output(
-                measures="An estimate of where each face looks, from its head pose and iris offset, and a score of "
-                "how near that is to the camera. The score, `toward_camera`, depends on where the person sits: someone "
-                "20 degrees off the middle of the picture who looks at the camera scores about 0.6 at best.",
-                units=f"{_NS} on the video's clock; degrees up and to the person's right; a score from 0 to 1; "
-                "the face's box in pixels of the upright video, as `video.face_landmarks` gives it.",
+                measures="An estimate of where each face looks against the line from the face to the camera, and the "
+                "angle between the gaze and the camera (`gaze_off_camera`).",
+                units=f"{_NS} on the video's clock; degrees up, to the person's right and off the camera; the face's "
+                "box in pixels of the upright video, as `video.face_landmarks` gives it.",
                 resolution="The rows of `video.face_landmarks`.",
             )
         },
-        use="Ranking the moments of one face in a tile by how much it looks toward the camera.",
+        use="Measuring how far from the camera each face looks, wherever in the picture it is.",
         limits=(
-            "Not calibrated to a person or a camera, and no constant is fitted: compare `toward_camera` within one "
-            "tile only.",
+            "On 1,797 pictures of 15 adults at their laptops (MPIIFaceGaze; faces 285 pixels wide of 1280 in the "
+            "median), whose gaze was known, off by 6.8 degrees in the median and 13.2 at the 90th percentile; "
+            "answering that everyone looks at the camera was off by 14.9 and 23.1. The same pictures tilted by 20 and "
+            "45 degrees: 6.8 and 13.4, and 6.9 and 13.4.",
+            "On rendered heads of 3 to 75 years, turned up to 45 degrees, whole views of 1280 x 720 (faces found: 159 "
+            "pixels wide in the median), each with its camera's field of view, off by 12.6 and 24.5, against 28.0 and "
+            "49.4 for always at the camera on the same faces; with the default 67 for their cameras of 79 to 121 "
+            "degrees, 13.1 and 25.0. Only 13 % of the views had a face found. No real children with known gazes were "
+            "available.",
+            "Gaze is read low on the rendered heads, by about 9 degrees, and not on the adults' pictures (0.8 "
+            "degrees high). Head pitch reads low by 6 to 7 degrees on the rendered heads. Both matter for a limit "
+            "such as `gaze_off_camera < 10`.",
+            "Gaze up and down is weak: it changed by about a quarter of the true change on the adults' pictures, gaze "
+            "to the sides by about 0.6.",
+            "A head turned more than `max_head_turn_deg` (45 unless set) from the camera has no gaze (NaN), counted as "
+            "`faces_beyond_range`; on the rendered heads that was 3 % of the faces found. A row with a finite `face_x` "
+            "and a NaN gaze is such a face: a share of time taken over the other rows leaves out turned heads.",
+            "The two eyes are read as one: eyes that point apart average toward the middle.",
+            "With closed eyes the model still places the irises, so a number appears. Leave out rows with closed "
+            "eyes, by the columns `eyeBlinkLeft` and `eyeBlinkRight`.",
+            "Not calibrated to a person or a camera: the constants are of adults' anatomy. The eye grows until about "
+            "25, so expect a bias in children; it was not measured.",
+            "Far faces are not found, so any share of time is one of near faces only.",
+            "The field of view is `video.face_landmarks`' `long_side_fov_deg` (67 unless set). For a face 20 degrees "
+            "to the side, a camera of 49 degrees taken as 67 moves the gaze by 1.4 degrees, one of 95 by 0.9. A "
+            "cropped picture or a tile of a call spans less than its camera and needs its own value: a square crop of "
+            "a 70-degree camera spans 43, and taken as 67 moves the gaze by 2.2 degrees. Find yours from the focal "
+            "length f in 35 mm terms, for a phone's full-width video: `2 * atan(17.3 / f)`.",
+            "Faces far off the middle are seen at an angle: on a made eye the gaze shifts by up to 1.9 degrees 20 "
+            "degrees off and 6 at 35.",
+            "How near counts as a look is a pipeline's rule: state the limit in degrees, such as `gaze_off_camera < "
+            "10`, or measure from the person's own median over known looks, as in the example.",
             _CAMERAS,
-            "Each tile is another camera. With a target, faces of more than one tile are refused; without one, the "
-            "result's record says how many tiles had a face (`tiles_with_a_face`).",
-            "The target applies to every row: run the task once per person, and keep the rows of that person's face, "
-            "chosen by its tile and its box, as in the example. A tile can show several faces. It runs no model.",
-            "Do not compare people in different places by `toward_camera`: it depends on where the person sits. To "
-            "correct for one place, set `target_pitch_deg` and `target_yaw_deg` to the median angles of that face "
-            "over a stretch in which the person is known to look at the camera, as in the example. The angles do not "
-            "change, and a person who moves to another place needs new values.",
-            "With a camera above the screen, looking at the screen reads as looking down; set `target_pitch_deg` for "
-            "looks at the screen.",
+            "A tile can show several faces: keep one person's rows by the face's box. It runs no model.",
+            "With a camera above the screen, looking at the screen reads as looking down.",
         ),
         backends={"numpy": "The only backend: geometry, no model."},
         example=CODE_EXAMPLES["video.gaze"],
+    ),
+    "video.body_pose": About(
+        questions=("events-in-video",),
+        inputs={
+            "video": "The video that shows the people.",
+            "boxes": "Who to measure and when: a row for each person in each frame, with columns for the `x`, `y`, "
+            "`width`, and `height` of a box around the whole body, in pixels. They come from a tool that finds people, "
+            "from `video.track` over its rows, or from your own marks. The task finds nobody itself.",
+        },
+        outputs={
+            "poses": Output(
+                measures="The rows given, with the place of each named point of the body and the model's score for it.",
+                units=f"{_NS} on the video's clock; places in pixels of the upright frame; scores without a unit; the "
+                "`_world_` columns of `mediapipe` in meters from the middle of the hips.",
+                resolution="The rows given, in their order, each measured in the first frame that starts in it.",
+                columns={
+                    "mediapipe": "senselab.video.tasks.body_pose.mediapipe:COLUMNS",
+                    "movenet": "senselab.video.tasks.body_pose.movenet:COLUMNS",
+                    "rtmw": "senselab.video.tasks.body_pose.rtmw:COLUMNS",
+                },
+            )
+        },
+        use="Following how a person moves, sits, or holds the arms, as series over time.",
+        limits=(
+            "`movenet` and `mediapipe` need the head up in the picture. Where the body lies across it or is upside "
+            "down, or the video is turned without saying so, their points are wrong. For 500 upright people of COCO "
+            "the likeness to the labels, OKS, fell from 0.81 to 0.46, 0.28, and 0.45 with `movenet` when the picture "
+            "was turned by 90, 180, and 270 degrees, and from 0.70 to 0.16, 0.11, and 0.19 with `mediapipe`. The "
+            "middle score of `movenet` fell too, from 0.53 to 0.26, 0.13, and 0.25; that of `mediapipe` stayed at 0.96 "
+            "or more. Lying is no trouble in itself: drawn infants on their backs with the head up gave 0.94 with "
+            "both. Use `rtmw` for the others: it fell least, from 0.92 to 0.90, 0.77, and 0.90.",
+            "The default, `movenet`, is the one most people can use: its license is not refused, it needs no sign-up, "
+            "and it runs on an ordinary computer. It is not the most accurate: `rtmw` came much closer to the labels.",
+            "Google's model card of `movenet` names pictures from YouTube among those it was trained on, and states no "
+            "terms for them.",
+            "Every box gets a pose, also a box with nobody in it. Boxes that a finder got wrong give wrong poses.",
+            "Several people: where they overlap, a point can be on the other person. The model card of `movenet` says "
+            "that it is not for pictures of several people. With the boxes of labeled public pictures (COCO val2017), "
+            "the pose was more like another labeled person's for 16 % of the people whose boxes overlap by more than a "
+            "fifth with `movenet`, for 14 % with `mediapipe`, and for 4.5 % with `rtmw`.",
+            "Hidden limbs get a place too, and it is a guess. The points that people had marked as hidden were off by "
+            "10 % of the box in the middle case with `movenet`, against 2 % for those in view; with `mediapipe` by "
+            "18 % against 3 %, and with `rtmw` by 4 % against 1.3 %. The scores tell them apart only in part: "
+            "`movenet` gave the hidden ones 0.24 and the others 0.52, `mediapipe` 0.98 and 1.00.",
+            "Small people are measured less well. On COCO's scale from 0 to 1, `movenet` reached 0.69 for everybody "
+            "and 0.59 for people under 100 pixels high, `mediapipe` 0.52 and 0.38, and `rtmw` 0.87 and 0.83.",
+            "Hardly tested on young children: 12 babies and toddlers and 79 older children of COCO were measured about "
+            "as well as adults of like size. Not tested on people with a movement disorder, in a wheelchair, or with a "
+            "prosthesis.",
+            "The scores of no backend are fitted to how often a point is right, and each has a scale of its own.",
+            "The meters of `mediapipe` are the model's guess from one picture, not a measurement, and were not tested.",
+            "Each frame is measured on its own, so points shake from frame to frame. Smooth the series before you take "
+            "a speed from them.",
+        ),
+        backends={
+            "movenet": "The default, and the fastest: 17 points of the body in 2D, without feet, hands, or face, by "
+            "Google's MoveNet Thunder, Google's own file with 16-bit weights, fetched from Kaggle without sign-up.",
+            "mediapipe": "33 points of the body, by the network of Google's Pose Landmarker. Choose it for the heels, "
+            "the tips of the feet, and a guess of the depth. Its scores stay high where it is wrong.",
+            "rtmw": "133 points of body, feet, face, and hands, and the closest to the labels. Choose it for hands, "
+            "face, or toes, and for people who overlap or are not upright. It is about ten times slower than "
+            "`movenet`. Refused until you allow it: labels it was trained on are for research and non-commercial use "
+            "only.",
+        },
+        example=CODE_EXAMPLES["video.body_pose"],
     ),
     "video.track": About(
         questions=("events-in-video",),
@@ -647,6 +644,41 @@ ABOUT: dict[str, About] = {
         ),
         backends={"numpy": "The only backend: the places of the boxes, no model."},
         example=CODE_EXAMPLES["video.track"],
+    ),
+    "video.match_boxes": About(
+        questions=("events-in-video",),
+        inputs={
+            "rows": "The measures, a row for each face or person in a frame, with its box, such as `gaze` of "
+            "`video.gaze` or `affect` of `video.facial_affect`.",
+            "boxes": "The followed boxes, `boxes` of `video.track`, of the same video and the same tiles.",
+        },
+        outputs={
+            "rows": Output(
+                measures="The rows given, with the track of the box that each belongs to (`track`), how much the two "
+                "boxes overlap (`track_overlap`), and how much the next best ones do (`track_next_overlap`).",
+                units=f"{_NS} on the video's clock; the three without a unit; the other columns as they were given.",
+                resolution="The rows given, in their order. A row that fits no box, or two alike, has no track (NaN).",
+            )
+        },
+        use="Giving each measure of a face the number of the person, when the tool that measured and the tool that "
+        "found the boxes to follow are not the same.",
+        limits=(
+            "Only places are compared. A face on the wrong track stays there: check the tracks first, and read the "
+            "limits of `video.track`.",
+            "Two people whose boxes overlap, such as a child on a lap, are often both left without a track, so follow "
+            "faces where you can. On made clips of moving people, at 10 frames a second, 99 of 100 faces or more got "
+            "their person's track, but of whole bodies 87 of 100 in a room and 67 in a crowd.",
+            "If the person's own box was missed, the row can take a neighbor's track: up to 1 of 1,000 such faces and "
+            "19 of 1,000 such bodies did on those clips. Recorded video was not tried.",
+            'To find faces in boxes of whole bodies, set `overlap="smaller"`: the default finds nothing there. Do not '
+            "set it for two boxes of faces, where a small face can get the track of a larger one around it.",
+            "Read both at 10 frames a second or more. A row takes the track of the nearest frame, up to 0.1 s away, "
+            "and in that time somebody who moves can be where another person was.",
+            "The result's record counts the rows without a track, by reason. Look at it: a measure of a person is "
+            "over the rows that have the track alone.",
+        ),
+        backends={"numpy": "The only backend: the places of the boxes, no model."},
+        example=CODE_EXAMPLES["video.match_boxes"],
     ),
     "video.face_embeddings": About(
         questions=("events-in-video",),
@@ -711,7 +743,7 @@ ABOUT: dict[str, About] = {
         questions=("emotion-and-affect",),
         inputs={
             "video": _FACES_IN,
-            "tiles": _TILES_IN,
+            "tiles": _TILES_OR_FRAME,
         },
         outputs={
             "affect": Output(
@@ -734,7 +766,9 @@ ABOUT: dict[str, About] = {
             _CAMERAS,
             "By the model's card, AU20 does not work (F1 0.057), and AU06 and AU15 are weak.",
             "`gaze_pitch` (up) and `gaze_yaw` (to the person's right) are the model's own estimate from the face crop, "
-            "not checked here against a known gaze, and not those of `video.gaze`.",
+            "and not those of `video.gaze`. On 1,792 pictures of 15 adults at their laptops, whose gaze was known, "
+            "they were off by 22.9 degrees in the median. To suppose that everyone looks straight at the camera was "
+            "off by 14.8, and `video.gaze` by 6.8. For most of these people they also turned the wrong way.",
             _UNTESTED,
             "The default model is licensed for noncommercial research only.",
             "On another device an action unit can differ by a few hundredths in rare frames.",
@@ -750,8 +784,10 @@ PIPELINES: dict[str, PipelineAbout] = {
     "speech_pii": PipelineAbout(
         questions=("private-information", "what-was-said"),
         need="Share video or audio recordings of speech with the words that identify a person removed. **It does not "
-        "remove every name.** A word that the recognizer does not write is not searched, and stays audible: in three "
-        "meetings of four people that was 21 % of the words spoken. The identifier, Gemma 4 31B "
+        "remove every name.** A word that the recognizer does not write is not searched. In three meetings of four "
+        "people that was 21 % of the words spoken. The pipeline also silences speech with no written word near it and "
+        "speech of several people at once, whatever is said there, and even so 60 % of the unwritten words stayed "
+        "audible. The identifier, Gemma 4 31B "
         "(`google/gemma-4-31B-it-qat-w4a16-ct`) with its packaged instruction, is asked for what the HIPAA Safe Harbor "
         "rule lists: names of people, places smaller than a state, dates, ages over 89, contact details, ID numbers, "
         "employers, schools, and institutions, rare conditions, and other things that single a person out. It can miss "
@@ -778,13 +814,39 @@ PIPELINES: dict[str, PipelineAbout] = {
                 units="Text; each word has a span, `start_ns`/`end_ns`, integer nanoseconds.",
                 resolution="The aligner's grid.",
             ),
+            "gaps": Output(
+                measures="Where someone speaks and no word was written (`UNRECOGNIZED_SPEECH`), whether masked or not. "
+                "Absent (`not-requested`) with `mask_unwritten: none`: such speech was then not looked for.",
+                units="`start_ns`/`end_ns`, integer nanoseconds; `duration_s` in s.",
+                resolution="The diarizer's grid.",
+            ),
+            "overlaps": Output(
+                measures="Where several people speak at once (`OVERLAPPED_SPEECH`), whether masked or not. Absent as "
+                "`gaps` is.",
+                units="`start_ns`/`end_ns`, integer nanoseconds; `duration_s` in s.",
+                resolution="The diarizer's grid.",
+            ),
         },
         steps="Takes the soundtrack of each video, transcribes it, places every word in time, finds the words "
-        "that identify a person, and silences them. Needs a GPU for the identifier model.",
+        "that identify a person, and silences them. Finds who speaks when, and silences speech that was not written. "
+        "Needs a GPU for the identifier model.",
         limits=(
-            "When the recognizer hears nothing, nothing is searched or masked, and the sound comes back as it was: a "
-            "recognizer that misses speech leaves it unmasked. The run then has an `unplaced` event of the alignment "
-            "step: `no word to place`.",
+            "When the recognizer hears nothing, nothing is searched. All speech that the diarizer finds is then in "
+            "`gaps`, and is silenced unless `mask_unwritten` leaves it. When the diarizer finds none either, the sound "
+            "comes back as it was. The run warns of each recording in which nothing was silenced, and has an "
+            "`unplaced` event of the alignment step: `no word to place`.",
+            "Empty `gaps` and `overlaps` do not say that nothing is left: they hold what the diarizer heard, and it "
+            "misses speech too.",
+            "The diarizer is `nvidia/diar_streaming_sortformer_4spk-v2`: anyone can download it, and commercial use "
+            "is allowed. It was chosen for that, not as the best. It tells at most four people apart; what it does "
+            "with more was not measured here. `diarize_model` names another, as "
+            "`pyannote/speaker-diarization-community-1`, which needs a sign-up: accept its terms on the Hugging Face "
+            "Hub and give your token as `HF_TOKEN`, or the run stops before any work.",
+            "The two diarizers in four recordings of two meetings (78 minutes, four people): Sortformer silenced 41 % "
+            "of the unwritten words and pyannote 40 %; in one meeting 63 and 57 %, in the other 24 and 27 %. With the "
+            "names, 11.6 and 10.2 % of the written words were silenced. Two meetings do not say which is better, and "
+            "Sortformer was trained on meetings of the same collection. Neither was measured here on children, "
+            "disordered voices, or recordings at home.",
             "An `align_model` that writes the words it hears in place of the recognizer's, such as "
             "`pasketti-phonetic`, is refused before the run: names would not be found in them.",
             "A recording with words whose language could not be told is refused. The language is a setting of the "
@@ -806,10 +868,19 @@ PIPELINES: dict[str, PipelineAbout] = {
             "Some of a masked word can stay audible. In those meetings 2.4 % of the masked words did so in part, and "
             "0.7 % were wholly outside the mask; with segments of 30 s 3.8 and 1.5 %. Of 9,467 words of read English "
             "none did. These numbers are for right transcripts with right segments.",
-            "A word that the recognizer does not write is not masked. In three whole meetings, each recorded in two "
+            "A word that the recognizer does not write is not searched. In three whole meetings, each recorded in two "
             "ways, 14,236 words were spoken. For 2,959 (21 %) the default recognizer wrote nothing: 1,512 of them were "
             "spoken while someone else spoke, and 1,022 were neither that nor a sound such as `mm` or `yeah`. For 865 "
             "(6 %) it wrote another word, which can still be marked, such as `Fransana` for Francina.",
+            "`mask_unwritten` silences speech that was not written: `gaps` is speech with no word within 0.3 s "
+            "(`unwritten_margin_s`), `overlaps` is speech of several people at once, and `both` is the default. "
+            "Silenced for at least half of their length were 14 % of the unwritten words by `gaps`, 28 % by "
+            "`overlaps`, and 40 % by both. Most of the others lie under a word that was written. It costs 765 s of "
+            "6,788, about 15 % of all speech, and 9 % of the written words. The diarizer found half of the time in "
+            "which people spoke at once. These numbers are with pyannote as the diarizer, and the margin was chosen "
+            "on these meetings.",
+            "With `mask_unwritten: none` no diarizer runs or is needed, and nobody looks for speech that was not "
+            "written: `gaps` and `overlaps` say so (`not-requested`), and are not empty lists.",
             "Of the 8,880 words of those meetings that were compared, all of them written as they were said, 117 "
             "(1.3 %) would stay audible at least in part if they were masked, and 68 (0.8 %) wholly: the aligner put "
             "27 at another place in the segment, 7 were spoken outside it, and for 34 the same word was said by "

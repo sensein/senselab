@@ -8,6 +8,7 @@ import numpy
 import pytest
 import soundfile
 from senselab._api.call import ApiError
+from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.time import TimeAnchor
 from senselab_core.runtime.audio_io import open_audio
 from senselab_core.runtime.execution.results import Output, ResultSet
@@ -49,8 +50,8 @@ def _outputs(results: ResultSet) -> Mapping[str, Any]:
     return output.outputs
 
 
-def _pairs(spans: Mapping[str, Any]) -> list[tuple[int, int]]:
-    return list(zip(spans["start_ns"], spans["end_ns"], strict=True))
+def _pairs(spans: Intervals) -> list[tuple[int, int]]:
+    return list(zip(spans.start_ns, spans.end_ns, strict=True))
 
 
 def _refusal(results: ResultSet) -> str:
@@ -75,7 +76,7 @@ def test_spans_of_a_recording_and_of_its_envelope_combine(tmp_path: Path, order:
     results = _run(pipeline, tmp_path / "store", audio=file)
     assert not results.failures, results.failures
     outputs = _outputs(results)
-    assert len({outputs[name]["clock_id"] for name in ("combined", "whole", "loud")}) == 1
+    assert len({outputs[name].clock_id for name in ("combined", "whole", "loud")}) == 1
     [(start, end)] = _pairs(outputs["loud"])
     assert numpy.allclose([start, end], [ms * MS for ms in LOUD], atol=30 * MS), (start, end)
     left = [(0, start), (end, 3_000 * MS)] if order[0] == "whole" else []
@@ -149,7 +150,7 @@ def test_spans_of_a_video_and_of_its_sound_combine(tmp_path: Path, monkeypatch: 
     outputs = _outputs(results)
     [(_, end)], heard = _pairs(outputs["picture"]), _pairs(outputs["sound"])
     assert heard and _pairs(outputs["both"]) == [(a, min(b, end)) for a, b in heard if a < end]
-    assert len({outputs[name]["clock_id"] for name in outputs}) == 1
+    assert len({outputs[name].clock_id for name in outputs}) == 1
 
 
 def test_spans_of_clips_combine_once_placed_on_their_recording(tmp_path: Path) -> None:
@@ -297,7 +298,7 @@ def test_a_recording_is_cut_at_the_activity_of_its_own_envelope(tmp_path: Path, 
             assert not results.failures, results.failures
             outputs = _outputs(results)
             assert {name: _pairs(spans) for name, spans in outputs.items()} == _step_by_step(series)
-            assert {spans["clock_id"] for spans in outputs.values()} == {series.anchor.clock_id}
+            assert {spans.clock_id for spans in outputs.values()} == {series.anchor.clock_id}
 
 
 @STARTS

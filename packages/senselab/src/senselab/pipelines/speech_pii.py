@@ -1,16 +1,22 @@
 """`speech_pii`: the personally identifying speech in a video's soundtrack, masked in the soundtrack.
 
 `build(config)` takes one `Video` (`video`) and gives `audio` (the masked soundtrack, as demuxed), `masked` (the
-`Intervals` that were masked), `spans` (`TextSpans` over the transcript's text) and `transcript` (words placed on the
-video's clock): `multimodal.demux`; a mono copy (`signal.channels`) resampled to the ASR model's rate
-(`signal.resample`); `audio.speech_to_text` at segment level; `audio.align`, which places the words of its segments;
-`text.pii_spans` over the aligned transcript; `audio.redact` of the demuxed audio by those spans. The run config's
-`pipelines.speech_pii` mapping may give `pad_s`, `expand_to_neighbors`, `mask_doubtful_times`, `fill`, `bleep_hz` (with
-`fill` `bleep`), `language`, `family`, `asr_model` and `align_model`. `data/pipelines/speech_pii.yaml` has the defaults
-of the mask and of the aligner, and the catalogue that of the ASR model. With no `language` the words are aligned in
-the one the ASR model detects, and a recording with words whose language could not be told, or that is in more than
-one, fails until `language` is given. When the ASR model hears nothing, the sound comes back unmasked and `align` notes
-that it had no word to place. The execution profile picks each node's backend, `text.pii_spans` included.
+`Intervals` that were masked), `spans` (`TextSpans` over the transcript's text), `transcript` (words placed on the
+video's clock), `gaps` (where someone speaks and no word was written) and `overlaps` (where several speak at once):
+`multimodal.demux`; a mono copy (`signal.channels`) resampled to the ASR model's rate (`signal.resample`);
+`audio.speech_to_text` at segment level; `audio.align`, which places the words of its segments; `text.pii_spans` over
+the aligned transcript; `audio.redact` of the demuxed audio by those spans; `audio.diarize` with overlaps kept, and
+`audio.unwritten_speech` of its turns and the transcript; `audio.mask_spans` of the demuxed audio by what `audio.redact`
+masked and by those of `gaps` and `overlaps` that `mask_unwritten` picks. With `none` nobody looks for such speech, and
+both are absent (`not-requested`). The run config's `pipelines.speech_pii` mapping may give `mask_unwritten`
+(`gaps`, `overlaps`, `both` or `none`), `unwritten_margin_s`, `pad_s`, `expand_to_neighbors`, `mask_doubtful_times`,
+`fill`, `bleep_hz` (with `fill` `bleep`), `language`, `family`, `asr_model`, `diarize_model` and `align_model`.
+`data/pipelines/speech_pii.yaml` has the defaults of the mask, the aligner, and the diarization model, and the catalogue
+that of the ASR model. With no `language` the words are aligned in the one the ASR model detects, and a recording with
+words whose language could not be told, or that is in more than one, fails until `language` is given. When the ASR model
+hears nothing, `align` notes that it had no word to place, and all speech is in `gaps`; when the diarization model hears
+nothing either, the sound comes back as it was. The execution profile picks each
+node's backend, `text.pii_spans` included.
 """
 
 from importlib import resources
@@ -31,20 +37,39 @@ SETTINGS = (
     "pad_s",
     "expand_to_neighbors",
     "mask_doubtful_times",
+    "mask_unwritten",
+    "unwritten_margin_s",
     "fill",
     "bleep_hz",
     "language",
     "family",
     "asr_model",
     "align_model",
+    "diarize_model",
 )
 """The keys of `pipelines.speech_pii` that `build` reads."""
+MASKED: dict[str, tuple[str, ...]] = {
+    "none": (),
+    "gaps": ("gaps",),
+    "overlaps": ("overlaps",),
+    "both": ("gaps", "overlaps"),
+}
+"""The outputs of `audio.unwritten_speech` that each value of `mask_unwritten` masks."""
+WITHOUT_TURNS = (
+    "Or name a diarizer without a sign-up in `diarize_model` of `pipelines.speech_pii`, as the packaged "
+    "nvidia/diar_streaming_sortformer_4spk-v2. "
+    'Or, to run without a diarizer, set `mask_unwritten` to "none": sl.use(config=sl.RunConfig(settings='
+    '{"pipelines": {"speech_pii": {"mask_unwritten": "none"}}})), then build the pipeline again. Speech that the '
+    "recognizer did not write, and speech of several people at once, is then not looked for and not masked: names in "
+    "it stay audible."
+)
+"""What a run without the diarizer takes and leaves out."""
 SETTINGS_FILE = "speech_pii.yaml"
 SETTINGS_FORMAT = "pipeline-settings@1.0"
 
 
 def packaged_settings() -> dict[str, Any]:
-    """Return the packaged settings: the defaults of the mask and the aligner.
+    """Return the packaged settings: the defaults of the mask, the aligner, and the diarizer.
 
     Raises:
         ValueError: if the file is not a `pipeline-settings@1.0`; the message names the tag it has.
@@ -59,24 +84,43 @@ def settings(config: Config) -> dict[str, Any]:
     """Return `pipelines.speech_pii` of the run config `config`, or nothing given, over the packaged settings.
 
     Raises:
-        PipelineError: `config` is no run config, the section is no mapping, it has another key, or a model is not text.
+        PipelineError: `config` is no run config, the section is no mapping, it has another key, a model is not text, or
+            `mask_unwritten` is not one of `MASKED`.
     """
     found = run_config_section(config, NAME, (), SETTINGS)
-    for key in ("asr_model", "align_model"):
+    for key in ("asr_model", "align_model", "diarize_model"):
         if key in found and not isinstance(found[key], str):
             raise PipelineError(f"pipelines.{NAME}.{key} of the run config is text, not {type(found[key]).__name__}")
-    return {**packaged_settings(), **found}
+    given = {**packaged_settings(), **found}
+    _masked(given["mask_unwritten"], " of the run config")
+    return given
 
 
-def _model(model: str | None, key: str) -> tuple[str | None, str]:
-    """Return the pinned reference of `model` and its catalogue id; with none, None and the ASR default's id."""
+def _masked(mask_unwritten: object, of: str = "") -> tuple[str, ...]:
+    """Return the outputs that `mask_unwritten` masks (`MASKED`); an error says where it is from by `of`."""
+    if mask_unwritten not in tuple(MASKED):
+        raise PipelineError(f"pipelines.{NAME}.mask_unwritten{of} is {mask_unwritten!r}, not one of {sorted(MASKED)}")
+    return MASKED[str(mask_unwritten)]
+
+
+def _diarizer(model: str | None) -> Any:  # noqa: ANN401 - a configured tool
+    """Return `audio.diarize` with `model`, keeping the speech of several people at once."""
+    pyannote = model is None or "pyannote" in CATALOGUE.entry(model.split("@", 1)[0]).backends
+    return sl.audio.Diarize(model, backend_params={"pyannote": {"exclusive": False}} if pyannote else {})
+
+
+def _model(model: str | None, key: str, pipeline: str = NAME) -> tuple[str | None, str]:
+    """Return the pinned reference of `model` and its catalogue id; with none, None and the ASR default's id.
+
+    An error names the setting `key` of `pipeline`.
+    """
     if model is None:
         return None, CATALOGUE.default("audio.speech_to_text").id
     model_id = model.split("@", 1)[0]
     try:
         entry = CATALOGUE.entry(model_id)
     except UnknownModel as err:
-        raise PipelineError(f"pipelines.{NAME}.{key}: {err}") from err
+        raise PipelineError(f"pipelines.{pipeline}.{key}: {err}") from err
     return (model if "@" in model else f"{model_id}@{entry.revision}"), model_id
 
 
@@ -114,6 +158,7 @@ def build(config: Config = None) -> Pipeline:
     asr, asr_id = _model(given.get("asr_model"), "asr_model")
     align, align_id = _model(given["align_model"], "align_model")
     _refuse_replacing(align_id)
+    diarize, _ = _model(given["diarize_model"], "diarize_model")
     rate = _rate(asr_id, align_id)
     try:
         redact = sl.audio.Redact(
@@ -123,9 +168,13 @@ def build(config: Config = None) -> Pipeline:
             expand_to_neighbors=given["expand_to_neighbors"],
             mask_doubtful_times=given["mask_doubtful_times"],
         )
+        compare = sl.audio.UnwrittenSpeech(margin_s=given["unwritten_margin_s"])
+        diarizer = _diarizer(diarize)
     except ApiError as err:
         raise PipelineError(f"pipelines.{NAME}: {err}") from err
-    pipeline = Pipeline(NAME, settings=given, defaults=packaged_settings())
+    ports = _masked(given["mask_unwritten"])
+    without = {"turns": WITHOUT_TURNS} if ports else {}
+    pipeline = Pipeline(NAME, settings=given, defaults=packaged_settings(), without=without)
     sound = pipeline.add(sl.multimodal.Demux(), id="demux", video=pipeline.input("video", "Video"))
     mono = pipeline.add(sl.signal.Channels(op="mean"), id="mono", series=sound.out.audio)
     resampled = pipeline.add(sl.signal.Resample(target_rate=rate), id="rate", series=mono.out.channels)
@@ -144,7 +193,21 @@ def build(config: Config = None) -> Pipeline:
     masked = pipeline.add(
         redact, id="redact", audio=sound.out.audio, spans=found.out.spans, transcript=placed.out.transcript
     )
+    if ports:
+        turns = pipeline.add(diarizer, id="turns", audio=resampled.out.series)
+        listed = pipeline.add(compare, id="unwritten", turns=turns.out.turns, transcript=placed.out.transcript).out
+        gaps, overlaps = listed.gaps, listed.overlaps
+        spans = [masked.out.masked, *(getattr(listed, port) for port in ports)]
+        fill = sl.audio.MaskSpans(pad_s=0.0, fill=given["fill"], bleep_hz=given.get("bleep_hz"))
+        masked = pipeline.add(fill, id="mask", audio=sound.out.audio, spans=spans)
+    else:
+        gaps = overlaps = pipeline.add(sl.signal.NotRequested(), id="unwritten", recording=sound.out.audio).out.rows
     pipeline.output(
-        audio=masked.out.audio, masked=masked.out.masked, spans=found.out.spans, transcript=placed.out.transcript
+        audio=masked.out.audio,
+        masked=masked.out.masked,
+        spans=found.out.spans,
+        transcript=placed.out.transcript,
+        gaps=gaps,
+        overlaps=overlaps,
     )
     return pipeline

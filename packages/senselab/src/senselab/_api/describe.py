@@ -5,9 +5,10 @@ import inspect
 import pkgutil
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, get_type_hints
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, create_model
+from pydantic.json_schema import GenerateJsonSchema
 from pydantic_core import to_jsonable_python
 from senselab_core.kernel._base import FrozenJsonSchema, closest
 from senselab_core.kernel.companions import Companion
@@ -17,20 +18,34 @@ from senselab_core.kernel.graph import Graph, GraphIssue, typed_outputs
 from senselab_core.kernel.graph import validate as validate_graph
 from senselab_core.kernel.graph_form import read_graph
 from senselab_core.kernel.identity import TEXT_IDENTITY_FORMS, text_identity_fields
+from senselab_core.kernel.leaves import leaf_graph
 from senselab_core.kernel.pipeline import Pipeline
-from senselab_core.kernel.schemas import json_schema
+from senselab_core.kernel.schemas import _ports_schema, json_schema
 from senselab_core.runtime.call import RunConfig, env_license, input_binding, input_model, packaged, takes
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry, UnknownModel
 
-from senselab._api.call import ApiError, callable_names, task_spec
+from senselab._api.call import ApiError, ConfiguredTask, callable_names, task_spec
+from senselab._api.default_models import default_model
 from senselab._api.facade import use
+from senselab._api.pipeline import Pipeline as FunctionPipeline
 
 if TYPE_CHECKING:
     from senselab._api.information import About
 
 
-def limits_of(about: "About", backends: Sequence[BackendSpec]) -> list[str]:
-    """Return the limits of the task of `about`, and where the answers of its `backends` may vary between runs."""
+def counts_of(spec: TaskSpec) -> list[str]:
+    """Return a line for each kind of count in the notes of `spec`'s results, with what each count says."""
+    said = {
+        "`results.reply_notes` counts what was left out of the model's replies, or changed in them": spec.reply_changes,
+        "The result's record, under `senselab:validation`, counts": spec.other_counts,
+    }
+    return [
+        f"{line}: {'; '.join(f'`{n}`, {what}' for n, what in held.items())}." for line, held in said.items() if held
+    ]
+
+
+def limits_of(about: "About", spec: TaskSpec, backends: Sequence[BackendSpec]) -> list[str]:
+    """Return the limits of the task `spec` of `about`, where its `backends` may vary between runs, and its counts."""
     unmeasured: dict[str, list[str]] = {}
     lines = []
     for backend in backends:
@@ -44,10 +59,10 @@ def limits_of(about: "About", backends: Sequence[BackendSpec]) -> list[str]:
     for kind, names in unmeasured.items():
         listed = " and ".join([*filter(None, [", ".join(names[:-1])]), names[-1]])
         lines.append(
-            f"On {kind}, {listed} may not be reproducible: another run may answer the same input differently, which "
-            "was not measured."
+            f"On {kind}, {listed} may not be reproducible: another run may answer the same input differently, by how "
+            "much is not known."
         )
-    return [*about.limits, *lines]
+    return [*about.limits, *lines, *counts_of(spec)]
 
 
 class _KernelSchema(FrozenJsonSchema):
@@ -72,34 +87,51 @@ PORT_FORMS = {
 STRING_FORMS = {"path": "path to a local file", "text": "the text itself"}
 JSON_FORM = "a JSON value"
 LIST_FORM = "a list of {item}, at least one"
+OPTIONAL = "May be left out."
+"""What the text of an input begins with that a call may leave out or give None (`TaskSpec.optional`)."""
 
 
 def _link_ports(ports: dict[str, Any], declared: Mapping[str, str], *, given: bool) -> dict[str, Any]:
     """Return `ports` with each kernel-typed port linked to its schema.
 
     With `given` (the inputs), each port also says how a call gives it, `input_binding` of its type in `PORT_FORMS`,
-    and takes the forms of `bind_input`; an output port is only linked.
+    and takes the forms of `bind_input`; an output port is only linked. A protocol port that no one model holds,
+    such as `LabelScores`, is linked to the schema of every type that meets it.
     """
     defs: dict[str, Any] = {}
     properties = {}
-    for port, prop in ports["properties"].items():
-        model = input_model(declared[port])
-        if model is None:
-            item = list_item(declared[port])
-            form = JSON_FORM if item is None else LIST_FORM.format(item=takes(item)) if given else declared[port]
-            properties[port] = {**prop, "description": form}
-            continue
+
+    def link(model: type[BaseModel]) -> dict[str, str]:
         schema = _format_schema(model)
         for field in text_identity_fields(model) if given else ():
             schema["properties"][field] = _text_identity_schema(schema["properties"][field])
         defs.update(schema.pop("$defs", {}))
         defs[model.__name__] = schema
+        return {"$ref": f"#/$defs/{model.__name__}"}
+
+    for port, prop in ports["properties"].items():
+        model = input_model(declared[port])
+        if model is None:
+            item = list_item(declared[port])
+            if item is None and declared[port] in kernel_types():
+                names = takes(declared[port]).replace(" or ", ", ").split(", ")
+                refs = [link(kernel_types()[n]) for n in names]
+                said = PORT_FORMS[input_binding(declared[port])].format(type=takes(declared[port]))
+                properties[port] = (
+                    {**prop, "description": said, "anyOf": refs}
+                    if given
+                    else {**prop, "description": takes(declared[port])}
+                )
+                continue
+            form = JSON_FORM if item is None else LIST_FORM.format(item=takes(item)) if given else declared[port]
+            properties[port] = {**prop, "description": form}
+            continue
+        ref = link(model)
         if not given:
-            properties[port] = {**prop, "$ref": f"#/$defs/{model.__name__}"}
+            properties[port] = {**prop, **ref}
             continue
         form = PORT_FORMS[input_binding(declared[port])].format(type=takes(declared[port]))
         by_str = STRING_FORMS.get(input_binding(declared[port]))
-        ref = {"$ref": f"#/$defs/{model.__name__}"}
         properties[port] = (
             {**prop, "description": form, "anyOf": [{"type": "string", "description": by_str}, ref]}
             if by_str
@@ -152,7 +184,7 @@ def _example(spec: TaskSpec, params: dict[str, Any], default_model: str | None) 
     required = {n: p.get("examples", ["<example>"])[0] for n, p in params["properties"].items() if n in names}
     return {
         "task": spec.name,
-        "inputs": {port: placeholders[input_binding(t)] for port, t in spec.inputs.items()},
+        "inputs": {p: placeholders[input_binding(t)] for p, t in spec.inputs.items() if p not in spec.optional},
         "params": required,
         "model": default_model,
         "backend_params": {},
@@ -167,7 +199,8 @@ def _envelope(
         "keys": {
             "task": f"the task name, {spec.name!r}",
             "task_version": f"optional; the declared version, {spec.version!r}",
-            "inputs": "one value per input port, as each port's description says",
+            "inputs": "one value per input port, as each port's description says"
+            + ("; one not in `required` may be left out" if spec.optional else ""),
             "params": _params_note(schema["params"]),
             "model": "optional; `org/name@revision`, `url:<url>#sha256=<hex>` or `local:<path>`; None or omitted takes "
             "`default_model`",
@@ -194,6 +227,13 @@ def task_text(name: str, registry: Registry = REGISTRY) -> str:
     return next((inspect.getdoc(c) or "" for c in held if inspect.isclass(c) and getattr(c, "spec", None) is spec), "")
 
 
+def input_texts(spec: TaskSpec, about: "About | None") -> dict[str, str]:
+    """Return what each input of `spec` holds, `about`'s text of it, after `OPTIONAL` for one that may be left out."""
+    texts = {} if about is None else about.inputs
+    said = {p: f"{OPTIONAL if p in spec.optional else ''} {texts.get(p, '')}".strip() for p in spec.inputs}
+    return {p: text for p, text in said.items() if text}
+
+
 def _say(ports: dict[str, Any], texts: Mapping[str, str], lead: str) -> dict[str, Any]:
     """Return `ports` with each port's text of `texts` first, then `lead` and what its description already says."""
     said = {}
@@ -217,9 +257,9 @@ def _with_defaults(schema: dict[str, Any], model: type[BaseModel]) -> dict[str, 
 
 
 def tasks(accepts: str | None = None, registry: Registry = REGISTRY) -> list[dict[str, Any]]:
-    """Return the declared tasks as `{name, version, kind, inputs, outputs}`.
+    """Return the declared tasks as `{name, version, kind, inputs, outputs, optional}`.
 
-    With `accepts`, only the tasks with an input port of that type.
+    `optional` lists the inputs that may be left out. With `accepts`, only the tasks with an input port of that type.
 
     Raises:
         ApiError: `unknown_type`, with the closest type names, if `accepts` names no kernel type or declared port type.
@@ -246,6 +286,7 @@ def _summary(spec: TaskSpec) -> dict[str, Any]:
         "kind": spec.kind,
         "inputs": dict(spec.inputs),
         "outputs": dict(spec.outputs),
+        "optional": list(spec.optional),
     }
 
 
@@ -280,10 +321,13 @@ def models(task: str | None = None, catalogue: Catalogue | None = None) -> list[
     return [_model(e) for e in entries if task is None or task in e.tasks]
 
 
-def describe(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | None = None) -> dict[str, Any]:
+def describe(
+    name: str | ConfiguredTask | FunctionPipeline, registry: Registry = REGISTRY, catalogue: Catalogue | None = None
+) -> dict[str, Any]:
     """Return the JSON Schema of task `name` with its backends, stacks, devices and models.
 
-    `description` says what the task does and `limits` where it fails; each port's description says what it holds, in
+    An input that is not in the `required` of `inputs` may be left out. `description` says what the task does and
+    `limits` where it fails; each port's description says what it holds, in
     which units and at which resolution, and each setting has its text, default and range. They are the texts of the
     task's page. `limits` is empty for a task of your own.
 
@@ -294,8 +338,9 @@ def describe(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | No
     when no records are packaged; `companions` the models it loads that a call does not name, each with its license),
     the sorted `stacks` and `devices` they cover, `callable`, the generated `{class, function}` names, `models` (as
     `models(name)` gives them, licenses included) and `constraints` (the relations between inputs or between params that
-    a call must satisfy, as data) and `default_model`, the catalogue default as `id@revision` (None for a task with
-    none). `catalogue` is the packaged one when None.
+    a call must satisfy, as data), `default_model`, the catalogue default as a call names it (None for a task with
+    none), and `default_model_why`, why it is the default and which model was measured to be more accurate. `catalogue`
+    is the packaged one when None.
 
     The function and the class run the task on the inputs, given as positional data in the form each port's
     description states (an object, a file path or the text itself; a port that is not a kernel type takes a JSON
@@ -303,11 +348,17 @@ def describe(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | No
     the CLI and JSON, `{task, inputs, params, model, backend_params}`, validates as a `TaskCall` and runs with
     `calls.call`.
 
+    `name` can be the configured task too, `sl.audio.Diarize()`. Of a pipeline (draft) it returns `task` (its name),
+    `kind`, `inputs`, `params` (its settings, with their values), `outputs`, and `steps`, the task and model of each.
+
     Raises:
         ApiError: `unknown_task`, with the closest declared names.
     """
     from senselab._api.information import ABOUT  # noqa: PLC0415 - importing senselab does not need the texts
 
+    if isinstance(name, FunctionPipeline):
+        return _pipeline(name, registry)
+    name = name.name if isinstance(name, ConfiguredTask) else name
     spec, about = task_spec(name, registry), ABOUT.get(name)
     schema = json_schema(spec, registry)
     backends = registry.backends(name)
@@ -319,8 +370,8 @@ def describe(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | No
         "version": spec.version,
         "kind": spec.kind,
         "description": task_text(name, registry),
-        "limits": [] if about is None else limits_of(about, backends),
-        "call": _envelope(spec, schema, backends, [f"{m['id']}@{m['revision']}" for m in model_list], default),
+        "limits": [] if about is None else limits_of(about, spec, backends),
+        "call": _envelope(spec, schema, backends, _refs(name, found), default),
         **schema,
         "params": _with_defaults(schema["params"], spec.params),
         "backend_params": {
@@ -328,9 +379,7 @@ def describe(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | No
             for b in backends
             if b.name in schema["backend_params"]
         },
-        "inputs": _say(
-            _link_ports(schema["inputs"], spec.inputs, given=True), {} if about is None else about.inputs, "Give"
-        ),
+        "inputs": _say(_link_ports(schema["inputs"], spec.inputs, given=True), input_texts(spec, about), "Give"),
         "outputs": _say(
             _link_ports(schema["outputs"], spec.outputs, given=False),
             {} if about is None else {port: output.text for port, output in about.outputs.items()},
@@ -355,7 +404,48 @@ def describe(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | No
         "devices": sorted({d for b in backends for d in b.devices}),
         "models": model_list,
         "default_model": default,
+        "default_model_why": None if (chosen := default_model(name, backends, found)) is None else chosen.text,
     }
+
+
+class _SettingSchema(GenerateJsonSchema):
+    """JSON Schema of a pipeline's settings: one whose type has none is described by it."""
+
+    def handle_invalid_for_json_schema(self, schema: Any, error_info: str) -> dict[str, Any]:  # noqa: ANN401, ARG002
+        return {"description": f"a Python value: {error_info}"}
+
+
+def _pipeline(target: FunctionPipeline, registry: Registry) -> dict[str, Any]:
+    """Return what `describe` says of a pipeline."""
+    graph = target.write().graph
+    hints, values = get_type_hints(target.function), dict(target.params)
+    fields: dict[str, Any] = {n: (hints.get(n, Any), values.get(n, ...)) for n in target.setting_names}
+    config = ConfigDict(extra="forbid", protected_namespaces=(), arbitrary_types_allowed=True)
+    outputs = typed_outputs(graph, registry)[0]
+    return {
+        "task": target.name,
+        "kind": "pipeline",
+        "description": inspect.getdoc(target.function) or "",
+        "inputs": _say(
+            _link_ports(
+                _ports_schema(f"{target.name} inputs", target.inputs, target.optional), target.inputs, given=True
+            ),
+            dict.fromkeys(target.optional, OPTIONAL),
+            "Give",
+        ),
+        "params": create_model("Settings", __config__=config, **fields).model_json_schema(
+            schema_generator=_SettingSchema
+        ),
+        "outputs": _link_ports(_ports_schema(f"{target.name} outputs", outputs), outputs, given=False),
+        "steps": {
+            n.id: {"task": n.task, "model": None if n.model is None else str(n.model)} for n in leaf_graph(graph).nodes
+        },
+    }
+
+
+def _refs(task: str, catalogue: Catalogue) -> list[str]:
+    """Return how a call names each model of `task`, in catalogue order."""
+    return [str(e.ref) for e in catalogue.entries if task in e.tasks]
 
 
 def _default_model(task: str, catalogue: Catalogue) -> str | None:
@@ -363,7 +453,7 @@ def _default_model(task: str, catalogue: Catalogue) -> str | None:
         entry = catalogue.default(task)
     except UnknownModel:
         return None
-    return f"{entry.id}@{entry.revision}"
+    return str(entry.ref)
 
 
 def validate(
@@ -386,7 +476,9 @@ def validate(
 
 
 def packaged_pipelines(package: str = "senselab.pipelines") -> list[dict[str, Any]]:
-    """Return the pipelines the modules of `package` build, by module name, as `{name, inputs, outputs, listing}`.
+    """Return the pipelines the modules of `package` build, by module name, as `{name, inputs, outputs, ...}`.
+
+    Each also has `optional`, the inputs that may be left out, and `listing`.
 
     Each module's `build()` is called under an empty run config, or one with its `EXAMPLE` settings when it
     declares some (a pipeline whose settings have no default); `listing` is the pipeline's `listing()`, nothing runs.
@@ -397,6 +489,8 @@ def packaged_pipelines(package: str = "senselab.pipelines") -> list[dict[str, An
     root = importlib.import_module(package)
     found = []
     for module in sorted(pkgutil.iter_modules(root.__path__), key=lambda m: m.name):
+        if module.ispkg:  # `draft`
+            continue
         found_module = importlib.import_module(f"{package}.{module.name}")
         example = getattr(found_module, "EXAMPLE", None)
         with use(config=RunConfig(settings=example or {})):
@@ -407,6 +501,7 @@ def packaged_pipelines(package: str = "senselab.pipelines") -> list[dict[str, An
                 "name": module.name,
                 "inputs": dict(graph.inputs),
                 "outputs": typed_outputs(graph, built.registry)[0],
+                "optional": list(graph.optional),
                 "listing": built.listing(),
             }
         )

@@ -25,10 +25,10 @@ groups:
     backend: speechbrain
     model: speechbrain/spkrec-ecapa-voxceleb
     replaces: packages/senselab/src/senselab/_api/declarations.py:Embeddings
-    line: 119
+    line: 140
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: d070233cf0a108393c5851fe0134189ecc483b956282adea1e74270e0d09762f
+    sha256: 876c6f57db5cfb0703b9647f88c58f6d76509d2e1827a34c0dae10c97e0afe10
     owner: 1b
     status: ported
     former_defaults: {}
@@ -422,7 +422,7 @@ groups:
     source: src/senselab/audio/tasks/quality_control/metrics.py
     sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
     owner: Phase 5
-    status: open
+    status: ported
     former_defaults:
       silence_threshold: '0.01'
   - name: qc_proportion_silence_at_beginning
@@ -436,7 +436,7 @@ groups:
     source: src/senselab/audio/tasks/quality_control/metrics.py
     sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
     owner: Phase 5
-    status: open
+    status: ported
     former_defaults:
       silence_threshold: '0.01'
   - name: qc_proportion_silence_at_end
@@ -450,7 +450,7 @@ groups:
     source: src/senselab/audio/tasks/quality_control/metrics.py
     sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
     owner: Phase 5
-    status: open
+    status: ported
     former_defaults:
       silence_threshold: '0.01'
   - name: qc_amplitude_headroom
@@ -464,7 +464,7 @@ groups:
     source: src/senselab/audio/tasks/quality_control/metrics.py
     sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
     owner: Phase 5
-    status: open
+    status: ported
     former_defaults: {}
   - name: qc_spectral_gating_snr
     task: signal.qc
@@ -477,7 +477,7 @@ groups:
     source: src/senselab/audio/tasks/quality_control/metrics.py
     sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
     owner: Phase 5
-    status: open
+    status: ported
     former_defaults:
       frame_length: '2048'
       hop_length: '512'
@@ -493,7 +493,7 @@ groups:
     source: src/senselab/audio/tasks/quality_control/metrics.py
     sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
     owner: Phase 5
-    status: open
+    status: ported
     former_defaults:
       clip_threshold: '1.0'
   - name: qc_amplitude_modulation_depth
@@ -507,7 +507,7 @@ groups:
     source: src/senselab/audio/tasks/quality_control/metrics.py
     sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
     owner: Phase 5
-    status: open
+    status: ported
     former_defaults: {}
   - name: qc_root_mean_square_energy
     task: signal.qc
@@ -520,7 +520,7 @@ groups:
     source: src/senselab/audio/tasks/quality_control/metrics.py
     sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
     owner: Phase 5
-    status: open
+    status: ported
     former_defaults: {}
   - name: qc_zero_crossing_rate
     task: signal.qc
@@ -533,7 +533,7 @@ groups:
     source: src/senselab/audio/tasks/quality_control/metrics.py
     sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
     owner: Phase 5
-    status: open
+    status: ported
     former_defaults: {}
   - name: qc_signal_variance
     task: signal.qc
@@ -546,7 +546,7 @@ groups:
     source: src/senselab/audio/tasks/quality_control/metrics.py
     sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
     owner: Phase 5
-    status: open
+    status: ported
     former_defaults: {}
   - name: qc_dynamic_range
     task: signal.qc
@@ -559,7 +559,7 @@ groups:
     source: src/senselab/audio/tasks/quality_control/metrics.py
     sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
     owner: Phase 5
-    status: open
+    status: ported
     former_defaults: {}
   - name: qc_mean_absolute_amplitude
     task: signal.qc
@@ -572,7 +572,7 @@ groups:
     source: src/senselab/audio/tasks/quality_control/metrics.py
     sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
     owner: Phase 5
-    status: open
+    status: ported
     former_defaults: {}
   - name: qc_mean_absolute_deviation
     task: signal.qc
@@ -585,7 +585,7 @@ groups:
     source: src/senselab/audio/tasks/quality_control/metrics.py
     sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
     owner: Phase 5
-    status: open
+    status: ported
     former_defaults: {}
   - name: qc_shannon_entropy_amplitude
     task: signal.qc
@@ -598,7 +598,7 @@ groups:
     source: src/senselab/audio/tasks/quality_control/metrics.py
     sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
     owner: Phase 5
-    status: open
+    status: ported
     former_defaults:
       num_bins: '256'
   - name: qc_crest_factor
@@ -612,7 +612,7 @@ groups:
     source: src/senselab/audio/tasks/quality_control/metrics.py
     sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
     owner: Phase 5
-    status: open
+    status: ported
     former_defaults: {}
   - name: qc_peak_snr_from_spectral
     task: signal.qc
@@ -625,7 +625,7 @@ groups:
     source: src/senselab/audio/tasks/quality_control/metrics.py
     sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
     owner: Phase 5
-    status: open
+    status: ported
     former_defaults:
       frame_length: '2048'
       hop_length: '512'
@@ -641,7 +641,7 @@ groups:
     source: src/senselab/audio/tasks/quality_control/metrics.py
     sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
     owner: Phase 5
-    status: open
+    status: ported
     former_defaults: {}
   - name: qc_amplitude_kurtosis
     task: signal.qc
@@ -654,7 +654,7 @@ groups:
     source: src/senselab/audio/tasks/quality_control/metrics.py
     sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
     owner: Phase 5
-    status: open
+    status: ported
     former_defaults: {}
   - name: qc_amplitude_interquartile_range
     task: signal.qc
@@ -667,7 +667,7 @@ groups:
     source: src/senselab/audio/tasks/quality_control/metrics.py
     sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
     owner: Phase 5
-    status: open
+    status: ported
     former_defaults: {}
   - name: qc_phase_correlation
     task: signal.qc
@@ -680,7 +680,7 @@ groups:
     source: src/senselab/audio/tasks/quality_control/metrics.py
     sha256: 70f96dbfae443d1642736a8a5044c33a66699464bad9ec6241f8186e45239d6a
     owner: Phase 5
-    status: open
+    status: ported
     former_defaults:
       frame_length: '2048'
       hop_length: '512'
@@ -1158,10 +1158,10 @@ groups:
     backend: transformers
     model:
     replaces: packages/senselab/src/senselab/_api/declarations.py:SpeechToText
-    line: 37
+    line: 50
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: d070233cf0a108393c5851fe0134189ecc483b956282adea1e74270e0d09762f
+    sha256: 876c6f57db5cfb0703b9647f88c58f6d76509d2e1827a34c0dae10c97e0afe10
     owner: 1b
     status: open
     former_defaults: {}
@@ -2107,10 +2107,10 @@ groups:
     backend: pyannote
     model:
     replaces: packages/senselab/src/senselab/_api/declarations.py:Diarize
-    line: 95
+    line: 109
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: d070233cf0a108393c5851fe0134189ecc483b956282adea1e74270e0d09762f
+    sha256: 876c6f57db5cfb0703b9647f88c58f6d76509d2e1827a34c0dae10c97e0afe10
     owner: 1b
     status: open
     former_defaults: {}
@@ -3352,7 +3352,7 @@ groups:
     source: src/senselab/audio/tasks/features_extraction/torchaudio.py
     sha256: dee8f5450d68c971c3cff025c7c093712138595345374c9a4d6931899c54fb41
     owner: Phase 5
-    status: open
+    status: ported
     former_defaults:
       n_fft: '1024'
       win_length: None
@@ -3369,7 +3369,7 @@ groups:
     source: src/senselab/audio/tasks/features_extraction/torchaudio.py
     sha256: dee8f5450d68c971c3cff025c7c093712138595345374c9a4d6931899c54fb41
     owner: Phase 5
-    status: open
+    status: ported
     former_defaults:
       n_fft: '1024'
       win_length: None
@@ -3387,7 +3387,7 @@ groups:
     source: src/senselab/audio/tasks/features_extraction/torchaudio.py
     sha256: dee8f5450d68c971c3cff025c7c093712138595345374c9a4d6931899c54fb41
     owner: Phase 5
-    status: open
+    status: ported
     former_defaults:
       n_mfcc: '40'
       n_ftt: '400'
@@ -3406,12 +3406,26 @@ groups:
     source: src/senselab/audio/tasks/features_extraction/torchaudio.py
     sha256: dee8f5450d68c971c3cff025c7c093712138595345374c9a4d6931899c54fb41
     owner: Phase 5
-    status: open
+    status: ported
     former_defaults:
       n_mels: '128'
       n_fft: '1024'
       win_length: None
       hop_length: None
+  - name: torchaudio_mel_filter_bank_from_spectrograms
+    task: signal.mel_filter_bank
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/features_extraction/torchaudio.py:extract_mel_filter_bank_from_spectrograms
+    line: 198
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/features_extraction/torchaudio.py
+    sha256: dee8f5450d68c971c3cff025c7c093712138595345374c9a4d6931899c54fb41
+    owner: Phase 5
+    status: ported
+    former_defaults:
+      n_mels: '128'
   - name: spectrogram_db
     task: signal.spectrogram
     params:

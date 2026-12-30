@@ -1,6 +1,6 @@
 """The JSON Schema of a declared task: `json_schema`."""
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import Any
 
 from pydantic import BaseModel
@@ -17,14 +17,15 @@ def json_schema(spec: TaskSpec, registry: Registry = REGISTRY) -> dict[str, Any]
 
     The result maps `inputs`, `params` and `outputs` to a schema each, and `backend_params` to a
     mapping of backend name to schema. Every schema names `SCHEMA_DIALECT` in `$schema`. A port's
-    schema is titled by its kernel type name; its value's encoding is that type's format. A block's settings are
+    schema is titled by its kernel type name; its value's encoding is that type's format. An input that may be left
+    out (`TaskSpec.optional`) is not required. A block's settings are
     optional, as a call gives only those that change, except in a block given whole.
 
     Raises:
         UnknownTask: if `spec` is not declared in `registry`.
     """
     return {
-        "inputs": _ports_schema(f"{spec.name} inputs", spec.inputs),
+        "inputs": _ports_schema(f"{spec.name} inputs", spec.inputs, spec.optional),
         "params": _model_schema(spec.params),
         "backend_params": {b.name: _model_schema(b.params) for b in registry.backends(spec.name)},
         "outputs": _ports_schema(f"{spec.name} outputs", spec.outputs),
@@ -51,12 +52,12 @@ def _partial(schema: Mapping[str, Any], defs: Mapping[str, Any]) -> dict[str, An
     return out
 
 
-def _ports_schema(title: str, ports: Mapping[str, str]) -> dict[str, Any]:
+def _ports_schema(title: str, ports: Mapping[str, str], optional: Collection[str] = ()) -> dict[str, Any]:
     return {
         "$schema": SCHEMA_DIALECT,
         "title": title,
         "type": "object",
         "properties": {port: {"title": t} for port, t in ports.items()},
-        "required": sorted(ports),
+        "required": sorted(set(ports) - set(optional)),
         "additionalProperties": False,
     }

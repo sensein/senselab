@@ -18,9 +18,10 @@ from senselab_worker.units import NS_PER_S
 
 from senselab_core.kernel._base import refuse_unknown
 from senselab_core.kernel.declare import BackendParams, BackendSpec, Registry, UnsupportedParams
-from senselab_core.kernel.graph import NodePath, TaskNode, leaf_graph, split
+from senselab_core.kernel.graph import NodePath, TaskNode, split
 from senselab_core.kernel.graph import order as graph_order
 from senselab_core.kernel.identity import ResolvedModel
+from senselab_core.kernel.leaves import leaf_graph
 from senselab_core.kernel.license import License, LicenseConflict, LicenseSet
 from senselab_core.kernel.plan import LogicalPlan
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry

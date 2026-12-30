@@ -13,22 +13,24 @@ from pydantic import Field
 from senselab_core.kernel.declare import TaskParams, task
 from senselab_core.kernel.results import Intervals
 from senselab_core.runtime.config import load_yaml
-from senselab_worker.faults import ContentFault, UnsupportedInput
+from senselab_worker.faults import ContentFault
 from senselab_worker.notes import validation
 
 from senselab.signal.tasks import series
 
 WORKER_MODULE = "senselab.video.tasks.gaze"
-READS = ("head_pitch", "head_yaw", "eye_horizontal", "eye_vertical")
+READS = ("head_pitch", "head_yaw", "head_roll", "eye_horizontal", "eye_vertical")
 """The columns of `faces` the gaze is made from."""
-READ_UNITS = ("deg", "deg", "1", "1")
+READ_UNITS = ("deg", "deg", "deg", "1", "1")
 """The unit of each of `READS`."""
 KEPT = ("n_faces", "face_x", "face_y", "face_width", "face_height")
 """The columns of `faces` that say which face a row is, kept in the gaze when they are there."""
-TILES = "tiles_with_a_face"
-"""The count in the result's note: more than one is more than one camera."""
+BLINKS = ("eyeBlinkLeft", "eyeBlinkRight")
+"""The blink scores of `faces`, kept too: the gaze of a closed eye means nothing."""
+BEYOND = "faces_beyond_range"
+"""The note's count: the faces given no gaze for a head turned too far, or eyes read as looking 90 degrees or more."""
 _SETTINGS_FILE = "video/data/gaze.yaml"
-_SETTINGS: dict[str, Any] = load_yaml(resources.files("senselab").joinpath(_SETTINGS_FILE), "gaze.yaml")
+SETTINGS: dict[str, Any] = load_yaml(resources.files("senselab").joinpath(_SETTINGS_FILE), "gaze.yaml")
 
 
 class GazeParams(TaskParams):
@@ -39,80 +41,64 @@ class GazeParams(TaskParams):
         gt=0,
         allow_inf_nan=False,
         description="Degrees the eye turns per eye width that the iris moves; None: the packaged value.",
-        examples=[60.0],
+        examples=[141.6],
     )
     eye_vertical_neutral: float | None = Field(
         default=None,
         allow_inf_nan=False,
         description="`eye_vertical` of a level gaze, in eye widths; None: the packaged value.",
-        examples=[-0.056],
+        examples=[-0.107],
     )
-    sigma_deg: float | None = Field(
+    head_gain: float | None = Field(
         default=None,
         gt=0,
         allow_inf_nan=False,
-        description="The width in degrees of the score `toward_camera`; None: the packaged value.",
-        examples=[10.0],
+        description="The share of the head's forward direction in the gaze; None: the packaged value.",
+        examples=[0.662],
     )
-    target_pitch_deg: float | None = Field(
+    max_head_turn_deg: float | None = Field(
         default=None,
+        gt=0,
+        le=90,  # invariant: a head turned further shows no eye
         allow_inf_nan=False,
-        description="The `gaze_pitch` of a look at the camera, in degrees up; None: the packaged value. "
-        "It depends on where the person sits: take the median over a stretch of known looks at the camera from that "
-        "place, and again when the person moves.",
-        examples=[10.0],
-    )
-    target_yaw_deg: float | None = Field(
-        default=None,
-        allow_inf_nan=False,
-        description="The `gaze_yaw` of a look at the camera, in degrees to the person's right; None: the "
-        "packaged value. It depends on where the person sits: take the median over a stretch of known looks at the "
-        "camera from that place, and again when the person moves.",
-        examples=[-5.0],
+        description="Degrees from the line to the camera, yaw and pitch together, past which a head has no gaze "
+        "(NaN); None: the packaged value.",
+        examples=[45],
     )
 
 
 @task(
     name="video.gaze",
-    version="3",
+    version="6",
     kind="transform",
     data_sources=(_SETTINGS_FILE,),
     input_forms={"faces": "senselab.video.tasks.forms:posed"},
+    other_counts={BEYOND: "faces given no gaze, their head turned too far or their eyes read as past sideways"},
 )
 class Gaze:
-    """Estimate where each face looks, from head pose and iris offset, and score how near that is to the camera.
+    """Estimate where each face looks, from head pose and iris offset, against the line from the face to the camera.
 
-    The estimate is not calibrated, to a person or a camera, and none of its constants is fitted or from a paper.
-    `eye_gain_deg` 60 is 1.x's reasoning that the iris moves a quarter of an eye width over 15 degrees, for which it
-    gives no source. `eye_vertical_neutral` -0.056 is converted from 1.x's -0.10, which its author read off one video;
-    it was not measured again. 1.x gives no reason for `sigma_deg` 10. So read `toward_camera` as a ranking within one
-    tile, and set the constants when a known gaze was recorded.
+    `faces` is the output of `video.face_landmarks`. `gaze` has the same rows, with `gaze_pitch` (up), `gaze_yaw` (to
+    the person's right) and `gaze_off_camera`, the angle between the gaze and the camera, all in degrees. A look at
+    the camera is 0, wherever in the picture the face is. A row with no face, or with no head pose, has no gaze (NaN).
+    `n_faces` and the face's box are kept from `faces`, when it has them, to tell rows of one tile apart.
 
-    Each tile is one camera's picture, and each person looks at a screen of their own: do not compare the angles or the
-    score between tiles, and do not conclude that two people look at each other. A target is a direction from one
-    camera, so with `target_pitch_deg` or `target_yaw_deg` the rows with a face have to be of one tile, which
-    `signal.select_rows` picks. The result's record says how many tiles had a face (`tiles_with_a_face`, under
-    `senselab:validation`). The constants and the target apply to every row, so run this task once per person, and keep
-    the rows of that person's face: those of the tile and, as a tile can show several faces, of one place in it, chosen
-    by the face's box. It runs no model. The tiles share the recording's clock, but each picture came with a delay of
-    its own, which is not known.
+    The gaze's parts to the picture's right and up are the iris's offset, `eye_horizontal` along and `eye_vertical`
+    less `eye_vertical_neutral` across the head's line of the eye corners, times `eye_gain_deg` in radians, plus
+    `head_gain` times those parts of the head's forward direction. A head turned more than `max_head_turn_deg` from
+    the camera, or an offset that reads as a gaze past sideways, gives no gaze (NaN), and the result's record counts
+    it (`faces_beyond_range`); a share of time over the other rows leaves such faces out. The blink scores are kept.
+    The three constants are made of published measures of the eye and eyelids, not fitted or set to a person.
+    `benchmarks/fit_gaze_constants.py` of the repository fits them to pictures of your own with known directions.
 
-    Limit: `toward_camera` depends on where the person sits. The head's angles hold about half of the direction from the
-    camera to the face, so someone 20 degrees off the middle of the picture who looks at the camera scores about 0.6 at
-    best. Do not compare people in different places by it.
+    A limit in degrees is a pipeline's, such as `gaze_off_camera < 10`. For one person in one place, the distance from
+    that person's own median `gaze_pitch` and `gaze_yaw` over known looks removes much of the error.
 
-    To correct for one place, set `target_pitch_deg` and `target_yaw_deg` to the medians of `gaze_pitch` and `gaze_yaw`
-    over a stretch in which the person is known to look at the camera, of the rows of that person's face alone: medians
-    over the rows of two faces are the direction of neither. The score is then near 1 for such looks from that place.
-    The angles do not change, and a person who moves to another place needs new values.
+    Limit: the accuracy and the limits are on the task's page (`video.gaze`).
 
-    `faces` is the output of `video.face_landmarks`. `gaze` has the same rows, with `gaze_pitch` (up) and `gaze_yaw` (to
-    the person's right) in degrees, and `toward_camera`, `exp(-d^2 / (2 sigma_deg^2))` for a gaze `d` degrees from
-    `target_pitch_deg` and `target_yaw_deg`: 1 at the target, which is 0, 0 unless given. `toward_camera` depends on
-    where the person sits: with the target at 0, 0, a look at the camera from 20 degrees off the middle scores about 0.6
-    at best. With a camera above the screen, looking at the screen reads as looking down, and a target of that angle
-    scores looks at the screen. A row with no face has no gaze (NaN). `n_faces` and the face's box are kept from
-    `faces`, when it has them, to tell rows of one tile apart.
+    Each tile is one camera's picture, and each person looks at a screen of their own: do not conclude from the angles
+    that two people look at each other. With a camera above the screen, looking at the screen reads as looking down.
+    A tile can show several faces: keep the rows of one person by the face's box. It runs no model.
     """
 
     inputs = {"faces": Intervals}
@@ -121,10 +107,10 @@ class Gaze:
 
 
 @series.host_backend(
-    "video.gaze", WORKER_MODULE, version="3", requirements=("numpy", "pyyaml"), data_sources=(_SETTINGS_FILE,)
+    "video.gaze", WORKER_MODULE, version="6", requirements=("numpy", "pyyaml"), data_sources=(_SETTINGS_FILE,)
 )
 class Numpy:
-    """The sum of head and eye angles in numpy."""
+    """The gaze of head pose and iris offset in numpy."""
 
 
 def load(init: dict[str, Any]) -> None:
@@ -136,59 +122,94 @@ def load(init: dict[str, Any]) -> None:
     series.check_init("numpy", init)
 
 
-def gaze_of(faces: Intervals, params: GazeParams) -> Intervals:
-    """Return the gaze of each row of `faces`.
+def terms(
+    head_pitch: numpy.ndarray,
+    head_yaw: numpy.ndarray,
+    head_roll: numpy.ndarray,
+    along: numpy.ndarray,
+    across: numpy.ndarray,
+) -> numpy.ndarray:
+    """Return `(n, 2, 3)`: what multiplies `k`, `k * neutral` and `head_gain` in the gaze's parts right and up.
 
-    Raises:
-        ContentFault: `faces` lacks a column of `READS`.
-        UnsupportedInput: a target is given, and a face was measured in more than one tile.
+    The gaze is a unit vector with x to the picture's right, y up and z toward the camera, and `k` is `eye_gain_deg`
+    in radians. The parts are those of the head's line of the eye corners, its up and its forward direction.
     """
+    p, y, r = numpy.radians((head_pitch, head_yaw, head_roll))
+    corners = numpy.stack(
+        [numpy.cos(y) * numpy.cos(r) + numpy.sin(y) * numpy.sin(p) * numpy.sin(r), numpy.cos(p) * numpy.sin(r)], -1
+    )
+    up = numpy.stack(
+        [numpy.sin(y) * numpy.sin(p) * numpy.cos(r) - numpy.cos(y) * numpy.sin(r), numpy.cos(p) * numpy.cos(r)], -1
+    )
+    front = numpy.stack([-numpy.sin(y) * numpy.cos(p), numpy.sin(p)], -1)
+    perp = numpy.stack([corners[..., 1], -corners[..., 0]], -1)
+    iris = along[..., None] * corners + across[..., None] * perp
+    return numpy.stack([iris, up, front], -1)
+
+
+def within(head_pitch: numpy.ndarray, head_yaw: numpy.ndarray, max_deg: float) -> numpy.ndarray:
+    """Return which rows' head is turned no further than `max_deg` from the camera."""
+    cosine = numpy.cos(numpy.radians(head_pitch)) * numpy.cos(numpy.radians(head_yaw))
+    return numpy.asarray(cosine >= numpy.cos(numpy.radians(max_deg)), dtype=bool)
+
+
+def _looks(faces: Intervals, params: GazeParams) -> tuple[numpy.ndarray, numpy.ndarray, int]:
+    """Return the pitch and yaw of each row of `faces`, and how many measured faces were given none."""
     missing = [n for n in READS if n not in faces.value_names]
     if missing or faces.values is None:
         raise ContentFault(f"the faces lack {', '.join(missing or READS)}; they come from video.face_landmarks")
-    tiles = tiles_of(faces)
-    if len(tiles) > 1 and (params.target_pitch_deg is not None or params.target_yaw_deg is not None):
-        raise UnsupportedInput(
-            f"a target is a direction from one camera, and the faces are of the tiles {', '.join(tiles)}: keep the "
-            "rows of one with signal.select_rows and its `labels`, and run video.gaze for each"
-        )
-    gain, neutral, sigma, up, right = (
-        _SETTINGS[name] if getattr(params, name) is None else getattr(params, name)
-        for name in ("eye_gain_deg", "eye_vertical_neutral", "sigma_deg", "target_pitch_deg", "target_yaw_deg")
+    gain, neutral, head, limit = (
+        SETTINGS[name] if getattr(params, name) is None else getattr(params, name)
+        for name in ("eye_gain_deg", "eye_vertical_neutral", "head_gain", "max_head_turn_deg")
     )
-    head_pitch, head_yaw, across, down = (faces.values[:, faces.value_names.index(n)] for n in READS)
-    pitch = head_pitch - gain * (down - neutral)
-    yaw = head_yaw - gain * across
-    toward = numpy.exp(-((pitch - up) ** 2 + (yaw - right) ** 2) / (2 * sigma**2))
-    kept = [faces.value_names.index(n) for n in KEPT if n in faces.value_names]
-    return Intervals(
+    measured = [faces.values[:, faces.value_names.index(n)] for n in READS]
+    k = numpy.radians(gain)
+    right, up = (terms(*measured) @ (k, k * neutral, head)).T
+    ahead = 1 - right**2 - up**2
+    seen = numpy.isfinite(ahead)
+    given = within(measured[0], measured[1], limit) & (ahead > 0)
+    right, up, ahead = (numpy.where(given, v, numpy.nan) for v in (right, up, ahead))
+    pitch = numpy.degrees(numpy.arcsin(up))
+    yaw = numpy.degrees(numpy.arctan2(-right, numpy.sqrt(ahead)))
+    return pitch, yaw, int((seen & ~given).sum())
+
+
+def _gazed(faces: Intervals, params: GazeParams) -> tuple[Intervals, int]:
+    """Return the gaze of each row of `faces`, and how many measured faces were given none."""
+    pitch, yaw, beyond = _looks(faces, params)
+    cosine = numpy.cos(numpy.radians(pitch)) * numpy.cos(numpy.radians(yaw))
+    off = numpy.degrees(numpy.arccos(numpy.clip(cosine, -1, 1)))
+    assert faces.values is not None  # `_looks` refused faces with no values
+    kept = [faces.value_names.index(n) for n in (*KEPT, *BLINKS) if n in faces.value_names]
+    gaze = Intervals(
         start_ns=faces.start_ns,
         end_ns=faces.end_ns,
         label=faces.label,
         clock_id=faces.clock_id,
         time_step_ns=faces.time_step_ns,
-        value_names=("gaze_pitch", "gaze_yaw", "toward_camera", *(faces.value_names[i] for i in kept)),
-        value_units=("deg", "deg", "1", *(faces.value_units[i] for i in kept)),
-        values=numpy.column_stack([pitch, yaw, toward, faces.values[:, kept]]),
+        value_names=("gaze_pitch", "gaze_yaw", "gaze_off_camera", *(faces.value_names[i] for i in kept)),
+        value_units=("deg", "deg", "deg", *(faces.value_units[i] for i in kept)),
+        values=numpy.column_stack([pitch, yaw, off, faces.values[:, kept]]),
     )
+    return gaze, beyond
 
 
-def tiles_of(faces: Intervals) -> list[str]:
-    """Return the tiles of `faces` in which a face was measured, in the order of their first one."""
-    if faces.values is None or not set(READS) <= set(faces.value_names):
-        return []
-    read = faces.values[:, [faces.value_names.index(n) for n in READS]]
-    return list(dict.fromkeys(faces.label[numpy.isfinite(read).all(axis=1)].astype(str).tolist()))
+def gaze_of(faces: Intervals, params: GazeParams) -> Intervals:
+    """Return the gaze of each row of `faces`.
 
-
-def _work(inputs: Mapping[str, Any], params: GazeParams) -> dict[str, Any]:
-    return {"gaze": gaze_of(series.series_of(inputs["faces"]), params)}
-
-
-def _notes(inputs: Mapping[str, Any], params: GazeParams) -> list[dict[str, Any]]:  # noqa: ARG001 - a `Notes`
-    return [validation("video.gaze", {TILES: len(tiles_of(series.series_of(inputs["faces"])))})]
+    Raises:
+        ContentFault: `faces` lacks a column of `READS`.
+    """
+    return _gazed(faces, params)[0]
 
 
 def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"gaze": <wire form>}}` per item with its note, or its error."""
-    return series.run_items(items, params, GazeParams, _work, _notes)
+    """Return one `{"outputs": {"gaze": <wire form>}}` per item, or its error."""
+    made: list[Intervals] = []
+
+    def notes(inputs: Mapping[str, Any], given: GazeParams) -> list[dict[str, Any]]:
+        gaze, beyond = _gazed(series.series_of(inputs["faces"]), given)
+        made[:] = [gaze]
+        return [validation("numpy", {BEYOND: beyond})] if beyond else []
+
+    return series.run_items(items, params, GazeParams, lambda _inputs, _given: {"gaze": made.pop()}, notes)

@@ -50,6 +50,11 @@ def _item(name: str, audio: Audio) -> dict[str, Any]:
     return {"id": name, "inputs": {"audio": wire_form(audio)}}
 
 
+def _sent(engine: str = "transformers") -> dict[str, Any]:
+    """Return the settings a call without any sends to the worker, but for `engine`."""
+    return {**PARAMS, "backend_params": CrisperWhisperParams.model_validate({"engine": engine}).model_dump()}
+
+
 def _run(items: list[dict[str, Any]], engine: str = "transformers", faults: dict[str, Any] | None = None) -> Any:  # noqa: ANN401
     state = cw.load({"stub": True, "device": "cpu"})
     params = {**PARAMS, "backend_params": {"engine": engine}, **({FAULT_KEY: faults} if faults else {})}
@@ -286,7 +291,7 @@ def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract c
 def test_content_fault_isolated_with_real_weights(real_worker: RealWorkers, engine: str) -> None:
     """On the pinned model, in its env, each engine isolates a content fault: batch-mates' transcripts are unchanged."""
     items = [_item(i, _tone(1.0 + n)) for n, i in enumerate("abc")]
-    params = {**PARAMS, "backend_params": {"engine": engine}}
+    params = _sent(engine)
     worker = real_worker("audio.speech_to_text", "crisperwhisper")
     clean = worker.run(items, params)
     faulted = worker.run(items, {**params, FAULT_KEY: {"fail_items": ["b"]}})
@@ -301,7 +306,7 @@ def test_content_fault_isolated_with_real_weights(real_worker: RealWorkers, engi
 def test_edge_inputs_with_real_weights(real_worker: RealWorkers, engine: str) -> None:
     """One sample, silence, clipping, long input and wrong rates each give a transcript or a typed fault."""
     worker = real_worker("audio.speech_to_text", "crisperwhisper")
-    params = {**PARAMS, "backend_params": {"engine": engine}}
+    params = _sent(engine)
     cases = {
         "one-sample": _tone(1 / 16000),
         "silence": _tone(2.0, gain=0.0),
@@ -327,7 +332,7 @@ def _long_speech() -> numpy.ndarray:
 @pytest.mark.parametrize("engine", cw.ENGINES)
 def test_long_form_decode_is_scored_with_real_weights(real_worker: RealWorkers, engine: str) -> None:
     """A real item over 30 s has several windows, as many chunks, every confidence, and no second encoder pass."""
-    params = {**PARAMS, "backend_params": {"engine": engine}, cw.DIAGNOSTICS_KEY: True}
+    params = {**_sent(engine), cw.DIAGNOSTICS_KEY: True}
     item = _item("long", Audio.from_array(_long_speech()[None, :], cw.EXPECTED_RATE))
     [result] = real_worker("audio.speech_to_text", "crisperwhisper").run([item], params)
     diagnostics = result["outputs"]["diagnostics"]
@@ -421,5 +426,5 @@ def test_every_transcript_states_the_models_timestamp_step(tmp_path: Path) -> No
 def test_time_step_is_the_loaded_models_timestamp_step(real_worker: RealWorkers) -> None:
     """On the pinned model, in its env, every transcript states one Whisper frame as its step."""
     worker = real_worker("audio.speech_to_text", "crisperwhisper")
-    [result] = worker.run([_item("a", _tone(2.0))], PARAMS)
+    [result] = worker.run([_item("a", _tone(2.0))], _sent())
     assert result["outputs"]["transcript"]["time_step_ns"] == WHISPER_FRAME_NS

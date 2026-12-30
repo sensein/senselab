@@ -509,7 +509,7 @@ value: Any other number a kernel type holds: a metric or annotation value, an un
 
 ### policies
 
-`bytes` hashes every type exact and `close` quantises each type that comparison.yaml gives a `close` field, at the thresholds of the run config: a field's `atol` is the grid's `step` and its `rtol` the grid's `relative`, so a policy never states a tolerance the comparison does not. A field whose `atol` is 0 is kept exact: a grid needs a step, and keeping the field exact costs a miss and never a wrong hit. `absent@1` has no `close` field and is exact in both. `embedding@1`, `embedding-rows@1`, `embedding-groups@2`, `layer-embeddings@1`, `trials@1`, `recording@3`, `regular-recording@1`, `regular-group@3`, `accelerometry@1` and `metric@2` are not listed under `close` and are exact: their values are in units the policy does not know, so one absolute step can be larger than a value it buckets (an MEG recording in tesla is about 1e-13, below the `samples` step of 1e-6, so every such recording would share one identity). The cost is a miss for a value recomputed on other hardware. `audio@5` stays quantised at the `samples` step: its full scale is 1 and a 16-bit step is 3.1e-5, thirty times the bucket. No type is listed `exact` under `close` for being bytewise stable across hardware: none has measured evidence of it yet, and a type is listed so when an ORCD run shows identical bytes on two platforms.
+`bytes` hashes every type exact and `close` quantises each type that comparison.yaml gives a `close` field, at the thresholds of the run config: a field's `atol` is the grid's `step` and its `rtol` the grid's `relative`, so a policy never states a tolerance the comparison does not. A field whose `atol` is 0 is kept exact: a grid needs a step, and keeping the field exact costs a miss and never a wrong hit. `absent@1` has no `close` field and is exact in both. `embedding@1`, `embedding-rows@1`, `embedding-groups@2`, `layer-embeddings@1`, `trials@1`, `recording@3`, `regular-recording@1`, `regular-group@3`, `accelerometry@1`, `reduced-embeddings@1` and `metric@2` are not listed under `close` and are exact: their values are in units the policy does not know, so one absolute step can be larger than a value it buckets (an MEG recording in tesla is about 1e-13, below the `samples` step of 1e-6, so every such recording would share one identity). The cost is a miss for a value recomputed on other hardware. `audio@5` stays quantised at the `samples` step: its full scale is 1 and a 16-bit step is 3.1e-5, thirty times the bucket. No type is listed `exact` under `close` for being bytewise stable across hardware: none has measured evidence of it yet, and a type is listed so when an ORCD run shows identical bytes on two platforms.
 
 What a type is not made of is left out under every policy and is declared by the type (`Frozen.identity_ignore`), not by a policy: a recording's `identity` is a digest of its own bytes, so under `close` it would make equal samples differ by their rounding, and `anchor.*` is where the recording sits on a clock, which is no part of the samples (P-14). A policy cannot omit or change it. A grid with `relative` 0 is linear to 2**40 steps and relative above, so past 2**40 times `atol` (about 1.1e6 for the samples threshold) a bucket is wider than `atol`; no full-scale recording reaches it.
 
@@ -737,11 +737,11 @@ One entry per channel type; `signal.qc` refuses a type with none. Every value is
 
 ### audio
 
-`range` -1 to 1 in `FS`: decoded float audio lies within full scale, so a sample beyond it is outside the format, not loud. `at_range_tolerance` 2^-15: one int16 step, the tolerance ClipDaT already uses for full scale. int16 audio decodes its positive rail to 32767/32768, 3.1e-5 under 1.0, so half a float32 step at 1.0 (3e-8) misses it: a hard-clipped file read 0 at the range, or only the negative rail's share when that is -32768/32768. A type without one takes half a float32 step at the bound, the spacing of the floats about it. `clip.minimum_extreme` 1e-4, `clip.near_threshold` 0.995 and `clip.leniency_samples` 3: 1.x's `clipping.*` (ClipDaT, Hansen, Stauffer and Xia, Speech Communication 134 (2021) 20-31, section 3); the paper's own two constants are 0.995 and 3, and 1e-4 is 1.x's guard against a file whose extreme is at or near zero, where 99.5 % of the extreme excludes almost nothing. `gap_min_s` 0.01: 1.x's `disruptions.min_dropout_ms` (10 ms), conventional: a run of exact zeros shorter than that is a zero crossing or a quiet passage of a coarsely quantised file. `flatline_min_s` 0.02: twice the gap minimum, 320 identical non-zero samples at 16 kHz, longer than a period of the lowest speech fundamental (50 Hz) so no waveform holds one value that long; a design choice. `discontinuity_local_factor` 10 and `discontinuity_window_s` 0.02: 1.x's `disruptions.discontinuity_local_factor` and `discontinuity_window_ms`, from `specs/20260817-triage-workflow-dag/benchmarks/disruptions.md`: a step 10 times the larger deviation of the 20 ms either side. `snr_frame_s` 0.02: the audio transform length of `spectrum.yaml`, one frame of the speech analysis. `snr_noise_percentile` 10: 1.x's spectral-gating percentile of `qc_spectral_gating_snr`, the quiet tail of the frame powers. `line_half_width_hz` 1: mains frequency stays within 0.5 Hz of nominal for 99.5 % of a year (EN 50160), and a 1 s window has 1 Hz bins, so the band holds the line and its drift; a window shorter than 1 s has coarser bins and the band may hold one bin or none.
+`range` -1 to 1 in `FS`: decoded float audio lies within full scale, so a sample beyond it is outside the format, not loud. `at_range_tolerance` 2^-15: one int16 step, the tolerance ClipDaT already uses for full scale. int16 audio decodes its positive rail to 32767/32768, 3.1e-5 under 1.0, so half a float32 step at 1.0 (3e-8) misses it: a hard-clipped file read 0 at the range, or only the negative rail's share when that is -32768/32768. A type without one takes half a float32 step at the bound, the spacing of the floats about it. `clip.minimum_extreme` 1e-4, `clip.near_threshold` 0.995 and `clip.leniency_samples` 3: 1.x's `clipping.*` (ClipDaT, Hansen, Stauffer and Xia, Speech Communication 134 (2021) 20-31, section 3); the paper's own two constants are 0.995 and 3, and 1e-4 is 1.x's guard against a file whose extreme is at or near zero, where 99.5 % of the extreme excludes almost nothing. `gap_min_s` 0.01: 1.x's `disruptions.min_dropout_ms` (10 ms), conventional: a run of exact zeros shorter than that is a zero crossing or a quiet passage of a coarsely quantised file. `flatline_min_s` 0.02: twice the gap minimum, 320 identical non-zero samples at 16 kHz, longer than a period of the lowest speech fundamental (50 Hz) so no waveform holds one value that long; a design choice. `discontinuity_local_factor` 10 and `discontinuity_window_s` 0.02: 1.x's `disruptions.discontinuity_local_factor` and `discontinuity_window_ms`, from `specs/20260817-triage-workflow-dag/benchmarks/disruptions.md`: a step 10 times the larger deviation of the 20 ms either side. `snr_frame_s` 0.02: the audio transform length of `spectrum.yaml`, one frame of the speech analysis. `snr_noise_percentile` 10: 1.x's spectral-gating percentile of `qc_spectral_gating_snr`, the quiet tail of the frame powers. `line_half_width_hz` 1: mains frequency stays within 0.5 Hz of nominal for 99.5 % of a year (EN 50160), and a 1 s window has 1 Hz bins, so the band holds the line and its drift; a window shorter than 1 s has coarser bins and the band may hold one bin or none. `silence_threshold` 0.01 FS, -40 dBFS: 1.x's `qc_proportion_silent` default, the level below which a sample counts as silent. `spectral_frame_s` 0.128 and `spectral_hop_s` 0.032: 1.x's frame length 2048 and hop 512 samples at 16 kHz. `entropy_bins` 256: 1.x's `qc_shannon_entropy_amplitude` default, the number of bins over the window's range.
 
 ### accel
 
-`range` -16 to 16 in `g`: the widest of the selectable ranges (2, 4, 8 and 16 g) of the motion sensors worn on a body, so a sensor of a smaller range sets `valid_range`; a reading beyond it is a sensor fault, not a movement. No `clip` entry: ClipDaT takes a sample within 0.995 of the extreme as part of the clip, which is relative to zero, so on an axis holding 1 g every sample at the gravity level counts and a quantised sensor at rest reads 95 % clipped. The method is unmeasured off audio, so `clipped_fraction` is refused on `accel` and `out_of_range_fraction` is its ceiling measure. `gap_min_s` 0.5 and `flatline_min_s` 1.0: 50 and 100 samples at 100 Hz; a worn sensor reports gravity and noise, so exact zeros for half a second are a dropped stream and one repeated value for a second a stuck one; a design choice. `discontinuity_local_factor` 10: as for `audio`. `discontinuity_window_s` 0.5: the accelerometry hop of `spectrum.yaml`, the shortest stretch of movement that has a variation. `snr_frame_s` 1: half the 2 s accelerometry transform, so a window of a few seconds has several frames. `snr_noise_percentile` 10: as for `audio`. `line_half_width_hz` 1: as for `audio`; a mains line is at 50 or 60 Hz, which needs a rate above 102 Hz to measure.
+`range` -16 to 16 in `g`: the widest of the selectable ranges (2, 4, 8 and 16 g) of the motion sensors worn on a body, so a sensor of a smaller range sets `valid_range`; a reading beyond it is a sensor fault, not a movement. No `clip` entry: ClipDaT takes a sample within 0.995 of the extreme as part of the clip, which is relative to zero, so on an axis holding 1 g every sample at the gravity level counts and a quantised sensor at rest reads 95 % clipped. The method is unmeasured off audio, so `clipped_fraction` is refused on `accel` and `out_of_range_fraction` is its ceiling measure. `gap_min_s` 0.5 and `flatline_min_s` 1.0: 50 and 100 samples at 100 Hz; a worn sensor reports gravity and noise, so exact zeros for half a second are a dropped stream and one repeated value for a second a stuck one; a design choice. `discontinuity_local_factor` 10: as for `audio`. `discontinuity_window_s` 0.5: the accelerometry hop of `spectrum.yaml`, the shortest stretch of movement that has a variation. `snr_frame_s` 1: half the 2 s accelerometry transform, so a window of a few seconds has several frames. `snr_noise_percentile` 10: as for `audio`. `line_half_width_hz` 1: as for `audio`; a mains line is at 50 or 60 Hz, which needs a rate above 102 Hz to measure. No `silence_threshold`: silence is a sound level in FS, and an accelerometer at rest reports gravity, not silence. `spectral_frame_s` 2.0 and `spectral_hop_s` 0.5: the accelerometry frame and hop of `spectrum.yaml`. `entropy_bins` 256: as for `audio`.
 
 ## packages/senselab/src/senselab/signal/data/synchronize.yaml
 
@@ -820,6 +820,41 @@ The temporal IoU at which precision, recall and F1 count a detection as a match 
 ### event_tolerance_frames
 
 How many frames of the reference's `time_step_ns` two events may be apart and still match when a call gives none: 1, the slack `runtime/data/comparison.yaml` grants a model's event times (`time_ns: {close: frames, frames: 1}`). 1.x's `event_prf` has no default (`tol_s` is required); a call states the tolerance it means.
+
+## packages/senselab/src/senselab/metrics/data/boxes.yaml
+
+### min_overlap
+
+0.5, the overlap at which PASCAL VOC and MOTChallenge count a box as found, and the first of COCO's ten. It is a convention, not a fit; a call states the overlap it means.
+
+### tolerance_s
+
+0.005 s, so that a labeled frame and the tool's reading of it are one although their times were rounded differently: a container that counts in milliseconds is off by up to 0.5 ms, and labels written in hundredths of a second by up to 5 ms. It is less than half the time between two frames at up to 100 frames a second, so the neighbor is never taken.
+
+## packages/senselab/src/senselab/metrics/data/poses.yaml
+
+### min_oks
+
+0.5, the first of the ten likenesses at which COCO counts a pose as found. It is a convention, not a fit; a call states the one it means.
+
+### min_oks_to_match
+
+Without a bound, any pose to spare is given to a person whom the tool missed, however far off it is, and the miss is not counted. The bound was read off the stored poses of six tools for the 6,352 labeled people of COCO val2017, each made in the box of one person, so that whose it is is known. Left: the share of people whose own pose is alike by less than the bound, and so is lost. Right: the share of people in pictures with others who, if their own pose is taken away, get one of somebody else.
+
+| Tool | Lost at 1e-6 | 0.05 | 0.1 | 0.2 | Somebody else's at 1e-6 | 0.05 | 0.1 | 0.2 |
+|---|---|---|---|---|---|---|---|---|
+| RTMW | 0.005 | 0.014 | 0.016 | 0.021 | 0.600 | 0.164 | 0.105 | 0.056 |
+| ViTPose | 0.004 | 0.012 | 0.014 | 0.023 | 0.597 | 0.162 | 0.101 | 0.056 |
+| HRNet | 0.004 | 0.014 | 0.017 | 0.025 | 0.599 | 0.167 | 0.104 | 0.060 |
+| Keypoint R-CNN | 0.007 | 0.018 | 0.023 | 0.031 | 0.615 | 0.192 | 0.131 | 0.070 |
+| MoveNet | 0.038 | 0.096 | 0.113 | 0.143 | 0.611 | 0.255 | 0.190 | 0.125 |
+| MediaPipe | 0.048 | 0.178 | 0.216 | 0.278 | 0.590 | 0.173 | 0.125 | 0.087 |
+
+A bound near 0 stops only poses that are far off. At 0.1 few right poses of the better tools are lost, and most of the misses are counted. The bad poses of the weaker ones count as none, which changes `oks` by less than 0.1 for each such person. Not checked on videos, or on small children.
+
+### spread
+
+COCO's constants for its 17 points (`kpt_oks_sigmas` of `pycocotools`): the standard deviation of the places that several people gave the same point, as a share of the root of the person's area. COCO judges a distance by twice the constant. The factor 8 in the task's formula has that in it, so the numbers here are those of `pycocotools`.
 
 ## packages/senselab/src/senselab/metrics/data/asr_agreement.yaml
 
@@ -1241,7 +1276,7 @@ A group of its own: the BigCode OpenRAIL-M license a hub card names `bigcode-ope
 
 ## packages/senselab/src/senselab/audio/tasks/forced_alignment/ (Task 19)
 
-`RECEPTIVE_FIELD_SAMPLES` 400 and the step of 320 samples (20 ms at 16 kHz) of `mms` and `pasketti-phonetic` are those of the convolutional feature encoder both models share (kernels 10, 3, 3, 3, 3, 2, 2 and strides 5, 2, 2, 2, 2, 2, 2: the field is 1 + the sum of (kernel - 1) times the strides before it, the step their product); the step is read from the loaded model's `conv_stride` and the env tests read both from each pinned config, so a frame is never placed on a grid the model does not have. 1.x stretched `duration / frames` per segment instead of using the step, which differs from it by under one frame at every length. `MIN_INPUT_NS` of `mms` is the receptive field, the least audio with a frame; no minimum is declared, since text needs a frame for each character. `ctc.py` finds the likeliest CTC path (`align`, see "Search of `mms`" below), in numpy so that it imports in any env; it began as the trellis of 1.x (derived from WhisperX, whose BSD notice it carries); a word's span is from the first frame of its first character to the last frame of its last, and a character the adapter's vocabulary lacks is dropped from the target. The MMS adapters are 1.x's `ISO_1_TO_3` minus Japanese and Chinese, which 1.x romanised with `uroman` (R-373), with the names of the Norwegian and Urdu adapters corrected. `MARGIN_SAMPLES` 8000 (0.5 s) and `NOISE_RMS` 1e-4 are shared by the three backends (`common.window`): a segment is decoded among up to 0.5 s of the audio on each side, the words found in that window are in samples of the audio, and `common.confine` keeps what is the segment's. A word that reaches across the segment's edge, or has no length, keeps its text and has no span (a part of it that lies inside the segment keeps its own); a word wholly in the context is the transcript's own word for a forced aligner (`mms`, `qwen-aligner`), which keeps it with no span, and a word the recogniser heard (`pasketti-phonetic`) that is no part of the segment, which drops it; every other word is in samples of the segment. The words `confine` leaves without a span are one note of their segment (`MAX_NAMED` 5 are named). `pasketti-phonetic` pads the window with noise of rms 1e-4, from a fixed seed, where the recording ends; `mms` and `qwen-aligner` take the real context only, which ends where the recording does. `pasketti-phonetic` emits a phone at the first and the last frame of its window wherever the speech is, so the first phone of a recording lies in the noise before it and joins the first word, which then reaches into the margin and has no span; so has the last word of a recording. The margin and the noise were chosen with the margin's frames set to blank, when the first and last word were placed from their own phones, as follows. Measured on the three fixture utterances with a second of silence added before, after or both, and the silence cut to one frame of the speech (seven variants each), the pasketti-phonetic first start and last end against MMS-1B-All's on the same variant, worst over utterances and variants, in 20 ms frames, and against its own shift (the variant's time minus the original's minus the silence moved):
+`RECEPTIVE_FIELD_SAMPLES` 400 and the step of 320 samples (20 ms at 16 kHz) of `mms` and `pasketti-phonetic` are those of the convolutional feature encoder both models share (kernels 10, 3, 3, 3, 3, 2, 2 and strides 5, 2, 2, 2, 2, 2, 2: the field is 1 + the sum of (kernel - 1) times the strides before it, the step their product); the step is read from the loaded model's `conv_stride` and the env tests read both from each pinned config, so a frame is never placed on a grid the model does not have. 1.x stretched `duration / frames` per segment instead of using the step, which differs from it by under one frame at every length. `MIN_INPUT_NS` of `mms` is the receptive field, the least audio with a frame; no minimum is declared, since text needs a frame for each character. `ctc.py` finds the likeliest CTC path (`align`, see "Search of `mms`" below), in numpy so that it imports in any env; it began as the trellis of 1.x (derived from WhisperX, whose BSD notice it carries); a word's span is from the first frame of its first character to the last frame of its last, and a character the adapter's vocabulary lacks is dropped from the target. The MMS adapters are 1.x's `ISO_1_TO_3` minus Japanese and Chinese, which 1.x romanised with `uroman` (R-373), with the names of the Norwegian and Urdu adapters corrected. `MARGIN_SAMPLES` 8000 (0.5 s) and `NOISE_RMS` 1e-4 are shared by the three backends (`common.window`): a segment is decoded among up to 0.5 s of the audio on each side, the words found in that window are in samples of the audio, and `common.confine` keeps what is the segment's. A word that reaches across the segment's edge, or has no length, keeps its text and has no span (a part of it that lies inside the segment keeps its own); a word wholly in the context is the transcript's own word for a forced aligner (`mms`, `qwen-aligner`), which keeps it with no span, and a word the recogniser heard (`pasketti-phonetic`) that is no part of the segment, which drops it; every other word is in samples of the segment. The words `confine` leaves without a span are counted in one note of their segment, which names none. `pasketti-phonetic` pads the window with noise of rms 1e-4, from a fixed seed, where the recording ends; `mms` and `qwen-aligner` take the real context only, which ends where the recording does. `pasketti-phonetic` emits a phone at the first and the last frame of its window wherever the speech is, so the first phone of a recording lies in the noise before it and joins the first word, which then reaches into the margin and has no span; so has the last word of a recording. The margin and the noise were chosen with the margin's frames set to blank, when the first and last word were placed from their own phones, as follows. Measured on the three fixture utterances with a second of silence added before, after or both, and the silence cut to one frame of the speech (seven variants each), the pasketti-phonetic first start and last end against MMS-1B-All's on the same variant, worst over utterances and variants, in 20 ms frames, and against its own shift (the variant's time minus the original's minus the silence moved):
 
 | context, noise rms | vs MMS first start | vs MMS last end | own shift, start | own shift, end | median vs MMS |
 |---|---|---|---|---|---|
@@ -1906,6 +1941,70 @@ otherwise or missing; most of those in the room were silenced all the same, as t
 them was.
 Silent in all: 1,185 s of 6,788 before, 153 s after.
 
+### mask_unwritten
+
+`both`: a word that the recognizer did not write is never searched, so the speech it may be in is silenced instead
+(#1256). Measured on the six recordings above (6,788 s, 4,741 s of them speech), with the turns of `audio.diarize`, overlaps kept
+(jobs 35154003 and 35155295). A word counts as silenced when at least half of it is.
+
+| silenced | unwritten words, of 2,959 | spoken alone, of 1,447 | overlapped, of 1,512 | sound lost | written words lost, of 11,277 |
+|---|---|---|---|---|---|
+| gaps, margin 0.1 s | 724 (24 %) | 430 | 294 | 923 s | 674 (6.0 %) |
+| gaps, 0.3 s | 414 (14 %) | 251 | 163 | 477 s | 185 (1.6 %) |
+| gaps, 0.5 s | 283 (10 %) | 189 | 94 | 267 s | 85 (0.8 %) |
+| overlaps | 837 (28 %) | 24 | 813 | 314 s | 837 (7.4 %) |
+| **gaps, 0.3 s, and overlap** | 1,181 (40 %) | 273 | 908 | 765 s | 1,014 (9.0 %) |
+
+So 60 % of the unwritten words stay audible, and the result is not free of names. No margin reaches 1,825 of them (62 %): they lie under
+the time of a written word, 1,036 of them overlapped. The diarizer found 244 s of the 502 s in which people spoke at once, and
+78 % of the 314 s it gave were right; with all 502 s found, overlap alone would silence 46 %. The cost is about 15 % of the speech.
+
+The pipeline itself, run on four of the six (jobs 35180122, 35180128, and 35181425), silenced at least half of 757 of 1,872 unwritten
+words (40 %) with `both` and of 57 (3 %) with `none`, and 605 s and 147 s of 4,689 s; its rows of gaps and overlaps gave the numbers above.
+
+The rows above are with pyannote, which is behind a sign-up. Version 1 of Sortformer (`nvidia/diar_sortformer_4spk-v1`), which is not,
+found less on the same four recordings, with the same transcripts and words (job 35187378). Words are silenced when at least half of them is:
+
+| diarizer | gaps, 0.3 s | overlaps | both, of 1,872 | sound lost | written words lost | overlap found, of 254 s |
+|---|---|---|---|---|---|---|
+| pyannote community-1 | 260 (13.9 %) | 498 (26.6 %) | 723 (38.6 %) | 477 s | 8.2 % | 131 s of 177 s given |
+| Sortformer | 172 (9.2 %) | 428 (22.9 %) | 591 (31.6 %) | 287 s | 7.5 % | 113 s of 171 s given |
+
+Sortformer's license excludes commercial use, it tells at most four people apart, and a recording of 25 minutes did not fit a GPU of
+80 GB (job 35186747); that one was given in halves. So it is not the default (`diarize_model`). A run without access to the diarizer it
+names is refused before any work.
+
+With `none` no diarizer runs, and `gaps` and `overlaps` are absent (`not-requested`): empty lists would say that no such speech was found.
+
+A mask narrower than the segment around a word with no time was measured too: from the n-th word with a time before it to the
+n-th after it. 3 was chosen on the three meetings above, where it hid as much as the segment. These recordings were chosen before
+their numbers were seen (job 35151709): AMI ES2002a, IS1000a, and TS3004a, and four Map Task dialogues. Words with no time,
+audible in part / wholly:
+
+| recording | segments | words | n = 1 | n = 3 | the segment |
+|---|---|---|---|---|---|
+| TS3004a, table microphone | 30 s, several speakers | 973 | 13.8 / 11.5 % | 7.0 / 5.9 % | 0 / 0 |
+| TS3004a, headsets | 30 s, several speakers | 750 | 12.7 / 9.3 % | 5.2 / 3.9 % | 0 / 0 |
+| ES2002a, headsets | 30 s, several speakers | 541 | 4.4 / 2.8 % | 1.8 / 1.3 % | 0 / 0 |
+| IS1000a, table microphone | 30 s, several speakers | 906 | 5.0 / 2.9 % | 1.2 / 0.7 % | 0 / 0 |
+| TS3004a, table microphone | one speaker each | 852 | 2.2 / 1.1 % | 0.2 / 0 % | 0 / 0 |
+| Map Task, the four dialogues | one speaker each | 51 to 243 | at most 1.2 / 0.8 % | 0 / 0 | 0 / 0 |
+
+It leaves words audible in long segments with several speakers, so there is no setting for it (#1261).
+
+### unwritten_margin_s
+
+0.3, of the three in the table above: at 0.1 s the gaps take in 6.0 % of the written words, and at 0.5 s they reach 10 % of the unwritten
+ones. It was chosen on these meetings and not tried on others.
+
+### diarize_model
+
+`nvidia/diar_streaming_sortformer_4spk-v2`: the owner's choice (2026-12-30): the pipeline masks unwritten speech without a sign-up. The two diarizers
+compared are under `sortformer.py: STREAMING`: of the unwritten words of four recordings of two meetings,
+`nvidia/diar_streaming_sortformer_4spk-v2` silences 40.7 % and `pyannote/speaker-diarization-community-1` 40.4 %, and with the
+names 11.6 and 10.2 % of the written words. Two meetings do not rank them. The tables here that name no diarizer are with
+pyannote.
+
 ### align_model
 
 `Qwen/Qwen3-ForcedAligner-0.6B`: no catalogue model is the default of `audio.align`, and of the three that serve it this is the one with a permissive license (Apache-2.0; `facebook/mms-1b-all` is CC-BY-NC-4.0, `drivendata/pasketti-phonetic` bigcode-openrail-m) and which takes the default ASR model's 16 kHz and 180 s per segment.
@@ -1965,6 +2064,30 @@ The device memory the server holds, in bytes, taken from the 1.x runs of the sam
 ### device_memory_bytes
 
 73 079 MiB, 76 628 885 504 bytes: the card's used memory at its peak while the transformers backend served `text.pii_spans` on an H100 of 81 559 MiB (ORCD job 34209075, the memory step; the worker's request peaks were 67.2 GB for a text of about 2 400 tokens and 65.4 GB for one sentence). The checkpoint is dequantised on load, so the figure holds for any text; a card with less is refused at placement.
+
+## packages/senselab/src/senselab/data/device_memory/pii_spans_clairic.yaml
+
+### device_memory_bytes
+
+67457 MiB, 70733791232 bytes: the card's used memory at its peak, sampled each second, while the `clairic` backend served `text.pii_spans` on an H100 of 81559 MiB over the documents of `benchmarks/name_finders.py`, up to about 300 words each, in batches and one by one (ORCD jobs 35167178 to 35265723). One sentence or one text of about 2400 tokens held less, so the figure is of a run over many texts; longer texts may need more. A card with less is refused at placement.
+
+## packages/senselab/src/senselab/data/device_memory/pii_spans_clairic_flash.yaml
+
+### device_memory_bytes
+
+26271 MiB, 27547140096 bytes: the card's used memory at its peak, sampled each second, while the `clairic-flash` backend served `text.pii_spans` on an H100 of 81559 MiB over the documents of `benchmarks/name_finders.py`, up to about 300 words each, in batches and one by one (ORCD jobs 35167178 to 35265723). One sentence or one text of about 2400 tokens held less, so the figure is of a run over many texts; longer texts may need more. A card with less is refused at placement.
+
+## packages/senselab/src/senselab/data/device_memory/decide_clef.yaml
+
+### device_memory_bytes
+
+59127 MiB, 61999153152 bytes: the card's used memory at its peak while the `clef` backend served `text.decide` on an H100 of 81559 MiB (ORCD job 35140251; the worker's request peak was 58.2 GB for an input of 15572 tokens, near the default limit of 16384). A card with less is refused at placement. A raised `max_input_tokens` needs more.
+
+## packages/senselab/src/senselab/data/device_memory/decide_clef_flash.yaml
+
+### device_memory_bytes
+
+22361 MiB, 23447207936 bytes: the card's used memory at its peak while the `clef-flash` backend served `text.decide` on an H100 of 81559 MiB (ORCD job 35140251; the worker's request peak was 21.3 GB for an input of 15572 tokens, near the default limit of 16384). A card with less is refused at placement. A raised `max_input_tokens` needs more.
 
 ## packages/senselab/src/senselab/data/device_memory/describe_scene_transformers.yaml
 
@@ -2571,6 +2694,102 @@ ways, an overlap of about 0.83 and less than `match_iou`, has confidence 0 there
 - `face_cell_aspects` 1.25 to 2.0: 1.x prior; 4:3 less 6 % to 16:9 and 12 %. It admits the 1.63 cells of one observed call
   and refuses to part two people who share one 16:9 camera, whose halves would be 0.89.
 
+## packages/senselab/src/senselab/video/data/body_pose.yaml
+
+Fitted on half of the labeled people of COCO val2017 (3,232), each in its labeled box, by `benchmarks/body_pose_coco.py`.
+OKS is COCO's likeness of a pose to the labels, 0 to 1. "Another's" is the share of people whose pose was more like
+another labeled person's. "Overlap" is people whose box shares over a fifth with another's; "low" is boxes under 100
+pixels high.
+
+### movenet
+
+The default since 2026-12-29, by the owner's decision: of the models whose terms senselab does not refuse it was the
+closest to the labels on every set, and the fastest. Google's model card states no terms for the pictures from YouTube
+that it was trained on; the owner accepted that. HRNet and ViTPose came closer, but their weights, or those they were
+trained from, state no terms or non-commercial ones.
+
+| `box_scale` | OKS | Another's | Low | Overlap | Overlap, another's |
+| --- | --- | --- | --- | --- | --- |
+| 1.0 | 0.690 | 4.3 % | 0.586 | 0.571 | 14.1 % |
+| 1.1 | 0.689 | 5.3 % | 0.600 | 0.563 | 15.8 % |
+| 1.25 | 0.677 | 6.7 % | 0.604 | 0.535 | 20.3 % |
+| 1.4 | 0.661 | 8.5 % | 0.599 | 0.499 | 25.4 % |
+| 1.5 | 0.647 | 9.4 % | 0.590 | 0.478 | 26.1 % |
+
+1.0: a wider part goes over to another person more often. On all 6,352 people it gave an OKS of 0.690, 4.6 % another's,
+and 0.568 where people overlap (16.4 % another's).
+
+The median time per person on one CPU thread, 60 people, was 37 ms with `movenet`, 124 ms with `mediapipe`, and 437 ms
+with `rtmw`; on eight CPUs 9, 125, and 76 ms.
+
+The file is Google's own TFLite file of 16-bit weights (version 4), one file of the Kaggle model `google/movenet`,
+pinned by its sha256 and run by LiteRT, which the env has for `mediapipe`. Four files were scored on the 658 pictures of
+"turned pictures" with `box_scale` 1.0; OKS of the 500 upright people, turned by 0, 90, and 180 degrees:
+
+| File | 0 | 90 | 180 |
+| --- | --- | --- | --- |
+| Google's, 16-bit weights | 0.811 | 0.459 | 0.278 |
+| `Xenova/movenet-singlepose-thunder`, `onnx/model.onnx` | 0.810 | 0.457 | 0.279 |
+| Google's, 32-bit weights | 0.810 | 0.439 | 0.279 |
+| Google's, 8-bit weights | 0.799 | 0.441 | 0.269 |
+
+The ONNX copy is a conversion of version 4: it puts a point 0.014 % of the box from the 16-bit file in the middle case,
+and 1 in 100 more than 2.1 %. Google's 32-bit archive holds version 3 (`3.tflite`), another model: 1.3 % apart in the
+middle case and 1 in 100 more than 52 %. 90 % of the points over 10 % apart had a score under 0.3, and among points
+that both scored 0.5 or more 1 in 100 was more than 4.8 % apart.
+
+### mediapipe
+
+The network alone runs, by LiteRT, without the `mediapipe` package: its Pose Landmarker always looks for the people
+itself and takes no box. On the same pictures it had no pose for about a third of the people. The package also sends
+usage reports, which the network alone does not.
+
+| `box_scale` | `looks` | OKS | Another's | Low | Overlap | Overlap, another's |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1.25 | 1 | 0.507 | 2.7 % | 0.371 | 0.385 | 10.7 % |
+| 1.25 | 2 | 0.523 | 4.0 % | 0.388 | 0.387 | 15.0 % |
+| 1.25 | 3 | 0.532 | 4.7 % | | 0.387 | 17.3 % |
+| 1.5 | 1 | 0.525 | 3.7 % | 0.407 | 0.375 | 14.7 % |
+| 1.5 | 2 | 0.537 | 5.9 % | 0.419 | 0.376 | 20.9 % |
+| 1.5 | 3 | 0.547 | 6.4 % | 0.430 | 0.381 | 21.4 % |
+
+1.25 and 2. A wider part and more looks raise the mean by up to 0.02 and go over to another person more often, which is
+the worse fault: a series over time then holds two people. The second look turns the picture so that the body is upright;
+for people who lie it raised the OKS from 0.423 to 0.452. In a video MediaPipe takes the second square from the
+points of the frame before; here it is from the same frame, since rows may be of any people and times. Given the same first square, the points equal those of the package up
+to 0.05 % of the box in the middle case, less than what a shift of the square by a tenth of a pixel changes (0.25 %).
+
+### rtmw
+
+1.25, the padding of the authors' configurations. On all 6,352 people it gave an OKS of 0.874, 0.9 % another's, and 0.834
+where people overlap (4.5 % another's); 1.0 gave 0.866, 0.8 %, 0.826, and 3.4 % on the half. The score is the lower of the
+heights of the two curves the network gives a point, which is no probability.
+
+Threads: ONNX Runtime starts one for each processor of the computer. In a job that may use fewer, those threads
+wait for each other and a person took several seconds; the worker starts as many as it may use.
+
+### turned pictures
+
+What the page says of them. OKS with the picture and its box turned counterclockwise, 95 % intervals over pictures or,
+for the drawn infants, over clips. "Upright" is 500 people of COCO val2017 by chance, one of a picture, whose trunk is
+within 45 degrees of upright; "lying" is the 158 others, one of a picture; "drawn infants" is 600 frames of the 12 clips
+of MINI-RGBD, on their backs with the head up.
+
+| Backend | People | 0 | 90 | 180 | 270 |
+| --- | --- | --- | --- | --- | --- |
+| `movenet` | upright | 0.811 (0.792-0.829) | 0.459 (0.434-0.484) | 0.278 (0.255-0.301) | 0.453 (0.427-0.479) |
+| `movenet` | lying | 0.737 (0.700-0.773) | 0.509 (0.468-0.549) | 0.422 (0.383-0.461) | 0.562 (0.521-0.604) |
+| `movenet` | drawn infants | 0.941 (0.918-0.957) | 0.802 (0.755-0.843) | 0.576 (0.449-0.701) | 0.782 (0.694-0.854) |
+| `mediapipe` | upright | 0.704 (0.681-0.728) | 0.158 (0.146-0.171) | 0.114 (0.103-0.126) | 0.192 (0.175-0.207) |
+| `rtmw` | upright | 0.919 (0.909-0.928) | 0.899 (0.887-0.909) | 0.774 (0.752-0.795) | 0.900 (0.889-0.911) |
+| `mediapipe` | lying | 0.520 (0.479-0.562) | 0.338 (0.296-0.384) | 0.254 (0.224-0.289) | 0.450 (0.404-0.495) |
+| `rtmw` | lying | 0.882 (0.860-0.902) | 0.862 (0.834-0.886) | 0.791 (0.753-0.827) | 0.863 (0.836-0.888) |
+| `mediapipe` | drawn infants | 0.936 (0.909-0.954) | 0.220 (0.184-0.256) | 0.112 (0.065-0.172) | 0.217 (0.190-0.246) |
+| `rtmw` | drawn infants | 0.963 (0.954-0.970) | 0.964 (0.955-0.970) | 0.962 (0.950-0.970) | 0.959 (0.946-0.969) |
+
+That of `movenet` on the upright people fell from 0.53 to 0.26, 0.13, and 0.25. The median score of `mediapipe` on the upright people stayed at 0.96 or more; on the drawn infants it fell from 0.99 to
+0.16 to 0.50.
+
 ## packages/senselab/src/senselab/video/data/face_landmarks.yaml
 
 Inherited from 1.x and unfitted, but for the meaning of the rate.
@@ -2588,6 +2807,48 @@ times, as in 1.x.
 ### motion_width
 
 160, a 1.x prior with no reason given. 1.x thinned every tile by one stride, set by the widest; here each tile has its own.
+
+### long_side_fov_deg
+
+The field of view along the longer side of a tile, so that one value holds for a picture held upright or across. 67,
+from published figures of phones' main cameras and of webcams, none of them chosen on face pictures:
+
+| Camera | Published figure | Along the longer side |
+| --- | --- | --- |
+| iPhone 13 Pro Max, main camera, video format | [67.1, what iOS reports to an app](https://developer.apple.com/forums/thread/714978) (`videoFieldOfView`, a developer's report) | 67.1 |
+| iPhone 16, main camera | [26 mm, 35 mm equivalent](https://support.apple.com/en-us/121029) | 67.3 |
+| Pixel 9, main camera | [82 degrees](https://store.google.com/us/product/pixel_9_specs), taken as diagonal; the page does not say | 69.6 |
+| Logitech C920 webcam | [78 diagonal, 70.42 horizontal](https://support.logi.com/hc/en-hk/articles/360023307294-C920-Technical-Specifications) | 70.4 |
+| Logitech Brio webcam | [90 diagonal, 82.1 horizontal; adjustable to 78 and 65](https://hub.sync.logitech.com/brio/post/brio-brio-4k-specifications-BJKhhCqWmecRhPD) | 82.1 |
+| Logitech C270 webcam | [55 diagonal](https://www.logitech.com/en-sg/products/webcams/c270-hd-webcam.html) | 48.8 |
+
+A phone's equivalent focal length f is by the diagonal of 36 x 24 mm (43.27 mm), so the long side of its 4:3 sensor is
+2 atan(17.3 / f), and a 4:3 diagonal d gives 2 atan(0.8 tan(d / 2)). A 16:9 webcam's diagonal d gives
+2 atan(0.872 tan(d / 2)). Video with stabilization crops a phone's frame further. The median of the six is 68.5; 67 is
+the one figure stated for video.
+
+A cropped picture spans less than its camera: a square crop of a 16:9 picture from a camera of 70 degrees spans
+2 atan(tan(35) 9 / 16) = 43. A wrong value, computed with the fit on the canonical face turned to the camera 20 degrees
+to the side, fitted with 67:
+
+| The camera's true value | Head yaw off by | Head pitch off by | Gaze yaw off by | Distance |
+| --- | --- | --- | --- | --- |
+| 43 | 3.3 | 1.8 | 2.2 | 65 % |
+| 49 | 2.1 | 1.2 | 1.4 | 73 % |
+| 55 | 1.2 | 0.7 | 0.8 | 81 % |
+| 75 | 0.5 | 0.4 | 0.4 | 114 % |
+| 82 | 0.9 | 0.7 | 0.6 | 128 % |
+| 95 | 1.4 | 1.1 | 0.9 | 159 % |
+| 121 | 1.9 | 1.7 | 1.2 | 252 % |
+
+On 432 faces of FairFace turned to places up to 35 degrees off the middle, the head angles changed, median and 90th
+percentile, by 2.2 and 7.3 degrees with each view's own value (79 to 121 degrees), and by 3.4 and 8.1 with 67 (before
+this setting, with 63 from top to bottom: 2.7 and 7.9). MPIIFaceGaze's cameras are of 62 to 66 degrees.
+
+MediaPipe's face geometry assumes 63 from top to bottom, and its release 0.10.33 spreads the mesh by its depth without
+turning it, so its own head angles held about half of the direction from the camera to the face. The angles are
+therefore fitted here to the points' x and y by a perspective camera, with the canonical face and weights of the pinned
+model, and given against the line to the camera.
 
 ### num_faces
 
@@ -2634,67 +2895,113 @@ Between the two a face was sometimes counted and not measured. A plain tile and 
 
 ## packages/senselab/src/senselab/video/data/gaze.yaml
 
-Inherited from 1.x and unfitted. The estimate is not calibrated to a person or a camera.
+The three values are made of published measures of the eye and eyelids, in mm. None is fitted to a picture, and the
+estimate is not calibrated to a person or a camera.
+
+| Symbol | Value | Meaning | Source |
+| --- | --- | --- | --- |
+| R | 13.9 | center of the eye's rotation behind the front of the cornea: mean of 15.3 (horizontal) and 12.5 (vertical) | Ohlendorf, Schaeffel, and Wahl, Ophthalmic Physiol Opt 42:376 (2022), doi 10.1111/opo.12940 |
+| I | 3.6 | iris behind the front of the cornea | the lens's front in Gullstrand's schematic eye |
+| W | 25.45 | eye width from corner to corner: 25.8 men, 25.1 women | van den Bosch, Leenders, and Mulder, Br J Ophthalmol 83:347 (1999), doi 10.1136/bjo.83.3.347 |
+| | 3.7 | pupil's middle above the inner corner | the same |
+| | 1.9, 2.0 | outer corner above the inner one, men and women | the same |
+| | 10 | outer corner behind the front of the cornea | the same |
+| | 5.84 | inner corner before the outer one | MediaPipe's canonical face |
+
+So the iris turns on a radius r = R - I = 10.3, the pupil is P = 3.7 - 1.95 / 2 = 2.725 above the middle of the two
+corners, and that middle is c = 10 - 5.84 / 2 = 7.08 behind the front of the cornea.
+
+Of the eyelid study only the abstract and the captions of its figures were read: the paper's PDF could not be fetched
+without a browser. The abstract gives the method, the 0.7 mm between men and women, and the eye's growth of 3 mm from
+about 12 to 25 years. The values of its rows in the table (25.8, 25.1, 3.7, 1.9, 2.0, and 10) are not verified against
+the paper.
+
+How far each constant moves the angle, over a plausible spread of its measure:
+
+| Measure | Spread | Constant | Angle |
+| --- | --- | --- | --- |
+| Pupil above the corners' middle | 2.725 +- 1 mm | `eye_vertical_neutral` -0.068 to -0.146 | 5.6 degrees of pitch in every row |
+| Center of rotation | 12.5 to 15.3 mm | `eye_gain_deg` 164 to 125, `head_gain` 0.61 to 0.70 | the eye's part by +16 to -12 %; 1 degree at a head turned 20 degrees |
+| Eye width | 23 to 28 mm | `eye_gain_deg` 128 to 156, `eye_vertical_neutral` -0.118 to -0.097 | the eye's part by -10 to +10 % |
+| Corners' depth | 7.08 +- 1 mm | `head_gain` 0.76 to 0.57 | 2 degrees at a head turned 20 degrees |
+
+The gaze is a unit vector with x to the picture's right, y up, and z toward the camera. With `k` the gain in radians
+(`W / r`), `n` the neutral height, `h` the head gain, `a` and `c` the iris's offset along and across the line of the eye
+corners (`eye_horizontal`, `eye_vertical`), and `e`, `u`, `f` the picture's parts of the head's line of the corners, its
+up, and its forward direction:
+
+    g_xy = k (a e + c p) + k n u + h f,   p = (e_y, -e_x)
+    pitch = asin(g_y),   yaw = atan2(-g_x, sqrt(1 - |g_xy|^2))
+
+A look with `|g_xy| >= 1` gives no value. It follows from the made eye: the iris sits at `r g` from the eye's center of
+rotation, which is `P` up and `R - c` behind the middle of the corners, so its offset in the picture is
+`P u - (R - c) f + r g`; the corners are `W e` apart. `e`, `u`, and `f` are those of the head angles of
+`video.face_landmarks`, so the eye's narrowing with the turn is taken from the pose.
+
+A tilted head is read as an upright one. On a made eye with these measures, at the middle of the picture, the largest
+error of pitch or yaw over gazes on the camera and 10 degrees off it each way, rolls of 0, 45 degrees either way, and 85,
+and 48 directions of the head's turn is:
+
+| Head turn, degrees | 0.5 | 20 | 28 | 35 | 45 | 55 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Error, degrees | 0.2 | 0.6 | 1.0 | 1.4 | 2.6 | 4.5 |
+
+Adding the head's angle to the eye's gives 0.1, 2.5, 5.2, 8.7, 16.2, and 29.2. Away from the middle of the picture the
+eye is seen at an angle and its offsets shear: up to 0.6 degrees 10 degrees off the middle, 1.9 at 20, and 6 at 35.
+
+On 1,792 pictures of 15 adults with known gazes (MPIIFaceGaze, fields of view as 63 degrees), a research script of the
+same anatomy gave 6.8 degrees in the median and 12.6 at the 90th percentile; with one radius each way (15.3 and 12.5),
+6.7 and 12.6; with 1.x's constants on the same head angles 11.3 and 20.8. Constants fitted to those pictures are not
+used: their license is non-commercial.
+
+The built tools (degrees, median and 90th percentile; MediaPipe on CPU), 67 unless said:
+
+| Pictures | Faces with a gaze | Error | At the camera, same faces |
+| --- | --- | --- | --- |
+| MPIIFaceGaze, as they are | 1,797 of 1,797 found | 6.8 / 13.2 | 14.9 / 23.1 |
+| the same, tilted 20 degrees | 1,796 | 6.8 / 13.4 | 14.8 / 23.1 |
+| the same, tilted 45 degrees | 1,792 | 6.9 / 13.4 | 14.8 / 23.1 |
+| the same, each camera's own field of view | 1,797 | 6.8 / 13.2 | 14.9 / 23.1 |
+| Rendered heads, each view's own field of view | 4,009 of 4,124 found | 12.6 / 24.5 | 28.0 / 49.4 |
+| Rendered heads | 4,015 | 13.1 / 25.0 | 28.0 / 49.4 |
+
+31,104 views were rendered; faces were found in 13.3 %, 159 px wide in the median of 1280. The faces of MPIIFaceGaze are
+285 px wide in the median. The pitch is off by +0.8 degrees in the median on the adults' pictures and -9.2 (own field of
+view) and -9.7 (67) on the rendered heads, whose head pitch reads 6.1 and 7.0 degrees low. The gaze changes by 0.28 of
+the true change up and down, and 0.62 to the sides, on the adults' pictures.
+
+By the head's turn as estimated, rendered heads with their own field of view, limit 90:
+
+| Head turn | Faces | Error | At the camera | Without gaze |
+| --- | --- | --- | --- | --- |
+| 0 to 28 | 2,466 | 12.1 / 23.3 | 20.7 / 40.7 | 0.5 % |
+| 28 to 45 | 1,593 | 13.7 / 26.6 | 37.5 / 57.4 | 2.4 % |
+| over 45 | 65 | 21.4 / 42.4 | 45.9 / 65.3 | 21.5 % |
+
+The 30 pictures of `fit_gaze_constants.py` give 7.1 / 12.8 with the packaged constants.
 
 ### eye_gain_deg
 
-60: 1.x's reasoning that the iris center moves about 0.25 of an eye width over about 15 degrees. 1.x names no source for it.
+W / r in degrees: 141.571.
 
 ### eye_vertical_neutral
 
--0.056 eye widths. 1.x's -0.10 is the near end of -0.10 to -0.17, where a level gaze sat in its development clip, the iris
-center being above the line of the corners. But 1.x divided a share of the tile's height by a share of its width, so its
-number held for that clip's tiles alone. Their size is not recorded, so 952 x 536 is assumed: 1.x's notes give it for the
-benchmark recording, not for this clip. Any 16:9 tile gives the same number, -0.10 x 536 / 952 = -0.056 in
-pixels both ways (-0.17 is -0.096). So the value is converted from 1.x's, not measured: the clip was not available to
-measure it again. Check: one photograph, its head level (within 3
-degrees), had -0.051 in a tile of 640 x 360 and -0.053 in one of 360 x 640; 1.x's formula gives -0.090 and -0.030.
+-P / W: -0.107.
 
-### sigma_deg
+### head_gain
 
-10, a 1.x prior with no reason given.
+(R - c) / r: 0.662. As the head turns, the iris, behind the corners, moves against them, so the eye's offset holds a
+share of the head's forward direction.
 
-### The direction to the face is not taken out
+### max_head_turn_deg
 
-MediaPipe 0.10.33 fits its standard face for a camera with a vertical field of view of 63 degrees
-(`face_geometry_from_landmarks_graph.cc`), moving the mesh's points outwards by their depth without turning it. So the
-head's angles hold a part of the direction from the camera to the face. Measured on one photograph and its mirror image at
-two sizes, warped as a camera that turns away from it would show it, up to 35 degrees to a side (25 at 50 degrees) and 15 up
-and down (M1, 0.10.33). The spread is over the places, in degrees; it would be 0 if the angles were those of the head to the
-line of sight:
-
-| True field of view | Slope, yaw | Slope, pitch | Yaw spread as it is | less the direction | less half of it |
-| --- | --- | --- | --- | --- | --- |
-| 50 | 0.50 to 0.55 | -0.48 to -0.63 | 26 to 28 | 34 to 35 | 4 to 8 |
-| 63 | 0.46 to 0.51 | -0.42 to -0.51 | 33 to 38 | 30 to 35 | 3 to 4 |
-| 75 | 0.44 to 0.49 | -0.26 to -0.48 | 31 to 35 | 22 to 26 | 4 to 6 |
-| 90 | 0.41 to 0.50 | -0.30 to -0.54 | 30 to 36 | 10 to 16 | 7 to 13 |
-
-Taking the whole direction out of `toward_camera` would leave as much as it removes, and half is a number from one face with
-no derivation. So nothing is taken out, and the task states the limit. The head angles of `video.facial_affect`, read from a
-crop of the face, changed by less than 4 degrees in the same views at 63 degrees, and its gaze by up to 10.
-
-A target measured at the place repairs the score for that place. The same photograph and its mirror image, 10 views at each
-place that differ by up to 1 degree, true field of view 63 degrees; medians of `toward_camera`. The own target is the
-median angles of 5 of the views, scored on the other 5:
-
-| Place | Target of the middle | Own target |
-| --- | --- | --- |
-| the middle | 0.99 to 1.00 | 0.99 to 1.00 |
-| 20 degrees to a side | 0.55 to 0.69 | 0.99 |
-| 35 degrees to a side | 0.04 to 0.28 | 0.98 to 1.00 |
-| 15 degrees up or down | 0.70 to 0.76 | 0.99 to 1.00 |
-
-The angles stay as they are, so it does not make them comparable between places, and a target from one place is wrong at
-another, as the middle's column shows. Two views of one head do not test real looks at a camera by a person who moves.
-
-### target_pitch_deg
-
-0: 1.x's score is highest for a gaze straight at the camera, and has no such parameter.
-
-### target_yaw_deg
-
-0, as `target_pitch_deg`.
+45 degrees of the head's turn from the line to the camera, yaw and pitch together. The widest limit at which, on the
+rendered heads with either field of view, every 5-degree band of estimated turn up to it has a 90th percentile below that
+of "at the camera", and no wider than the 45 degrees to which those heads are turned. In the bands the 90th percentile is
+0.44 to 0.81 of that of "at the camera" (31.0 against 68.1 at 40 to 45). Over 45 the estimates are misfits of the head's
+pose, 40 of them in 45 to 50 with a ratio of 0.61 to 0.68. A made eye is within 5 degrees up to 55. Few real pictures
+turn past 28: 8 to 21 of each set of MPIIFaceGaze, 90th percentile 17.4 to 23.0 against 24.9 to 29.3. At this limit 2.6 %
+(67) and 2.8 % (own) of the faces found on the rendered heads have no gaze, and none of MPIIFaceGaze.
 
 ## The detector of video.face_boxes
 
@@ -2714,8 +3021,24 @@ The seven of YuNet in the video's first frame at 1920 are the seven faces. Media
 the Face Landmarker: `n_faces` of `video.face_landmarks` has its count. YuNet's own license is MIT, but its training data
 has non-commercial terms, so it is refused until allowed: a refusal is seen, a count of 0 for three people is not.
 
-The default since #866 is MediaPipe's full-range model, see `face_boxes_mediapipe.yaml`. At its defaults it counts 1, 3,
-0, and in the video, read twice a second, 2 to 5; the Haar cascade counts 1 to 6 there in every 15th frame.
+The default since #866 is Metrika's detector, see `face_boxes_metrika.yaml`. MediaPipe's full-range model, the default
+before it (`face_boxes_mediapipe.yaml`), counts at its packaged settings 1, 3, 0, and in the video, read twice a second, 2 to 5; the Haar cascade counts 1 to 6 there in every 15th frame.
+
+## packages/senselab/src/senselab/video/data/match_boxes.yaml
+
+Chosen on made clips of moving people, seeds 500 to 529 of `home` and `crowd` in `packages/senselab/tests/video/track_cases_fixture.py`: two finders look at the same people, each misses a tenth of the boxes, and each has its own size, place, and jitter. A row with a wrong track mixes the data of two people and nothing shows it, while one without a track is counted, so wrong tracks weigh more. To count again: `benchmarks/match_boxes_made.py`. No recorded video was used.
+
+### tolerance_s
+
+0.1 s, the time between two frames at the 10 a second that `video.track` asks for. Rows of the best share of the union, 0.3 or more, in `home`, when all boxes are that much later: 1,049 of 1,159 right and 1 wrong at 0.1 s, 789 of 1,026 and 9 at 0.2 s.
+
+### min_overlap
+
+0.5 of the smaller box, and 0.3 of the union. Faces of `crowd`, 8 against 10 frames a second, at a margin of 0.25: of about 12,070 rows whose person has a box, 11,959 got it and 4 a wrong one at 0.5 of the smaller, 11,977 and 7 at 0.3. By the union 12,015 and 0 at 0.3, but 10,630 and 0 at 0.5, as two finders box a face differently.
+
+### margin
+
+0.25. The same clips, right and wrong: without a margin 12,002 and 24, with 0.1 11,988 and 17, with 0.25 11,959 and 4, and with 0.5 11,818 and 3 by the smaller box; by the union 12,028 and 1, 12,026 and 0, 12,015 and 0, and 10,478 and 0. In boxes of whole bodies, which overlap more, it costs more: of 12,188 rows 9,466 right and 154 wrong without it, and 8,361 and 30 with 0.25.
 
 ## packages/senselab/src/senselab/video/data/track.yaml
 
@@ -2898,8 +3221,7 @@ is between 6 and 4.
 
 ## packages/senselab/src/senselab/video/data/face_boxes_mediapipe.yaml
 
-The owner chose this model as the default on 2026-12-29: it needs no permission, and from 64 pixels on it finds about
-as many faces as YuNet does for the same number of wrong boxes. YuNet stays for small and distant faces.
+The default from 2026-12-29 until `metrika` took its place; an option since. It needs no permission.
 
 Compared with YuNet on 2026-12-29 by `benchmarks/compare_face_detectors.py`, on the CPU, on pictures of Open Images V7
 (validation and test; the annotations are CC BY 4.0, the pictures listed as CC BY 2.0): 1,490 with faces of children,
@@ -2967,6 +3289,71 @@ found in the whole tile.
 
 0.6. A part can show a piece of a face, whose box lies in that of the whole face and overlaps it by little. It was not
 varied.
+
+## packages/senselab/src/senselab/video/data/face_boxes_metrika.yaml
+
+The owner chose this model as the default on 2026-12-29: of the detectors compared (discussion #1278), it is the one that
+needs no permission and no sign-up, runs on an ordinary computer, and finds more faces than MediaPipe.
+
+### max_fps
+
+2, as `face_embeddings.yaml`.
+
+### tile_width
+
+960, as `face_embeddings.yaml`.
+
+### score_threshold
+
+0.5, the publisher's and the threshold the comparison of #1278 used.
+
+### parts
+
+1: the tile whole. The model finds small faces without parts; see the discussion #1278.
+
+### part_share
+
+0.6, as `face_boxes_mediapipe.yaml`; used when `parts` is more than 1.
+
+### face_overlap
+
+0.3, as `face_boxes_mediapipe.yaml`.
+
+### face_share
+
+0.6, as `face_boxes_mediapipe.yaml`.
+
+## packages/senselab/src/senselab/video/data/face_boxes_retinaface.yaml
+
+The option for small and turned faces (discussion #1278), refused until allowed.
+
+### max_fps
+
+2, as `face_embeddings.yaml`.
+
+### tile_width
+
+960, as `face_embeddings.yaml`.
+
+### score_threshold
+
+0.8, the threshold the comparison of #1278 used: 2.2 wrong boxes per 100 pictures of COCO val2017.
+
+### parts
+
+1: the tile whole. The model finds small faces without parts; see the discussion #1278.
+
+### part_share
+
+0.6, as `face_boxes_mediapipe.yaml`; used when `parts` is more than 1.
+
+### face_overlap
+
+0.3, as `face_boxes_mediapipe.yaml`.
+
+### face_share
+
+0.6, as `face_boxes_mediapipe.yaml`.
 
 ## packages/senselab/src/senselab/video/data/face_embeddings.yaml
 
@@ -3136,6 +3523,22 @@ and no TF32, moved the features by about 7e-4 and changed one or two choices: AU
 clip's crops, AU14 by 0.033 in another's. The gaps between the fourth and the fifth were near 1e-5 or less. 1.x does the
 same. Were the other neighbor taken everywhere, the largest move would be 0.068 (AU05). The emotions, valence, arousal,
 gaze and head angles do not read the action units. Two runs of one env on one H100 were equal.
+
+### How well the model's gaze does
+
+py-feat's table has a `gaze_pitch` and a `gaze_yaw`. They are given as the model has them, and the page states how far off they
+are, so that people can decide (owner, 2026-12-29). They were compared with the direction from the face to the point looked at in MPIIFaceGaze (15 adults at their laptops,
+1,792 pictures drawn from it), as angles to the line from the face to the camera:
+
+| | Error, median | 90th percentile |
+| --- | --- | --- |
+| The model's gaze | 22.9 | 42.3 |
+| Everyone looks straight at the camera | 14.8 | 23.1 |
+| `video.gaze` at that date | 13.2 | 23.1 |
+
+Its rank correlation with the truth was -0.46 in yaw and -0.47 in pitch. In yaw it was negative for 12 of the 15 people, in
+pitch for 14. In a regression on the turn of the eyes in the head, the slope was -0.55 in yaw and -0.79 in pitch. On faces
+drawn by a computer, whose gaze is exact, the sign was right (slope 0.96 in yaw), so no change of sign repairs it.
 
 ## packages/senselab/src/senselab/data/env_locks/inputs.yaml (facial tasks)
 
@@ -3624,8 +4027,12 @@ further apart: 1/n and 1/(n + 1) by more than 1e-9 for any n below 30,000 words 
 
 ### better
 
-What each metric measures: `wer` and `der` count errors, the others correct finds (precision, recall, F1, average precision). A metric that is
-not in it, or is a function, is printed without a direction.
+What each metric measures: `wer` and `der` count errors, the others correct finds (precision, recall, F1, average precision). A metric
+whose measures go both ways has a direction for each. One that is not in it, or is a function, is printed without a direction.
+
+### covers
+
+A tool that looks at few frames can find everybody in those. With labels every half second in a video of 29.97 frames a second, a tool at 8 frames a second looks at 67 of 240 labeled frames, and its recall is over these alone. So a comparison prints that share for each tool, by the metric's own measure of it. `points` names the function that says which labeled points a tool gives in a recording: a point that a tool gives in none scores 0 for everybody, which looks like a bad tool, so the comparison names it.
 
 ### rare_failures
 
@@ -4792,6 +5199,16 @@ The times are of one run each on a shared node with an H100, 24 pieces at once, 
 recording was not taken: it cannot hear recordings of different length in one batch, it names one language, from the first
 30 s, and it wrote French after English in English.
 
+Another kind of recording: four HCRC Map Task dialogues (two people, one task; q1ec1, q2ec1, q3ec1, and q4ec1; the mixed channel;
+1,389 s, 3,413 words), the same model, before and after (job 35158985):
+
+| | outside, > 1 s | > 3 s | > 10 s | word error rate |
+|---|---|---|---|---|
+| windows with overlap (before) | 28.3 % | 26.1 % | 21.7 % | 18.1 % |
+| **pieces, `cut_within_s` 5** | 0.1 % | 0.0 % | 0.0 % | 15.4 % |
+
+Before, three of the four had 7.6 %, 43.7 %, and 61.7 % of their words more than 1 s outside, and the fourth 0.1 %.
+
 ### cut_within_s
 
 5.0: chosen; 10 and 15 were measured beside it and are no better. More gives shorter pieces, so less context and more
@@ -5058,6 +5475,18 @@ Ten seconds of one hour of stereo at 48 kHz in MP4, each read twice in a process
 
 The whole hour takes as long and as much memory as before.
 
+## packages/senselab/src/senselab/data/task_settings/pii_spans_clairic.yaml
+
+### max_items
+
+32: the list length the model's pinned code takes as its own bound where a request states none (`MAX_LIST_ITEMS`, used for requests with images). Not measured on text. Every query up to max_items + 1 is run, for each category, so a larger value costs time and device memory; a text whose list is full fails and names max_items.
+
+## packages/senselab/src/senselab/data/task_settings/decide_clef.yaml
+
+### max_input_tokens
+
+16384: the default `max_length` of `encode_record` in the model's pinned code, which cuts the state to it without a sign. senselab counts first and refuses. The base models take longer inputs; how well the decision head reads them was not measured.
+
 ## packages/senselab/src/senselab/signal/data/above_background.yaml
 
 ### window_points
@@ -5092,6 +5521,60 @@ The spans that the knock example keeps with a limit of 10 ms:
 
 A track in other units keeps the highest value, as a decibel is no step of theirs.
 
+## packages/senselab/src/senselab/audio/tasks/speaker_diarization (the settings of the number of speakers)
+
+`GROUPING` holds what the pinned pipeline has: `Fa` 0.07 and `Fb` 0.8 in its `config.yaml`, and 0.2, the default of
+`min_active_ratio` in `BaseClustering.filter_embeddings` of pyannote.audio 4.0.7. `THRESHOLDS` is `PostProcessingParams`
+of NeMo 3.0.0, which the model takes when it is given no file. The pyannote worker compares its values at each load and
+refuses a model that differs; an env test compares Sortformer's.
+
+- pyannote checks no range for `Fa` or `Fb`, and searches `Fa` from 0.01 to 0.5 and `Fb` from 0.01 to 15 when it is
+  tuned. So they have no upper limit here. `Fb` divides, so it is above 0.
+- `min_active_ratio` is no parameter of the pipeline: its clustering calls `filter_embeddings` without it. The worker
+  puts a function in the place of that method, which gives the share and counts what is left out. At 0 the method also
+  takes the silent voice slots of a window, and two people became one, so it is above 0.
+- `offset` may not be above `onset`: NeMo ends a turn at the step after its start while the probability is between the
+  two, so a steady 0.35 with 0.2 and 0.5 gives 200 turns in 4 s.
+- `Fa` and `Fb` are named `evidence_weight` and `speaker_penalty`: they weigh the evidence of the voice prints, and what
+  a further speaker must bring, in the variational clustering (VBx).
+
+What they do, on three recordings of VoxConverse with 8, 5, and 4 speakers in the reference
+(`benchmarks/speaker_settings.py`, an A100). The seconds of speech of pyannote are the same for every value: its settings
+say whose the speech is, not where it is.
+
+The number of speakers and the seconds of speech; `equal` marks turns equal to those of the defaults:
+
+| Backend | Setting | `ralnu`, 8 speakers | `xmyyy`, 5 speakers | `ytmef`, 4 speakers |
+| --- | --- | --- | --- | --- |
+| pyannote | defaults | 6, 148.9 s | 5, 232.7 s | 4, 495.2 s |
+| pyannote | `evidence_weight` 0.02 | 1, 148.9 s | 2, 232.7 s | 3, 495.2 s |
+| pyannote | `evidence_weight` 0.04 | 3, 148.9 s | 3, 232.7 s | 3, 495.2 s |
+| pyannote | `evidence_weight` 0.15 | 7, 148.9 s | 13, 232.7 s | 5, 495.2 s |
+| pyannote | `evidence_weight` 0.4 | 11, 148.9 s | 18, 232.7 s | 6, 495.2 s |
+| pyannote | `speaker_penalty` 0.1 | 9, 148.9 s | 13, 232.7 s | 6, 495.2 s |
+| pyannote | `speaker_penalty` 0.4 | 6, 148.9 s, equal | 7, 232.7 s | 4, 495.2 s, equal |
+| pyannote | `speaker_penalty` 2 | 3, 148.9 s | 3, 232.7 s | 3, 495.2 s |
+| pyannote | `speaker_penalty` 10 | 1, 148.9 s | 2, 232.7 s | 3, 495.2 s |
+| pyannote | `min_active_ratio` 0.01 | 8, 148.9 s | 6, 232.7 s | 4, 495.2 s |
+| pyannote | `min_active_ratio` 0.05 | 8, 148.9 s | 6, 232.7 s | 4, 495.2 s |
+| pyannote | `min_active_ratio` 0.1 | 6, 148.9 s | 6, 232.7 s | 4, 495.2 s |
+| pyannote | `min_active_ratio` 0.4 | 4, 148.9 s | 5, 232.7 s, equal | 4, 495.2 s, equal |
+| pyannote | `min_active_ratio` 0.6 | 4, 148.9 s | 6, 232.7 s | 3, 495.2 s |
+| sortformer | defaults | 4, 165.8 s | 4, 224.0 s | 4, 491.5 s |
+| sortformer | `onset` 0.2, `offset` 0.2 | 4, 219.0 s | 4, 265.2 s | 4, 498.6 s |
+| sortformer | `onset` 0.5, `offset` 0.2 | 4, 192.7 s | 4, 233.8 s | 4, 495.4 s |
+| sortformer | `onset` 0.8, `offset` 0.5 | 4, 135.4 s | 3, 205.1 s | 4, 488.0 s |
+| sortformer | `onset` 0.8, `offset` 0.8 | 4, 114.9 s | 3, 189.9 s | 4, 481.2 s |
+
+- The defaults given explicitly, no setting, and the version before the settings give equal turns.
+- pyannote's `threshold`, 0.6, is no setting. It decides where the grouping starts, and VBx then corrects that: from 0.4
+  to 0.8 no turn changed in the three recordings. At 1.2 all people were one, which `evidence_weight` and
+  `speaker_penalty` reach too, and 1.x did not give it to its users.
+- Raising `evidence_weight` gives more speakers and raising `speaker_penalty` fewer, in all three. `min_active_ratio` has
+  no such direction: 6, 5, and 6 speakers with 0.1, 0.2, and 0.6 in the second recording.
+- Sortformer's thresholds change the seconds of speech, and the number of speakers in two cases of twelve.
+- No value is better than another here: three recordings of broadcast speech in the wild do not tune a setting.
+
 ## packages/senselab-core/src/senselab_core/runtime/data/uv.yaml
 
 ### lock_wait_s
@@ -5105,3 +5588,104 @@ slower line sets `UV_LOCK_TIMEOUT`. The wait for a build of the same env covers 
 
 Thirty seconds. Not measured. A wait for a small package ends before it and is not worth a line; a user who sees nothing
 for longer thinks that the program hangs.
+
+## packages/senselab/src/senselab/data/device_memory/face_boxes_metrika.yaml
+
+### device_memory_bytes
+
+771817472, the card's used memory on an H100 (ORCD job 35200430) after three random tiles each of 540 x 960, 960 x 960, and
+1707 x 960 pixels (height x width; the last an upright 1080 x 1920 tile at `tile_width` 960), one backend to a process.
+It did not grow with the tile.
+
+## packages/senselab/src/senselab/data/device_memory/face_boxes_retinaface.yaml
+
+### device_memory_bytes
+
+1776353280, the card's used memory on an H100 (ORCD job 35200430) after three random tiles each of 540 x 960, 960 x 960, and
+1707 x 960 pixels (height x width; the last an upright 1080 x 1920 tile at `tile_width` 960), one backend to a process.
+At 960 x 960 it was 1,277,231,104, at 540 x 960 992,018,432. A taller tile needs more.
+
+## packages/senselab/src/senselab/audio/data/speaker_roles.yaml
+
+The defaults of the backends of `audio.speaker_roles` (#798).
+
+### windows_at_once
+
+16 windows of 10 s, for both backends. They are padded to the same length and scored on their own, so the number changes memory
+and speed, and the scores by rounding only.
+
+### vtc
+
+`kchi_cutoff`, `och_cutoff`, `mal_cutoff`, and `fem_cutoff` are the ones the makers of VTC 2.1 publish for the highest F1 on
+their validation set. They publish a second set for fewer false finds: 0.8, 0.52, 0.75, and 0.8. `window_step_s`, `min_gap_s`,
+and `min_duration_s` are those of the makers' documentation: windows of 10 s every 2.5 s, whose scores are averaged; gaps under
+0.1 s are filled and then spans under 0.1 s are dropped.
+
+With these values the scores are those of the original on 23 recordings of 32 to 60 s, to 0.000005: three examples of the docs
+and 20 conversations put together from speechocean762. Of 261,048 frames of a label, 50 differ in the spans, all beside a gap or a span of exactly 0.1 s,
+which the original sometimes counts as shorter. The windows that reach beyond the end of the recording count too: without them, scores in the last 7.5 s differed by up to 0.60.
+
+### whisper_child_adult
+
+`window_step_s` is 10 s, windows that follow each other, as the original has it. `smooth_frames` is 3: the original gives each
+frame the most frequent label of three, found from what it returns for public recordings. It does so within a window; here it
+is done over the whole recording, so that the first frame of a window, which the model often gives as silence, does not split a
+span.
+
+With these values the probabilities are those of the original on the same 23 recordings, to 0.002. Of 165,000 frames of a
+label, 54 differ in the first or last frame of a window and 5 elsewhere, where two classes are nearly as likely as each other.
+
+## packages/senselab/src/senselab/signal/data/synchrony.yaml
+
+### max_lag_s
+
+1.0: the delays between two people's movement, pitch or level in turn-taking that the first uses ask about are under a second. A design choice, not a fit to any recording; each call may set it.
+
+### n_surrogates
+
+1000: the most shifts, each used once; a share of them then comes in steps of 0.001, fine enough to read it against 0.05 and 0.01, and a minute of a 100 Hz track takes under a second. A design choice.
+
+### seed
+
+0: any fixed value, so a call gives the same baseline each time.
+
+## packages/senselab/src/senselab/audio/tasks/speaker_diarization/sortformer.py: STREAMING
+
+The streaming settings of the backend `sortformer` of `audio.diarize` (#1294), for
+`nvidia/diar_streaming_sortformer_4spk-v2` at `84edd514b8ef68004c10086918cd62f2148cbd59`. Its card, read on 2026-12-29,
+gives four configurations in frames of 80 ms: very high latency (chunk 340, right context 40, FIFO 40, update period
+300), high (124, 1, 124, 124), low (6, 7, 188, 144), and ultra low (3, 1, 188, 144), each with a speaker cache of 188.
+The first is taken: senselab reads recorded files, and the card gives it the lowest error of the four for recordings
+with five or more speakers, and on the full DIHARD III set without post-processing tuned to a dataset (19.68 %).
+
+### chunk_len
+
+340: the card's very high latency configuration.
+
+### chunk_right_context
+
+40: as `chunk_len`.
+
+### fifo_len
+
+40: as `chunk_len`.
+
+### spkcache_update_period
+
+300: as `chunk_len`. NeMo 3.0.0 pops `min(max(period, forced), queued)` frames from its queue, so only periods from
+`m - fifo_len` to `m` differ in effect, `m` being the first multiple of `chunk_len` above `fifo_len`: 300 to 340 at
+these settings. Its own warning names `chunk_len` to `chunk_len + fifo_len`, which its code does not follow. On the
+VoxConverse recording `ralnu` (175 s), 100 and 300 gave the same turns, 340 and 380 the same, and 340 others than 300.
+
+### spkcache_len
+
+188: the card, for all four configurations.
+
+The card also says: a newer model, `nvidia/nemotron-3-diarization`, tells eight speakers apart (not in senselab);
+license CC-BY-4.0 and no sign-up; training data includes the AMI meeting corpus and VoxConverse v0.3; the repository holds a `.nemo` file and
+a `.gguf` file, and senselab fetches the first. The NeMo of the locked env (3.0.0) loads it. The cutoffs of a turn are
+those of version 1; the post-processing settings of the card's tables that are tuned to a dataset are not used.
+
+## packages/senselab/src/senselab/audio/tasks/augment.py
+
+`noise_low_hz` 20: the lower limit of hearing, about 20 Hz. Noise below it is not heard but counts in the signal-to-noise ratio, and most of the power of brown noise lies there, so without the limit the heard ratio is far above the one asked for.

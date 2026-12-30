@@ -115,7 +115,7 @@ class StubModel:
         language: str | None,
         timed: bool,
         max_new_tokens: int,  # noqa: ARG002
-        cut_repeats: bool = True,  # noqa: ARG002
+        cut_repeats: bool = False,  # noqa: ARG002
     ) -> Decoded:
         """Return `w` and four hex digits of the samples' digest, placed over all of `samples` when `timed`.
 
@@ -151,7 +151,7 @@ class Library:
         check_module(self.asr.model, dtype, str(model["id"]))
         self._cut_off = False
         self._record_cut_offs()
-        self._cut_repeats = True
+        self._cut_repeats = False
         self._removed: list[Removed] = []
         self._count_repeats()
 
@@ -208,11 +208,11 @@ class Library:
         language: str | None,
         timed: bool,
         max_new_tokens: int,
-        cut_repeats: bool = True,
+        cut_repeats: bool = False,
     ) -> Decoded:
         """Return the decode of `samples`, its words placed by the aligner when `timed`.
 
-        Without `cut_repeats` the text is what the model wrote, else the library cuts what `REPEATED` finds.
+        The text is what the model wrote; with `cut_repeats` the library cuts what `REPEATED` finds.
 
         Raises:
             ContentFault: the answer reached `max_new_tokens` with no end token.
@@ -374,4 +374,4 @@ def _language(code: Any) -> str | None:  # noqa: ANN401 - a task param
 
 def _backend_params(given: Mapping[str, Any]) -> dict[str, Any]:
     limits = {name: value for name, value in given.items() if name != "cut_repeats"}
-    return {**max_new_tokens_params(limits, MAX_NEW_TOKENS), "cut_repeats": bool(given.get("cut_repeats", True))}
+    return {**max_new_tokens_params(limits, MAX_NEW_TOKENS), "cut_repeats": bool(given.get("cut_repeats", False))}

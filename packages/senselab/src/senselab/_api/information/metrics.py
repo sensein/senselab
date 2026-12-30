@@ -51,6 +51,89 @@ def _agreed(over: str, resolution: str) -> Output:
 
 
 ABOUT: dict[str, About] = {
+    "metrics.box_detection": About(
+        questions=("evaluating-models", "events-in-video"),
+        inputs={
+            "reference": "The labeled boxes, a row for each box and labeled frame, with the tile as its label. A frame "
+            "without anybody is a row with a missing (NaN) box.",
+            "hypothesis": "The boxes to score, such as the faces of `video.face_boxes`.",
+        },
+        outputs=_metric(
+            "The boxes found, missed, and given falsely in the labeled frames, at one overlap.",
+            "A fraction; for `false_per_frame`, boxes per frame.",
+        ),
+        use="Comparing tools that find faces or people, on videos you have labeled.",
+        limits=(
+            "Results depend on the overlap; report it. Tools box more or less of a head than labels do, and one whose "
+            'boxes are only wider counts as missing the face: compare them with `overlap="smaller"` too.',
+            "A frame in which a tool has no row counts as not looked at, not as missed, unless you set "
+            '`skipped="missed"`. Tools look at some frames only: at `fps=8`, a video of 29.97 frames a second gives '
+            "about a quarter of the frames labeled every half second. Label frames that the tools look at, such as "
+            "those at the times of their rows. A comparison prints how many each tool looked at, for which it scores "
+            "each recording a second time.",
+            "`false_per_frame` counts each tile of a picture as a frame.",
+            "A box on somebody the labels leave out is false. Mark such places with `ignore`.",
+        ),
+        backends={"numpy-box-detection": _METRIC_ONLY},
+        example=CODE_EXAMPLES["metrics.box_detection"],
+    ),
+    "metrics.pose_similarity": About(
+        questions=("evaluating-models", "events-in-video"),
+        inputs={
+            "reference": "The labeled points, a row for each person and labeled frame, with the tile as its label, and "
+            "the person's area. A frame without anybody is a row with missing (NaN) values.",
+            "hypothesis": "The points to score, in columns of the same names.",
+        },
+        outputs=_metric(
+            "How alike the poses are to the labeled ones, or the share of people without one.",
+            "A fraction; for `oks`, 1 where every point is on its label.",
+        ),
+        use="Comparing tools that find body points, on videos you have labeled.",
+        limits=(
+            "Read `oks` beside `without_pose`: a person without a pose counts as 0 in the first, so a tool that leaves "
+            "out the hard people and one that gets them wrong can have the same `oks`.",
+            "A pose alike by less than 0.1 is taken as somebody else's (`min_oks_to_match`). On photographs that left "
+            "out 1 to 2 of 100 right poses of four tools, and 11 and 22 of the two weakest, whose bad ones count as "
+            "none. Of 100 people without a pose, 10 to 19 still got one of somebody beside them.",
+            "Poses too many cost nothing here, so a tool that guesses many places can score high. Count the poses that "
+            "nobody labeled beside this score.",
+            "A labeled point that a tool never gives counts as 0 for everybody. A comparison names such points. To "
+            "compare the others alone, name them in `spread`.",
+            "COCO's constants were measured on its own pictures. How well they fit small children is not known.",
+            'Only people in labeled frames that the tool looked at count, unless you set `skipped="missed"`. Label '
+            "frames that the tools look at. A comparison prints how many each looked at, for which it scores "
+            "each recording a second time.",
+            "With `box_share` the area is a guess, and the result is not comparable with one from an outline.",
+        ),
+        backends={"numpy-pose-similarity": _METRIC_ONLY},
+        example=CODE_EXAMPLES["metrics.pose_similarity"],
+    ),
+    "metrics.tracking": About(
+        questions=("evaluating-models", "events-in-video"),
+        inputs={
+            "reference": "The labeled boxes, with the number of each one's person in the column `person`.",
+            "hypothesis": "The boxes with their tracks, such as `boxes` of `video.track`.",
+        },
+        outputs=_metric(
+            "How well each track keeps to one person, and each person to one track.",
+            "A fraction; for `swaps` and `breaks`, how many for each labeled box.",
+        ),
+        use="Comparing trackers, or the settings of one, on videos in which you have labeled who is who.",
+        limits=(
+            "A swap mixes the data of two people, and a break only splits that of one. `idf1` does not say which of "
+            "the two went wrong: read `swaps` and `breaks` beside it.",
+            "A break is counted once for each new track. Somebody who goes back and forth between two tracks shows "
+            "only in `idf1`.",
+            "Boxes that the finder missed count as boxes without a track, and lower `idf1`. To compare trackers alone, "
+            "give all of them the same boxes.",
+            "The fewer frames a second, the harder it is to follow somebody: compare trackers at one rate.",
+            'Only labeled frames that the tracker looked at count, unless you set `skipped="missed"`. Label frames '
+            "that the trackers look at. A comparison prints how many each looked at, for which it scores "
+            "each recording a second time.",
+        ),
+        backends={"numpy-tracking": _METRIC_ONLY},
+        example=CODE_EXAMPLES["metrics.tracking"],
+    ),
     "metrics.wer": About(
         questions=("evaluating-models", "what-was-said"),
         inputs=_SCORED,
@@ -199,7 +282,8 @@ ABOUT: dict[str, About] = {
         inputs={
             "primary": "The transcript whose words are counted.",
             "secondary": "The transcript of another recognizer of the same recording.",
-            "spans": "The spans to measure one by one, such as speaker turns; read only when `resolution` is `spans`.",
+            "spans": "Without it, the whole recording is measured (`recording`). The spans to measure one by one "
+            "(`by_span`), such as speaker turns.",
         },
         outputs={
             "recording": _agreed("over the whole recording", "One row per recording."),
@@ -244,13 +328,80 @@ ABOUT: dict[str, About] = {
         limits=("Needs both same-speaker and different-speaker trials.",),
         backends={"numpy-eer": _METRIC_ONLY},
     ),
+    "metrics.cca": About(
+        questions=("evaluating-models",),
+        inputs={
+            "first": "A list of embeddings of the items, each one `Embedding` or many as `EmbeddingRows`, all of one "
+            "space; the rows are read in order, an absent value being one row.",
+            "second": "A list of embeddings of the same items, in the same order, with the same number of rows; a "
+            "different space and number of dimensions than `first` are allowed.",
+        },
+        outputs=_metric(
+            "The mean of the squared canonical correlations of the two sets, over the smaller of the two ranks "
+            "after centering (the number of canonical correlations): the share of the linear structure one set "
+            "shares with the other.",
+            "A fraction from 0 to 1; 1 is the same linear structure.",
+        ),
+        use="Comparing two ways of representing the same recordings, such as two embedding models.",
+        limits=(
+            "A high value means the sets span alike places, not that the same recording has alike rows: an "
+            "invertible linear mixing of one set leaves the value unchanged, and the sets need not agree on any "
+            "single item.",
+            "With `n` items, centered data span at most `n - 1` dimensions. If either set varies in all `n - 1`, "
+            "every correlation is 1 by construction, so the task refuses it: give more items. If the two ranks sum "
+            "to more than `n - 1`, at least the excess over `n - 1` correlations are 1 by construction; the result "
+            "carries a note, `correlations_that_are_1_by_construction`, counting them, and the value is lifted by "
+            "them.",
+            "Unrelated sets do not give 0: they give about the larger of the two ranks divided by `n - 1`, such as "
+            "0.48 for 400 items of 192 dimensions.",
+            "A pair with an absent or missing member is left out and counted, `pairs_left_out`. A dimension "
+            "constant over the items, or a sum of others, up to float32 rounding, adds no correlation. A set with "
+            "no varying dimension is refused. The result counts only the pairs scored.",
+            "The value grows with the ranks fitted, so compare sets with the same number of items and the same ranks.",
+        ),
+        backends={"numpy-cca": _METRIC_ONLY},
+    ),
+    "metrics.cka": About(
+        questions=("evaluating-models",),
+        inputs={
+            "first": "A list of embeddings of the items, each one `Embedding` or many as `EmbeddingRows`, all of one "
+            "space; the rows are read in order, an absent value being one row.",
+            "second": "A list of embeddings of the same items, in the same order, with the same number of rows; a "
+            "different space and number of dimensions than `first` are allowed.",
+        },
+        outputs=_metric(
+            "Centered kernel alignment of the two sets: how alike their rows sit against each other, by a linear "
+            "dot product or an RBF kernel whose squared width is `rbf_width` squared times the median squared "
+            "distance between rows.",
+            "A fraction from 0 to 1; 1 is the same pattern of rows against each other.",
+        ),
+        use="Comparing two ways of representing the same recordings, such as two embedding models.",
+        limits=(
+            "A high value means the items are alike or apart in the same pattern, not that the rows themselves are "
+            "alike: with `standardize` off, a rotation of one set leaves the value unchanged, and the sets need not "
+            "agree on any single item.",
+            "The RBF value depends on `rbf_width` and on the spread of the rows; report both. With "
+            "`standardize` on, a rotation changes the value.",
+            "A pair with an absent or missing member is left out and counted, `pairs_left_out`, and a dimension "
+            "constant over the items carries no value. A set with no varying dimension, and fewer than three pairs, "
+            "are refused. The result counts only the pairs scored.",
+            "This is the plain, biased estimator, not the debiased one, so unrelated sets do not give 0: with 32 "
+            "dimensions, two independent normal sets give about 0.77 at 10 items (5th to 95th percentile 0.69 to "
+            "0.84, over 2,000 draws) and about 0.14 at 200. Compare sets on the same number of items and "
+            "dimensions.",
+        ),
+        backends={"numpy-cka": _METRIC_ONLY},
+    ),
     "metrics.span_f1": About(
         questions=("evaluating-models", "private-information"),
         inputs={
             "reference": "The labeled text spans taken as true.",
             "hypothesis": "The labeled text spans to score, of the same text.",
         },
-        outputs=_metric("Exact-match F1 of found text spans against reference spans.", "A fraction; 1 is perfect."),
+        outputs=_metric(
+            "Exact-match F1, precision or recall of found text spans against reference spans, over all labels or one.",
+            "A fraction; 1 is perfect.",
+        ),
         use="Checking identifier detection against a hand-marked sample.",
         limits=("Only exact matches count; a span off by one character is a miss.",),
         backends={"numpy-span-f1": _METRIC_ONLY},

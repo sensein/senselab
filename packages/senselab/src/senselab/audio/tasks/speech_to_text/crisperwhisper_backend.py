@@ -53,8 +53,8 @@ class CrisperWhisperParams(BackendParams):
         description=(
             "Whether a text that reaches `max_new_tokens` by repeating one piece is cut to one copy of it, and what "
             "follows in the window of 30 s written anew. A text that ends by itself is never cut. False refuses such "
-            "a recording, as any that reaches the limit. The run counts the copies removed, and where. After a cut the "
-            "model can write parts of words that nobody said."
+            "a recording, as any that reaches the limit, unless `accept_cut_off` is True. The run counts the copies "
+            "removed, and where. After a cut the model can write parts of words that nobody said."
         ),
     )
     copies_to_cut: int = Field(

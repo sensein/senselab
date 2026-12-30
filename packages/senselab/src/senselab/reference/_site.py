@@ -208,7 +208,7 @@ def _choosing(entry: Mapping[str, Any]) -> str:
         ["Model", "Backends", "License", "Commercial use", "Gated", "Longest input", "Default"],
         [
             (
-                f"`{m['id']}@{m['revision']}`",
+                f"`{m['ref']}`",
                 ", ".join(m["backends"]),
                 "; ".join(filter(None, (m["license"]["expression"], m["unclear"]))),
                 m["license"]["commercial_use"],
@@ -233,8 +233,10 @@ def _choosing(entry: Mapping[str, Any]) -> str:
         ],
     )
     beside = "Models a backend loads by itself, which a call does not name:"
+    why = entry["default_model_why"]
+    chosen = f"**The default model.** {why} [How to choose another](../concepts.html#default-models)." if why else ""
     parts = [
-        *([pick, backends, f"Models:\n\n{models}"] if entry["models"] else [backends]),
+        *([*filter(None, (chosen, pick)), backends, f"Models:\n\n{models}"] if entry["models"] else [backends]),
         *([f"{beside}\n\n{companions}"] if any(b["companions"] for b in entry["backends"]) else []),
     ]
     parts = parts if len(parts) > 1 else [backends, "This task loads no model."]

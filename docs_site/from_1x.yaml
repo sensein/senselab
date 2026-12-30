@@ -52,6 +52,21 @@ rows:
   tasks: [metrics.wer, metrics.mer, metrics.wil, metrics.wip, metrics.cer]
   status: partial
   note: Texts are first made alike by the normalizer of the Open ASR Leaderboard; `normalise="none"` takes them as written, as 1.x did. Words written together (`white paper`, `whitepaper`) count as correct, except in `metrics.cer`.
+- area: Representation similarity
+  1x: compute_cca
+  tasks: [metrics.cca]
+  status: partial
+  note: Two lists of embeddings of the same items, in the same order; a pair with an absent or missing member is left out. With `standardize=False` 1.x did not center, so a shift of every value changed the result; here each dimension is always centered. A constant dimension is dropped, and the mean is over the smaller rank after centering, not the smaller dimension count as in 1.x. Refused when either rank reaches one less than the number of items, since every correlation is then 1 by construction; when the ranks sum to more than that, a note counts the correlations that are 1 by construction.
+- area: Representation similarity
+  1x: compute_cka
+  tasks: [metrics.cka]
+  status: partial
+  note: Two lists of embeddings of the same items, in the same order; a pair with an absent or missing member is left out. The kernel is a param, `linear` or `rbf`. The RBF width, `threshold` in 1.x, is `rbf_width`, so its squared width is `rbf_width` squared times the median squared distance, as in 1.x, and the regularization 1.x added to the Gram diagonal is not carried. It is the plain, biased estimator, as in 1.x, and takes three or more items. Standardization is off by default (1.x standardized by default), so a rotation leaves the value unchanged.
+- area: Representation similarity
+  1x: compute_cosine_similarity
+  tasks: [audio.speaker_similarity]
+  status: renamed or merged
+  note: Already covered by `audio.speaker_similarity`, the cosine of two embeddings of one space; no second cosine task.
 - area: Speech to text
   1x: estimate_transcript_accuracy
   tasks: [metrics.asr_agreement]
@@ -72,8 +87,9 @@ rows:
   status: planned
 - area: Diarization
   1x: child and adult speaker roles
-  tasks: []
-  status: not planned yet
+  tasks: [audio.speaker_roles]
+  status: same
+  note: Runs on a CPU too, takes recordings of any length, and hears the last part of each, which 1.x left out.
 - area: Diarization
   1x: calculate_diarization_error_rate
   tasks: [metrics.der]
@@ -112,6 +128,11 @@ rows:
   1x: S3PRL embeddings
   tasks: []
   status: planned
+- area: Dimensionality reduction
+  1x: compute_dimensionality_reduction
+  tasks: [signal.reduce]
+  status: partial
+  note: PCA only, in pure numpy, of embeddings of one model reduced together; scaling to equal variance is a setting, off as in 1.x. t-SNE and UMAP are not here yet. It takes a list of embeddings of one space and returns a `ReducedEmbeddings`, not a tensor, with one row per row of a present value, its `source` and `row`, NaN rows for rows without an embedding, and `explained_variance_ratio` for the kept components. `n_components` is at most the number of directions the centered vectors vary in, and the sign of each component is fixed. The fit cannot be applied to new vectors, and the reduced vectors are still identifying data.
 - area: Voice activity
   1x: detect_human_voice_activity_in_audios
   tasks: [audio.diarize, signal.spans]
@@ -223,13 +244,14 @@ rows:
   note: The opensmile backend gives the eGeMAPS summary only; 1.x took `feature_set` and `feature_level`.
 - area: Voice features
   1x: torchaudio spectrogram, mel spectrogram, MFCC and filter banks
-  tasks: []
-  in_2x: signal.spectrogram
-  status: planned
+  tasks: [signal.spectrogram, signal.mel_filter_bank]
+  status: renamed or merged
+  note: signal.spectrogram with scale linear, mel or mfcc; signal.mel_filter_bank applies the mel bank to a linear spectrogram. With the same frame, window, hop, and bands the values are torchaudio's, except that the MFCC decibel floor (80 dB below the highest value) is taken in each channel here and over all channels in torchaudio, and that an odd FFT length is rounded up to even. Frames are given in seconds, not in counts of samples, and returned as one row per frame with a column per bin, band or coefficient, not as a (frequency, time) tensor.
 - area: Voice features
   1x: mel filter bank over spectrograms
-  tasks: []
-  status: not planned yet
+  tasks: [signal.mel_filter_bank]
+  status: renamed or merged
+  note: Takes a linear spectrogram from signal.spectrogram and the sampling rate it was made at, and applies the HTK bands, unnormalized, as signal.spectrogram with scale mel does, so the same frames give the same mel values.
 - area: Voice features
   1x: extract_pitch_from_audios (torchaudio)
   tasks: []
@@ -298,6 +320,7 @@ rows:
   1x: dynamic_range_normalize
   tasks: []
   status: not planned yet
+  note: 'Nothing in 2.x replaces it: audio.normalize_loudness applies one gain to the whole recording and does not change the dynamic range.'
 - area: Health acoustics
   1x: centred_cosine_similarity
   tasks: [audio.embedding_mean, audio.embedding_centre, audio.speaker_similarity]
@@ -365,25 +388,37 @@ rows:
   tasks: [signal.pad, signal.concatenate]
   status: renamed or merged
 - area: Preprocessing
-  1x: segment_audios_at_pauses
-  tasks: []
-  in_2x: signal.segment
-  status: planned
+  1x: segment_audios_at_pauses and pause_aware_boundaries
+  tasks: [signal.segment]
+  status: partial
+  note: The greedy last pause that fits, with a threshold in place of the energy percentile. The 1.x default strategy, `dp`, is not carried. The pause is read from the largest RMS level over the channels, not the mean of the channels, and the cut is the middle sample of the pause, not its quietest frame. It gives intervals in integer nanoseconds for `signal.crop`, not the pieces themselves, and `max_s` is rounded down to whole samples.
 - area: Preprocessing
   1x: loudness normalization
-  tasks: []
-  in_2x: audio.normalize_loudness
-  status: planned
-  note: signal.filter and signal.rescale are new in 2.x.
+  tasks: [signal.loudness, audio.normalize_loudness]
+  status: renamed or merged
+  note: signal.loudness measures integrated loudness in LUFS after ITU-R BS.1770-4; audio.normalize_loudness applies one gain to a target you give. signal.filter and signal.rescale are new in 2.x.
+- area: Preprocessing
+  1x: compute_normalized_cross_correlation
+  tasks: [signal.synchrony]
+  status: partial
+  note: signal.synchrony gives the Pearson correlation, with the mean removed, at each lag, not the raw correlation over the energies; one channel, one clock, one rate, and NaN for a constant series.
 - area: Preprocessing
   1x: propose_spans and span grouping
   tasks: [signal.activity, signal.spans]
   status: renamed or merged
 - area: Data augmentation
-  1x: augment_audios
-  tasks: []
-  in_2x: audio.augment
-  status: planned
+  1x: augment_audios, augment_audios_with_audiomentations and augment_audios_with_torch_audiomentations
+  tasks: [audio.augment, audio.reverberate]
+  status: renamed or merged
+  note: >-
+    All three are replaced by `audio.augment` and, for an impulse response, `audio.reverberate`, run one recording at a time; the
+    `audiomentations` and `torch-audiomentations` backends are gone, and the change is plain numpy code.
+    1.x applied a `Compose` of transforms, each drawn from a range with a probability `p`. 2.x takes one named
+    transform with exact values: `gain_db` in dB, `snr_db` over the whole recording for a named noise color,
+    `shift_s` rounded to the nearest sample, and `clip` at a quantile of the whole recording, not at full scale.
+    `applied` reports the values measured, `snr_db` and `clip_share`, and `seed` seeds the noise. Time stretch and
+    pitch shift, mixing two recordings at a stated ratio, and the other transforms of those libraries, are not offered.
+    `add_noise` puts nothing below `noise_low_hz` (20 Hz by default).
 - area: Quality control
   1x: clipping and disruption detection
   tasks: [signal.qc]
@@ -392,7 +427,7 @@ rows:
   1x: the 21 qc_* measures
   tasks: [signal.qc]
   status: partial
-  note: Five measures so far; the rest are planned.
+  note: Twenty of the 21 qc_* measures are `signal.qc` measures now; qc_voice_activity_detection stays planned, as do primary_speaker_ratio_metric and voice_signal_to_noise_power_ratio_metric, which need a diarization and voice activity respectively. proportion_clipped_metric is `at_range_fraction` (the share at full scale) and its plateaus below full scale are `clipped_fraction`; phase_correlation_metric is `channel_correlation`, the same Pearson correlation, which reads NaN, not 1 or 0, for one channel or no frame to measure. Values here are per window and per channel; 1.x gave one per recording, over all channels' samples or averaged. To combine channels, take the smallest headroom (and lead and tail, which 1.x counted only where all channels are silent), not the mean. Other differences are that variance is the population value (skew and kurtosis are as in 1.x); headroom past full scale is negative instead of an error; an empty window reads NaN, not 0 or 1; silence reads NaN for crest factor and modulation depth, not infinity or 0. The spectral SNRs use frames of 0.128 s at every rate (1.x, 2048 samples), leave silent frames out, measure each channel (1.x averaged the channels first) and read NaN with no frame left. On mono, 1.x took the noise percentile over frequency and not over time. On a 10 s test signal at 16 kHz, a tone on for half the time in noise, 1.x reads a gating SNR of 23.6 dB and this one 10.5 dB. 1.x's peak SNR also does not normalize its spectrum by the window, which alone makes it lower by 28.9 dB at 2048 samples.
 - area: Quality control
   1x: check_quality and evaluate_dataset
   tasks: []
@@ -457,6 +492,11 @@ rows:
   tasks: [text.pii_spans, audio.redact]
   in_2x: the speech_pii pipeline
   status: renamed or merged
+- area: Other
+  1x: ask_decisions (typed questions to Clef)
+  tasks: [text.decide]
+  status: renamed or merged
+  note: The pinned weights without Ollama; a long text is refused, not cut. The question sets stay with triage.
 - area: Other
   1x: plan_redactions and apply_redactions
   tasks: [audio.redact]

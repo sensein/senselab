@@ -8,7 +8,7 @@ audio is the soundtrack as demuxed and that every mask lies inside it; what was 
 
 import json
 import os
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +19,6 @@ from senselab.signal.tasks import series
 from senselab_core.kernel.results import Intervals, TextSpans, Transcript, TranscriptNode
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.time import Span
-from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.layers import load_profile
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_worker.canonical import canonical_text
@@ -122,11 +121,7 @@ def test_speech_pii_redacts_the_soundtrack_of_a_public_video(
     with sl.use(execution=execution, store=tmp_path / "store"):
         results = sl.run(outer, sl.Dataset.from_records([{"id": "clip", "inputs": {"video": clip}}]))
     assert not results.failures, results.failures
-    parts: dict[str, Any] = {}
-    for port in ("audio", "masked", "spans", "transcript"):
-        form = results.outputs(port)["clip"]
-        assert isinstance(form, Mapping), (port, form)
-        parts[port] = from_wire_form(form)
+    parts: dict[str, Any] = {p: results.outputs(p)["clip"] for p in ("audio", "masked", "spans", "transcript")}
     audio, masked = parts["audio"], parts["masked"]
     assert isinstance(audio, Audio) and isinstance(masked, Intervals)
     samples = numpy.asarray(series.samples_of(audio))

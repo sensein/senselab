@@ -84,6 +84,19 @@ types:
       lowest_similarity: {close: score}
       may_be_one*similarity: {close: score}
       may_be_one*: exact
+  reduced-embeddings@1:
+    holds: vectors
+    fields:
+      format: exact
+      space: exact
+      method: exact
+      vectors: {close: embedding}
+      missing*: exact
+      source: exact
+      row: exact
+      explained_variance_ratio: {close: value}
+      absent_source: exact
+      absent_cause*: exact
   events@2:
     holds: time_ns
     fields:
@@ -244,3 +257,10 @@ types:
       span*.end_ns: {close: time_ns}
       span*.clock_id: exact
       span*: optional
+  option-probabilities@1:
+    holds: question*
+    fields:
+      format: exact
+      question*: exact
+      option*: exact
+      probability: {close: probability}

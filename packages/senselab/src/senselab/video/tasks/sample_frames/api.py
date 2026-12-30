@@ -8,6 +8,7 @@ from senselab_core.kernel.declare import DeclaredParams, TaskParams, task
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.results import Intervals
 
+from senselab.video.params import READ_COUNTS
 from senselab.video.tasks.packaged import video_settings
 
 SETTINGS_SOURCE = "video/data/sample_frames.yaml"
@@ -98,7 +99,13 @@ class SampleFramesParams(TaskParams):
     )
 
 
-@task(name="video.sample_frames", version="2", kind="transform", data_sources=(SETTINGS_SOURCE,))
+@task(
+    name="video.sample_frames",
+    version="2",
+    kind="transform",
+    data_sources=(SETTINGS_SOURCE,),
+    other_counts=READ_COUNTS,
+)
 class SampleFrames:
     """Choose still frames of a video by content: one at each scene cut, and one per interval between them.
 

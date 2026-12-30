@@ -5,7 +5,7 @@
 the generated functions are made from them; a contract test checks that they cover each declared task, port and backend.
 """
 
-from senselab._api.information import audio, conversation, metrics, other, signal
+from senselab._api.information import audio, conversation, metrics, other, signal, text
 from senselab._api.information.types import CODE_EXAMPLES, About, Output, PipelineAbout, Question
 
 QUESTIONS = (
@@ -96,7 +96,14 @@ QUESTIONS = (
 )
 """The questions the docs are organized by, in reading order."""
 
-ABOUT: dict[str, About] = {**audio.ABOUT, **signal.ABOUT, **conversation.ABOUT, **metrics.ABOUT, **other.ABOUT}
+ABOUT: dict[str, About] = {
+    **audio.ABOUT,
+    **signal.ABOUT,
+    **conversation.ABOUT,
+    **metrics.ABOUT,
+    **other.ABOUT,
+    **text.ABOUT,
+}
 """Each declared task's `About`, by task name."""
 
 PIPELINES: dict[str, PipelineAbout] = other.PIPELINES
@@ -110,6 +117,7 @@ _NOISY = "audio/read_speech_noisy.flac"
 SAMPLES: dict[str, dict[str, str]] = {
     "audio.speech_to_text": {"audio": _READ},
     "audio.diarize": {"audio": "audio/conversation_two_speakers.flac"},
+    "audio.speaker_roles": {"audio": _READ},
     "audio.embeddings": {"audio": _READ},
     "audio.classify": {"audio": _NOISY},
     "audio.enhance": {"audio": _NOISY},

@@ -145,9 +145,10 @@ def test_a_list_input_takes_a_list_of_its_type(given: object, said: str) -> None
 @pytest.mark.logic
 def test_a_port_of_a_protocol_names_the_types_it_takes() -> None:
     """A caller has an `Embedding` or `EmbeddingRows` to give, and nothing of the protocol's own name."""
-    with pytest.raises(InputMismatch, match="takes a value of type Embedding or EmbeddingRows, got int"):
+    taken = "Embedding, EmbeddingRows or ReducedEmbeddings"
+    with pytest.raises(InputMismatch, match=f"takes a value of type {taken}, got int"):
         bind_input("members", "list[Embedded]", [1])
-    with pytest.raises(InputMismatch, match="takes a list of Embedding or EmbeddingRows, got one int"):
+    with pytest.raises(InputMismatch, match=f"takes a list of {taken}, got one int"):
         bind_input("members", "list[Embedded]", 1)
 
 
@@ -274,6 +275,7 @@ def test_a_job_checks_and_records_each_file_of_a_list(tmp_path: Path) -> None:
         SimpleNamespace(
             values={"clips": held},
             upstream={},
+            members={},
             origins={},
             call=SimpleNamespace(inputs={"clips": gather_identity(identities)}),
         ),
@@ -283,5 +285,7 @@ def test_a_job_checks_and_records_each_file_of_a_list(tmp_path: Path) -> None:
         ("clips", identity) for identity in identities
     )
     soundfile.write(paths[1], numpy.zeros(160, dtype=numpy.float32), 8000)
-    fault: Any = stale(job)
-    assert fault is not None and fault.type == "StaleSource"
+    member = cast(Job, SimpleNamespace(values={}, members=dict(zip(identities, held, strict=True))))
+    for reads in (job, member):
+        fault: Any = stale(reads)
+        assert fault is not None and fault.type == "StaleSource"
