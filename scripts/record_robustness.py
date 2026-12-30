@@ -44,7 +44,8 @@ from pathlib import Path
 from typing import Any, cast
 
 from senselab_core.kernel.absent import Absent
-from senselab_core.kernel.dataset import Record
+from senselab_core.kernel.dataset import Record, ValueInput
+from senselab_core.kernel.signals import PlainText
 from senselab_core.runtime.datasets import RecordSet, from_records
 from senselab_core.runtime.call import RunConfig
 from senselab_core.runtime.fetch import FetchError, fetch
@@ -104,7 +105,7 @@ def _refuse_late(settings: CheckSettings) -> None:
 def configured(tool: ToolId, params: Mapping[str, Any]) -> ConfiguredTask:
     """Return the task of `tool` with its model and `params`."""
     found, held = operator.attrgetter(callable_names(tools.spec(tool.task))[0])(senselab), tools.entry(tool)
-    model = None if held is None else f"{held.id}@{held.revision}"
+    model = None if held is None else str(held.ref)
     return cast(ConfiguredTask, found.from_mapping(model=model, params=params))
 
 
@@ -214,6 +215,8 @@ def _bound(
     values: dict[str, object] = {}
     for port, source in ports.items():
         if source == RECORDING:
+            if types[port] == "list[Text]":
+                values[port] = [PlainText(content=str(cast(ValueInput, record.inputs[RECORDING]).value))]
             continue
         found = [_value(made[part].get(record.id)) for part in tools.parts(source)]
         if None in found:
@@ -221,7 +224,9 @@ def _bound(
         single = len(found) == 1 and (isinstance(found[0], list) or not types[port].startswith("list["))
         values[port] = found[0] if single else found
     [bound] = from_records([{"id": record.id, "inputs": values, "sidecar": record.sidecar}]).records()
-    read = {port: record.inputs[RECORDING] for port, source in ports.items() if source == RECORDING}
+    read = {
+        port: record.inputs[RECORDING] for port, source in ports.items() if source == RECORDING and port not in values
+    }
     return bound.model_copy(update={"inputs": {**bound.inputs, **read}})
 
 

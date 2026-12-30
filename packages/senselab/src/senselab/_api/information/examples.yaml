@@ -36,6 +36,26 @@ audio.word_consensus: |
   times = {word: span for word, who, span in zip(agreement.word, agreement.recognizer, agreement.span) if who == 1}
   for i in numpy.flatnonzero(agreement.agreement == 1):
       print(words[i].text, times[i], agreement.start_spread_s[i])
+text.decide: |
+  import senselab as sl
+
+  given = sl.text.decide(
+      ["Our checkout returns errors since this morning and orders are blocked."],
+      questions=[
+          {"name": "outage", "type": "noul", "instructions": "Is a service down?"},
+          {
+              "name": "team",
+              "type": "choice",
+              "instructions": "Which team should handle the message?",
+              "criteria": {"billing": "Payments or invoices", "technical": "Bugs or outages"},
+          },
+          {"name": "urgency", "type": "score", "criteria": ["Can wait", "This week", "Today"]},
+      ],
+  ).outputs
+  all_of_them = given["probabilities"]
+  for question, option, probability in zip(all_of_them.question, all_of_them.option, all_of_them.probability):
+      print(question, option, round(float(probability), 3))
+  print(dict(zip(given["levels"].label, given["levels"].values[:, 0])))
 metrics.expected_words: |
   import senselab as sl
 
@@ -606,6 +626,10 @@ video.body_pose: |
   )
   poses = sl.video.body_pose(video, boxes).outputs["poses"]
   height = poses.values[:, poses.value_names.index("left_wrist_y")]  # in pixels from the top of the frame
+
+  # The feet as well, and a guess of the depth in meters:
+  mediapipe = "litert-community/MediaPipe-PoseLandmarker-Heavy@8a9deee6a176119dbaf22006b4a1db71fd889d82"
+  deep = sl.video.body_pose(video, boxes, model=mediapipe).outputs["poses"]
 
   # Body, feet, face, and hands, for research and non-commercial use:
   config = sl.RunConfig(licenses=sl.LicensePolicy(accept={"Tau-J/RTMPose"}))

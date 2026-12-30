@@ -29,7 +29,7 @@ from senselab.evaluation import CompareSettings, Comparison, RobustnessCheck, ch
 from senselab.evaluation.conditions import recordings_of
 from senselab.reference import _site, _specs
 from senselab.signal.tasks.group_embeddings import GroupEmbeddingsParams, group
-from senselab.video.tasks.body_pose import mediapipe as body_pose
+from senselab.video.tasks.body_pose import movenet as body_pose
 from senselab.video.tasks.face_boxes import mediapipe as mediapipe_boxes
 from senselab.video.tasks.face_embeddings import sface
 from senselab.video.tasks.facial_affect import pyfeat
