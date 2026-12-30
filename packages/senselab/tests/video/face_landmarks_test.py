@@ -54,25 +54,36 @@ def _points(iris: tuple[float, float] = (0.0, 0.0), gap: float = 0.0) -> numpy.n
     return points
 
 
+def _geometry() -> bytes:
+    """A `GeometryPipelineMetadata` of a canonical face with every point at 0 and weight on the first."""
+
+    def field(number: int, payload: bytes) -> bytes:
+        size, length = len(payload), bytearray()
+        while size > 127:
+            length.append(size & 127 | 128)
+            size >>= 7
+        return bytes([number << 3 | 2, *length, size]) + payload
+
+    mesh = field(3, numpy.zeros((pose.POINTS, 5), dtype="<f4").tobytes())
+    return field(1, mesh) + field(2, bytes([2 << 3 | 5]) + numpy.float32(1).tobytes())
+
+
 @logic
-def test_the_head_is_fitted_to_the_mesh_in_the_tile_with_the_settings_field_of_view(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The fit reads the mesh in the tile's own pixels, the tile's size and the model's canonical face."""
-    asked: list[tuple[Any, ...]] = []
+def test_the_head_is_fitted_to_the_mesh_in_the_tile_with_the_settings_field_of_view() -> None:
+    """The canonical face drawn facing the camera, 50 cm ahead, has no angles there and is found at its place.
 
-    def fit(points: numpy.ndarray, size: Any, fov: float, face: Any) -> numpy.ndarray:  # noqa: ANN401
-        asked.append((points, tuple(size), fov, face))
-        return numpy.arange(1.0, 7.0)
-
-    monkeypatch.setattr(worker, "fit_pose", fit)
-    face = worker.Face(_points(), dict.fromkeys(worker.BLENDSHAPES, 0.5))
-    [row] = worker.rows_of([face], 1, 0.0, (100, 50, 640, 360), FIT)
+    The mesh is in shares of a tile of 640 by 360, so the fit must read it in the tile's pixels.
+    """
+    face, size = FIT.face, numpy.array([640.0, 360.0])
+    origin = (0, 0, -50) - face.weights @ face.points / face.weights.sum()
+    ahead = face.points + origin
+    focal = size[1] / 2 / numpy.tan(numpy.radians(FIT.vertical_fov_deg) / 2)
+    mesh = numpy.zeros((478, 3))
+    mesh[: len(ahead), :2] = (ahead[:, :2] / -ahead[:, 2:] * focal * (1, -1) + size / 2) / size
+    seen = worker.Face(mesh, dict.fromkeys(worker.BLENDSHAPES, 0.5))
+    [row] = worker.rows_of([seen], 1, 0.0, (100, 50, 640, 360), FIT)
     found = dict(zip(NAMES, row, strict=True))
-    assert [found[n] for n in POSE] == [1, 2, 3, 4, 5, 6]
-    [(points, size, fov, canonical)] = asked
-    assert points == pytest.approx(_points()[:, :2] * (640, 360))
-    assert (size, fov, canonical) == ((640, 360), FIT.vertical_fov_deg, FIT.face)
+    assert [found[n] for n in POSE] == pytest.approx([0, 0, 0, *origin], abs=0.05)
 
 
 @logic
@@ -412,12 +423,11 @@ def test_a_bundle_that_computes_in_another_dtype_is_refused(monkeypatch: pytest.
     monkeypatch.setitem(sys.modules, "huggingface_hub", hub)
     monkeypatch.setattr(importlib.metadata, "version", lambda _: worker.RELEASE)
     init = {"model": {"source": "hf", "id": worker.MODEL_ID, "identity": "0" * 40}, "device": "cpu", "dtype": "float32"}
-    monkeypatch.setattr(worker, "canonical_face", lambda held: FIT.face)
     for last in (0, 1):
         with zipfile.ZipFile(bundle, "w") as held:
             held.writestr("a.tflite", bytes([0, 0]))
             held.writestr("b.tflite", bytes([0, last]))
-            held.writestr(pose.GEOMETRY_FILE, b"")
+            held.writestr(pose.GEOMETRY_FILE, _geometry())
         with pytest.raises(PrecisionMismatch, match="float16, float32") if last else nullcontext():
             worker.load(init)
 
