@@ -30,6 +30,7 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.signal.tasks.summarize",
     "senselab.signal.tasks.changes",
     "senselab.signal.tasks.synchronize",
+    "senselab.signal.tasks.synchrony",
     "senselab.signal.tasks.impute",
     "senselab.signal.tasks.regularize",
     "senselab.signal.tasks.peaks",

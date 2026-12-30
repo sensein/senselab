@@ -5342,3 +5342,17 @@ span.
 
 With these values the probabilities are those of the original on the same 23 recordings, to 0.002. Of 165,000 frames of a
 label, 54 differ in the first or last frame of a window and 5 elsewhere, where two classes are nearly as likely as each other.
+
+## packages/senselab/src/senselab/signal/data/synchrony.yaml
+
+### max_lag_s
+
+1.0: the delays between two people's movement, pitch or level in turn-taking that the first uses ask about are under a second. A design choice, not a fit to any recording; each call may set it.
+
+### n_surrogates
+
+1000: a share of shifts then comes in steps of 0.001, fine enough to read it against 0.05 and 0.01, and a minute of a 100 Hz track takes under a second. A design choice.
+
+### seed
+
+0: any fixed value, so a call gives the same baseline each time.

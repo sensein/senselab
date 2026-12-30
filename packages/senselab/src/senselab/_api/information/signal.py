@@ -701,6 +701,38 @@ ABOUT: dict[str, About] = {
         limits=("Signals that repeat themselves cannot be aligned unambiguously; both series need one channel.",),
         backends=_NO_MODEL,
     ),
+    "signal.synchrony": About(
+        questions=("how-the-voice-sounds", "emotion-and-affect"),
+        inputs={
+            "first": "A one-channel measured track, such as a pitch or a level, on the clock the other is on.",
+            "second": "The other one-channel measured track, at the same rate and on the same clock.",
+        },
+        outputs={
+            "synchrony": Output(
+                measures="The Pearson correlation of `first` with `second` at each lag, over the whole series or in "
+                "windows, with the mean `|r|` of circular shifts of `second` and the share of them that reach `|r|`. A "
+                "positive lag means `second` leads `first`: a pattern appearing 3 samples earlier in `second` peaks "
+                "at lag +3.",
+                units="`s` for `lag_s`, `1` for the rest: `lag_samples`, `r`, `surrogate_abs_r`, `surrogate_p`, "
+                "`pairs`, and `seed`.",
+                resolution="One row per window and per lag from `-max_lag_s` to `max_lag_s`.",
+            )
+        },
+        use="How far two speakers' pitch, level or movement move together, and by how much one leads the other: "
+        "read `r` by `lag_s`, against `surrogate_abs_r` and `surrogate_p`.",
+        limits=(
+            "It measures numbers only: no age, language or speaker model, and it runs on the host CPU.",
+            "`surrogate_p` is of one lag: the largest `r` of many lags or windows is often under 0.05 by chance.",
+            "A lag with fewer than 3 pairs or a constant stretch has no value: `r` is NaN, never 0.",
+            "Different rates or clocks are refused; `signal.resample` brings rates together.",
+            "A pattern that repeats itself peaks at every repeat of its period.",
+            "The baseline shifts `second` in a circle, joining its end to its start.",
+            "Time grows with the length times `n_surrogates`: give a level or a pitch, not sound at its own rate.",
+            "With `window_s`, a last stretch shorter than a window is left out.",
+        ),
+        backends=_NO_MODEL,
+        example=CODE_EXAMPLES["signal.synchrony"],
+    ),
     "signal.impute": About(
         questions=("preparing-recordings",),
         inputs={

@@ -377,6 +377,11 @@ rows:
   status: planned
   note: signal.filter and signal.rescale are new in 2.x.
 - area: Preprocessing
+  1x: compute_normalized_cross_correlation
+  tasks: [signal.synchrony]
+  status: partial
+  note: signal.synchrony gives the Pearson correlation, with the mean removed, at each lag, not the raw correlation over the energies; one channel, one clock, one rate, and NaN for a constant series.
+- area: Preprocessing
   1x: propose_spans and span grouping
   tasks: [signal.activity, signal.spans]
   status: renamed or merged

@@ -537,6 +537,29 @@ signal.detect_peaks: |
   pipeline = sl.Pipeline("beats")
   found = pipeline.add(beats, series=pipeline.input("ecg", "RegularSeries"))
   pipeline.output(peaks=found.out.peaks)
+signal.synchrony: |
+  import numpy
+  from huggingface_hub import hf_hub_download
+  from senselab_core.kernel.signals import RegularGroup
+
+  import senselab as sl
+
+  # A public recording of one speaker, at the pinned commit of the example data.
+  audio = hf_hub_download(
+      "sensein/senselab-examples",
+      "audio/read_speech.flac",
+      repo_type="dataset",
+      revision="427e01a65937e8b0996a038afb9178a8ea3b8332",
+  )
+  level = sl.signal.envelope(audio, method="rms", smooth_s=0.05).outputs["envelope"]
+  level = sl.signal.resample(level, target_rate=100).outputs["series"]
+  # The same level 0.3 s (30 samples) earlier, so the second series leads the first by 0.3 s.
+  values = numpy.roll(level.group.data, -30, axis=1)
+  earlier = RegularGroup(channels=level.channels, sampling_rate=level.sampling_rate, data=values)
+
+  found = sl.signal.synchrony(level, earlier, max_lag_s=1.0).outputs["synchrony"]
+  r = found.values[:, found.value_names.index("r")]
+  print(found.values[numpy.nanargmax(r), found.value_names.index("lag_s")])  # 0.3
 signal.merge_windows: |
   import senselab as sl
 

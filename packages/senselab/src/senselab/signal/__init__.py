@@ -38,6 +38,7 @@ __all__ = [
     "Stack",
     "Summarize",
     "Synchronize",
+    "Synchrony",
     "TrackMovement",
     "Windows",
     "above_background",
@@ -68,6 +69,7 @@ __all__ = [
     "stack",
     "summarize",
     "synchronize",
+    "synchrony",
     "track_movement",
     "windows",
 ]
@@ -103,6 +105,7 @@ if TYPE_CHECKING:
     Stack = _namespace.Stack
     Summarize = _namespace.Summarize
     Synchronize = _namespace.Synchronize
+    Synchrony = _namespace.Synchrony
     TrackMovement = _namespace.TrackMovement
     Windows = _namespace.Windows
     above_background = _namespace.above_background
@@ -133,6 +136,7 @@ if TYPE_CHECKING:
     stack = _namespace.stack
     summarize = _namespace.summarize
     synchronize = _namespace.synchronize
+    synchrony = _namespace.synchrony
     track_movement = _namespace.track_movement
     windows = _namespace.windows
 
