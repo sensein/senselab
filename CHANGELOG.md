@@ -1,4 +1,5 @@
 # Unreleased
+- `metrics.cca` and `metrics.cka` (2.x) compare two lists of embeddings of the same items, such as those of two models of `audio.embeddings`, by canonical correlation and by centered kernel alignment ([#895](https://github.com/sensein/senselab/issues/895)).
 - `signal.spectrogram` (2.x) gives the power of each frame of a series in linear, mel or MFCC form, on the series' clock, and `signal.mel_filter_bank` applies the mel bank to a linear spectrogram it gave ([#802](https://github.com/sensein/senselab/issues/802), [#754](https://github.com/sensein/senselab/issues/754)).
 - `signal.segment` (2.x) cuts a recording at pauses into pieces of at most `max_s`, as intervals for `signal.crop` ([#810](https://github.com/sensein/senselab/issues/810)).
 - The page of `video.facial_affect` (2.x) says how far off its `gaze_pitch` and `gaze_yaw` are: 22.9 degrees in the median for 15 people with known gazes, more than the 14.8 of supposing that everyone looks at the camera ([#957](https://github.com/sensein/senselab/issues/957)).

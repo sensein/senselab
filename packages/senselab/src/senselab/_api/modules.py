@@ -53,6 +53,8 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.metrics.tasks.pose_similarity",
     "senselab.metrics.tasks.tracking",
     "senselab.metrics.tasks.resample_error",
+    "senselab.metrics.tasks.cca",
+    "senselab.metrics.tasks.cka",
     "senselab.metrics.tasks.asr_agreement",
     "senselab.metrics.tasks.expected_words",
     "senselab.audio.tasks.speech_to_text.huggingface",

@@ -802,3 +802,22 @@ video.facial_affect: |
   # A recorded call: a tile per participant. Look at the tiles before you use them.
   tiles = sl.video.tiles("call.mp4").outputs["tiles"]
   affect = sl.video.facial_affect("call.mp4", tiles).outputs["affect"]
+metrics.cca: |
+  from pathlib import Path
+
+  import senselab as sl
+
+  pipeline = sl.Pipeline("compare-embeddings")
+  audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
+  speaker = pipeline.add(sl.audio.Embeddings(), id="speaker", audio=audio)
+  speech = pipeline.add(sl.audio.Embeddings("facebook/wav2vec2-base"), id="speech", audio=audio)
+  compared = pipeline.add(
+      sl.metrics.Cca(),
+      first=pipeline.gather(speaker.out.embedding),
+      second=pipeline.gather(speech.out.embedding),
+  )
+  pipeline.output(metric=compared.out.metric)
+  # More recordings than the dimensions of either model (768 here), or every correlation is 1 and it is refused.
+  paths = sorted(str(path) for path in Path("recordings").glob("*.wav"))
+  dataset = sl.Dataset.from_records([{"id": p, "inputs": {"audio": p}} for p in paths])
+  results = sl.run(pipeline, dataset)

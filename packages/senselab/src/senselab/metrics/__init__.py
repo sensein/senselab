@@ -12,7 +12,9 @@ from senselab._api.namespaces import generated_attribute
 __all__ = [
     "AsrAgreement",
     "BoxDetection",
+    "Cca",
     "Cer",
+    "Cka",
     "Der",
     "Eer",
     "EventDetection",
@@ -28,7 +30,9 @@ __all__ = [
     "Wip",
     "asr_agreement",
     "box_detection",
+    "cca",
     "cer",
+    "cka",
     "der",
     "eer",
     "event_detection",
@@ -49,7 +53,9 @@ if TYPE_CHECKING:
 
     AsrAgreement = _namespace.AsrAgreement
     BoxDetection = _namespace.BoxDetection
+    Cca = _namespace.Cca
     Cer = _namespace.Cer
+    Cka = _namespace.Cka
     Der = _namespace.Der
     Eer = _namespace.Eer
     EventDetection = _namespace.EventDetection
@@ -65,7 +71,9 @@ if TYPE_CHECKING:
     Wip = _namespace.Wip
     asr_agreement = _namespace.asr_agreement
     box_detection = _namespace.box_detection
+    cca = _namespace.cca
     cer = _namespace.cer
+    cka = _namespace.cka
     der = _namespace.der
     eer = _namespace.eer
     event_detection = _namespace.event_detection
