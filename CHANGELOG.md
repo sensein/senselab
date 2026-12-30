@@ -1,4 +1,6 @@
 # Unreleased
+- The page of `signal.spans` (2.x) shows how to give each speaker of `audio.diarize` their seconds, their share of the speech and their turns, and the overlapped time by itself, from one union per speaker ([#755](https://github.com/sensein/senselab/issues/755)).
+- `signal.event_rhythm` (2.x) gives the intervals between the starts of events, such as coughs or syllables: their count and rate over the time looked at, their median and IQR, and the share within a tolerance you state of the median ([#819](https://github.com/sensein/senselab/issues/819)).
 - `metrics.cca` and `metrics.cka` (2.x) compare two lists of embeddings of the same items, such as those of two models of `audio.embeddings`, by canonical correlation and by centered kernel alignment ([#895](https://github.com/sensein/senselab/issues/895)).
 - `signal.spectrogram` (2.x) gives the power of each frame of a series in linear, mel or MFCC form, on the series' clock, and `signal.mel_filter_bank` applies the mel bank to a linear spectrogram it gave ([#802](https://github.com/sensein/senselab/issues/802), [#754](https://github.com/sensein/senselab/issues/754)).
 - `signal.segment` (2.x) cuts a recording at pauses into pieces of at most `max_s`, as intervals for `signal.crop` ([#810](https://github.com/sensein/senselab/issues/810)).

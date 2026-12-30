@@ -43,6 +43,7 @@ import senselab.signal.tasks.synchrony
 import senselab.signal.tasks.impute
 import senselab.signal.tasks.regularize
 import senselab.signal.tasks.peaks
+import senselab.signal.tasks.event_rhythm
 import senselab.signal.tasks.loudness
 import senselab.metrics.tasks.wer
 import senselab.metrics.tasks.mer
@@ -10783,6 +10784,121 @@ class signal:
             backend_params=backend_params,
         )(series)
 
+    class EventRhythm(ConfiguredTask):
+        """The intervals between the starts of events, and how steady they are.
+
+        The configured, immutable task signal.event_rhythm v1 (transform): spans -> intervals, summary.
+        `help(senselab.signal.event_rhythm)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.event_rhythm"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            tolerance_s: float,
+            observed_s: float | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "tolerance_s": tolerance_s,
+                    "observed_s": observed_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            tolerance_s: float = UNSET,
+            observed_s: float | None = UNSET,
+        ) -> "signal.EventRhythm":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "tolerance_s": tolerance_s,
+                    "observed_s": observed_s,
+                },
+            )
+
+        def call(
+            self,
+            spans: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "spans": spans,
+                },
+            )
+
+        def __call__(
+            self,
+            spans: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "spans": spans,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.event_rhythm")
+    def event_rhythm(
+        spans: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        tolerance_s: float,
+        observed_s: float | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """The intervals between the starts of events, and how steady they are.
+
+        Limits:
+            - The rate is over `observed_s`, the length of the stretch looked at; without it the rate is
+              missing, never over the time between the first and the last event.
+            - With fewer than two events there is no interval: the median, IQR and near-median share are
+              missing, not 0.
+            - `tolerance_s` has no default; state how far from the median counts as near.
+
+        Args:
+            spans: The events as spans, such as coughs or syllables: the start of each is an event time.
+
+        Outputs:
+            intervals: The interval between the starts of two events in time order.
+            summary: How many events, their rate per minute, and the median, IQR and near-median share of
+                the intervals between their starts.
+
+        `senselab.describe("signal.event_rhythm")` has every setting, with its default and range.
+
+        Run `signal.EventRhythm` on the inputs: exactly `signal.EventRhythm(model, **params)(...)`.
+        """
+        return _signal_EventRhythm(
+            model,
+            tolerance_s=tolerance_s,
+            observed_s=observed_s,
+            backend_params=backend_params,
+        )(spans)
+
     class Loudness(ConfiguredTask):
         """The integrated loudness of a whole recording in LUFS, after ITU-R BS.1770-4.
 
@@ -14330,6 +14446,7 @@ _signal_Concatenate = signal.Concatenate
 _signal_Crop = signal.Crop
 _signal_DetectPeaks = signal.DetectPeaks
 _signal_Envelope = signal.Envelope
+_signal_EventRhythm = signal.EventRhythm
 _signal_Filter = signal.Filter
 _signal_GroupEmbeddings = signal.GroupEmbeddings
 _signal_Impute = signal.Impute
