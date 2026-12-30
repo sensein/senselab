@@ -10536,12 +10536,13 @@ class video:
               misses small ones in a crowd.
             - The box is around what is seen of the person: smaller behind a table, larger with an arm
               stretched out.
-            - Speed and memory depend on the number of people, not on the length: on an H100, 5 to 10 frames
-              a second and 3 to 6 GB with up to 20 people, and 1.5 to 7 frames a second and up to 14 GB with
-              up to 60. Ten minutes with up to 24 people took 20 minutes, and never more than 6 GB. A longer
-              `piece_s` finds more of those who come back and takes more of both.
-            - A cut within a tile is not looked for, and a track can go over it. Give each shot as a tile
-              with a name of its own.
+            - Speed and memory depend on the number of people, not on the length: on an H100, 4 to 8 frames
+              a second and 3 to 6 GB with up to 19 people, and 2 to 4 frames a second and up to 14 GB in
+              crowds, where PyTorch set aside up to 38 GB of a card that had them. Ten minutes with up to 24
+              people took 20 minutes, and never more than 6 GB. A longer `piece_s` finds more of those who
+              come back and takes more of both.
+            - A cut within a tile is not looked for, and a track can go over it. `video.sample_frames` finds
+              cuts; give each shot as a tile with a name of its own.
             - Children were not measured in videos. In 2,100 pictures of Open Images V7 it found 94 % of
               1,004 labeled children and 96 % of 1,593 adults.
             - The license of SAM 3 allows research and commercial use, but no military, weapons, or

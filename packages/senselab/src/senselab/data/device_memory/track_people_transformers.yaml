@@ -1,5 +1,5 @@
 format: device-memory@1.0
 # The most device memory in use on an H100 while SAM 3 followed videos of up to 20 people in its packaged pieces, in
-# bytes, the CUDA context and torch's cache included; a card with less is not used. With 60 people it is about twice
-# that.
+# bytes, the CUDA context and torch's cache included; a card with less is not used. In crowds it takes more:
+# up to 14 GB, with up to 38 GB set aside.
 device_memory_bytes: 8396996608

@@ -246,7 +246,7 @@
         "senselab/data/device_memory/facial_affect_pyfeat.yaml": "450ef45e8a0d19ad4b2354b91de0b28c894665cef62aafe56ea094e697153b93",
         "senselab/data/device_memory/localize_events_glimmer.yaml": "47da8484bec6125ba589e9dcaf53a866296fb9cb6c3f0dc412576eeb62dfeaac",
         "senselab/data/device_memory/pii_spans_transformers.yaml": "904eeeb4b115d740dcfd90bdd5e80bf80a472f8c2429792191b24913bc033c20",
-        "senselab/data/device_memory/track_people_transformers.yaml": "680773ad7bbc6e95795152d712245cd2fee565af64d3da5a66c1b6b53105c616",
+        "senselab/data/device_memory/track_people_transformers.yaml": "d5da0446b5d98ef5f5a599edbded10a84ef0d880941ea0790df1714c51205dae",
         "senselab/data/embedding_gap_significance.yaml": "459e5bcef571a78d01181a01642da955f32d34b93f53a61fb36c050252ea7f81",
         "senselab/data/embedding_memory.yaml": "1eea75a96113ddb7cefd8ecdbbe37ec98d2fa6baeca9d690cab8140474d6b6bd",
         "senselab/data/profiles/pii_spans.yaml": "d11c06a06bf52ca5420a37f93fa0b7ff930826850b9ed8a14f07f08f2416af5a",
