@@ -70,10 +70,17 @@ NAMES_1X = {
     "face_h": "face_height",
 }
 """1.x's names of the columns that differ by more than `bs_` before or `_deg` after."""
-ONLY_1X = {"geometry": set[str](), "affect": {"gaze_angle"}}
-"""The columns of 1.x's tables that 2.x has none for: the angle of the gaze is that of its pitch and yaw."""
-REDEFINED = {"mouth_aspect"}
-"""The columns that hold another ratio than 1.x's, which its own value does not give: not compared."""
+ONLY_1X = {"geometry": {"toward_camera"}, "affect": {"gaze_angle"}}
+"""The columns of 1.x's tables that 2.x has none for: a pipeline states its own limit on the angle off the camera, and
+the angle of the affect model's gaze is that of its pitch and yaw."""
+ONLY_2X = {"geometry": {"gaze_off_camera"}, "affect": set[str]()}
+"""The columns of 2.x that 1.x has none for."""
+REDEFINED = {
+    "geometry": {"mouth_aspect", "gaze_pitch", "gaze_yaw", "eye_horizontal", "eye_vertical"}
+    | {f"head_{n}" for n in ("pitch", "yaw", "roll", "x", "y", "z")},
+    "affect": set[str](),
+}
+"""The columns that hold another measure than 1.x's of the same name, which its own values do not give: not compared."""
 PAIR = (640, 360, {"left": 170, "right": 110})
 """The frame's width and height, and the height in pixels of the face in each half."""
 PAIR_FRAMES, ALONE = 15, 5
@@ -448,8 +455,7 @@ def _from_1x(
 
     `sides` are the tile's width and height as the model sees it, and `tile` its box in the video. 1.x's face boxes are
     in the first for the affect model and shares of the tile for the landmarks. 1.x's `eye_vertical` is a share of the
-    tile's height over one of its width; it is made one of pixels, and the gaze is made from it by the packaged
-    settings.
+    tile's height over one of its width; it is made one of pixels.
     """
     out = {
         NAMES_1X.get(name, name.removeprefix("bs_").removesuffix("_deg")): numpy.array(values, dtype=float)
@@ -465,12 +471,6 @@ def _from_1x(
         out[corner], out[length] = tile[k] + out[corner] * scale, out[length] * scale
     if table == "geometry":
         out["eye_vertical"] *= sides[1] / sides[0]
-        settings = gaze._SETTINGS
-        out["gaze_pitch"] = out["head_pitch"] - settings["eye_gain_deg"] * (
-            out["eye_vertical"] - settings["eye_vertical_neutral"]
-        )
-        away = out["gaze_pitch"] ** 2 + out["gaze_yaw"] ** 2
-        out["toward_camera"] = numpy.exp(-away / (2 * settings["sigma_deg"] ** 2))
     return out
 
 
@@ -497,8 +497,9 @@ def far_from_1x(
                 ours["n_faces"] = numpy.minimum(ours["n_faces"], 1)
             sides = (round(item["box"][2] * scale), round(item["box"][3] * scale))
             theirs = _from_1x(item[table], table, sides, item["box"])
-            amiss += [f"{table}.{n}: not in both" for n in set(ours) ^ (set(theirs) - ONLY_1X[table])]
-            for name in (ours.keys() & theirs.keys()) - REDEFINED:
+            unpaired = (set(ours) - ONLY_2X[table]) ^ (set(theirs) - ONLY_1X[table])
+            amiss += [f"{table}.{n}: not in both" for n in unpaired]
+            for name in (ours.keys() & theirs.keys()) - REDEFINED[table]:
                 key, a, b = f"{table}.{name}", ours[name], theirs[name]
                 if a.shape != b.shape or not numpy.array_equal(numpy.isnan(a), numpy.isnan(b)):
                     amiss.append(f"{key}: other rows, or missing in other rows, of {tile}")
@@ -701,7 +702,7 @@ def test_no_file_of_mediapipe_holds_its_reporting_client(real_worker: RealWorker
 def test_the_measures_are_those_of_1x(
     rates: tuple[int, int], runs: Runs, tmp_path: Path, record_property: Callable[[str, object], None]
 ) -> None:
-    """At the call's own rate, and at 1.x's of 8 and 2 a second: each column but `ONLY_1X` is there, within `CLOSE`.
+    """At 1.x's rates of 8 and 2 a second and at the call's: the columns are 1.x's but for `ONLY_1X`, within `CLOSE`.
 
     1.x looks for one face with the landmarks.
     """
