@@ -140,15 +140,18 @@ def reduced(pixels: numpy.ndarray, times: int) -> numpy.ndarray:
 
 def _repeats(face: Face, close: Face, settings: Mapping[str, Any]) -> bool:
     """Return whether `face`, found in the tile, is the face `close` of the copy, at times with too low a box."""
-    shared, area, _ = areas_of(face, close)
+    shared, area, _ = areas_of(face.placed, close.placed)
     low = face.placed[3] > settings["close_height"] and shared > settings["close_share"] * area
-    return bool(low or overlap(face, close) > settings["face_overlap"])
+    return bool(low or overlap(face.placed, close.placed) > settings["face_overlap"])
 
 
 def _shown(face: Face, kept: Sequence[Face], settings: Mapping[str, Any]) -> bool:
     """Return whether `face`, of the copy and not close, is one of the faces `kept` of the tile, at times cut short."""
     for one in kept:
-        if overlap(face, one) > settings["face_overlap"] or shares(face, one) > settings["close_share"]:
+        if (
+            overlap(face.placed, one.placed) > settings["face_overlap"]
+            or shares(face.placed, one.placed) > settings["close_share"]
+        ):
             return True
     return False
 
@@ -172,7 +175,7 @@ def find(model: Detector, pixels: numpy.ndarray, settings: Mapping[str, Any]) ->
     kept = [
         f
         for f in faces
-        if any(overlap(f, o) > settings["face_overlap"] for o in others)
+        if any(overlap(f.placed, o.placed) > settings["face_overlap"] for o in others)
         or not any(_repeats(f, c, settings) for c in close)
     ]
     unseen = (o for o in others if o.placed[3] > settings["unseen_height"])

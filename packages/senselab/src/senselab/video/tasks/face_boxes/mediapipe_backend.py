@@ -1,37 +1,43 @@
 """Backend `mediapipe` of `video.face_boxes`: MediaPipe's full-range face detector in the env of the landmarks."""
 
-from typing import Self
+from importlib import resources
 
-from pydantic import Field, model_validator
-from senselab_core.kernel.declare import BackendParams, Env
+from pydantic import ConfigDict, Field
+from senselab_core.kernel.declare import Env
 
 from senselab.video.backend import tile_backend
 from senselab.video.found_faces import FOUND_FACES
 from senselab.video.tasks.face_boxes.mediapipe import MODEL_ID, WORKER_MODULE
-from senselab.video.tasks.face_boxes.settings import SETTINGS_SOURCE, MediapipeBoxesSettings, packaged_settings
+from senselab.video.tasks.face_boxes.parts import PARTS
+from senselab.video.tasks.face_boxes.settings import BoxesParams, BoxesSettings, packaged_settings
 from senselab.video.tasks.face_landmarks.mediapipe import WORKER_MODULE as LANDMARKS
 from senselab.video.tasks.face_landmarks.pose import __name__ as POSE
+from senselab.video.tasks.packaged import packaged_defaults
+
+_FILE = resources.files("senselab").joinpath("video", "data", "face_boxes_mediapipe.yaml")
+SETTINGS_SOURCE = "video/data/face_boxes_mediapipe.yaml"
+"""The packaged file's path under `senselab`, as the declaration's `data_sources` names it."""
 
 
-class MediapipeBoxesParams(BackendParams):
+class MediapipeBoxesSettings(BoxesSettings):
+    """The settings of `mediapipe`."""
+
+    file = _FILE
+    tag = "face-boxes-mediapipe-settings@1.0"
+    model_config = ConfigDict(json_schema_extra=packaged_defaults(_FILE))
+
+
+class MediapipeBoxesParams(BoxesParams):
     """Backend params of `mediapipe`: `settings`, the packaged ones unless given."""
 
-    settings: MediapipeBoxesSettings = Field(default_factory=packaged_settings)
-
-    @model_validator(mode="after")
-    def _no_gap(self) -> Self:
-        """Refuse parts that leave a gap between them."""
-        parts, share = self.settings.parts, self.settings.part_share
-        if parts > 1 and parts * share < 1:
-            raise ValueError(f"{parts} parts of {share:g} of a tile leave gaps between them: give a larger part_share")
-        return self
+    settings: MediapipeBoxesSettings = Field(default_factory=lambda: packaged_settings(MediapipeBoxesSettings))
 
 
 @tile_backend(
     "video.face_boxes",
     WORKER_MODULE,
     SETTINGS_SOURCE,
-    imported=(FOUND_FACES, LANDMARKS, POSE),
+    imported=(FOUND_FACES, PARTS, LANDMARKS, POSE),
     name="mediapipe",
     params=MediapipeBoxesParams,
     models=(MODEL_ID,),
