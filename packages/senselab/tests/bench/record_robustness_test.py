@@ -27,7 +27,7 @@ from senselab_core.testing.contracts import contract_items
 pytestmark = pytest.mark.logic
 
 ROOT = Path(__file__).resolve().parents[4]
-LICENSED = {"maai-kyoto/vap_en_kyoto", "j-hartmann/emotion-english-distilroberta-base"}
+LICENSED = {"maai-kyoto/vap_en_kyoto", "j-hartmann/emotion-english-distilroberta-base", "coml/VTC-2"}
 """The models of the catalogue whose authors state no license."""
 
 
