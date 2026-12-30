@@ -125,6 +125,8 @@ def test_every_backend_with_a_model_on_a_gpu_is_listed_with_what_it_declares_of_
         "audio.embeddings/transformers": STEADY,
         "audio.enhance/sepformer": STEADY,
         "audio.scene_quality/brouhaha": STEADY,
+        "audio.speaker_roles/vtc": STEADY,
+        "audio.speaker_roles/whisper-child-adult": STEADY,
         "audio.speech_to_text/canary-qwen": {"cuda": MAY},
         "audio.speech_to_text/crisperwhisper": {"mps": MAY},
         "audio.speech_to_text/qwen-asr": {"cuda": MAY},

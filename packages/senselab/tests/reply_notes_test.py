@@ -4,6 +4,7 @@ import pytest
 from senselab.audio.tasks.embeddings.common import SHORTER_THAN_TRAINING
 from senselab.audio.tasks.forced_alignment.common import CHANGED
 from senselab.audio.tasks.segment_times import CROWDED, DOUBTFUL, UNHEARD, UNORDERED
+from senselab.audio.tasks.speaker_roles.windows import VOICE_WITHOUT_SOUND
 from senselab.audio.tasks.speech_to_text.whisper_frontend import CUT_OFF
 from senselab.video.tasks.face_landmarks.mediapipe import OVER
 from senselab_core.runtime.call import packaged
@@ -19,6 +20,7 @@ import senselab as sl
         *(("audio.speech_to_text", count) for count in (DOUBTFUL, CROWDED, UNORDERED, UNHEARD)),
         ("audio.align", CHANGED),
         ("audio.embeddings", SHORTER_THAN_TRAINING),
+        ("audio.speaker_roles", VOICE_WITHOUT_SOUND),
         ("video.face_landmarks", OVER),
     ],
 )
