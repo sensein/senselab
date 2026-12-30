@@ -23,7 +23,8 @@ from senselab.multimodal.frame_notes import noted
 from senselab.multimodal.frames import PyAvFrames, StubFrames, fitted, rgb
 from senselab.url_files import staged
 from senselab.url_weights import url_weights
-from senselab.video.tasks.active_speaker import features, network
+from senselab.video.tasks.active_speaker.features import crop_face, interpolate_boxes, mfcc, smoothed_track
+from senselab.video.tasks.active_speaker.network import ActiveSpeakerNetwork, fill_from_state_dict, score_track
 from senselab.video.tasks.active_speaker.settings import ActiveSpeakerSettings, packaged_settings
 from senselab.video.tile_rows import box_columns, nearest, with_box
 
@@ -69,8 +70,8 @@ class _NetworkScorer:
         self._model, self._settings = model, settings
 
     def __call__(self, audio_features: numpy.ndarray, crops: numpy.ndarray) -> numpy.ndarray:
-        """Return `network.score_track` of `audio_features` and `crops`."""
-        return network.score_track(self._model, audio_features, crops, settings=self._settings)
+        """Return `score_track` of `audio_features` and `crops`."""
+        return score_track(self._model, audio_features, crops, settings=self._settings)
 
 
 @dataclass(frozen=True)
@@ -87,7 +88,7 @@ def _pinned(model: Mapping[str, Any], device: str, dtype: str) -> Score:
 
     path = staged(str(model["id"]), str(model["identity"]))
     held = torch.load(path, map_location="cpu", weights_only=True)
-    built = network.fill_from_state_dict(network.ActiveSpeakerNetwork(), held)
+    built = fill_from_state_dict(ActiveSpeakerNetwork(), held)
     check_module(built, dtype, str(model["id"]))
     return _NetworkScorer(built.to(device).eval(), packaged_settings())
 
@@ -109,7 +110,7 @@ def load(init: dict[str, Any]) -> State:
         import torch  # noqa: PLC0415 - loads with the model
 
         torch.manual_seed(0)
-        return State(_NetworkScorer(network.ActiveSpeakerNetwork(), packaged_settings()), StubFrames())
+        return State(_NetworkScorer(ActiveSpeakerNetwork(), packaged_settings()), StubFrames())
     return State(_pinned(url_weights(init, BACKEND), str(init["device"]), str(init["dtype"])), PyAvFrames())
 
 
@@ -144,7 +145,7 @@ def _pieces(
     """Return the pieces of one track's `rows`, in time order, split where a gap between rows exceeds the limit.
 
     A piece holds the 1/25 s instants from the first row's start to the last row's start, boxes filled in between
-    the rows as `features.interpolate_boxes` does, with the size and center median filtered as `crop_track` does.
+    the rows as `interpolate_boxes` does, with the size and center median filtered as `crop_track` does.
     """
     found: list[_Piece] = []
     start = 0
@@ -173,8 +174,8 @@ def _piece(rows: list[int], held: _FaceRows, period_ns: int, settings: ActiveSpe
             ),
         )
     indices = sorted(detected)
-    _, filled = features.interpolate_boxes(indices, numpy.array([detected[i] for i in indices]))
-    x, y, half = features.smoothed_track(filled, median_kernel=settings.median_kernel)
+    _, filled = interpolate_boxes(indices, numpy.array([detected[i] for i in indices]))
+    x, y, half = smoothed_track(filled, median_kernel=settings.median_kernel)
     instants = first + numpy.arange(len(filled), dtype=numpy.int64) * period_ns
     return _Piece(rows, instants, (x, y), half, crops=[None] * len(filled))
 
@@ -196,7 +197,7 @@ def _read_crops(frames: StubFrames | PyAvFrames, video: Mapping[str, Any], piece
         if index in wanted:
             pixels = rgb(fitted(frame, size))
             for piece, at in wanted[index]:
-                piece.crops[at] = features.crop_face(
+                piece.crops[at] = crop_face(
                     pixels,
                     (float(piece.centers[0][at]), float(piece.centers[1][at])),
                     float(piece.half[at]),
@@ -219,7 +220,7 @@ def _audio_of(samples: numpy.ndarray, piece: _Piece, period_ns: int) -> numpy.nd
 def _score_piece(state: State, piece: _Piece, samples: numpy.ndarray, period_ns: int) -> numpy.ndarray:
     """Return a score for each instant of `piece` that the sound covers: none when it is too short for one."""
     audio = _audio_of(samples, piece, period_ns)
-    features_of = features.mfcc(audio, settings=packaged_settings())
+    features_of = mfcc(audio, settings=packaged_settings())
     return state.score(features_of, numpy.stack([crop for crop in piece.crops if crop is not None]))
 
 
