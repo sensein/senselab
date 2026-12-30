@@ -108,6 +108,20 @@ def test_catalogue_refuses_ref_revision(revision: str) -> None:
 
 
 @pytest.mark.logic
+def test_why_a_model_is_the_default_is_said_for_a_task_it_is_the_default_of() -> None:
+    """A reason for another task is refused, and so is one in a format that has no reasons."""
+    more = "{model: a/b, measured: '9 against 8', source: 'https://x'}"
+    why = f"why_default: {{t: {{why: It is the only one., more_accurate: {more}}}}}"
+    text = _text(_entry("org/a", extra=f"default_for: [t]\n    {why}")).replace("@2.0", "@2.7")
+    said = Catalogue.load(text).default("t").why_default["t"]
+    assert said.why == "It is the only one." and said.more_accurate is not None and said.more_accurate.model == "a/b"
+    with pytest.raises(ValidationError, match="not the default for"):
+        Catalogue.load(text.replace("default_for: [t]", "default_for: []"))
+    with pytest.raises(ValidationError, match="catalogue@2.7"):
+        Catalogue.load(text.replace("@2.7", "@2.6"))
+
+
+@pytest.mark.logic
 def test_catalogue_lookup_defaults_and_sources(tmp_path: Path) -> None:
     """`entry`, `default` and `sources` over a toy catalogue read from text and from a path."""
     text = _text(
@@ -210,7 +224,7 @@ def test_a_catalogue_file_holds_no_resource_tables() -> None:
 @pytest.mark.logic
 def test_catalogue1_refused_as_retired() -> None:
     """A `catalogue@1.0` document is refused as retired, naming the rewrite, never read as corrupt."""
-    with pytest.raises(CatalogueFormatRetired, match="catalogue@2.6"):
+    with pytest.raises(CatalogueFormatRetired, match="catalogue@2.7"):
         Catalogue.load(_text(_entry(extra="resources: {}")).replace("catalogue@2.0", "catalogue@1.0"))
 
 
@@ -286,8 +300,8 @@ def test_an_input_is_a_catalogue_2_2_field() -> None:
 
 @pytest.mark.logic
 def test_batch_invariance_is_a_catalogue_2_1_field() -> None:
-    """A catalogue is written as `catalogue@2.6`; a `catalogue@2.0` document carrying evidence is refused."""
-    assert Catalogue(entries=()).format == "catalogue@2.6"
+    """A catalogue is written as `catalogue@2.7`; a `catalogue@2.0` document carrying evidence is refused."""
+    assert Catalogue(entries=()).format == "catalogue@2.7"
     assert Catalogue.load("format: catalogue@2.1\nentries: []\nbatch_invariance: [" + json.dumps(RUN) + "]\n")
     with pytest.raises(ValueError, match="catalogue@2.1"):
         Catalogue.load("format: catalogue@2.0\nentries: []\nbatch_invariance: [" + json.dumps(RUN) + "]\n")
