@@ -5563,6 +5563,20 @@ It did not grow with the tile.
 1707 x 960 pixels (height x width; the last an upright 1080 x 1920 tile at `tile_width` 960), one backend to a process.
 At 960 x 960 it was 1,277,231,104, at 540 x 960 992,018,432. A taller tile needs more.
 
+## packages/senselab/src/senselab/audio/data/vocal_affect.yaml
+
+The default of `audio.vocal_affect` (#1297).
+
+### min_length_s
+
+1 s. The middle piece of each length of 614 LibriSpeech test-clean utterances of 10 s or more, against their first 12 s, the
+model's longest input. Mean absolute difference over arousal, dominance, and valence, and the share of pieces with a value
+outside 0 to 1: 25 ms 0.18 to 0.75 and 90 %; 50 ms 0.13 to 0.17 and 2 %; 0.1 s 0.10 to 0.15; 0.25 s 0.08 to 0.09; 0.5 s 0.07 to
+0.08; 1 s 0.06 to 0.07; 2 s 0.04 to 0.06; 2.75 s 0.03 to 0.05; 5 s 0.02 to 0.04. The standard deviation over the utterances
+is 0.08 to 0.09, so two utterances differ by about 0.1: at 0.25 s and below a piece says about as little of its utterance as
+another utterance does. There is no step in the curve; 1 s is a judgment. 2.75 s, the shortest turn of the training corpus,
+would leave most turns of a conversation without values.
+
 ## packages/senselab/src/senselab/audio/data/speaker_roles.yaml
 
 The defaults of the backends of `audio.speaker_roles` (#798).

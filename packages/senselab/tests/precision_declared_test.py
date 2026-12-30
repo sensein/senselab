@@ -34,6 +34,7 @@ DECLARED = {
     "audio.embeddings/transformers": {"cuda": FULL, "cpu": FULL},
     "audio.classify/transformers": CONV,
     "audio.classify/yamnet": {"cpu": FULL},
+    "audio.vocal_affect/transformers": CONV,
     "audio.enhance/sepformer": {"cuda": "float32/tf32", "cpu": FULL},
     "audio.scene_quality/brouhaha": {"cuda": FULL, "cpu": FULL},
     "audio.turn_taking/maai": CONV,
