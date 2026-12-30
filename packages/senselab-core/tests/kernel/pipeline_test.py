@@ -408,6 +408,7 @@ def test_the_builder_declares_an_optional_input_and_refuses_it_where_it_is_neede
         p.add(FakeTask("speech.floored"), id="f", audio=floor)
     p.add(FakeTask("speech.floored"), id="f", audio=audio, floor=floor)
     assert p.graph().optional == ("floor",)
+    assert "  input floor: Audio (may be left out)" in p.listing().splitlines()
     assert Pipeline.from_graph("again", p.graph(), registry=p.registry).graph().optional == ("floor",)
 
 

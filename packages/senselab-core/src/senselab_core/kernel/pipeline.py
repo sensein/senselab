@@ -564,7 +564,9 @@ def _header(node: Node, segment: str) -> str:
 
 def _lines(graph: Graph, header: str, depth: int) -> list[str]:
     pad, inner = _INDENT * depth, _INDENT * (depth + 1)
-    lines = [pad + header, *(f"{inner}input {name}: {kind}" for name, kind in graph.inputs.items())]
+    lines = [pad + header]
+    for name, kind in graph.inputs.items():
+        lines.append(f"{inner}input {name}: {kind}" + (" (may be left out)" if name in graph.optional else ""))
     wiring = _wiring_lines(graph)
     for node in graph.nodes:
         lines.append(f"{inner}node {node.id}: {_describe(node)}")
