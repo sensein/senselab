@@ -1,5 +1,6 @@
 """`explain`: a placed plan as text, one line per node after its hash and env builds."""
 
+import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
@@ -290,6 +291,40 @@ def ignored_lines(ignored: Mapping[IgnoredReason, Sequence[str]]) -> list[str]:
 NO_RECORDS: Final = "records: none, so a step that runs once for each record or group has nothing to run"
 """The line of a plan over no records."""
 
+logger = logging.getLogger("senselab")
+
+NAMED_RECORDS = 5
+"""How many records without an optional input a line names; `Plan.not_given` has every one."""
+
+
+def not_given_lines(not_given: Mapping[str, Sequence[str]], records: int) -> list[str]:
+    """Return the line of each optional input: for how many of the plan's `records` it is given, and which lack it."""
+    lines = []
+    for name, lacking in not_given.items() if records else ():
+        line = f"optional input {name!r}: given for {records - len(lacking)} of {records} records"
+        if 0 < len(lacking) <= NAMED_RECORDS:
+            line += f"; not for {', '.join(lacking)}"
+        elif lacking and len(lacking) < records:
+            line += f"; not for {', '.join(lacking[:NAMED_RECORDS])} and {len(lacking) - NAMED_RECORDS} more"
+        lines.append(line)
+    return lines
+
+
+def warn_left_out(not_given: Mapping[str, Sequence[str]], records: int, unread: Sequence[str]) -> None:
+    """Log the line of each optional input that some of the plan's `records` give and others do not.
+
+    Also log, once, the optional inputs no record gives beside `unread`, the record inputs that nothing reads.
+    """
+    partly = {name: lacking for name, lacking in not_given.items() if 0 < len(lacking) < records}
+    for line in not_given_lines(partly, records):
+        logger.warning("%s", line)
+    absent = ", ".join(repr(name) for name, lacking in not_given.items() if records and len(lacking) == records)
+    if absent and unread:
+        held = ", ".join(map(repr, unread))
+        logger.warning(
+            "optional input %s was given by no record; the records hold %s, which nothing reads", absent, held
+        )
+
 
 def explain(  # noqa: PLR0913 - the plan and its placement, then keyword-only lines per node and the footer
     plan_hash: str,
@@ -303,13 +338,14 @@ def explain(  # noqa: PLR0913 - the plan and its placement, then keyword-only li
     refused: str = "",
     missing: str = "",
     empty: bool = False,
+    not_given: Sequence[str] = (),
 ) -> str:
     """Return the plan hash and envs to build, then per node in graph order its placement, licenses and sizing.
 
     A node in `absent` (`Plan.absent`) is named absent at plan time, with its cause, after its own line. `sizing`
     gives each node's lines after those (`node_sizing`); `footer` closes the text (`waits`). After the envs come a line
-    that there are no records when the plan is `empty`, `ignored` (`Plan.ignored`), `refused` (`Plan.refusal_text`)
-    and `missing` (`Plan.missing_text`).
+    that there are no records when the plan is `empty`, `ignored` (`Plan.ignored`), `not_given` (`not_given_lines`),
+    `refused` (`Plan.refusal_text`) and `missing` (`Plan.missing_text`).
     """
     builds = ", ".join(placement.env_builds) or "none"
     lines = [
@@ -317,6 +353,7 @@ def explain(  # noqa: PLR0913 - the plan and its placement, then keyword-only li
         f"envs to build: {builds}",
         *([NO_RECORDS] if empty else []),
         *ignored_lines(ignored or {}),
+        *not_given,
         *(["will be refused when run, by its license policy:", refused] if refused else []),
         *([MISSING, missing] if missing else []),
     ]

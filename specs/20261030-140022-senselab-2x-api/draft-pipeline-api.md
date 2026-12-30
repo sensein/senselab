@@ -63,12 +63,15 @@ def mask_all(audio: Audio, *, recognizers: tuple[str, ...] = (WHISPER, QWEN)):  
     return {"masked": sl.signal.spans(masks, op="union").spans}
 ```
 
+A step may leave out an input that a tool can do without. An input of a pipeline typed `T | None`, which may default to
+None, can be given None or be missing from a record; a step that needs it is refused. Every other input is required.
+
 ## What is awkward, and why
 
 - **A step's output has no value while the function runs**, since the function runs once, before any recording is read. `if`, `len`, and a loop over an output are refused; the message names `sl.route(gate, then=...)` and `sl.each(x)`. A loop over a setting, as in `mask_all`, works.
 - **`each` needs a `gather`.** Without it, nothing says where the items are joined.
 - **Only the class form can name a step**, `sl.signal.Channels(op="mean").named("mono")`, because a name in the short form would be one more argument of every tool. The files in the repository use it to match today's step names.
-- **Some shapes are refused with a message:** an output that is directly an input's or a route's, `each` in `each`, `each` over an input that is a list, a list made of the inputs themselves, and a route in a route. Today's graph or runner has no form for them. There is no loop.
+- **Some shapes are refused with a message:** an output that is directly an input's or a route's, `each` in `each`, `each` over an input that is a list, and a route in a route. Today's graph or runner has no form for them. There is no loop.
 - **A model needs its commit**, as `WHISPER` above, in tools and pipelines alike. *I recommend* that a plain name from the catalogue is accepted and the exact version stored. It takes one lookup of the catalogue where a tool reads `model=`; today's `speech_pii` already has such a lookup. Keys and lineage keep the full version, so stored results stay valid. The cost: the same code uses a newer version when a new senselab changes its catalogue. A name outside the catalogue would still need its commit.
 - **There is no public way to ask for a tool's sampling rate.** The page writes 16,000 Hz; the files read it from senselab's own catalogue.
 - **Steps on each item cannot be joined again:** where `m` is one clip of an `each`, `crop(m, diarize(m).turns)` is refused, because it reads two steps for each item.

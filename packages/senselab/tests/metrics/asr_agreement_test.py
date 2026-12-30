@@ -88,9 +88,8 @@ def turns(*rows: tuple[float, float], labels: list[str] | None = None, clock: st
 
 
 def _run(inputs: dict[str, Any], params: dict[str, Any] | None = None) -> dict[str, Any]:
-    given = {"resolution": "spans" if "spans" in inputs else "recording"} | (params or {})
-    wired = {port: wire_form(value) for port, value in ({"spans": NOT_REQUESTED} | inputs).items()}
-    [result] = asr_agreement.handle(asr_agreement.load({}), [{"id": "a", "inputs": wired}], given)
+    wired = {"spans": None} | {port: wire_form(value) for port, value in inputs.items()}
+    [result] = asr_agreement.handle(asr_agreement.load({}), [{"id": "a", "inputs": wired}], params or {})
     assert isinstance(result, dict)
     return result
 
@@ -132,7 +131,6 @@ def test_measures_equal_1x(case: dict[str, Any]) -> None:
 def test_the_packaged_defaults_are_1x_s() -> None:
     """The fillers and the threshold a call without them uses are those 1.x shipped."""
     assert _agreement.AsrAgreementParams().model_dump(mode="json") == {
-        "resolution": "recording",
         "filler_words": ["uh", "um", "uhm", "umm", "er", "erm", "ah", "eh", "ehm", "hm", "hmm", "mm", "mhm"],
         "low_confidence_threshold": 0.45,
     }
@@ -231,38 +229,6 @@ def test_no_spans_give_no_rows() -> None:
 
 
 @pytest.mark.logic
-def test_absent_spans_leave_the_output_by_span_absent() -> None:
-    """Spans upstream could not give are why nothing is measured over them: their `Absent` is the output."""
-    silent = Absent(cause_class="content", cause="no-speech", source="vad")
-    result = _run({"primary": timed(PRIMARY), "secondary": timed(SECONDARY), "spans": silent})
-    assert from_wire_form(result["outputs"]["by_span"]) == silent
-    assert from_wire_form(result["outputs"]["recording"]) == NOT_REQUESTED
-
-
-@pytest.mark.logic
-@pytest.mark.parametrize("source", [None, "upstream"])
-def test_spans_that_were_not_requested_are_refused_when_asked_for(source: str | None) -> None:
-    """The `spans` a call for the whole recording gives are no spans to measure over: a content fault says the fix."""
-    inputs = {
-        "primary": timed(PRIMARY),
-        "secondary": timed(SECONDARY),
-        "spans": NOT_REQUESTED.model_copy(update={"source": source}),
-    }
-    error = _run(inputs)["error"]
-    assert isinstance(error, ContentFault)
-    assert "give spans or use resolution=recording" in str(error)
-
-
-@pytest.mark.logic
-def test_given_spans_are_not_read_for_the_whole_recording() -> None:
-    """The resolution decides the output, not whether spans were wired."""
-    inputs = {"primary": timed(PRIMARY), "secondary": timed(SECONDARY), "spans": turns((0, 1))}
-    outputs = _run(inputs, {"resolution": "recording"})["outputs"]
-    assert from_wire_form(outputs["by_span"]) == NOT_REQUESTED
-    assert from_wire_form(outputs["recording"]) == _output({k: v for k, v in inputs.items() if k != "spans"})
-
-
-@pytest.mark.logic
 @pytest.mark.parametrize("missing", ["primary", "secondary"])
 def test_spans_need_word_times(missing: str) -> None:
     """A transcript with text and no word times cannot be split over spans: a content fault naming the transcript."""
@@ -319,7 +285,7 @@ def test_no_input_gives_an_estimate(
     fillers: list[str],
     threshold: float,
 ) -> None:
-    """Whatever is given, at either resolution, the measures come with the reason and no predicted column."""
+    """Whatever is given, with spans or without, the measures come with the reason and no predicted column."""
     inputs: dict[str, Any] = {"primary": timed(primary), "secondary": timed(secondary)}
     inputs |= {} if spans is None else {"spans": turns(*spans)}
     found = _output(inputs, {"filler_words": fillers, "low_confidence_threshold": threshold})
@@ -331,7 +297,6 @@ def test_no_input_gives_an_estimate(
 def test_no_param_or_output_type_admits_an_estimate() -> None:
     """Every param is one the property above varies, and the type of both outputs holds only an `Absent` estimate."""
     assert set(_agreement.AsrAgreementParams.model_fields) == {
-        "resolution",
         "filler_words",
         "low_confidence_threshold",
     }

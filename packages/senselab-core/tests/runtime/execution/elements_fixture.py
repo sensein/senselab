@@ -10,7 +10,8 @@ recording that is on the clock of another; `QUIET` gives one segment of the same
 clock; `ECHO` gives its recording back and `FIRST` the first of its list, which `FIRST_ADMITTED` does while it accepts
 absent members; `KEPT` accepts an absent input, `ADMITTED` absent members of its list and `ADMITTED_LISTS` those of a
 list of lists, `DROPPED` drops the absent members of its list and `FILLED` fills one. `STEP` is a loop round: the next
-value and whether it is the last. `THRESHOLDED` reads the fitted value `threshold`.
+value and whether it is the last. `NOTED` reads a value and `HEARD` a recording, each with a `note` that may be left
+out. `THRESHOLDED` reads the fitted value `threshold`.
 `packaged_here()` makes the runtime read this registry and open and read every env as this interpreter, MIT-locked.
 """
 
@@ -40,7 +41,11 @@ class FillParams(TaskParams):
 
 
 def _spec(
-    name: str, inputs: Mapping[str, str], outputs: Mapping[str, str], absent: Mapping[str, AbsentMode] | None = None
+    name: str,
+    inputs: Mapping[str, str],
+    outputs: Mapping[str, str],
+    absent: Mapping[str, AbsentMode] | None = None,
+    optional: tuple[str, ...] = (),
 ) -> TaskSpec:
     return TaskSpec(
         name=f"elements_test.{name}",
@@ -50,6 +55,7 @@ def _spec(
         outputs=outputs,
         params=FillParams if "fill" in (absent or {}).values() else TaskParams,
         absent=absent or {},
+        optional=optional,
     )
 
 
@@ -82,6 +88,8 @@ KEPT = _spec("kept", {"kept": "json"}, {"value": "json"}, {"kept": "accept"})
 DROPPED = _spec("dropped", {"items": "list[json]"}, {"value": "json"}, {"items": "drop"})
 FILLED = _spec("filled", {"filled": "json"}, {"value": "json"}, {"filled": "fill"})
 STEP = _spec("step", {"step": "json"}, {"value": "json", "done": "bool"})
+NOTED = _spec("noted", {"noted": "json", "note": "json"}, {"value": "json"}, optional=("note",))
+HEARD = _spec("heard", {"heard": "Audio", "note": "json"}, {"value": "json"}, optional=("note",))
 _FITTED = {"profile_slices": ("dataset.fitted.threshold",)}
 HEAR_ON = TaskSpec.model_validate(
     {
@@ -112,6 +120,8 @@ for _task in (
     DROPPED,
     FILLED,
     STEP,
+    NOTED,
+    HEARD,
     THRESHOLDED,
 ):
     REGISTRY.add_task(_task)
@@ -142,8 +152,8 @@ def _this_interpreter(backend: BackendSpec, profile: ExecutionProfile, device: s
 
 
 @contextlib.contextmanager
-def packaged_here() -> Iterator[None]:
-    """Read `REGISTRY` and open every env as this interpreter, locked as the module says, while the context is open."""
+def packaged_here(registry: Registry = REGISTRY) -> Iterator[None]:
+    """Read `registry` and open every env as this interpreter, locked as the module says, while the context is open."""
     verified = {"date": "2026-11-02", "how": "pep639"}
     records = {
         spdx: {"pkg": license_record(spdx, source="lock", verified=verified, gated=False)}
@@ -154,7 +164,7 @@ def packaged_here() -> Iterator[None]:
         return records[OTHER_LICENSE if backend.task == HEAR_ALONE.name else "MIT"]
 
     catalogue = Catalogue.load("format: catalogue@2.0\nentries: []\n")
-    previous = use_packaged(Packaged(catalogue, _this_interpreter, REGISTRY, lock_records, env_read=_this_interpreter))
+    previous = use_packaged(Packaged(catalogue, _this_interpreter, registry, lock_records, env_read=_this_interpreter))
     try:
         yield
     finally:

@@ -203,6 +203,17 @@
             "rdfs:comment": "The address of each entry the activity's job read that an earlier run stored: its checksum and its fingerprint."
         },
         {
+            "@id": "senselab:notGiven",
+            "@type": "rdf:Property",
+            "rdfs:domain": {
+                "@id": "prov:Activity"
+            },
+            "rdfs:range": {
+                "@id": "rdf:JSON"
+            },
+            "rdfs:comment": "The optional input ports of its task that the activity's job was not given."
+        },
+        {
             "@id": "senselab:storedRun",
             "@type": "rdf:Property",
             "rdfs:domain": {

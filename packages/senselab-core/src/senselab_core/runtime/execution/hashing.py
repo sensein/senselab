@@ -10,6 +10,7 @@ Every one is registered unversioned (`versioned=False`).
 import functools
 from collections.abc import Iterator
 
+import attrs
 from senselab_worker.digest import identity_digest
 
 from senselab_core.kernel._base import Frozen
@@ -55,9 +56,16 @@ def _whole(value: Frozen, cache: object) -> Iterator[bytes]:  # noqa: ARG001 - p
     yield f"{type(value).__name__}:{value.model_dump_json()}".encode()
 
 
+UNSET = attrs.NOTHING
+"""The value of a compiled node's input that is left out, which pydra leaves out of the record."""
+
+
 @functools.cache
 def register_identity_digests() -> None:
-    """Register, once, the digest of every type a compiled node's record holds, unversioned."""
+    """Register, once, the digest of every type a compiled node's record holds, unversioned.
+
+    A record holds no digest of `UNSET`; pydra reads its registration to leave its package out too.
+    """
     digests = {
         InputRef: lambda r: content_digest(_keyed(r.input_identity, r.input_span_ns, r), r.input_hasher),
         PortRef: lambda r: content_digest(_keyed(r.port_identity, r.port_span_ns, r), r.port_hasher),
@@ -65,6 +73,7 @@ def register_identity_digests() -> None:
         PydraAbsent: lambda a: _kernel(from_pydra(PydraAbsent(a.cause))),
         CallIdentity: lambda c: f"{CALL_TAG}:{c.digest()}",
         EnvLock: EnvLock.tagged,
+        type(UNSET): repr,
         GraphScope: lambda s: f"{SCOPE_TAG}:{identity_digest(SCOPE_TAG, s.model_dump(mode='json'))}",
         WorkerSpec: lambda w: f"{WORKER_TAG}:{identity_digest(WORKER_TAG, w.key_projection())}",
     }
