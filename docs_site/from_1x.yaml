@@ -226,7 +226,7 @@ rows:
   1x: torchaudio spectrogram, mel spectrogram, MFCC and filter banks
   tasks: [signal.spectrogram, signal.mel_filter_bank]
   status: renamed or merged
-  note: signal.spectrogram with scale linear, mel or mfcc; signal.mel_filter_bank applies the mel bank to a linear spectrogram. With the same frame, window, hop, and bands the values are torchaudio's. Frames are given in seconds, not in counts of samples, and returned as one row per frame with a column per bin, band or coefficient, not as a (frequency, time) tensor.
+  note: signal.spectrogram with scale linear, mel or mfcc; signal.mel_filter_bank applies the mel bank to a linear spectrogram. With the same frame, window, hop, and bands the values are torchaudio's, except that the MFCC decibel floor (80 dB below the highest value) is taken in each channel here and over all channels in torchaudio, and that an odd FFT length is rounded up to even. Frames are given in seconds, not in counts of samples, and returned as one row per frame with a column per bin, band or coefficient, not as a (frequency, time) tensor.
 - area: Voice features
   1x: mel filter bank over spectrograms
   tasks: [signal.mel_filter_bank]

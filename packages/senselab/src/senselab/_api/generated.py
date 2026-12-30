@@ -7295,9 +7295,14 @@ class signal:
         Limits:
             - `linear` and `mel` power is in the samples' units, so it depends on recording gain.
             - Frames at the ends are reflected, so they read the sound mirrored.
-            - A mel band holding no bin is refused.
+            - A mel band holding no bin is zeros, as in torchaudio, and the result's notes count them; fewer
+              `n_mels` or a longer `frame_s` fills them.
+            - All frames of all channels are held in memory, about 3 to 4 GiB for an hour of one channel at
+              16 kHz.
             - `mfcc` floors mel power at 1e-10, then at 80 dB below the highest value in each channel.
             - A series too short to reflect a window is refused.
+            - The result's record, under `senselab:validation`, counts: `empty_mel_bands`, mel bands that
+              hold no FFT bin and are zero in every frame.
 
         Args:
             series: The sound or other evenly sampled series to transform.
@@ -7411,9 +7416,11 @@ class signal:
 
         Limits:
             - `rate` must be the sampling rate the spectrogram was made at: its rows do not carry one.
-            - A mel band holding no bin is refused.
+            - A mel band holding no bin is zeros, and the result's notes count them.
             - A table without `bin` columns is refused.
             - Bins must run `0, 1, 2, ...` in order, the same count in every channel.
+            - The result's record, under `senselab:validation`, counts: `empty_mel_bands`, mel bands that
+              hold no FFT bin and are zero in every frame.
 
         Args:
             spectrogram: A `linear` spectrogram from `signal.spectrogram`, one `bin` column per frequency.

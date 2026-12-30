@@ -174,12 +174,46 @@ def test_mel_scale_of_a_tone_puts_the_power_in_the_band_holding_the_tone(run: Ru
 
 
 @pytest.mark.logic
-def test_too_many_mel_bands_for_the_fft_are_refused_naming_the_bands() -> None:
-    """More bands than bins, or a band no bin falls in, is refused, not returned as silent zero bands."""
+def test_more_mel_bands_than_bins_are_refused_and_a_band_without_a_bin_is_zeros() -> None:
+    """600 bands of 513 bins are refused; of 400 bands some hold no bin, and are rows of zeros, as in torchaudio."""
     with pytest.raises(UnsupportedInput, match="n_mels 600"):
         spec.mel_filter_bank(RATE, 600, 1024)
-    with pytest.raises(UnsupportedInput, match="band 0"):
-        spec.mel_filter_bank(RATE, 400, 1024)
+    bank = spec.mel_filter_bank(RATE, 400, 1024)
+    assert bank.shape == (400, 513) and not bank[0].any()
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("rate", [8000.0, 16000.0, 22050.0, 44100.0, 48000.0])
+def test_the_default_settings_run_at_common_rates_and_count_the_empty_bands(run: Run, rate: float) -> None:
+    """Every scale runs with its defaults; the note counts the mel bands that hold no bin, which read zero power."""
+    audio = _audio(numpy.random.default_rng(0).standard_normal(int(rate / 4)) * 0.1, rate)
+    for scale in ("linear", "mel", "mfcc"):
+        values = _call(run, audio, scale=scale).values
+        assert values is not None and numpy.all(numpy.isfinite(values))
+    n_fft = 1024
+    empty = int((~spec.mel_filter_bank(rate, 128, n_fft).any(axis=1)).sum())
+    said = spec._notes({"series": audio}, spec.SpectrogramParams(scale="mel"))
+    assert said == ([{"backend": "signal.spectrogram", "counts": {"empty_mel_bands": empty}}] if empty else [])
+    assert spec._notes({"series": audio}, spec.SpectrogramParams()) == []
+    if empty:
+        values = _call(run, audio, scale="mel").values
+        assert values is not None and numpy.all(values[:, ~spec.mel_filter_bank(rate, 128, n_fft).any(axis=1)] == 0)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("win", "expected"),
+    [
+        (401, {(1, 80): 775.0092909212484, (2, 170): 775.0419971106254, (3, 250): 784.5300296482386}),
+        (1023, {(1, 80): 783.8225673935652, (2, 170): 783.8849831350731, (3, 250): 832.9614155899611}),
+    ],
+)
+def test_an_odd_window_is_placed_as_torchaudio_places_it(win: int, expected: dict[tuple[int, int], float]) -> None:
+    """Powers of a chirp `sin(n^2 / 1000)` from torchaudio's `Spectrogram(1024, win, 256)` with a float64 window."""
+    n = numpy.arange(1024)
+    power = spec.stft_power(numpy.sin(0.001 * n * n), 1024, win, 256)
+    for at, value in expected.items():
+        assert power[at] == pytest.approx(value, rel=1e-9)
 
 
 @pytest.mark.logic

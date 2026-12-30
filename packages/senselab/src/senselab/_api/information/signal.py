@@ -318,7 +318,9 @@ ABOUT: dict[str, About] = {
         limits=(
             "`linear` and `mel` power is in the samples' units, so it depends on recording gain.",
             "Frames at the ends are reflected, so they read the sound mirrored.",
-            "A mel band holding no bin is refused.",
+            "A mel band holding no bin is zeros, as in torchaudio, and the result's notes count them; fewer "
+            "`n_mels` or a longer `frame_s` fills them.",
+            "All frames of all channels are held in memory, about 3 to 4 GiB for an hour of one channel at 16 kHz.",
             "`mfcc` floors mel power at 1e-10, then at 80 dB below the highest value in each channel.",
             "A series too short to reflect a window is refused.",
         ),
@@ -339,7 +341,7 @@ ABOUT: dict[str, About] = {
         use="Making mel bands from a linear spectrogram already computed, without recomputing the frames.",
         limits=(
             "`rate` must be the sampling rate the spectrogram was made at: its rows do not carry one.",
-            "A mel band holding no bin is refused.",
+            "A mel band holding no bin is zeros, and the result's notes count them.",
             "A table without `bin` columns is refused.",
             "Bins must run `0, 1, 2, ...` in order, the same count in every channel.",
         ),

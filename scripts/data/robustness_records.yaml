@@ -39,11 +39,13 @@ for_children:
 - signal.envelope
 - signal.filter
 - signal.impute
+- signal.mel_filter_bank
 - signal.mix
 - signal.pad
 - signal.qc
 - signal.resample
 - signal.spans
+- signal.spectrogram
 - signal.spectrum
 - signal.stack
 - signal.summarize

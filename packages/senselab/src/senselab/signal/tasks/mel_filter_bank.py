@@ -14,7 +14,7 @@ from senselab_core.kernel.results import Intervals
 from senselab_worker.faults import ContentFault
 
 from senselab.signal.tasks import series
-from senselab.signal.tasks.spectrogram import mel_filter_bank
+from senselab.signal.tasks.spectrogram import EMPTY_BANDS, empty_bands_note, mel_filter_bank
 
 WORKER_MODULE = "senselab.signal.tasks.mel_filter_bank"
 
@@ -25,7 +25,7 @@ class MelFilterBankParams(TaskParams):
     n_mels: int = Field(
         default=128,
         ge=1,
-        description="Number of mel bands; must fit the spectrogram's bins, or a band holds no bin.",
+        description="Number of mel bands, below the number of bins. A band that holds no bin is zeros.",
         examples=[128],
     )
     rate: float = Field(
@@ -43,6 +43,7 @@ class MelFilterBankParams(TaskParams):
     version="1",
     kind="transform",
     input_forms={"spectrogram": "senselab.signal.tasks.forms:linear_spectrogram"},
+    other_counts=EMPTY_BANDS,
 )
 class MelFilterBank:
     """Mel bands of a linear spectrogram, one column per band, on the spectrogram's own frame cells.
@@ -51,7 +52,8 @@ class MelFilterBank:
     unit per channel. The bands are HTK mel from 0 Hz to Nyquist, unnormalized, as `signal.spectrogram` with
     `scale="mel"` makes them; `rate` is the rate the spectrogram was made at, which its rows do not carry. The
     result keeps the input's times, labels, clock and time step, with one `<channel>.mel<k>` column per band in
-    the channel's unit. A table without `bin` columns, or with bins out of order, is refused.
+    the channel's unit. A band that holds no bin is zeros, counted as `empty_mel_bands`. A table without `bin`
+    columns, or with bins out of order, is refused.
     """
 
     inputs = {"spectrogram": Intervals}
@@ -97,6 +99,15 @@ def load(init: dict[str, Any]) -> None:
     series.check_init("numpy", init)
 
 
+def _notes(inputs: Mapping[str, Any], params: MelFilterBankParams) -> list[dict[str, Any]]:
+    """Return the note counting the empty mel bands of an item, when it has any."""
+    _, indices, _ = _bin_groups(series.series_of(inputs["spectrogram"]))[0]
+    if len(indices) < 2:  # noqa: PLR2004 - DC and Nyquist; `_work` refuses it
+        return []
+    bank = mel_filter_bank(params.rate, params.n_mels, 2 * (len(indices) - 1))
+    return empty_bands_note("signal.mel_filter_bank", bank)
+
+
 def _work(inputs: Mapping[str, Any], params: MelFilterBankParams) -> dict[str, Any]:
     source = series.series_of(inputs["spectrogram"])
     groups = _bin_groups(source)
@@ -123,4 +134,4 @@ def _work(inputs: Mapping[str, Any], params: MelFilterBankParams) -> dict[str, A
 
 def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"mel_spectrogram": <wire form>}}` per item, or its error."""
-    return series.run_items(items, params, MelFilterBankParams, _work)
+    return series.run_items(items, params, MelFilterBankParams, _work, _notes)

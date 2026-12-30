@@ -14,6 +14,7 @@ from senselab_core.kernel.declare import TaskParams, task
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import ChannelInfo, RegularSeries
 from senselab_worker.faults import ContentFault, UnsupportedInput
+from senselab_worker.notes import validation
 
 from senselab.signal.tasks import series
 
@@ -29,6 +30,8 @@ TOP_DB = 80.0
 """How far below its highest value a mel power may fall in decibels before the MFCC step floors it."""
 BLOCK_FRAMES = 4096
 """Frames transformed at once; it bounds memory and changes no value."""
+EMPTY_BANDS = {"empty_mel_bands": "mel bands that hold no FFT bin and are zero in every frame"}
+"""The count `signal.spectrogram` and `signal.mel_filter_bank` give in their notes."""
 
 
 class SpectrogramParams(TaskParams):
@@ -68,7 +71,8 @@ class SpectrogramParams(TaskParams):
     n_mels: int = Field(
         default=128,
         ge=1,
-        description="Number of mel bands for `mel` and `mfcc`; must fit the FFT, or a band holds no bin.",
+        description="Number of mel bands for `mel` and `mfcc`, below the number of FFT bins. A band that holds no "
+        "bin is zeros; fewer bands or a longer `frame_s` fills it.",
         examples=[128],
     )
     n_mfcc: int = Field(
@@ -89,18 +93,18 @@ class SpectrogramParams(TaskParams):
         return self
 
 
-@task(name="signal.spectrogram", version="1", kind="transform")
+@task(name="signal.spectrogram", version="1", kind="transform", other_counts=EMPTY_BANDS)
 class Spectrogram:
     """Power spectra of each centred frame of a regular series, as value columns of the frames.
 
     Each frame is a periodic Hann window of `win_s` centred on a sample `hop_s` after the last, reflected at the
     ends of the series, zero-padded to `frame_s` and transformed by a real FFT; the value is the power, `|X|^2`,
-    with no normalization. `linear` gives one column per bin, `mel` weights the bins into HTK mel bands from 0 Hz
-    to Nyquist with no band normalization, and `mfcc` takes the mel power to decibels (`10 log10`, floored at
-    1e-10 and 80 dB below the highest mel power in its channel) and a DCT-II with orthonormal scaling.
-    Channels are not combined. Each row is a hop-wide cell centred on its frame's centre, clipped to the series,
-    on the input's clock; the window itself reaches `win_s` either side of the centre. A series too short to
-    reflect the window is refused.
+    with no normalization. `linear` gives one column per bin, `mel` weights the bins into HTK mel bands from 0 Hz to
+    Nyquist with no band normalization (a band holding no bin is zeros, counted as `empty_mel_bands`), and `mfcc`
+    takes the mel power to decibels (`10 log10`, floored at 1e-10 and 80 dB below the highest mel power in its
+    channel) and a DCT-II with orthonormal scaling. Channels are not combined. Each row is a hop-wide cell centred
+    on its frame's centre, clipped to the series, on the input's clock; the window itself reaches `win_s` either
+    side of the centre. A series too short to reflect the window is refused.
     """
 
     inputs = {"series": RegularSeries}
@@ -164,7 +168,7 @@ def stft_power(x: numpy.ndarray, n_fft: int, win_length: int, hop: int) -> numpy
             f"at least {pad + 1} samples; use a shorter window or a longer series"
         )
     count = 1 + x.size // hop
-    padded = _reflected(x, win_length // 2, pad)
+    padded = _reflected(x, (win_length + 1) // 2, pad)
     view = numpy.lib.stride_tricks.sliding_window_view(padded, win_length)[::hop][:count]
     taper = scipy_signal.get_window("hann", win_length, fftbins=True)
     offset = (n_fft - win_length) // 2
@@ -195,10 +199,10 @@ def mel_filter_bank(rate: float, n_mels: int, n_fft: int) -> numpy.ndarray:
     """Return the triangular mel filter bank `(n_mels, n_fft // 2 + 1)`, unnormalized, at `rate` Hz.
 
     The bands are HTK mel, from 0 Hz to Nyquist; each filter rises linearly in Hz from its left edge to its
-    centre and falls to its right edge, and is 0 outside.
+    centre and falls to its right edge, and is 0 outside. A band that holds no bin is a row of zeros.
 
     Raises:
-        UnsupportedInput: if `n_mels` is at least the number of bins, or a band holds no bin at all.
+        UnsupportedInput: if `n_mels` is at least the number of bins.
     """
     n_stft = n_fft // 2 + 1
     if n_mels >= n_stft:
@@ -215,13 +219,13 @@ def mel_filter_bank(rate: float, n_mels: int, n_fft: int) -> numpy.ndarray:
             numpy.clip((frequencies - left) / (centre - left), 0.0, 1.0),
             numpy.clip((right - frequencies) / (right - centre), 0.0, 1.0),
         )
-    empty = [band for band, row in enumerate(bank) if not row.any()]
-    if empty:
-        raise UnsupportedInput(
-            f"mel band {empty[0]} holds no bin of n_fft {n_fft} at {rate} Hz with n_mels {n_mels}: "
-            "fewer bands, or a longer frame, fills them"
-        )
     return numpy.asarray(bank)
+
+
+def empty_bands_note(backend: str, bank: numpy.ndarray) -> list[dict[str, Any]]:
+    """Return the note counting the bands of `bank` that hold no bin, when there are any."""
+    empty = int((~bank.any(axis=1)).sum())
+    return [validation(backend, {"empty_mel_bands": empty})] if empty else []
 
 
 def mel_power(power: numpy.ndarray, bank: numpy.ndarray) -> numpy.ndarray:
@@ -264,6 +268,15 @@ def load(init: dict[str, Any]) -> None:
     series.check_init("numpy", init)
 
 
+def _notes(inputs: Mapping[str, Any], params: SpectrogramParams) -> list[dict[str, Any]]:
+    """Return the note counting the empty mel bands of an item, when it has any."""
+    if params.scale == "linear":
+        return []
+    rate = float(series.series_of(inputs["series"]).sampling_rate)
+    bank = mel_filter_bank(rate, params.n_mels, _resolve(params, rate)[0])
+    return empty_bands_note("signal.spectrogram", bank)
+
+
 def _work(inputs: Mapping[str, Any], params: SpectrogramParams) -> dict[str, Any]:
     source = series.series_of(inputs["series"])
     x = series.samples_of(source).astype(numpy.float64)
@@ -304,4 +317,4 @@ def _work(inputs: Mapping[str, Any], params: SpectrogramParams) -> dict[str, Any
 
 def handle(state: None, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"spectrogram": <wire form>}}` per item, or its error."""
-    return series.run_items(items, params, SpectrogramParams, _work)
+    return series.run_items(items, params, SpectrogramParams, _work, _notes)
