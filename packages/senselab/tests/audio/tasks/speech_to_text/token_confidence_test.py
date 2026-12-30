@@ -425,7 +425,8 @@ def test_a_recording_decoded_in_windows_gets_the_greatest_of_them(rows: int, wan
 
 
 @pytest.mark.env
-def test_a_recording_has_the_same_no_speech_prob_alone_and_in_a_batch() -> None:
+@pytest.mark.parametrize("beams", [1, 3])
+def test_a_recording_has_the_same_no_speech_prob_alone_and_in_a_batch(beams: int) -> None:
     """A real, untrained Whisper decodes three lengths together and alone, and gives each the same value."""
     torch = pytest.importorskip("torch")
     transformers = pytest.importorskip("transformers")
@@ -444,6 +445,7 @@ def test_a_recording_has_the_same_no_speech_prob_alone_and_in_a_batch() -> None:
                 return_timestamps=True,
                 return_segments=True,
                 max_new_tokens=6,
+                num_beams=beams,
             )
         return [block["no_speech_prob"] for block in blocks]
 

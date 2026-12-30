@@ -64,7 +64,7 @@
         "senselab.audio.tasks.speech_to_text.qwen_asr": "ee3a6c540ad73527c45eed430a9850c11a81f64e956713d3f96794d524d0b51e",
         "senselab.audio.tasks.speech_to_text.qwen_asr_backend": "e0c3fd7a91582812a1f60faa8f7a3716964ab7f145d057ec1eaf90a887d907c8",
         "senselab.audio.tasks.speech_to_text.settings": "743b8f39640d18f088761b50951b2b89d107016161ca58df2eead5e0851513d4",
-        "senselab.audio.tasks.speech_to_text.token_confidence": "163e1ab7c991821c90153c6513930b0d204f4e1d187c4279de8bb889a951ad8a",
+        "senselab.audio.tasks.speech_to_text.token_confidence": "c74f07fb0fcce27d5554e684e92ab9e22670eaf5663fe79574d2c7d1507d3846",
         "senselab.audio.tasks.speech_to_text.transcript_wire": "e649cf5d2fb21f68b93066d2910bc4d4153e821210f723b7bf865ae46375a01c",
         "senselab.audio.tasks.speech_to_text.whisper_frontend": "940d9ded4ec0c97f403be06f5a6346be60711c43e7fbfa44dcd40ab6b50e41a1",
         "senselab.audio.tasks.speech_to_text.window_confidence": "c3f0c97bbfc24624786a1916a4881af45ba20b0f78421b34de7c919de6b9b9d0",

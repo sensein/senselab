@@ -588,8 +588,9 @@ def _apply_no_speech(blocks: list[dict[str, Any]], seen: Sequence[Shares], resul
     """
     greatest: dict[int, float] = {}
     for items, shares in seen:
-        if items is not None and len(items) == len(shares):
-            for item, share in zip(items, shares, strict=True):
+        # Beam search repeats an item's row for each beam, next to each other and alike at the start token.
+        if items and len(shares) % len(items) == 0:
+            for item, share in zip(items, shares[:: len(shares) // len(items)], strict=True):
                 greatest[item] = max(share, greatest.get(item, 0.0))
     if not greatest and seen and len(seen[0][1]) == len(blocks):
         if _get(result, "logits") is not None and _get(result, "sequences") is not None:
