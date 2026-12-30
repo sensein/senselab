@@ -3,6 +3,7 @@
 `pages` returns every page; `scripts/build_docs.py` renders them to HTML and writes the machine-readable files.
 """
 
+import ast
 import hashlib
 import importlib
 import json
@@ -434,21 +435,26 @@ def check_records(root: Path) -> None:
             raise ValueError(f"{record.relative_to(root)} is committed for an example that does not run on a GPU")
 
 
-def example_slot(root: Path, question: str, tasks: Mapping[str, Mapping[str, Any]]) -> str:
+def example_slot(root: Path, question: str, tasks: Mapping[str, Mapping[str, Any]], output_first: bool = False) -> str:
     """Return the runnable example of `question`, `SOURCES/EXAMPLES/<question>.py`, with its recorded output.
 
-    Without an example file, a note that one is being prepared. `tasks` are the catalogue entries by task name.
+    Without an example file, a note that one is being prepared. `tasks` are the catalogue entries by task name. With
+    `output_first`, the output leads and the code is under a line that opens it.
     """
     path = root / SOURCES / EXAMPLES / f"{question}.py"
     if not path.is_file():
         return "_A worked example on a public recording is being prepared._"
     source = path.read_text("utf-8")
     repo = EXAMPLE_DATASET[0]
-    return (
+    said = (
         f"Example (`{path.relative_to(root)}`), reading the public [{repo}](https://huggingface.co/datasets/{repo}) "
-        f"dataset at a pinned commit:\n\n{_code(source)}\n\n"
-        + recorded_output(record_path(root, question, source), source, tasks)
+        "dataset at a pinned commit:"
     )
+    output = recorded_output(record_path(root, question, source), source, tasks)
+    if output_first:
+        about = (ast.get_docstring(ast.parse(source)) or "").strip()
+        return f"{about}\n\n{output}\n\n{fold('The code of this run', f'{said}{chr(10) * 2}{_code(source)}')}"
+    return f"{said}\n\n{_code(source)}\n\n{output}"
 
 
 def _longest_run(text: str, mark: str) -> int:
@@ -677,7 +683,7 @@ def pipelines_section(root: Path, document: Mapping[str, Any]) -> str:
 
 ### One run of `{p["name"]}`
 
-{example_slot(root, f"{PIPELINE_EXAMPLE}{p['name']}", tasks)}
+{example_slot(root, f"{PIPELINE_EXAMPLE}{p['name']}", tasks, output_first=True)}
 
 ### What `{p["name"]}` gives
 

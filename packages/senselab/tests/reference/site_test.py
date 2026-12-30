@@ -874,9 +874,10 @@ def test_a_pipeline_shows_its_diagram_and_a_run_before_its_graph() -> None:
             for said in (
                 "```mermaid",
                 f"### One run of `{name}`",
+                "The code of this run",
                 "For developers: the exact graph",
                 f"pipeline {name}",
             )
         ]
         assert places == sorted(places)
-        assert section.count('<details markdown="1">') == 1
+        assert section.count('<details markdown="1">') == 2
