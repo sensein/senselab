@@ -554,7 +554,7 @@ def pin_model(
         except UnknownModel:
             return None, None
         ref = default.ref
-    entry = next((e for e in catalogue.entries if e.id == ref.id), None) if ref.source == "hf" else None
+    entry = next((e for e in catalogue.entries if (e.ref.source, e.id) == (ref.source, ref.id)), None)
     if entry is not None and ref.ref == entry.revision:
         return ResolvedModel(ref=ref, identity=entry.revision, license=entry.license), entry
     if ref.source == "hf" and admit is not None:

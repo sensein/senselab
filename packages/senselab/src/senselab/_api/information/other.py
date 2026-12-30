@@ -695,42 +695,52 @@ ABOUT: dict[str, About] = {
                 resolution="The rows given, in their order, each measured in the first frame that starts in it.",
                 columns={
                     "mediapipe": "senselab.video.tasks.body_pose.mediapipe:COLUMNS",
+                    "movenet": "senselab.video.tasks.body_pose.movenet:COLUMNS",
                     "rtmw": "senselab.video.tasks.body_pose.rtmw:COLUMNS",
                 },
             )
         },
         use="Following how a person moves, sits, or holds the arms, as series over time.",
         limits=(
-            "`mediapipe` needs the head up in the picture. Where the body lies across it or is upside down, or the "
-            "video is turned without saying so, its points are wrong while its scores stay high: for 500 upright "
-            "people of COCO the likeness to the labels, OKS, fell from 0.70 to 0.16, 0.11, and 0.19 when the picture "
-            "was turned by 90, 180, and 270 degrees, with middle scores of 0.96 or more. Lying is no trouble "
-            "in itself: drawn infants on their backs with the head up gave 0.94. Use `rtmw` for the others: it fell "
-            "least, from 0.92 to 0.90, 0.77, and 0.90, so upside down it is worse too.",
+            "`movenet` and `mediapipe` need the head up in the picture. Where the body lies across it or is upside "
+            "down, or the video is turned without saying so, their points are wrong. For 500 upright people of COCO "
+            "the likeness to the labels, OKS, fell from 0.81 to 0.46, 0.28, and 0.45 with `movenet` when the picture "
+            "was turned by 90, 180, and 270 degrees, and from 0.70 to 0.16, 0.11, and 0.19 with `mediapipe`. The "
+            "middle score of `movenet` fell too, from 0.53 to 0.26, 0.13, and 0.25; that of `mediapipe` stayed at 0.96 "
+            "or more. Lying is no trouble in itself: drawn infants on their backs with the head up gave 0.94 with "
+            "both. Use `rtmw` for the others: it fell least, from 0.92 to 0.90, 0.77, and 0.90.",
+            "The default, `movenet`, is the one most people can use: its license is not refused, it needs no sign-up, "
+            "and it runs on an ordinary computer. It is not the most accurate: `rtmw` came much closer to the labels.",
+            "Google's model card of `movenet` names pictures from YouTube among those it was trained on, and states no "
+            "terms for them.",
             "Every box gets a pose, also a box with nobody in it. Boxes that a finder got wrong give wrong poses.",
-            "Several people: where they overlap, a point can be on the other person. With the boxes of labeled public "
-            "pictures (COCO val2017), the pose was more like another labeled person's for 14 % of the people whose "
-            "boxes overlap by more than a fifth with `mediapipe`, and for 4.5 % with `rtmw`.",
+            "Several people: where they overlap, a point can be on the other person. The model card of `movenet` says "
+            "that it is not for pictures of several people. With the boxes of labeled public pictures (COCO val2017), "
+            "the pose was more like another labeled person's for 16 % of the people whose boxes overlap by more than a "
+            "fifth with `movenet`, for 14 % with `mediapipe`, and for 4.5 % with `rtmw`.",
             "Hidden limbs get a place too, and it is a guess. The points that people had marked as hidden were off by "
-            "18 % of the box in the middle case with `mediapipe`, against 3 % for those in view; with `rtmw` by 4 % "
-            "against 1.3 %. The scores do not tell them apart well: `mediapipe` gave the hidden ones 0.98 and the "
-            "others 1.00.",
-            "Small people are measured less well. On COCO's scale from 0 to 1, `mediapipe` reached 0.52 for everybody "
-            "and 0.38 for people under 100 pixels high, and `rtmw` 0.87 and 0.83.",
+            "10 % of the box in the middle case with `movenet`, against 2 % for those in view; with `mediapipe` by "
+            "18 % against 3 %, and with `rtmw` by 4 % against 1.3 %. The scores tell them apart only in part: "
+            "`movenet` gave the hidden ones 0.24 and the others 0.52, `mediapipe` 0.98 and 1.00.",
+            "Small people are measured less well. On COCO's scale from 0 to 1, `movenet` reached 0.69 for everybody "
+            "and 0.59 for people under 100 pixels high, `mediapipe` 0.52 and 0.38, and `rtmw` 0.87 and 0.83.",
             "Hardly tested on young children: 12 babies and toddlers and 79 older children of COCO were measured about "
             "as well as adults of like size. Not tested on people with a movement disorder, in a wheelchair, or with a "
             "prosthesis.",
-            "The scores of `rtmw` are no probabilities, and those of neither backend are fitted to how often a point "
-            "is right.",
+            "The scores of no backend are fitted to how often a point is right, and each has a scale of its own.",
             "The meters of `mediapipe` are the model's guess from one picture, not a measurement, and were not tested.",
             "Each frame is measured on its own, so points shake from frame to frame. Smooth the series before you take "
             "a speed from them.",
         ),
         backends={
-            "mediapipe": "33 points of the body, also in meters, by the network of Google's Pose Landmarker. Wrong, "
-            "with high scores, where the head is not up in the picture: use `rtmw` there.",
-            "rtmw": "133 points of body, feet, face, and hands, and closer to the labels than `mediapipe`. Refused "
-            "until you allow it: labels it was trained on are for research and non-commercial use only.",
+            "movenet": "The default, and the fastest: 17 points of the body in 2D, without feet, hands, or face, by "
+            "Google's MoveNet Thunder, Google's own file with 16-bit weights, fetched from Kaggle without sign-up.",
+            "mediapipe": "33 points of the body, by the network of Google's Pose Landmarker. Choose it for the heels, "
+            "the tips of the feet, and a guess of the depth. Its scores stay high where it is wrong.",
+            "rtmw": "133 points of body, feet, face, and hands, and the closest to the labels. Choose it for hands, "
+            "face, or toes, and for people who overlap or are not upright. It is about ten times slower than "
+            "`movenet`. Refused until you allow it: labels it was trained on are for research and non-commercial use "
+            "only.",
         },
         example=CODE_EXAMPLES["video.body_pose"],
     ),

@@ -2625,6 +2625,43 @@ OKS is COCO's likeness of a pose to the labels, 0 to 1. "Another's" is the share
 another labeled person's. "Overlap" is people whose box shares over a fifth with another's; "low" is boxes under 100
 pixels high.
 
+### movenet
+
+The default since 2026-12-29, by the owner's decision: of the models whose terms senselab does not refuse it was the
+closest to the labels on every set, and the fastest. Google's model card states no terms for the pictures from YouTube
+that it was trained on; the owner accepted that. HRNet and ViTPose came closer, but their weights, or those they were
+trained from, state no terms or non-commercial ones.
+
+| `box_scale` | OKS | Another's | Low | Overlap | Overlap, another's |
+| --- | --- | --- | --- | --- | --- |
+| 1.0 | 0.690 | 4.3 % | 0.586 | 0.571 | 14.1 % |
+| 1.1 | 0.689 | 5.3 % | 0.600 | 0.563 | 15.8 % |
+| 1.25 | 0.677 | 6.7 % | 0.604 | 0.535 | 20.3 % |
+| 1.4 | 0.661 | 8.5 % | 0.599 | 0.499 | 25.4 % |
+| 1.5 | 0.647 | 9.4 % | 0.590 | 0.478 | 26.1 % |
+
+1.0: a wider part goes over to another person more often. On all 6,352 people it gave an OKS of 0.690, 4.6 % another's,
+and 0.568 where people overlap (16.4 % another's).
+
+The median time per person on one CPU thread, 60 people, was 37 ms with `movenet`, 124 ms with `mediapipe`, and 437 ms
+with `rtmw`; on eight CPUs 9, 125, and 76 ms.
+
+The file is Google's own TFLite file of 16-bit weights (version 4), one file of the Kaggle model `google/movenet`,
+pinned by its sha256 and run by LiteRT, which the env has for `mediapipe`. Four files were scored on the 658 pictures of
+"turned pictures" with `box_scale` 1.0; OKS of the 500 upright people, turned by 0, 90, and 180 degrees:
+
+| File | 0 | 90 | 180 |
+| --- | --- | --- | --- |
+| Google's, 16-bit weights | 0.811 | 0.459 | 0.278 |
+| `Xenova/movenet-singlepose-thunder`, `onnx/model.onnx` | 0.810 | 0.457 | 0.279 |
+| Google's, 32-bit weights | 0.810 | 0.439 | 0.279 |
+| Google's, 8-bit weights | 0.799 | 0.441 | 0.269 |
+
+The ONNX copy is a conversion of version 4: it puts a point 0.014 % of the box from the 16-bit file in the middle case,
+and 1 in 100 more than 2.1 %. Google's 32-bit archive holds version 3 (`3.tflite`), another model: 1.3 % apart in the
+middle case and 1 in 100 more than 52 %. 90 % of the points over 10 % apart had a score under 0.3, and among points
+that both scored 0.5 or more 1 in 100 was more than 4.8 % apart.
+
 ### mediapipe
 
 The network alone runs, by LiteRT, without the `mediapipe` package: its Pose Landmarker always looks for the people
@@ -2664,6 +2701,9 @@ of MINI-RGBD, on their backs with the head up.
 
 | Backend | People | 0 | 90 | 180 | 270 |
 | --- | --- | --- | --- | --- | --- |
+| `movenet` | upright | 0.811 (0.792-0.829) | 0.459 (0.434-0.484) | 0.278 (0.255-0.301) | 0.453 (0.427-0.479) |
+| `movenet` | lying | 0.737 (0.700-0.773) | 0.509 (0.468-0.549) | 0.422 (0.383-0.461) | 0.562 (0.521-0.604) |
+| `movenet` | drawn infants | 0.941 (0.918-0.957) | 0.802 (0.755-0.843) | 0.576 (0.449-0.701) | 0.782 (0.694-0.854) |
 | `mediapipe` | upright | 0.704 (0.681-0.728) | 0.158 (0.146-0.171) | 0.114 (0.103-0.126) | 0.192 (0.175-0.207) |
 | `rtmw` | upright | 0.919 (0.909-0.928) | 0.899 (0.887-0.909) | 0.774 (0.752-0.795) | 0.900 (0.889-0.911) |
 | `mediapipe` | lying | 0.520 (0.479-0.562) | 0.338 (0.296-0.384) | 0.254 (0.224-0.289) | 0.450 (0.404-0.495) |
@@ -2671,7 +2711,7 @@ of MINI-RGBD, on their backs with the head up.
 | `mediapipe` | drawn infants | 0.936 (0.909-0.954) | 0.220 (0.184-0.256) | 0.112 (0.065-0.172) | 0.217 (0.190-0.246) |
 | `rtmw` | drawn infants | 0.963 (0.954-0.970) | 0.964 (0.955-0.970) | 0.962 (0.950-0.970) | 0.959 (0.946-0.969) |
 
-The median score of `mediapipe` on the upright people stayed at 0.96 or more; on the drawn infants it fell from 0.99 to
+That of `movenet` on the upright people fell from 0.53 to 0.26, 0.13, and 0.25. The median score of `mediapipe` on the upright people stayed at 0.96 or more; on the drawn infants it fell from 0.99 to
 0.16 to 0.50.
 
 ## packages/senselab/src/senselab/video/data/face_landmarks.yaml
@@ -5382,3 +5422,40 @@ span.
 
 With these values the probabilities are those of the original on the same 23 recordings, to 0.002. Of 165,000 frames of a
 label, 54 differ in the first or last frame of a window and 5 elsewhere, where two classes are nearly as likely as each other.
+
+## packages/senselab/src/senselab/audio/tasks/speaker_diarization/sortformer.py: STREAMING
+
+The streaming settings of the backend `sortformer` of `audio.diarize` (#1294), for
+`nvidia/diar_streaming_sortformer_4spk-v2` at `84edd514b8ef68004c10086918cd62f2148cbd59`. Its card, read on 2026-12-29,
+gives four configurations in frames of 80 ms: very high latency (chunk 340, right context 40, FIFO 40, update period
+300), high (124, 1, 124, 124), low (6, 7, 188, 144), and ultra low (3, 1, 188, 144), each with a speaker cache of 188.
+The first is taken: senselab reads recorded files, and the card gives it the lowest error of the four for recordings
+with five or more speakers, and on the full DIHARD III set without post-processing tuned to a dataset (19.68 %).
+
+### chunk_len
+
+340: the card's very high latency configuration.
+
+### chunk_right_context
+
+40: as `chunk_len`.
+
+### fifo_len
+
+40: as `chunk_len`.
+
+### spkcache_update_period
+
+300: as `chunk_len`. NeMo 3.0.0 pops `min(max(period, forced), queued)` frames from its queue, so only periods from
+`m - fifo_len` to `m` differ in effect, `m` being the first multiple of `chunk_len` above `fifo_len`: 300 to 340 at
+these settings. Its own warning names `chunk_len` to `chunk_len + fifo_len`, which its code does not follow. On the
+VoxConverse recording `ralnu` (175 s), 100 and 300 gave the same turns, 340 and 380 the same, and 340 others than 300.
+
+### spkcache_len
+
+188: the card, for all four configurations.
+
+The card also says: a newer model, `nvidia/nemotron-3-diarization`, tells eight speakers apart (not in senselab);
+license CC-BY-4.0 and no sign-up; training data includes the AMI meeting corpus and VoxConverse v0.3; the repository holds a `.nemo` file and
+a `.gguf` file, and senselab fetches the first. The NeMo of the locked env (3.0.0) loads it. The cutoffs of a turn are
+those of version 1; the post-processing settings of the card's tables that are tuned to a dataset are not used.

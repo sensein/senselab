@@ -110,6 +110,7 @@ import senselab.video.tasks.face_boxes.retinaface_backend
 import senselab.video.tasks.face_boxes.yunet_backend
 import senselab.video.tasks.body_pose.api
 import senselab.video.tasks.body_pose.mediapipe_backend
+import senselab.video.tasks.body_pose.movenet_backend
 import senselab.video.tasks.body_pose.rtmw_backend
 import senselab.video.tasks.facial_affect.api
 import senselab.video.tasks.facial_affect.pyfeat_backend
@@ -593,11 +594,24 @@ class audio:
               10 seconds: `window_voices`, and those too short to help find the speakers
               (`window_voices_not_grouped`). They count voices per window, not people: one person is counted
               again in each window, and windows overlap.
-            - Sortformer tells at most four speakers apart. The record has `at_speaker_limit` when it found
-              four, as there may be more.
+            - Sortformer tells at most four speakers apart. With more, some of them are given the label of
+              another, and the record may have `at_speaker_limit`.
+            - The streaming model of Sortformer reads a long recording in chunks of about 27 seconds and
+              remembers the voices between them, so it takes longer recordings than version 1, which reads a
+              recording whole and runs out of memory on long ones.
+            - On a CPU (8 cores of a Xeon Platinum 8462Y+), the streaming model took 94 seconds per hour of
+              sound, after loading, and 1.9 GiB of memory on one recording of 3 minutes, and gave the turns
+              it gave on a GPU.
             - How many speakers there are depends on settings of the backends, such as `speaker_penalty` of
               pyannote and `onset` of Sortformer. Their effect on children, disordered voices, recordings at
               home, and languages other than English was not measured.
+            - The result's record, under `senselab:validation`, counts: `window_voices`, pyannote's voices
+              over all windows of 10 seconds: not people; `window_voices_not_grouped`, those of
+              `window_voices` too short to help find the speakers; `at_speaker_limit`, 1 when Sortformer
+              found four speakers, the most it can, so there may be more; `streaming_settings_not_used`,
+              streaming settings changed for Sortformer version 1, which uses none of them;
+              `update_period_not_used`, 1 when `spkcache_update_period` was past the values that differ in
+              effect, and acted as the nearer end of them.
 
         Args:
             audio: The speech of one or more people, one channel.
@@ -12127,30 +12141,39 @@ class video:
         """Measure where the joints of the person in each box are: named points in pixels, each with a score.
 
         Limits:
-            - `mediapipe` needs the head up in the picture. Where the body lies across it or is upside down,
-              or the video is turned without saying so, its points are wrong while its scores stay high: for
-              500 upright people of COCO the likeness to the labels, OKS, fell from 0.70 to 0.16, 0.11, and
-              0.19 when the picture was turned by 90, 180, and 270 degrees, with middle scores of 0.96 or
-              more. Lying is no trouble in itself: drawn infants on their backs with the head up gave 0.94.
-              Use `rtmw` for the others: it fell least, from 0.92 to 0.90, 0.77, and 0.90, so upside down it
-              is worse too.
+            - `movenet` and `mediapipe` need the head up in the picture. Where the body lies across it or is
+              upside down, or the video is turned without saying so, their points are wrong. For 500 upright
+              people of COCO the likeness to the labels, OKS, fell from 0.81 to 0.46, 0.28, and 0.45 with
+              `movenet` when the picture was turned by 90, 180, and 270 degrees, and from 0.70 to 0.16,
+              0.11, and 0.19 with `mediapipe`. The middle score of `movenet` fell too, from 0.53 to 0.26,
+              0.13, and 0.25; that of `mediapipe` stayed at 0.96 or more. Lying is no trouble in itself:
+              drawn infants on their backs with the head up gave 0.94 with both. Use `rtmw` for the others:
+              it fell least, from 0.92 to 0.90, 0.77, and 0.90.
+            - The default, `movenet`, is the one most people can use: its license is not refused, it needs
+              no sign-up, and it runs on an ordinary computer. It is not the most accurate: `rtmw` came much
+              closer to the labels.
+            - Google's model card of `movenet` names pictures from YouTube among those it was trained on,
+              and states no terms for them.
             - Every box gets a pose, also a box with nobody in it. Boxes that a finder got wrong give wrong
               poses.
-            - Several people: where they overlap, a point can be on the other person. With the boxes of
-              labeled public pictures (COCO val2017), the pose was more like another labeled person's for 14
-              % of the people whose boxes overlap by more than a fifth with `mediapipe`, and for 4.5 % with
-              `rtmw`.
+            - Several people: where they overlap, a point can be on the other person. The model card of
+              `movenet` says that it is not for pictures of several people. With the boxes of labeled public
+              pictures (COCO val2017), the pose was more like another labeled person's for 16 % of the
+              people whose boxes overlap by more than a fifth with `movenet`, for 14 % with `mediapipe`, and
+              for 4.5 % with `rtmw`.
             - Hidden limbs get a place too, and it is a guess. The points that people had marked as hidden
-              were off by 18 % of the box in the middle case with `mediapipe`, against 3 % for those in
-              view; with `rtmw` by 4 % against 1.3 %. The scores do not tell them apart well: `mediapipe`
-              gave the hidden ones 0.98 and the others 1.00.
-            - Small people are measured less well. On COCO's scale from 0 to 1, `mediapipe` reached 0.52 for
-              everybody and 0.38 for people under 100 pixels high, and `rtmw` 0.87 and 0.83.
+              were off by 10 % of the box in the middle case with `movenet`, against 2 % for those in view;
+              with `mediapipe` by 18 % against 3 %, and with `rtmw` by 4 % against 1.3 %. The scores tell
+              them apart only in part: `movenet` gave the hidden ones 0.24 and the others 0.52, `mediapipe`
+              0.98 and 1.00.
+            - Small people are measured less well. On COCO's scale from 0 to 1, `movenet` reached 0.69 for
+              everybody and 0.59 for people under 100 pixels high, `mediapipe` 0.52 and 0.38, and `rtmw`
+              0.87 and 0.83.
             - Hardly tested on young children: 12 babies and toddlers and 79 older children of COCO were
               measured about as well as adults of like size. Not tested on people with a movement disorder,
               in a wheelchair, or with a prosthesis.
-            - The scores of `rtmw` are no probabilities, and those of neither backend are fitted to how
-              often a point is right.
+            - The scores of no backend are fitted to how often a point is right, and each has a scale of its
+              own.
             - The meters of `mediapipe` are the model's guess from one picture, not a measurement, and were
               not tested.
             - Each frame is measured on its own, so points shake from frame to frame. Smooth the series

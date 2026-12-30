@@ -631,6 +631,10 @@ video.body_pose: |
   poses = sl.video.body_pose(video, boxes).outputs["poses"]
   height = poses.values[:, poses.value_names.index("left_wrist_y")]  # in pixels from the top of the frame
 
+  # The feet as well, and a guess of the depth in meters:
+  mediapipe = "litert-community/MediaPipe-PoseLandmarker-Heavy@8a9deee6a176119dbaf22006b4a1db71fd889d82"
+  deep = sl.video.body_pose(video, boxes, model=mediapipe).outputs["poses"]
+
   # Body, feet, face, and hands, for research and non-commercial use:
   config = sl.RunConfig(licenses=sl.LicensePolicy(accept={"Tau-J/RTMPose"}))
   with sl.use(config=config):
