@@ -5541,3 +5541,10 @@ those of version 1; the post-processing settings of the card's tables that are t
 ## packages/senselab/src/senselab/audio/tasks/augment.py
 
 `noise_low_hz` 20: the lower limit of hearing, about 20 Hz. Noise below it is not heard but counts in the signal-to-noise ratio, and most of the power of brown noise lies there, so without the limit the heard ratio is far above the one asked for.
+
+## packages/senselab/src/senselab/data/device_memory/facial_affect_emotieff.yaml
+
+### device_memory_bytes
+
+771 817 472 bytes, the figure of `face_boxes_metrika.yaml`, whose detector this backend runs first: to be replaced by a
+measurement of both models together.
