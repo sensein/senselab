@@ -49,6 +49,8 @@ def test_a_reason_does_not_repeat_what_was_found() -> None:
         "Nothing is left.",
         '{"left": ["Zebedee"]}',
         '{"left": "Zebedee"}',
+        '{"left": ""}',
+        '{"left": {}}',
         '{"found": []}',
         '{"left": [{"text": "Zebedee", "kind": "PERSON", "reason": "a na',
         answer(("Zebedee", "PLANET", "a name")),

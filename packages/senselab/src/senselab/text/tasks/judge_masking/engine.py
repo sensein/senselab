@@ -60,7 +60,10 @@ def read_answer(
         raise ContentFault("the model's reply holds no answer after its reasoning")
     try:
         held, _ = json.JSONDecoder().raw_decode(answer[max(answer.find("{"), 0) :])
-        listed = [(entry["text"], entry["kind"], entry["reason"]) for entry in held["left"]]
+        entries = held["left"]
+        if not isinstance(entries, list):
+            raise TypeError
+        listed = [(entry["text"], entry["kind"], entry["reason"]) for entry in entries]
     except (ValueError, KeyError, TypeError, RecursionError) as exc:
         raise ContentFault(f"the model's answer is not the object asked for ({type(exc).__name__})") from None
     if not all(isinstance(part, str) for entry in listed for part in entry):

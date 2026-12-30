@@ -132,7 +132,12 @@ ABOUT: dict[str, About] = {
             "An empty list is no proof that nothing is left, and no row says that a text is safe to share.",
             "The result holds what was left unmasked: `left` points at it, and a reason can hint at it or repeat a "
             "short word of it. Keep the result as private as the text.",
+            "Of 216 made-up texts with one thing left in each, Gemma 4 found all 216, Muse Glimmer 1.5 found 211, and "
+            "Clef 204; without capitals and punctuation 216, 210, and 177. None flagged the same texts fully masked. "
+            "Real texts were not measured.",
+            "Of 24 clean made-up texts of 3,000 words or more, Gemma 4 flagged 8 and the others none.",
             "Ages, spans of years, and vague times can be false alarms.",
+            "A text can hold words written to mislead the model. It is told not to follow them, which is no guarantee.",
             "Needs a GPU.",
             GLIMMER_POLICY,
         ),
