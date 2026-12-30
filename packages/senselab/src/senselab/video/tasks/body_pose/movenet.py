@@ -15,12 +15,13 @@ from senselab_worker.precision import check_precision
 
 from senselab.multimodal.frames import PyAvFrames, StubFrames
 from senselab.url_files import staged
-from senselab.video.tasks.body_pose import rtmw
 from senselab.video.tasks.body_pose.boxes import State, crop_of, handled, warped
+from senselab.video.tasks.body_pose.rtmw import POINTS as WHOLE_BODY
+from senselab.video.tasks.body_pose.rtmw import threads
 
 WORKER_MODULE = "senselab.video.tasks.body_pose.movenet"
 BACKEND = "movenet"
-POINTS = rtmw.POINTS[:17]
+POINTS = WHOLE_BODY[:17]
 """The model's points, in its order: COCO's 17."""
 COLUMNS = {f"{point}_{field}": unit for point in POINTS for field, unit in {"x": "px", "y": "px", "score": "1"}.items()}
 """The columns added to the rows and their units."""
@@ -61,7 +62,7 @@ class LiteRt:
         from ai_edge_litert.interpreter import Interpreter  # noqa: PLC0415 - as above
 
         path = staged(str(model["id"]), str(model["identity"]))
-        self._network = Interpreter(model_path=str(path), num_threads=rtmw.threads() or None)
+        self._network = Interpreter(model_path=str(path), num_threads=threads() or None)
         self._network.allocate_tensors()
         [taken], [given] = self._network.get_input_details(), self._network.get_output_details()
         check_precision([numpy.dtype(given["dtype"]).name], dtype, str(model["id"]))

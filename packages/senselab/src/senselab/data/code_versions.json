@@ -182,7 +182,7 @@
         "senselab.video.tasks.body_pose.boxes": "792ec8d79e79b2e7c6521fcc14fe03f58693b7d7bd1f40b43aaabe83f809640a",
         "senselab.video.tasks.body_pose.mediapipe": "8120589a52f6011f0b60f533e54dcbda8a7f84d0b27153c5524e0bef6a8d67a6",
         "senselab.video.tasks.body_pose.mediapipe_backend": "ed24697419306611bcbd51f72b348c5b270364bb112aa0b84b58a55b43fdca05",
-        "senselab.video.tasks.body_pose.movenet": "eb5a60166c6b1682b76b485b98f7d5300c665079d0d1ffd3b07332f2dd225338",
+        "senselab.video.tasks.body_pose.movenet": "7ed2085ad7a0db0c7b2c042430b50e736eca592976d9f60ce4a97f0ec0170c3f",
         "senselab.video.tasks.body_pose.movenet_backend": "a77c43e08bb6f3a9e7a834b647520bcaeb67cfba5f5f51327a470a32fd87270a",
         "senselab.video.tasks.body_pose.rtmw": "2a088d68171ff83baa8de4a23d87d6b54b2c11f98a0eff4d13ce5527986b4535",
         "senselab.video.tasks.body_pose.rtmw_backend": "ed4b941615574d481c4c2be967300b7567e8d8a8bc7fe112ccb765f2b823d2f5",
