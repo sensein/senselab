@@ -41,13 +41,13 @@
 {% endfor %}
 
 {% for m in module.flattened_own_members if is_public(m) | trim %}
-## `{{ m.qualname or m.name }}` { #{{ m.qualname or m.name }} }
+<h2 id="{{ m.qualname or m.name }}" markdown="1">`{{ m.qualname or m.name }}`</h2>
 
 {{ object(m) }}
 
 {% if m.kind == "class" %}
 {% for member in m.own_members if member.kind != "class" and is_public(member) | trim %}
-### `{{ m.qualname if member.name == "__init__" else member.name }}` { #{{ member.qualname }} }
+<h3 id="{{ member.qualname }}" markdown="1">`{{ m.qualname if member.name == "__init__" else member.name }}`</h3>
 
 {{ object(member) }}
 

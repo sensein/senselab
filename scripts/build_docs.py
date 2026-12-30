@@ -80,7 +80,7 @@ def _title(module: str) -> str:
     return f"`{module}`"
 
 
-_ANCHOR = re.compile(r"^#+ .* \{ #(\S+) \}$", re.MULTILINE)
+_ANCHOR = re.compile(r'^<h[23] id="(\S+)" markdown="1">', re.MULTILINE)
 _LINK = re.compile(r'<a href="(?P<page>[^"#]*)#(?P<name>[^"]+)">(?P<text>.*?)</a>')
 
 
