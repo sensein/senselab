@@ -275,6 +275,31 @@ ABOUT: dict[str, About] = {
         ),
         backends=_NO_MODEL,
     ),
+    "signal.loudness": About(
+        questions=("how-the-voice-sounds", "recording-quality"),
+        inputs={"audio": "The audio to measure, one or more channels."},
+        outputs={
+            "loudness": Output(
+                measures="The integrated loudness of the whole recording, K-weighted and gated as in ITU-R BS.1770-4.",
+                units="LUFS; NaN when the recording has no loudness.",
+                resolution="One row over the whole recording.",
+            )
+        },
+        use="Comparing recordings by loudness, and checking one against a target such as -23 LUFS.",
+        limits=(
+            "A recording shorter than 400 ms, silent, or with no block over -70 LUFS has no loudness: NaN.",
+            "Loudness in LUFS is relative to full scale, not a sound pressure level.",
+            "Channel order is not read from the file: up to three channels weigh 1 each, and more need "
+            "`channel_weights`.",
+            "It measures the whole recording, not momentary or short-term loudness, loudness range, or true peak.",
+            "The sampling rate must be above 3364 Hz. The standard prints its filters at 48 kHz; the gain at lower "
+            "rates is higher by up to 0.5 dB at 8 kHz and 0.15 dB at 16 kHz, so noise up to 3.6 kHz reads 0.2 to "
+            "0.3 LU high at 8 kHz and 0.1 LU at 16 kHz.",
+            "The same sound in two channels reads 3 LU louder than in one: the standard sums the channels' power.",
+            "The whole recording is held in memory: 10 minutes of 48 kHz stereo needs about 0.9 GB.",
+        ),
+        backends=_NO_MODEL,
+    ),
     "signal.windows": About(
         questions=("preparing-recordings", "events-in-video"),
         inputs={
@@ -506,6 +531,15 @@ ABOUT: dict[str, About] = {
         backends=_NO_MODEL,
         example=CODE_EXAMPLES["signal.select_rows"],
     ),
+    "signal.not_requested": About(
+        questions=("preparing-recordings",),
+        inputs={"recording": "The recording that nobody looked in."},
+        outputs={"rows": _spans("Nothing: the value is absent, with the cause `not-requested`.")},
+        use="Naming the output of a step that your pipeline leaves out by a setting, so that a reader sees that "
+        "nothing was looked for. An empty list would say that nothing was found.",
+        limits=("It looks at nothing in the recording.",),
+        backends=_NO_MODEL,
+    ),
     "signal.select_embeddings": About(
         questions=("who-is-speaking-and-when",),
         inputs={
@@ -716,6 +750,44 @@ ABOUT: dict[str, About] = {
         use="Aligning a camera's audio with a separate microphone or sensor.",
         limits=("Signals that repeat themselves cannot be aligned unambiguously; both series need one channel.",),
         backends=_NO_MODEL,
+    ),
+    "signal.synchrony": About(
+        questions=("how-the-voice-sounds", "emotion-and-affect"),
+        inputs={
+            "first": "A one-channel measured track, such as a level or a movement, on the clock the other is on.",
+            "second": "The other one-channel measured track, at the same rate and on the same clock.",
+        },
+        outputs={
+            "synchrony": Output(
+                measures="The Pearson correlation of `first` with `second` at each lag, over the whole series or in "
+                "windows, with the mean `|r|` of circular shifts of `second` and the share of them that reach `|r|`. A "
+                "positive lag means `second` leads `first`: a pattern appearing 3 samples earlier in `second` peaks "
+                "at lag +3.",
+                units="`s` for `lag_s`, `1` for the rest: `lag_samples`, `r`, `surrogate_abs_r`, `surrogate_p`, "
+                "`surrogates`, `pairs`, and `seed`.",
+                resolution="One row per window and per lag from `-max_lag_s` to `max_lag_s`.",
+            )
+        },
+        use="How far two speakers' level or movement move together, and by how much one leads the other: "
+        "read `r` by `lag_s`, against `surrogate_abs_r` and `surrogate_p`, which is not corrected for picking the "
+        "best lag.",
+        limits=(
+            "It measures numbers only: no age, language or speaker model, and it runs on the host CPU.",
+            "`surrogate_p` is of one lag: the largest `r` of many lags or windows is often under 0.05 by chance.",
+            "A lag with fewer than 3 pairs or a constant stretch has no value: `r` is NaN, never 0.",
+            "Drift is not handled: two series that both rise have a high `r` and a low `surrogate_p` with no link. "
+            "Remove slow changes first with `signal.filter` (`detrend` or `highpass`).",
+            "A series with gaps, such as a pitch where unvoiced, is refused: handle the gaps first.",
+            "`n` samples have at most `n - 1` shifts, so `surrogate_p` is never under `1/n`; `surrogates` is the "
+            "number used.",
+            "Different rates or clocks are refused; `signal.resample` brings rates together.",
+            "A pattern that repeats itself peaks at every repeat of its period.",
+            "The baseline shifts `second` in a circle, joining its end to its start.",
+            "Time grows with the length times the number of shifts: give a level or a movement, not sound at its rate.",
+            "With `window_s`, a last stretch shorter than a window is left out.",
+        ),
+        backends=_NO_MODEL,
+        example=CODE_EXAMPLES["signal.synchrony"],
     ),
     "signal.impute": About(
         questions=("preparing-recordings",),

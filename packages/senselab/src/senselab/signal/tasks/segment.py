@@ -71,7 +71,7 @@ class Segment:
 
     A pause is a run of at least `min_pause_s` whose RMS level, over `frame_s`, is below `threshold` in every
     channel. From each cut the last pause that fits in `max_s` is taken, and the cut is the middle sample of that
-    pause, so as few pieces as the longest piece allows are made. Where no pause fits, the cut is the quietest
+    pause. Where no pause fits, the cut is the quietest
     sample in the second half of the longest piece, counting such cuts in `forced_cuts` under
     `senselab:validation`. The pieces cover the whole series without gap or overlap, in order. `signal.crop` cuts
     them, and `signal.place` puts results of the pieces back on the series' clock. A series no longer than `max_s`

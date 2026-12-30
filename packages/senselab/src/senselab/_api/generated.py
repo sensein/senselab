@@ -30,14 +30,17 @@ import senselab.signal.tasks.activity
 import senselab.signal.tasks.background_level
 import senselab.signal.tasks.track_movement
 import senselab.signal.tasks.select_rows
+import senselab.signal.tasks.not_requested
 import senselab.signal.tasks.spans
 import senselab.signal.tasks.qc
 import senselab.signal.tasks.summarize
 import senselab.signal.tasks.changes
 import senselab.signal.tasks.synchronize
+import senselab.signal.tasks.synchrony
 import senselab.signal.tasks.impute
 import senselab.signal.tasks.regularize
 import senselab.signal.tasks.peaks
+import senselab.signal.tasks.loudness
 import senselab.metrics.tasks.wer
 import senselab.metrics.tasks.mer
 import senselab.metrics.tasks.wil
@@ -76,6 +79,8 @@ import senselab.audio.tasks.enhancement.speechbrain_backend
 import senselab.audio.tasks.scene_quality.brouhaha_backend
 import senselab.audio.tasks.word_consensus.consensus
 import senselab.audio.tasks.redact.mask
+import senselab.audio.tasks.redact.mask_spans
+import senselab.audio.tasks.unwritten_speech
 import senselab.audio.tasks.turn_taking.backchannels
 import senselab.audio.tasks.turn_taking.maai_backend
 import senselab.audio.tasks.turn_taking.events
@@ -122,6 +127,7 @@ import senselab.labels.tasks.entrainment
 import senselab.labels.tasks.check_rules
 import senselab.audio.tasks.speaker_enrollment.centroid
 import senselab.audio.tasks.speaker_similarity.similarity
+import senselab.audio.tasks.normalize_loudness
 import senselab.audio.tasks.embedding_centring.mean
 import senselab.audio.tasks.embedding_centring.centre
 import senselab.text.tasks.pii_spans.vllm_backend
@@ -155,7 +161,16 @@ from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Dataset
 from senselab_core.kernel.identity import ModelRef
 from senselab_core.kernel.media import Video
-from senselab_core.kernel.results import Embedding, EmbeddingRows, Events, Intervals, TextSpans, Transcript, Trials
+from senselab_core.kernel.results import (
+    Embedding,
+    EmbeddingRows,
+    Events,
+    Intervals,
+    LabelScores,
+    TextSpans,
+    Transcript,
+    Trials,
+)
 from senselab_core.kernel.signals import Audio, Recording, RegularSeries, Sequenced, Text
 from senselab_core.runtime.call import Result, TaskCall
 from senselab_core.runtime.execution.results import ResultSet
@@ -2076,6 +2091,262 @@ class audio:
             backend_params=backend_params,
         )(audio, spans, transcript)
 
+    class MaskSpans(ConfiguredTask):
+        """Mask the audio in every interval of `spans`, in all channels, and return where.
+
+        The configured, immutable task audio.mask_spans v1 (transform): audio, spans -> audio, masked.
+        `help(senselab.audio.mask_spans)` says what it takes and gives and where it fails.
+        """
+
+        name = "audio.mask_spans"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            pad_s: float,
+            fill: Literal["silence", "bleep"],
+            bleep_hz: float | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "pad_s": pad_s,
+                    "fill": fill,
+                    "bleep_hz": bleep_hz,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            pad_s: float = UNSET,
+            fill: Literal["silence", "bleep"] = UNSET,
+            bleep_hz: float | None = UNSET,
+        ) -> "audio.MaskSpans":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "pad_s": pad_s,
+                    "fill": fill,
+                    "bleep_hz": bleep_hz,
+                },
+            )
+
+        def call(
+            self,
+            audio: Audio | str | PathLike[str],
+            spans: object,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "audio": audio,
+                    "spans": spans,
+                },
+            )
+
+        def __call__(
+            self,
+            audio: Audio | str | PathLike[str],
+            spans: object,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "audio": audio,
+                    "spans": spans,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("audio.mask_spans")
+    def mask_spans(
+        audio: Audio | str | PathLike[str],
+        spans: object,
+        *,
+        model: ModelRef | str | None = None,
+        pad_s: float,
+        fill: Literal["silence", "bleep"],
+        bleep_hz: float | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Mask the audio in every interval of `spans`, in all channels, and return where.
+
+        Limits:
+            - It masks what it is given and looks for nothing. To mask words that text spans mark, use
+              `audio.redact`.
+            - Everything in a stretch is silenced, whoever speaks. What is said outside the stretches stays
+              audible.
+
+        Args:
+            audio: The recording to mask.
+            spans: One or more lists of stretches to mask, on the recording's clock.
+
+        Outputs:
+            audio: The recording with the stretches silenced or replaced by a tone.
+            masked: Where the audio was masked, with the labels of the stretches that met joined by `+`.
+
+        `senselab.describe("audio.mask_spans")` has every setting, with its default and range.
+
+        Run `audio.MaskSpans` on the inputs: exactly `audio.MaskSpans(model, **params)(...)`.
+        """
+        return _audio_MaskSpans(
+            model,
+            pad_s=pad_s,
+            fill=fill,
+            bleep_hz=bleep_hz,
+            backend_params=backend_params,
+        )(audio, spans)
+
+    class UnwrittenSpeech(ConfiguredTask):
+        """List where someone speaks and the transcript has no word, and where two or more people speak at
+        once.
+
+        The configured, immutable task audio.unwritten_speech v1 (transform): turns, transcript -> gaps, overlaps.
+        `help(senselab.audio.unwritten_speech)` says what it takes and gives and where it fails.
+        """
+
+        name = "audio.unwritten_speech"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            margin_s: float,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "margin_s": margin_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            margin_s: float = UNSET,
+        ) -> "audio.UnwrittenSpeech":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "margin_s": margin_s,
+                },
+            )
+
+        def call(
+            self,
+            turns: Intervals | str | PathLike[str],
+            transcript: Transcript | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "turns": turns,
+                    "transcript": transcript,
+                },
+            )
+
+        def __call__(
+            self,
+            turns: Intervals | str | PathLike[str],
+            transcript: Transcript | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "turns": turns,
+                    "transcript": transcript,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("audio.unwritten_speech")
+    def unwritten_speech(
+        turns: Intervals | str | PathLike[str],
+        transcript: Transcript | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        margin_s: float,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """List where someone speaks and the transcript has no word, and where two or more people speak at
+        once.
+
+        Limits:
+            - It finds a minority of the words that are missing. In three meetings, each recorded in two
+              ways, 2,959 of 14,236 words were not written. With `margin_s` at 0.3, at least half of a
+              missing word was in a gap for 14 %, in an overlap for 28 %, and in either for 40 %. Most of
+              the others are at the time of a word that was written.
+            - A smaller margin finds more and takes in more written words: at 0.1 s 24 % of the missing
+              words were in gaps, with 6 % of the written ones; at 0.3 s 14 and 1.6 %; at 0.5 s 10 and 0.8
+              %.
+            - It is as good as the turns. In those meetings `audio.diarize` found half of the time in which
+              people spoke at once, and 78 % of what it gave as such was right.
+            - Two empty lists do not say that nothing is missing: speech that neither the recognizer nor the
+              diarizer heard is in neither. With words and no turns at all, a run warns that nothing was
+              compared.
+            - Do not add the seconds of the two lists: people who speak at once where no word is written are
+              in both.
+            - An overlap says that words may be missing, not that they are. A sound that the diarizer takes
+              for speech counts as unwritten too.
+            - The result's record, under `senselab:validation`, counts: `words_without_speech`, words of a
+              transcript whose turns have nobody speaking: none was compared.
+
+        Args:
+            turns: Who speaks when, labeled by speaker, as `audio.diarize` gives it. Keep the overlaps:
+                `backend_params={"pyannote": {"exclusive": False}}`.
+            transcript: The transcript of the recording, with the times of its words.
+
+        Outputs:
+            gaps: Where someone speaks and no word is written near (`UNRECOGNIZED_SPEECH`).
+            overlaps: Where two or more people speak at once (`OVERLAPPED_SPEECH`), whether or not words are
+                written there.
+
+        `senselab.describe("audio.unwritten_speech")` has every setting, with its default and range.
+
+        Run `audio.UnwrittenSpeech` on the inputs: exactly `audio.UnwrittenSpeech(model, **params)(...)`.
+        """
+        return _audio_UnwrittenSpeech(
+            model,
+            margin_s=margin_s,
+            backend_params=backend_params,
+        )(turns, transcript)
+
     class Backchannels(ConfiguredTask):
         """Pick the interpausal units of at most `max_s` whose midpoint is in a turn of another speaker,
         ordered by start.
@@ -2486,13 +2757,140 @@ class audio:
             backend_params=backend_params,
         )(frames, turns, ipus, backchannels)
 
+    class NormalizeLoudness(ConfiguredTask):
+        """The audio times one gain, to bring its integrated loudness to `target_lufs` LUFS.
+
+        The configured, immutable task audio.normalize_loudness v1 (transform): audio -> audio, report.
+        `help(senselab.audio.normalize_loudness)` says what it takes and gives and where it fails.
+        """
+
+        name = "audio.normalize_loudness"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            channel_weights: list[float] | None = None,
+            target_lufs: float,
+            peak_action: Literal["lower_gain", "allow"] = "lower_gain",
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "channel_weights": channel_weights,
+                    "target_lufs": target_lufs,
+                    "peak_action": peak_action,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            channel_weights: list[float] | None = UNSET,
+            target_lufs: float = UNSET,
+            peak_action: Literal["lower_gain", "allow"] = UNSET,
+        ) -> "audio.NormalizeLoudness":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "channel_weights": channel_weights,
+                    "target_lufs": target_lufs,
+                    "peak_action": peak_action,
+                },
+            )
+
+        def call(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def __call__(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("audio.normalize_loudness")
+    def normalize_loudness(
+        audio: Audio | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        channel_weights: list[float] | None = None,
+        target_lufs: float,
+        peak_action: Literal["lower_gain", "allow"] = "lower_gain",
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """The audio times one gain, to bring its integrated loudness to `target_lufs` LUFS.
+
+        Limits:
+            - One gain only: the dynamic range is unchanged, and 1.x's `dynamic_range_normalize` has no 2.x
+              form.
+            - With the default `peak_action="lower_gain"` a recording with high peaks ends quieter than the
+              target: read `gain_lowered`.
+            - The peak is the largest sample, not the true peak between samples, which can pass full scale.
+            - With `peak_action="allow"` samples can pass full scale, which `sl.write_audio` refuses until
+              told how.
+            - A recording with no loudness is returned unchanged.
+            - Loudness in LUFS is relative to full scale, not a sound pressure level.
+            - More than three channels need `channel_weights`. The sampling rate must be above 3364 Hz.
+            - The same sound in two channels reads 3 LU louder than in one, so it gets 3 dB less gain.
+            - The whole recording is held in memory: 10 minutes of 48 kHz stereo needs about 1.7 GB.
+
+        Args:
+            audio: The audio to bring to `target_lufs`, one or more channels.
+
+        Outputs:
+            audio: The audio times one gain, in its rate, length, and clock.
+            report: `measured_lufs` before the gain, the `gain_db` applied, `gain_lowered` (1 when the gain
+                was lowered to keep the largest sample at full scale), and `peak_after`.
+
+        `senselab.describe("audio.normalize_loudness")` has every setting, with its default and range.
+
+        Run `audio.NormalizeLoudness` on the inputs: exactly `audio.NormalizeLoudness(model, **params)(...)`.
+        """
+        return _audio_NormalizeLoudness(
+            model,
+            channel_weights=channel_weights,
+            target_lufs=target_lufs,
+            peak_action=peak_action,
+            backend_params=backend_params,
+        )(audio)
+
 
 class labels:
     """The `labels.*` tasks."""
 
     class Membership(ConfiguredTask):
-        """Pick the labels with the largest scores in each window of `Intervals` scores: one row per kept
-        label.
+        """Pick the labels with the largest scores in each window or span: one row per kept label.
 
         The configured, immutable task labels.membership v1 (transform): scores -> labels.
         `help(senselab.labels.membership)` says what it takes and gives and where it fails.
@@ -2530,7 +2928,7 @@ class labels:
 
         def call(
             self,
-            scores: Intervals | str | PathLike[str],
+            scores: LabelScores | str | PathLike[str],
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
             return self._call(
@@ -2541,7 +2939,7 @@ class labels:
 
         def __call__(
             self,
-            scores: Intervals | str | PathLike[str],
+            scores: LabelScores | str | PathLike[str],
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
             return self._run(
@@ -2567,23 +2965,25 @@ class labels:
     @staticmethod
     @checked("labels.membership")
     def membership(
-        scores: Intervals | str | PathLike[str],
+        scores: LabelScores | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
         top_k: int = 1,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Pick the labels with the largest scores in each window of `Intervals` scores: one row per kept
-        label.
+        """Pick the labels with the largest scores in each window or span: one row per kept label.
 
         Limits:
             - Keeps the top `top_k` labels whatever their scores; filter low scores yourself.
+            - Rows of `TextSpans` with the same start and end are one span; a label twice in a span is
+              refused.
 
         Args:
-            scores: One row per window and one score column per label, as `audio.classify` gives them.
+            scores: One row per window and one score column per label, as `audio.classify` gives them, or
+                one row per span and label with its score, as `text.classify` gives them.
 
         Outputs:
-            labels: The top labels of each window, from a classifier's scores.
+            labels: The top labels of each window or span, from a classifier's scores.
 
         `senselab.describe("labels.membership")` has every setting, with its default and range.
 
@@ -8154,6 +8554,102 @@ class signal:
             backend_params=backend_params,
         )(rows, embeddings)
 
+    class NotRequested(ConfiguredTask):
+        """Give rows that are absent, with the cause `not-requested`, for a recording nobody looked for them
+        in.
+
+        The configured, immutable task signal.not_requested v1 (transform): recording -> rows.
+        `help(senselab.signal.not_requested)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.not_requested"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {},
+                backend_params,
+            )
+
+        def with_params(
+            self,
+        ) -> "signal.NotRequested":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {},
+            )
+
+        def call(
+            self,
+            recording: Recording | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "recording": recording,
+                },
+            )
+
+        def __call__(
+            self,
+            recording: Recording | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "recording": recording,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.not_requested")
+    def not_requested(
+        recording: Recording | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Give rows that are absent, with the cause `not-requested`, for a recording nobody looked for them
+        in.
+
+        Limits:
+            - It looks at nothing in the recording.
+
+        Args:
+            recording: The recording that nobody looked in.
+
+        Outputs:
+            rows: Nothing: the value is absent, with the cause `not-requested`.
+
+        `senselab.describe("signal.not_requested")` has every setting, with its default and range.
+
+        Run `signal.NotRequested` on the inputs: exactly `signal.NotRequested(model, **params)(...)`.
+        """
+        return _signal_NotRequested(
+            model,
+            backend_params=backend_params,
+        )(recording)
+
     class Spans(ConfiguredTask):
         """Combine, join or filter intervals on one clock, in integer nanoseconds.
 
@@ -8768,6 +9264,151 @@ class signal:
             backend_params=backend_params,
         )(reference, other)
 
+    class Synchrony(ConfiguredTask):
+        """The correlation of `first` with `second` at each lag, over the whole series or in windows.
+
+        The configured, immutable task signal.synchrony v1 (transform): first, second -> synchrony.
+        `help(senselab.signal.synchrony)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.synchrony"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            max_lag_s: float = 1.0,
+            window_s: float | None = None,
+            n_surrogates: int = 1000,
+            seed: int = 0,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "max_lag_s": max_lag_s,
+                    "window_s": window_s,
+                    "n_surrogates": n_surrogates,
+                    "seed": seed,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            max_lag_s: float = UNSET,
+            window_s: float | None = UNSET,
+            n_surrogates: int = UNSET,
+            seed: int = UNSET,
+        ) -> "signal.Synchrony":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "max_lag_s": max_lag_s,
+                    "window_s": window_s,
+                    "n_surrogates": n_surrogates,
+                    "seed": seed,
+                },
+            )
+
+        def call(
+            self,
+            first: RegularSeries | str | PathLike[str],
+            second: RegularSeries | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "first": first,
+                    "second": second,
+                },
+            )
+
+        def __call__(
+            self,
+            first: RegularSeries | str | PathLike[str],
+            second: RegularSeries | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "first": first,
+                    "second": second,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.synchrony")
+    def synchrony(
+        first: RegularSeries | str | PathLike[str],
+        second: RegularSeries | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        max_lag_s: float = 1.0,
+        window_s: float | None = None,
+        n_surrogates: int = 1000,
+        seed: int = 0,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """The correlation of `first` with `second` at each lag, over the whole series or in windows.
+
+        Limits:
+            - It measures numbers only: no age, language or speaker model, and it runs on the host CPU.
+            - `surrogate_p` is of one lag: the largest `r` of many lags or windows is often under 0.05 by
+              chance.
+            - A lag with fewer than 3 pairs or a constant stretch has no value: `r` is NaN, never 0.
+            - Drift is not handled: two series that both rise have a high `r` and a low `surrogate_p` with
+              no link. Remove slow changes first with `signal.filter` (`detrend` or `highpass`).
+            - A series with gaps, such as a pitch where unvoiced, is refused: handle the gaps first.
+            - `n` samples have at most `n - 1` shifts, so `surrogate_p` is never under `1/n`; `surrogates`
+              is the number used.
+            - Different rates or clocks are refused; `signal.resample` brings rates together.
+            - A pattern that repeats itself peaks at every repeat of its period.
+            - The baseline shifts `second` in a circle, joining its end to its start.
+            - Time grows with the length times the number of shifts: give a level or a movement, not sound
+              at its rate.
+            - With `window_s`, a last stretch shorter than a window is left out.
+
+        Args:
+            first: A one-channel measured track, such as a level or a movement, on the clock the other is
+                on.
+            second: The other one-channel measured track, at the same rate and on the same clock.
+
+        Outputs:
+            synchrony: The Pearson correlation of `first` with `second` at each lag, over the whole series
+                or in windows, with the mean `|r|` of circular shifts of `second` and the share of them that
+                reach `|r|`. A positive lag means `second` leads `first`: a pattern appearing 3 samples
+                earlier in `second` peaks at lag +3.
+
+        `senselab.describe("signal.synchrony")` has every setting, with its default and range.
+
+        Run `signal.Synchrony` on the inputs: exactly `signal.Synchrony(model, **params)(...)`.
+        """
+        return _signal_Synchrony(
+            model,
+            max_lag_s=max_lag_s,
+            window_s=window_s,
+            n_surrogates=n_surrogates,
+            seed=seed,
+            backend_params=backend_params,
+        )(first, second)
+
     class Impute(ConfiguredTask):
         """A series with its samples inside `gaps` filled, and an `Intervals` of the gaps that were.
 
@@ -9148,6 +9789,121 @@ class signal:
             max_rate_hz=max_rate_hz,
             backend_params=backend_params,
         )(series)
+
+    class Loudness(ConfiguredTask):
+        """The integrated loudness of a whole recording in LUFS, after ITU-R BS.1770-4.
+
+        The configured, immutable task signal.loudness v1 (transform): audio -> loudness.
+        `help(senselab.signal.loudness)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.loudness"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            channel_weights: list[float] | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "channel_weights": channel_weights,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            channel_weights: list[float] | None = UNSET,
+        ) -> "signal.Loudness":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "channel_weights": channel_weights,
+                },
+            )
+
+        def call(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def __call__(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.loudness")
+    def loudness(
+        audio: Audio | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        channel_weights: list[float] | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """The integrated loudness of a whole recording in LUFS, after ITU-R BS.1770-4.
+
+        Limits:
+            - A recording shorter than 400 ms, silent, or with no block over -70 LUFS has no loudness: NaN.
+            - Loudness in LUFS is relative to full scale, not a sound pressure level.
+            - Channel order is not read from the file: up to three channels weigh 1 each, and more need
+              `channel_weights`.
+            - It measures the whole recording, not momentary or short-term loudness, loudness range, or true
+              peak.
+            - The sampling rate must be above 3364 Hz. The standard prints its filters at 48 kHz; the gain
+              at lower rates is higher by up to 0.5 dB at 8 kHz and 0.15 dB at 16 kHz, so noise up to 3.6
+              kHz reads 0.2 to 0.3 LU high at 8 kHz and 0.1 LU at 16 kHz.
+            - The same sound in two channels reads 3 LU louder than in one: the standard sums the channels'
+              power.
+            - The whole recording is held in memory: 10 minutes of 48 kHz stereo needs about 0.9 GB.
+
+        Args:
+            audio: The audio to measure, one or more channels.
+
+        Outputs:
+            loudness: The integrated loudness of the whole recording, K-weighted and gated as in ITU-R
+                BS.1770-4.
+
+        `senselab.describe("signal.loudness")` has every setting, with its default and range.
+
+        Run `signal.Loudness` on the inputs: exactly `signal.Loudness(model, **params)(...)`.
+        """
+        return _signal_Loudness(
+            model,
+            channel_weights=channel_weights,
+            backend_params=backend_params,
+        )(audio)
 
 
 class text:
@@ -12480,6 +13236,8 @@ _audio_EmbeddingCentre = audio.EmbeddingCentre
 _audio_EmbeddingMean = audio.EmbeddingMean
 _audio_Embeddings = audio.Embeddings
 _audio_Enhance = audio.Enhance
+_audio_MaskSpans = audio.MaskSpans
+_audio_NormalizeLoudness = audio.NormalizeLoudness
 _audio_Redact = audio.Redact
 _audio_SceneQuality = audio.SceneQuality
 _audio_SpeakerEnrollment = audio.SpeakerEnrollment
@@ -12488,6 +13246,7 @@ _audio_SpeakerSimilarity = audio.SpeakerSimilarity
 _audio_SpeechToText = audio.SpeechToText
 _audio_TurnTaking = audio.TurnTaking
 _audio_TurnTakingEvents = audio.TurnTakingEvents
+_audio_UnwrittenSpeech = audio.UnwrittenSpeech
 _audio_VoiceFeatures = audio.VoiceFeatures
 _audio_WordConsensus = audio.WordConsensus
 _labels_CheckRules = labels.CheckRules
@@ -12524,9 +13283,11 @@ _signal_Envelope = signal.Envelope
 _signal_Filter = signal.Filter
 _signal_GroupEmbeddings = signal.GroupEmbeddings
 _signal_Impute = signal.Impute
+_signal_Loudness = signal.Loudness
 _signal_MaskByLabel = signal.MaskByLabel
 _signal_MergeWindows = signal.MergeWindows
 _signal_Mix = signal.Mix
+_signal_NotRequested = signal.NotRequested
 _signal_Pad = signal.Pad
 _signal_Place = signal.Place
 _signal_Qc = signal.Qc
@@ -12541,6 +13302,7 @@ _signal_Spectrum = signal.Spectrum
 _signal_Stack = signal.Stack
 _signal_Summarize = signal.Summarize
 _signal_Synchronize = signal.Synchronize
+_signal_Synchrony = signal.Synchrony
 _signal_TrackMovement = signal.TrackMovement
 _signal_Windows = signal.Windows
 _text_Classify = text.Classify

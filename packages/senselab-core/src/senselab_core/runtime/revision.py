@@ -15,6 +15,7 @@ import re
 import uuid
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
+from http import HTTPStatus
 from pathlib import Path
 from typing import Optional
 from urllib.parse import quote
@@ -25,6 +26,7 @@ from senselab_worker.digest import COMMIT_HEX
 from senselab_core.runtime import locks
 from senselab_core.runtime.clock import Clock, SystemClock
 from senselab_core.runtime.execution_settings import JobLease
+from senselab_core.runtime.faults import is_transient
 from senselab_core.runtime.network import Network, require_online
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.retry import RetryPolicy, retry_on_transient_error
@@ -430,6 +432,24 @@ def hub_commit(repo_id: str, ref: str, token: Optional[str]) -> object:
     if isinstance(commit, str) and isinstance(stated, str):
         _CARD_LICENSES[repo_id, commit] = stated
     return commit
+
+
+def hub_lets(repo_id: str) -> bool:
+    """Return whether the Hub lets the user download `repo_id`; True also when it does not say, as without a network."""
+    from huggingface_hub import constants, get_session, get_token  # noqa: PLC0415 - as `hub_commit`
+
+    sent = None if constants.HF_HUB_DISABLE_IMPLICIT_TOKEN else get_token()
+    try:
+        reply = get_session().get(
+            f"{constants.ENDPOINT}/api/models/{repo_id}/auth-check",
+            headers={"authorization": f"Bearer {sent}"} if sent else {},
+            timeout=constants.HF_HUB_ETAG_TIMEOUT,
+        )
+    except Exception as error:
+        if is_transient(error):
+            return True
+        raise
+    return reply.status_code not in (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN)
 
 
 @dataclass(frozen=True)

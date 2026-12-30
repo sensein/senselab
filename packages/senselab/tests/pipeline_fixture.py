@@ -50,7 +50,8 @@ def every_step(tmp_path: Path) -> Iterator[None]:
     """Run every tool on a stand-in that gives a sample of each output, in a pool of this process."""
 
     def stood(task: str) -> dict[str, Any]:
-        params = create_model("Params", __base__=clocked_stand_in_fixture.StandIn, task=(str, task))
+        more: dict[str, Any] = {"exclusive": (bool, True)} if task == "audio.diarize" else {}
+        params = create_model("Params", __base__=clocked_stand_in_fixture.StandIn, task=(str, task), **more)
         given = {"worker": clocked_stand_in_fixture.__name__, "params": params, "server": None, "supports": {}}
         return {**HOST, **given, "offers": None, "load_stub": {}}
 

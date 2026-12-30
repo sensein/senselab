@@ -5,7 +5,7 @@ from typing import Any
 from senselab_core.kernel.signals import Audio
 
 import senselab as sl
-from senselab.audio.tasks.redact.mask import Fill
+from senselab.audio.tasks.redact.fill import Fill
 from senselab.pipelines.draft.speech_pii import PACKAGED
 from senselab.pipelines.speech_pii import _model
 

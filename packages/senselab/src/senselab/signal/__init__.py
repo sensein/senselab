@@ -22,9 +22,11 @@ __all__ = [
     "Filter",
     "GroupEmbeddings",
     "Impute",
+    "Loudness",
     "MaskByLabel",
     "MergeWindows",
     "Mix",
+    "NotRequested",
     "Pad",
     "Place",
     "Qc",
@@ -39,6 +41,7 @@ __all__ = [
     "Stack",
     "Summarize",
     "Synchronize",
+    "Synchrony",
     "TrackMovement",
     "Windows",
     "above_background",
@@ -53,9 +56,11 @@ __all__ = [
     "filter",
     "group_embeddings",
     "impute",
+    "loudness",
     "mask_by_label",
     "merge_windows",
     "mix",
+    "not_requested",
     "pad",
     "place",
     "qc",
@@ -70,6 +75,7 @@ __all__ = [
     "stack",
     "summarize",
     "synchronize",
+    "synchrony",
     "track_movement",
     "windows",
 ]
@@ -89,9 +95,11 @@ if TYPE_CHECKING:
     Filter = _namespace.Filter
     GroupEmbeddings = _namespace.GroupEmbeddings
     Impute = _namespace.Impute
+    Loudness = _namespace.Loudness
     MaskByLabel = _namespace.MaskByLabel
     MergeWindows = _namespace.MergeWindows
     Mix = _namespace.Mix
+    NotRequested = _namespace.NotRequested
     Pad = _namespace.Pad
     Place = _namespace.Place
     Qc = _namespace.Qc
@@ -106,6 +114,7 @@ if TYPE_CHECKING:
     Stack = _namespace.Stack
     Summarize = _namespace.Summarize
     Synchronize = _namespace.Synchronize
+    Synchrony = _namespace.Synchrony
     TrackMovement = _namespace.TrackMovement
     Windows = _namespace.Windows
     above_background = _namespace.above_background
@@ -120,9 +129,11 @@ if TYPE_CHECKING:
     filter = _namespace.filter
     group_embeddings = _namespace.group_embeddings
     impute = _namespace.impute
+    loudness = _namespace.loudness
     mask_by_label = _namespace.mask_by_label
     merge_windows = _namespace.merge_windows
     mix = _namespace.mix
+    not_requested = _namespace.not_requested
     pad = _namespace.pad
     place = _namespace.place
     qc = _namespace.qc
@@ -137,6 +148,7 @@ if TYPE_CHECKING:
     stack = _namespace.stack
     summarize = _namespace.summarize
     synchronize = _namespace.synchronize
+    synchrony = _namespace.synchrony
     track_movement = _namespace.track_movement
     windows = _namespace.windows
 
