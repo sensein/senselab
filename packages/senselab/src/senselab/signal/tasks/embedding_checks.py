@@ -15,6 +15,22 @@ ROUNDING = float(numpy.finfo(numpy.float32).eps)
 zero, or of a centre, is rounding noise and has no direction."""
 
 
+def rank_of(singular: numpy.ndarray, shape: tuple[int, ...]) -> int:
+    """Return the rank of a matrix of `shape` with the singular values `singular`.
+
+    A singular value counts when it is over `max(shape) * ROUNDING` times the largest: float32 components that are
+    exactly of rank r, such as with a column that is a sum of others, leave further values up to about that size
+    (the default tolerance of `numpy.linalg.matrix_rank`, at float32 precision).
+    """
+    return int(numpy.count_nonzero(singular > singular.max(initial=0.0) * max(shape) * ROUNDING))
+
+
+def varying_columns(values: numpy.ndarray) -> numpy.ndarray:
+    """Return which columns of `values` vary: range over `ROUNDING` times the column's largest magnitude."""
+    varies: numpy.ndarray = numpy.ptp(values, axis=0) > ROUNDING * numpy.abs(values).max(axis=0)
+    return varies
+
+
 def one_space(embeddings: Sequence[Embedded | Absent], what: str) -> str:
     """Return the space the `what` (a plural noun) share, the absent ones aside.
 

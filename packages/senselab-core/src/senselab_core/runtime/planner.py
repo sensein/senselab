@@ -43,7 +43,7 @@ from senselab_core.kernel.graph import (
 from senselab_core.kernel.identity import InputIdentity, ModelRef, ResolvedModel, ReusePolicy
 from senselab_core.kernel.leaves import leaf_graph
 from senselab_core.kernel.placement import NodePlacement, PlanPlacement
-from senselab_core.kernel.plan import LogicalPlan, plan_hash, slice_identity
+from senselab_core.kernel.plan import LogicalPlan, plan_hash, slice_identity, without
 from senselab_core.kernel.refused import Refused
 from senselab_core.runtime import clips
 from senselab_core.runtime.calibration import Estimate, LengthProfile
@@ -164,10 +164,6 @@ def check_runnable(graph: Graph) -> None:
         raise NotRunYet(None, f"a pipeline, route or loop the runner does not inline ({err})") from err
     axes = node_splits(flat)
     _check_element_splits(flat, axes)
-    for e in flat.edges:
-        target, source = split(e.target)[0], split(e.source)[0]
-        if e.kind == "collect" and source == INPUT:
-            raise NotRunYet(target, f"a collect of graph input {e.source}")
     _check_groups(graph, axes)
     _check_routes(graph, flat, axes)
     _check_loops(graph, flat, axes)
@@ -299,7 +295,9 @@ def _check_element_splits(graph: LeafGraph, axes: Mapping[str, tuple[str, ...]])
     """
     element_splits = {split(e.target)[0] for e in graph.edges if e.kind == "map" and split(e.source)[0] != INPUT}
     for node in (n.id for n in graph.nodes if n.id in element_splits):
-        maps = [e for e in graph.edges if e.kind == "map" and split(e.target)[0] == node]
+        maps = [
+            e for e in graph.edges if e.kind == "map" and split(e.target)[0] == node and split(e.source)[0] != INPUT
+        ]
         if len({e.source for e in maps}) != 1 or any(map(element_axis, axes.get(split(maps[0].source)[0], ()))):
             over = ", ".join(f"{e.source} -> {e.target}" for e in maps)
             raise NotRunYet(
@@ -586,7 +584,7 @@ class Plan:
     (`overrides`) and the site's placement hook (`hook`, a callable or its `module:callable` path) are not part of its
     identity either; the pool's `Placer` resolves them with the profile's. A plan made on a session or with a store
     holds its result store (`store`) and run root (`run_root`), which `run`, `explain` and `placement_request` use by
-    default (`roots`).
+    default (`roots`). `without` says how to run without a node, by its path (`BuiltWith`); a read plan has none.
     """
 
     logical: LogicalPlan
@@ -604,6 +602,7 @@ class Plan:
     store: Path | None = field(default=None, compare=False, repr=False)
     run_root: Path | None = field(default=None, compare=False, repr=False)
     ignored: Mapping[IgnoredReason, tuple[str, ...]] = field(default_factory=dict, compare=False)
+    without: Mapping[str, str] = field(default_factory=dict, compare=False, repr=False)
 
     @functools.cached_property
     def absent(self) -> Mapping[str, Absent]:
@@ -1006,6 +1005,7 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
         store=store,
         run_root=root,
         ignored={} if dataset is None else dict(dataset.ignored),
+        without=without(target) if isinstance(target, Graph) else {},
     )
 
 

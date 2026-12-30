@@ -213,6 +213,7 @@ def _register_reduced(register: Register) -> None:
         ReducedEmbeddings,
         lambda: [sample("s"), sample("t")],
         invalid_updates=[
+            {"explained_variance_ratio": None},
             {"explained_variance_ratio": numpy.array([0.5])},
             {"explained_variance_ratio": numpy.array([1.5, 0.25])},
             {"explained_variance_ratio": numpy.array([0.25, 0.75])},

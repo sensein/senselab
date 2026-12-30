@@ -44,7 +44,8 @@ class ReducedEmbeddings(Formatted):
 
     `space` names the fit: the input space with the digest of the fit, so vectors from another fit have another
     space. `explained_variance_ratio` holds, one per component, the share of the variance of all dimensions of the
-    vectors that were reduced that the component explains, in decreasing order.
+    vectors that were reduced that the component explains, in decreasing order; it is None for a method that has
+    no such shares, which `pca` is not.
     """
 
     format: FormatTag = "reduced-embeddings@1.0"
@@ -59,11 +60,14 @@ class ReducedEmbeddings(Formatted):
     missing: tuple[NonEmptyStr | None, ...]
     source: PlaceArray
     row: PlaceArray
-    explained_variance_ratio: Annotated[
-        numpy.ndarray,
-        BeforeValidator(_shares),
-        ArrayForm(("number",), 1, None, "The share of the variance each component explains, from 0 to 1."),
-    ]
+    explained_variance_ratio: (
+        Annotated[
+            numpy.ndarray,
+            BeforeValidator(_shares),
+            ArrayForm(("number",), 1, None, "The share of the variance each component explains, from 0 to 1."),
+        ]
+        | None
+    )
     absent_source: PlaceArray
     absent_cause: tuple[NonEmptyStr, ...]
 
@@ -75,7 +79,10 @@ class ReducedEmbeddings(Formatted):
             or len(self.missing) != len(self.vectors)
         ):
             raise ValueError(f"source, row and missing name each of the {len(self.vectors)} rows once")
-        if len(self.explained_variance_ratio) != self.vectors.shape[1]:
+        if self.explained_variance_ratio is None:
+            if self.method == "pca":
+                raise ValueError("pca gives explained_variance_ratio")
+        elif len(self.explained_variance_ratio) != self.vectors.shape[1]:
             raise ValueError(
                 f"explained_variance_ratio has {len(self.explained_variance_ratio)} shares for "
                 f"{self.vectors.shape[1]} components"
@@ -98,10 +105,9 @@ class ReducedEmbeddings(Formatted):
         rows, size = self.vectors.shape
         missing = Counter(self.missing)
         absent = Counter(self.absent_cause)
-        parts = [
-            f"{type(self).__name__}: {rows} rows of {size} components by {self.method}",
-            f"{float(self.explained_variance_ratio.sum()):.2%} of the variance",
-        ]
+        parts = [f"{type(self).__name__}: {rows} rows of {size} components by {self.method}"]
+        if self.explained_variance_ratio is not None:
+            parts.append(f"{float(self.explained_variance_ratio.sum()):.2%} of the variance")
         if without := {cause: n for cause, n in missing.items() if cause is not None}:
             parts.append(f"{sum(without.values())} without a vector ({_listed(Counter(without))})")
         if absent:

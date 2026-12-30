@@ -901,13 +901,6 @@ _TWICE = {
         ({"nodes": [_score("n", over="session")], "edges": [_SCORED]}, "a map of input.text under over='session'"),
         (
             {
-                "nodes": [_score("n"), {"id": "j", "task": PAIR.name, "task_version": "1"}],
-                "edges": [_SCORED, {"source": "input.text", "target": "j.a", "kind": "collect", "position": 0}],
-            },
-            "a collect of graph input input.text",
-        ),
-        (
-            {
                 "nodes": [
                     {"id": "s", "task": SPLIT.name, "task_version": "1"},
                     {"id": "c", "task": SPLIT.name, "task_version": "1"},

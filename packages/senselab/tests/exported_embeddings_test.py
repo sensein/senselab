@@ -141,7 +141,7 @@ def test_an_export_holds_no_value_of_an_embedding(task: TaskSpec, tmp_path: Path
         runs, by_port = _ran(task, backend, chosen, tmp_path / str(number))
         filled |= {port for port, held_rows in by_port.items() if held_rows}
         rows = [row for held_rows in by_port.values() for row in held_rows]
-        assert runs and rows and any(len(row) >= RUN for row in rows), backend.name
+        assert runs and rows and all(len(row) >= RUN for row in rows), backend.name
         for run in runs:
             out = tmp_path / str(number) / "out" / run.name
             files = sorted(export(run, out))
@@ -149,8 +149,7 @@ def test_an_export_holds_no_value_of_an_embedding(task: TaskSpec, tmp_path: Path
             for file in files:
                 assert not _shown(file.read_bytes(), rows) and not _shown(file.name.encode(), rows), backend.name
             document = json.loads(files[0].read_bytes())
-            planted = next(row for row in rows if len(row) >= RUN)
-            document["planted"] = [round(float(v), 4) for v in planted]
+            document["planted"] = [round(float(v), 4) for v in rows[-1]]
             assert _shown(json.dumps(document).encode(), rows), backend.name
     assert filled == {port for port, kind in (*task.inputs.items(), *task.outputs.items()) if _holds(kind)}
 

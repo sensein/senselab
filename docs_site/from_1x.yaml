@@ -117,7 +117,7 @@ rows:
   1x: compute_dimensionality_reduction
   tasks: [signal.reduce]
   status: partial
-  note: PCA only, in pure numpy, of embeddings of one model reduced together; scaling to equal variance is a setting, off as in 1.x. t-SNE and UMAP are not here yet. It takes a list of embeddings of one space and returns a `ReducedEmbeddings`, not a tensor, with one row per row of a present value, its `source` and `row`, NaN rows for rows without an embedding, and `explained_variance_ratio` for the kept components. `n_components` is at most as many as there are vectors and as dimensions, and the sign of each component is fixed.
+  note: PCA only, in pure numpy, of embeddings of one model reduced together; scaling to equal variance is a setting, off as in 1.x. t-SNE and UMAP are not here yet. It takes a list of embeddings of one space and returns a `ReducedEmbeddings`, not a tensor, with one row per row of a present value, its `source` and `row`, NaN rows for rows without an embedding, and `explained_variance_ratio` for the kept components. `n_components` is at most the number of directions the centered vectors vary in, and the sign of each component is fixed. The fit cannot be applied to new vectors, and the reduced vectors are still identifying data.
 - area: Voice activity
   1x: detect_human_voice_activity_in_audios
   tasks: [audio.diarize, signal.spans]
@@ -304,6 +304,7 @@ rows:
   1x: dynamic_range_normalize
   tasks: []
   status: not planned yet
+  note: 'Nothing in 2.x replaces it: audio.normalize_loudness applies one gain to the whole recording and does not change the dynamic range.'
 - area: Health acoustics
   1x: centred_cosine_similarity
   tasks: [audio.embedding_mean, audio.embedding_centre, audio.speaker_similarity]
@@ -377,10 +378,14 @@ rows:
   status: planned
 - area: Preprocessing
   1x: loudness normalization
-  tasks: []
-  in_2x: audio.normalize_loudness
-  status: planned
-  note: signal.filter and signal.rescale are new in 2.x.
+  tasks: [signal.loudness, audio.normalize_loudness]
+  status: renamed or merged
+  note: signal.loudness measures integrated loudness in LUFS after ITU-R BS.1770-4; audio.normalize_loudness applies one gain to a target you give. signal.filter and signal.rescale are new in 2.x.
+- area: Preprocessing
+  1x: compute_normalized_cross_correlation
+  tasks: [signal.synchrony]
+  status: partial
+  note: signal.synchrony gives the Pearson correlation, with the mean removed, at each lag, not the raw correlation over the energies; one channel, one clock, one rate, and NaN for a constant series.
 - area: Preprocessing
   1x: propose_spans and span grouping
   tasks: [signal.activity, signal.spans]

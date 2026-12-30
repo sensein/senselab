@@ -7,10 +7,12 @@ from typing import Any
 
 import numpy
 import pytest
+import scipy.linalg
 from senselab._api.describe import describe
 from senselab._api.information.types import CODE_EXAMPLES
 from senselab._api.packaged import CATALOGUE
 from senselab.audio.tasks.speaker_similarity import similarity
+from senselab.evaluation.outputs import columns
 from senselab.signal.tasks import reduce as red
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import REGISTRY, BackendSpec
@@ -19,9 +21,10 @@ from senselab_core.kernel.results import Embedded, Embedding, EmbeddingRows
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.call import Packaged, use_packaged
 from senselab_core.runtime.envs import EnvHandle
+from senselab_core.runtime.execution.absence import UnknownCause, check_rows
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.runtime.profiles import ExecutionProfile
-from senselab_core.testing.contracts import contract_cases, contract_items
+from senselab_core.testing.contracts import contract_cases, contract_items, probe_params
 from senselab_core.testing.interpreter import source_tree_python
 from senselab_core.testing.pools import served
 from senselab_core.testing.workers import mit_lock_records
@@ -35,7 +38,7 @@ AXIS = [[3, 0, 0], [1, 0, 0], [-1, 0, 0], [-3, 0, 0], [0, 2, 0], [0, -2, 0]]
 """Six vectors on two axes, mean zero: variance 20 along x, 8 along y, none along z."""
 
 
-def _embeddings(vectors: Sequence[Sequence[float]], space: str = "s") -> list[Embedding]:
+def _embeddings(vectors: Sequence[Sequence[float]] | numpy.ndarray, space: str = "s") -> list[Embedding]:
     return [Embedding(vector=numpy.asarray(v, dtype=numpy.float32), space=space) for v in vectors]
 
 
@@ -97,14 +100,14 @@ def test_another_order_gives_the_same_score_for_each_vector() -> None:
 
 @pytest.mark.logic
 def test_all_components_rebuild_the_vectors() -> None:
-    """With as many components as there are dimensions, scores and components put the centred vectors back."""
+    """With as many components as the vectors vary in, scores and components put the centred vectors back."""
     vectors = numpy.array(AXIS, dtype=float)
-    scores, ratios, components, mean, spread = red._fit_pca(vectors, 3, False)
-    assert ratios == pytest.approx([5 / 7, 2 / 7, 0.0])
+    scores, ratios, components, mean, spread = red._fit_pca(vectors, 2, False)
+    assert ratios == pytest.approx([5 / 7, 2 / 7])
     assert scores @ components + mean == pytest.approx(vectors)
     assert spread is None
-    fewer, _, _, _, _ = red._fit_pca(vectors, 2, False)
-    assert fewer == pytest.approx(scores[:, :2])
+    fewer, _, _, _, _ = red._fit_pca(vectors, 1, False)
+    assert fewer == pytest.approx(scores[:, :1])
 
 
 @pytest.mark.logic
@@ -168,10 +171,93 @@ def test_scaling_to_equal_variance_is_a_setting_and_off_by_default() -> None:
 
 
 @pytest.mark.logic
-def test_more_components_than_vectors_or_dimensions_is_refused_with_the_numbers() -> None:
-    """Six vectors of three dimensions hold at most three components."""
-    with pytest.raises(ContentFault, match=r"n_components is 4, but there are 6 vectors of 3 dimensions"):
-        _reduce(_embeddings(AXIS), n_components=4)
+def test_more_components_than_the_vectors_vary_in_is_refused_with_the_number() -> None:
+    """Six vectors on two axes of three dimensions vary in two directions."""
+    with pytest.raises(ContentFault, match=r"6 vectors of 3 dimensions vary in 2 directions: give at most 2"):
+        _reduce(_embeddings(AXIS), n_components=3)
+
+
+@pytest.mark.logic
+def test_two_vectors_hold_one_component() -> None:
+    """Two vectors differ in one direction, so a second component would be arbitrary."""
+    with pytest.raises(ContentFault, match=r"vary in 1 direction: give at most 1"):
+        _reduce(_embeddings([[1, 2, 3], [2, 5, 4]]), n_components=2)
+
+
+@pytest.mark.logic
+def test_a_sum_dimension_of_float32_vectors_adds_no_component() -> None:
+    """A third column that is the float32 sum of two others is no third direction."""
+    two = numpy.random.default_rng(3).standard_normal((20, 2)).astype(numpy.float32)
+    vectors = numpy.column_stack([two, two[:, 0] + two[:, 1]])
+    with pytest.raises(ContentFault, match="give at most 2"):
+        _reduce(_embeddings(vectors), n_components=3)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("vectors", "n_components"),
+    [([[1, 2, 3], [2, 5, 4]], 1), ([[1, 2, 3], [2, 5, 4], [7, 1, 1]], 2)],
+    ids=["two", "three"],
+)
+def test_the_space_is_the_same_whichever_lapack_driver_solves(
+    monkeypatch: pytest.MonkeyPatch, vectors: list[list[int]], n_components: int
+) -> None:
+    """At the most components allowed, the eigenvectors by gesdd and by gesvd name one space."""
+    spaces = set()
+    for driver in ("gesdd", "gesvd"):
+
+        def eigh(matrix: numpy.ndarray, driver: str = driver) -> tuple[numpy.ndarray, numpy.ndarray]:
+            left, values, _ = scipy.linalg.svd(matrix, lapack_driver=driver)
+            return values[::-1], left[:, ::-1]
+
+        monkeypatch.setattr(numpy.linalg, "eigh", eigh)
+        spaces.add(_reduce(_embeddings(vectors), n_components=n_components).space)
+    assert len(spaces) == 1
+
+
+@pytest.mark.logic
+def test_a_dimension_constant_up_to_rounding_is_constant() -> None:
+    """A column of 0.1 with every third value one step away cannot be scaled, and alone holds no variance."""
+    near = numpy.full(9, 0.1, dtype=numpy.float32)
+    near[::3] = numpy.nextafter(near[::3], numpy.float32(1))
+    ramp = numpy.arange(9, dtype=numpy.float32)
+    with pytest.raises(ContentFault, match="dimension 1 is constant"):
+        _reduce(_embeddings(numpy.column_stack([ramp, near])), n_components=1, scale=True)
+    with pytest.raises(ContentFault, match="no variance"):
+        _reduce(_embeddings(numpy.column_stack([near, near])), n_components=1)
+
+
+@pytest.mark.logic
+def test_an_invented_cause_is_refused_in_reduced_vectors() -> None:
+    """A missing row and an absent value have causes of the vocabulary."""
+    held = _reduce([ABSENT, *_embeddings(AXIS)])
+    check_rows(held)
+    invented = held.model_copy(update={"absent_cause": ("made-up",)})
+    with pytest.raises(UnknownCause, match="made-up"):
+        check_rows(invented)
+    rows = EmbeddingRows(
+        vectors=numpy.array([[1, 0], [numpy.nan, numpy.nan], [0, 1]], dtype=numpy.float32),
+        missing=(None, "made-up", None),
+        space="s",
+    )
+    with pytest.raises(UnknownCause, match="made-up"):
+        check_rows(_reduce([rows], n_components=1))
+
+
+@pytest.mark.logic
+def test_the_nan_of_a_row_without_a_vector_is_a_missing_value_to_a_comparison() -> None:
+    """A comparison of tools reads it as missing, not as a number that is wrong."""
+    [vectors] = [c for c in columns(_reduce(_embeddings(AXIS))) if c.name == "vectors"]
+    assert vectors.may_miss
+
+
+@pytest.mark.logic
+def test_principal_components_always_give_their_shares() -> None:
+    """The field may be None for a method that has no shares, which PCA is not."""
+    held = _reduce(_embeddings(AXIS))
+    assert "null" in str(ReducedEmbeddings.model_json_schema()["properties"]["explained_variance_ratio"])
+    with pytest.raises(ValueError, match="pca gives explained_variance_ratio"):
+        ReducedEmbeddings.model_validate(dict(held) | {"explained_variance_ratio": None})
 
 
 @pytest.mark.logic
@@ -185,9 +271,9 @@ def test_vectors_of_another_model_or_of_another_length_are_refused() -> None:
 
 @pytest.mark.logic
 def test_a_constant_dimension_is_kept_unscaled_and_refused_when_scaled() -> None:
-    """It holds no variance, so unscaled it takes no share; scaled, its standard deviation is zero."""
+    """It holds no variance, so unscaled it adds no direction; scaled, its standard deviation is zero."""
     vectors = [[1, 5, 0], [2, 5, 0], [-1, 5, 0], [-2, 5, 0]]
-    assert _reduce(_embeddings(vectors), n_components=2).explained_variance_ratio == pytest.approx([1.0, 0.0])
+    assert _reduce(_embeddings(vectors), n_components=1).explained_variance_ratio == pytest.approx([1.0])
     with pytest.raises(ContentFault, match="dimension 1 is constant"):
         _reduce(_embeddings(vectors), n_components=2, scale=True)
 
@@ -229,16 +315,16 @@ def test_rows_without_an_embedding_stay_in_place_as_rows_without_a_value() -> No
 @pytest.mark.logic
 def test_the_space_names_the_fit_so_two_fits_are_not_compared() -> None:
     """The reduced space names the fit: the same fit repeats it, another fit gives another, and neither is the input."""
-    first = _reduce(_embeddings(AXIS), n_components=3)
-    again = _reduce(_embeddings(AXIS), n_components=3)
-    shifted = _reduce(_embeddings([[x + 10, y - 5, z + 7] for x, y, z in AXIS]), n_components=3)
+    first = _reduce(_embeddings(AXIS), n_components=2)
+    again = _reduce(_embeddings(AXIS), n_components=2)
+    shifted = _reduce(_embeddings([[x + 10, y - 5, z + 7] for x, y, z in AXIS]), n_components=2)
     assert first.space == again.space
     assert first.space not in {"s", shifted.space}
     original = Embedding(vector=numpy.array(AXIS[0], dtype=numpy.float32), space="s")
     reduced = Embedding(vector=first.vectors[0], space=first.space)
     with pytest.raises(ContentFault, match="space"):
         similarity.similarity(original, reduced)
-    other = _reduce(_embeddings(AXIS[:4]), n_components=3)
+    other = _reduce(_embeddings(AXIS[1:]), n_components=2)
     with pytest.raises(ContentFault, match="space"):
         similarity.similarity(
             Embedding(vector=first.vectors[0], space=first.space),
@@ -282,11 +368,12 @@ def test_the_params_are_pca_only_with_two_components_by_default() -> None:
 
 @pytest.mark.contract
 def test_the_contract_inputs_hold_one_matrix_and_one_absent_value() -> None:
-    """The generated cases read rows with one missing, and a value that is absent."""
+    """The generated cases read five rows and one missing, and a value that is absent, and ask for four."""
     [item] = contract_items(REGISTRY.spec("signal.reduce"), ids=("a",))
     rows, gone = map(from_wire_form, item["inputs"]["embeddings"])
     assert isinstance(rows, EmbeddingRows) and isinstance(gone, Absent)
-    assert (rows.missing, gone.cause) == ((None, None, "too-short"), "not-measured")
+    assert (rows.missing, gone.cause) == ((None,) * 5 + ("too-short",), "not-measured")
+    assert probe_params(REGISTRY.spec("signal.reduce")).model_dump()["n_components"] == 4
 
 
 @pytest.mark.contract

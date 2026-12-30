@@ -275,6 +275,7 @@ def test_a_job_checks_and_records_each_file_of_a_list(tmp_path: Path) -> None:
         SimpleNamespace(
             values={"clips": held},
             upstream={},
+            members={},
             origins={},
             call=SimpleNamespace(inputs={"clips": gather_identity(identities)}),
         ),
@@ -284,5 +285,7 @@ def test_a_job_checks_and_records_each_file_of_a_list(tmp_path: Path) -> None:
         ("clips", identity) for identity in identities
     )
     soundfile.write(paths[1], numpy.zeros(160, dtype=numpy.float32), 8000)
-    fault: Any = stale(job)
-    assert fault is not None and fault.type == "StaleSource"
+    member = cast(Job, SimpleNamespace(values={}, members=dict(zip(identities, held, strict=True))))
+    for reads in (job, member):
+        fault: Any = stale(reads)
+        assert fault is not None and fault.type == "StaleSource"

@@ -72,6 +72,7 @@ def test_every_tool_has_a_source_for_each_input_and_can_be_configured(tool: Tool
             one = read.removeprefix("list[").rstrip("]")
             taken = {
                 "Embedded": ("Embedding", "EmbeddingRows"),
+                "LabelScores": ("Intervals", "TextSpans"),
                 "RegularSeries": ("RegularSeries", "RegularRecording"),
                 "Text": ("PlainText", "Transcript"),
             }.get(one, (one,))

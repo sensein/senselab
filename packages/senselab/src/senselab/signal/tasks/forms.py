@@ -6,7 +6,7 @@ from typing import Any
 
 import numpy
 from senselab_core.kernel.absent import Absent
-from senselab_core.kernel.results import Intervals
+from senselab_core.kernel.results import EmbeddingRows, Intervals
 from senselab_core.kernel.signals import ChannelInfo, IrregularGroup, Recording, RegularGroup
 
 from senselab.signal.tasks import impute, qc, regularize, series
@@ -59,6 +59,17 @@ def short_gaps(turns: Intervals) -> Intervals:
 def last_absent(elements: Sequence[Any]) -> list[Any]:
     """Return `elements` with an absence in place of the last one."""
     return [*elements[:-1], Absent(cause_class="content", cause="not-measured")]
+
+
+def five_rows(elements: Sequence[Any]) -> list[Any]:
+    """Return five rows that vary in four directions and one without an embedding, and an absence."""
+    first = elements[0].vectors[0]
+    steps = numpy.diag(numpy.arange(1.0, 6.0))
+    vectors = numpy.tile(first, (6, 1))
+    vectors[:5, :5] += steps.astype(vectors.dtype)
+    vectors[5] = numpy.nan
+    rows = EmbeddingRows(vectors=vectors, missing=(None,) * 5 + ("too-short",), space=elements[0].space)
+    return last_absent([rows, None])
 
 
 def with_gap(recording: Recording) -> Recording:

@@ -11,7 +11,7 @@ import numpy
 from pydantic import Field
 from senselab_core.kernel._base import value_digest
 from senselab_core.kernel.absent import Absent
-from senselab_core.kernel.declare import TaskParams, task
+from senselab_core.kernel.declare import PROBE_KEY, TaskParams, task
 from senselab_core.kernel.embedding_space import reduced_space
 from senselab_core.kernel.reduced_embeddings import ReducedEmbeddings
 from senselab_core.kernel.results import Embedded
@@ -19,7 +19,7 @@ from senselab_worker.faults import ContentFault
 
 from senselab.absences import absence_of_all
 from senselab.signal.tasks import series
-from senselab.signal.tasks.embedding_checks import rows_of
+from senselab.signal.tasks.embedding_checks import rank_of, rows_of, varying_columns
 
 WORKER_MODULE = "senselab.signal.tasks.reduce"
 
@@ -40,8 +40,10 @@ class ReduceParams(TaskParams):
     n_components: int = Field(
         default=2,
         ge=1,
-        description="How many components to keep, at most as many as there are vectors and as dimensions.",
+        description="How many components to keep, at most as many as the directions the vectors vary in: no more "
+        "than one less than the number of vectors, or than the number of dimensions.",
         examples=[2],
+        json_schema_extra={PROBE_KEY: 4},
     )
     scale: bool = Field(
         default=False,
@@ -55,7 +57,7 @@ class ReduceParams(TaskParams):
     version="1",
     kind="transform",
     absent={"embeddings": "accept"},
-    input_forms={"embeddings": "senselab.signal.tasks.forms:last_absent"},
+    input_forms={"embeddings": "senselab.signal.tasks.forms:five_rows"},
     by_position=("embeddings",),
 )
 class Reduce:
@@ -123,18 +125,19 @@ def _fit_pca(
     The shares are of the total variance of all dimensions. The spread is None unless `scale` is set.
 
     Raises:
-        ContentFault: `n_components` is over the smaller of the numbers of vectors and of dimensions, a
-            dimension is constant and `scale` is set, or the vectors have no variance.
+        ContentFault: `n_components` is over the rank of the centred vectors, a dimension is constant and `scale`
+            is set, or the vectors have no variance.
     """
     count, dimensions = vectors.shape
-    if n_components > min(count, dimensions):
+    varies = varying_columns(vectors)
+    if not varies.any():
         raise ContentFault(
-            f"n_components is {n_components}, but there are {count} vectors of {dimensions} dimensions: "
-            f"at most {min(count, dimensions)} components"
+            f"all {count} vectors of {dimensions} dimensions are the same, so there is no variance to explain; "
+            "give vectors that differ"
         )
     mean = vectors.mean(axis=0, dtype=numpy.float64)
     spread = vectors.std(axis=0, dtype=numpy.float64) if scale else None
-    if spread is not None and len(constant := numpy.flatnonzero(spread == 0)):
+    if scale and len(constant := numpy.flatnonzero(~varies)):
         raise ContentFault(
             f"dimension {int(constant[0])} is constant, so it cannot be scaled to equal variance; "
             "set `scale` to False or leave it out"
@@ -146,10 +149,11 @@ def _fit_pca(
     values, vectors_of = numpy.linalg.eigh(covariance)
     values = numpy.maximum(values, 0.0)
     total = float(values.sum())
-    if total == 0:
+    rank = min(count - 1, rank_of(numpy.sqrt(values), vectors.shape))
+    if n_components > rank:
         raise ContentFault(
-            f"all {count} vectors of {dimensions} dimensions are the same, so there is no variance to explain; "
-            "give vectors that differ"
+            f"n_components is {n_components}, but these {count} vectors of {dimensions} dimensions vary in {rank} "
+            f"direction{'s' * (rank != 1)}: give at most {rank}"
         )
     kept = numpy.arange(dimensions - 1, dimensions - n_components - 1, -1)
     components = _canonical_sign(vectors_of[:, kept].T)
