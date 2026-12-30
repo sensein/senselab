@@ -15,7 +15,7 @@ from senselab_worker.faults import ContentFault
 
 from senselab.item_faults import absent, per_item
 
-NO_REASONS = absent("no-reasons")
+NO_REASONS = absent("not-measured")
 """The wire form of `reasons` of a backend that gives a score."""
 TEXT_OPEN, TEXT_CLOSE = "<text>\n", "\n</text>"
 MARKS = re.compile(r"<\||\|>|</?(?:text|bos|eos)>")

@@ -250,7 +250,8 @@ def run(backend: str, out: Path, name: str, limit: int | None) -> None:
         task = sl.text.JudgeMasking(model=models[backend])
         read = {row["id"]: row["text"] for row in _load(out / "texts.jsonl") if row["set"] == name}
         read = dict(list(read.items())[:limit])
-        for part, held in (("first", {"a": "[NAME] left."}), ("set", read), ("after", {"b": "[NAME] stayed."})):
+        warm = [{part: f"[NAME] {did} the {name} set."} for part, did in (("first", "left"), ("after", "kept"))]
+        for part, held in (("first", warm[0]), ("set", read), ("after", warm[1])):
             start = time.monotonic()
             answers = _mapped(task, "text", held)
             seconds[part] = time.monotonic() - start

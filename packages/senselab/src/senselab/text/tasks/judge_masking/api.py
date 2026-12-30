@@ -71,7 +71,7 @@ class JudgeMasking:
     fails the item.
 
     The backend `clef` asks about pieces of the text: its rows are whole pieces, with a `score`, the probability that
-    the piece holds that kind, and `reasons` is `Absent` (`no-reasons`).
+    the piece holds that kind, and `reasons` is `Absent` (`not-measured`).
     """
 
     inputs = {"text": Text}

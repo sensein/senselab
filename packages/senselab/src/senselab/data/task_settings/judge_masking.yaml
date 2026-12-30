@@ -44,7 +44,7 @@ glimmer:
   answer_opens: to=user<|message|>
 clef:
   # The probability from which a kind counts as left.
-  least_probability: 0.1
+  least_probability: 0.5
   # The most words asked about at once.
   piece_words: 100
   # The words that replace a placeholder before Clef reads the text, by what it holds, and those for any other.

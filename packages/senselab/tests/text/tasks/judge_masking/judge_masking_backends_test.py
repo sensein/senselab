@@ -14,9 +14,11 @@ from senselab.text.tasks.judge_masking.clef_backend import JudgeClefParams
 from senselab.text.tasks.judge_masking.glimmer_backend import GlimmerParams
 from senselab.text.tasks.judge_masking.params import VllmParams
 from senselab.text.tasks.pii_spans.profile import packaged_profile
+from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import TextSpans
 from senselab_core.kernel.signals import PlainText
 from senselab_core.kernel.wire import from_wire_form
+from senselab_core.runtime.execution.outputs import decoded
 
 pytestmark = pytest.mark.logic
 
@@ -190,14 +192,14 @@ def test_a_text_without_a_word_is_not_sent() -> None:
 
 
 class _Clef:
-    """Stands in for the decision model: a piece with `Zoe` holds a person, with a probability of 0.3."""
+    """Stands in for the decision model: a piece with `Zoe` holds a person, with a probability of 0.6."""
 
     def __init__(self) -> None:
         self.read: list[str] = []
 
     def ask(self, state: str, questions: Any, limit: int) -> Asked:  # noqa: ANN401
         self.read.append(state)
-        chance = {q["name"]: 0.3 if q["name"] == "PERSON" and "Zoe" in state else 0.02 for q in questions}
+        chance = {q["name"]: 0.6 if q["name"] == "PERSON" and "Zoe" in state else 0.02 for q in questions}
         return Asked({n: {"true": p, "false": 1 - p} for n, p in chance.items()}, 1, 1, limit)
 
 
@@ -208,8 +210,14 @@ def test_clef_gives_the_pieces_that_may_hold_something_with_the_probability() ->
     assert model.read == ["Somebody came home.", "Then Zoe left us."]
     left = _spans(result["outputs"]["left"])
     assert [text[a:b] for a, b in zip(left.start, left.end, strict=True)] == ["Then Zoe left us."]
-    assert left.label.tolist() == ["PERSON"] and left.score is not None and left.score.tolist() == [0.3]
-    assert result["outputs"]["reasons"]["cause"] == "no-reasons"
+    assert left.label.tolist() == ["PERSON"] and left.score is not None and left.score.tolist() == [0.6]
+    assert result["outputs"]["reasons"]["cause"] == "not-measured"
+    decoded(REGISTRY.spec("text.judge_masking"), result["outputs"])  # as the runtime reads it
+
+
+def test_a_kind_is_a_row_from_an_even_chance_unless_another_cut_is_asked() -> None:
+    """The packaged cut is 0.5."""
+    assert JudgeClefParams().least_probability == 0.5
 
 
 def test_every_kind_of_every_piece_is_a_row_when_no_probability_is_asked_for() -> None:
