@@ -1048,3 +1048,14 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
   equal computed one therefore give one key. No existing key changes.
 - The entry's lineage names each such input by its identity at its `position` (`InputRead.position`).
 - `graph@2.1` (ADR-001) replaces `@2.0` as the written format, and `graph@2.1.schema.json` the published schema.
+
+## Amendment 2026-12-29: why a model is the default (#1284)
+
+- `catalogue@2.7` adds an entry's `why_default`: for each task of `default_for` a sentence, `why`, and optionally
+  `more_accurate`, a model that was measured to do better, with its numbers and their source. A contract test of the
+  packaged catalogue fails for a default without one; a catalogue of a user may leave it out.
+- `why` states the terms, the sign-up, and what the model runs on; where the default is an exception, it names a model
+  without that obstacle, or says that there is none. The contract test holds it to the license records and backends.
+  The exceptions themselves are read from those records when the text is made.
+- The reasons are in no key and no plan hash. The catalogue is a source file of `audio.classify`, so its recorded digest
+  moves.

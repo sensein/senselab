@@ -52,6 +52,21 @@ rows:
   tasks: [metrics.wer, metrics.mer, metrics.wil, metrics.wip, metrics.cer]
   status: partial
   note: Texts are first made alike by the normalizer of the Open ASR Leaderboard; `normalise="none"` takes them as written, as 1.x did. Words written together (`white paper`, `whitepaper`) count as correct, except in `metrics.cer`.
+- area: Representation similarity
+  1x: compute_cca
+  tasks: [metrics.cca]
+  status: partial
+  note: Two lists of embeddings of the same items, in the same order; a pair with an absent or missing member is left out. With `standardize=False` 1.x did not center, so a shift of every value changed the result; here each dimension is always centered. A constant dimension is dropped, and the mean is over the smaller rank after centering, not the smaller dimension count as in 1.x. Refused when either rank reaches one less than the number of items, since every correlation is then 1 by construction; when the ranks sum to more than that, a note counts the correlations that are 1 by construction.
+- area: Representation similarity
+  1x: compute_cka
+  tasks: [metrics.cka]
+  status: partial
+  note: Two lists of embeddings of the same items, in the same order; a pair with an absent or missing member is left out. The kernel is a param, `linear` or `rbf`. The RBF width, `threshold` in 1.x, is `rbf_width`, so its squared width is `rbf_width` squared times the median squared distance, as in 1.x, and the regularization 1.x added to the Gram diagonal is not carried. It is the plain, biased estimator, as in 1.x, and takes three or more items. Standardization is off by default (1.x standardized by default), so a rotation leaves the value unchanged.
+- area: Representation similarity
+  1x: compute_cosine_similarity
+  tasks: [audio.speaker_similarity]
+  status: renamed or merged
+  note: Already covered by `audio.speaker_similarity`, the cosine of two embeddings of one space; no second cosine task.
 - area: Speech to text
   1x: estimate_transcript_accuracy
   tasks: [metrics.asr_agreement]
@@ -229,13 +244,14 @@ rows:
   note: The opensmile backend gives the eGeMAPS summary only; 1.x took `feature_set` and `feature_level`.
 - area: Voice features
   1x: torchaudio spectrogram, mel spectrogram, MFCC and filter banks
-  tasks: []
-  in_2x: signal.spectrogram
-  status: planned
+  tasks: [signal.spectrogram, signal.mel_filter_bank]
+  status: renamed or merged
+  note: signal.spectrogram with scale linear, mel or mfcc; signal.mel_filter_bank applies the mel bank to a linear spectrogram. With the same frame, window, hop, and bands the values are torchaudio's, except that the MFCC decibel floor (80 dB below the highest value) is taken in each channel here and over all channels in torchaudio, and that an odd FFT length is rounded up to even. Frames are given in seconds, not in counts of samples, and returned as one row per frame with a column per bin, band or coefficient, not as a (frequency, time) tensor.
 - area: Voice features
   1x: mel filter bank over spectrograms
-  tasks: []
-  status: not planned yet
+  tasks: [signal.mel_filter_bank]
+  status: renamed or merged
+  note: Takes a linear spectrogram from signal.spectrogram and the sampling rate it was made at, and applies the HTK bands, unnormalized, as signal.spectrogram with scale mel does, so the same frames give the same mel values.
 - area: Voice features
   1x: extract_pitch_from_audios (torchaudio)
   tasks: []
@@ -391,10 +407,18 @@ rows:
   tasks: [signal.activity, signal.spans]
   status: renamed or merged
 - area: Data augmentation
-  1x: augment_audios
-  tasks: []
-  in_2x: audio.augment
-  status: planned
+  1x: augment_audios, augment_audios_with_audiomentations and augment_audios_with_torch_audiomentations
+  tasks: [audio.augment, audio.reverberate]
+  status: renamed or merged
+  note: >-
+    All three are replaced by `audio.augment` and, for an impulse response, `audio.reverberate`, run one recording at a time; the
+    `audiomentations` and `torch-audiomentations` backends are gone, and the change is plain numpy code.
+    1.x applied a `Compose` of transforms, each drawn from a range with a probability `p`. 2.x takes one named
+    transform with exact values: `gain_db` in dB, `snr_db` over the whole recording for a named noise color,
+    `shift_s` rounded to the nearest sample, and `clip` at a quantile of the whole recording, not at full scale.
+    `applied` reports the values measured, `snr_db` and `clip_share`, and `seed` seeds the noise. Time stretch and
+    pitch shift, mixing two recordings at a stated ratio, and the other transforms of those libraries, are not offered.
+    `add_noise` puts nothing below `noise_low_hz` (20 Hz by default).
 - area: Quality control
   1x: clipping and disruption detection
   tasks: [signal.qc]

@@ -7,7 +7,6 @@ from typing import Any
 
 import numpy
 import pytest
-import scipy.linalg
 from senselab._api.describe import describe
 from senselab._api.information.types import CODE_EXAMPLES
 from senselab._api.packaged import CATALOGUE
@@ -199,18 +198,23 @@ def test_a_sum_dimension_of_float32_vectors_adds_no_component() -> None:
     [([[1, 2, 3], [2, 5, 4]], 1), ([[1, 2, 3], [2, 5, 4], [7, 1, 1]], 2)],
     ids=["two", "three"],
 )
-def test_the_space_is_the_same_whichever_lapack_driver_solves(
+def test_the_space_is_the_same_whichever_solver_finds_the_components(
     monkeypatch: pytest.MonkeyPatch, vectors: list[list[int]], n_components: int
 ) -> None:
-    """At the most components allowed, the eigenvectors by gesdd and by gesvd name one space."""
+    """At the most components allowed, eigenvectors by another routine or of the other sign name one space."""
+    own = numpy.linalg.eigh
+
+    def by_svd(matrix: numpy.ndarray) -> tuple[numpy.ndarray, numpy.ndarray]:
+        left, values, _ = numpy.linalg.svd(matrix)
+        return values[::-1], left[:, ::-1]
+
+    def of_the_other_sign(matrix: numpy.ndarray) -> tuple[numpy.ndarray, numpy.ndarray]:
+        values, found = own(matrix)
+        return values, -found
+
     spaces = set()
-    for driver in ("gesdd", "gesvd"):
-
-        def eigh(matrix: numpy.ndarray, driver: str = driver) -> tuple[numpy.ndarray, numpy.ndarray]:
-            left, values, _ = scipy.linalg.svd(matrix, lapack_driver=driver)
-            return values[::-1], left[:, ::-1]
-
-        monkeypatch.setattr(numpy.linalg, "eigh", eigh)
+    for solver in (own, by_svd, of_the_other_sign):
+        monkeypatch.setattr(numpy.linalg, "eigh", solver)
         spaces.add(_reduce(_embeddings(vectors), n_components=n_components).space)
     assert len(spaces) == 1
 
