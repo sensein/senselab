@@ -37,6 +37,7 @@ import senselab.signal.tasks.synchronize
 import senselab.signal.tasks.impute
 import senselab.signal.tasks.regularize
 import senselab.signal.tasks.peaks
+import senselab.signal.tasks.loudness
 import senselab.metrics.tasks.wer
 import senselab.metrics.tasks.mer
 import senselab.metrics.tasks.wil
@@ -119,6 +120,7 @@ import senselab.labels.tasks.entrainment
 import senselab.labels.tasks.check_rules
 import senselab.audio.tasks.speaker_enrollment.centroid
 import senselab.audio.tasks.speaker_similarity.similarity
+import senselab.audio.tasks.normalize_loudness
 import senselab.audio.tasks.embedding_centring.mean
 import senselab.audio.tasks.embedding_centring.centre
 import senselab.text.tasks.pii_spans.vllm_backend
@@ -2469,6 +2471,132 @@ class audio:
             response_late_s=response_late_s,
             backend_params=backend_params,
         )(frames, turns, ipus, backchannels)
+
+    class NormalizeLoudness(ConfiguredTask):
+        """The audio times one gain, to bring its integrated loudness to `target_lufs` LUFS.
+
+        The configured, immutable task audio.normalize_loudness v1 (transform): audio -> audio, report.
+        `help(senselab.audio.normalize_loudness)` says what it takes and gives and where it fails.
+        """
+
+        name = "audio.normalize_loudness"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            channel_weights: list[float] | None = None,
+            target_lufs: float,
+            peak_action: Literal["lower_gain", "allow"] = "lower_gain",
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "channel_weights": channel_weights,
+                    "target_lufs": target_lufs,
+                    "peak_action": peak_action,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            channel_weights: list[float] | None = UNSET,
+            target_lufs: float = UNSET,
+            peak_action: Literal["lower_gain", "allow"] = UNSET,
+        ) -> "audio.NormalizeLoudness":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "channel_weights": channel_weights,
+                    "target_lufs": target_lufs,
+                    "peak_action": peak_action,
+                },
+            )
+
+        def call(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def __call__(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("audio.normalize_loudness")
+    def normalize_loudness(
+        audio: Audio | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        channel_weights: list[float] | None = None,
+        target_lufs: float,
+        peak_action: Literal["lower_gain", "allow"] = "lower_gain",
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """The audio times one gain, to bring its integrated loudness to `target_lufs` LUFS.
+
+        Limits:
+            - One gain only: the dynamic range is unchanged, and 1.x's `dynamic_range_normalize` has no 2.x
+              form.
+            - With the default `peak_action="lower_gain"` a recording with high peaks ends quieter than the
+              target: read `gain_lowered`.
+            - The peak is the largest sample, not the true peak between samples, which can pass full scale.
+            - With `peak_action="allow"` samples can pass full scale, which `sl.write_audio` refuses until
+              told how.
+            - A recording with no loudness is returned unchanged.
+            - Loudness in LUFS is relative to full scale, not a sound pressure level.
+            - More than three channels need `channel_weights`. The sampling rate must be above 3364 Hz.
+
+        Args:
+            audio: The audio to bring to `target_lufs`, one or more channels.
+
+        Outputs:
+            audio: The audio times one gain, in its rate, length, and clock.
+            report: `measured_lufs` before the gain, the `gain_db` applied, `gain_lowered` (1 when the gain
+                was lowered to keep the largest sample at full scale), and `peak_after`.
+
+        `senselab.describe("audio.normalize_loudness")` has every setting, with its default and range.
+
+        Run `audio.NormalizeLoudness` on the inputs: exactly `audio.NormalizeLoudness(model, **params)(...)`.
+        """
+        return _audio_NormalizeLoudness(
+            model,
+            channel_weights=channel_weights,
+            target_lufs=target_lufs,
+            peak_action=peak_action,
+            backend_params=backend_params,
+        )(audio)
 
 
 class labels:
@@ -9006,6 +9134,117 @@ class signal:
             backend_params=backend_params,
         )(series)
 
+    class Loudness(ConfiguredTask):
+        """The integrated loudness of a whole recording in LUFS, after ITU-R BS.1770-4.
+
+        The configured, immutable task signal.loudness v1 (transform): audio -> loudness.
+        `help(senselab.signal.loudness)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.loudness"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            channel_weights: list[float] | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "channel_weights": channel_weights,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            channel_weights: list[float] | None = UNSET,
+        ) -> "signal.Loudness":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "channel_weights": channel_weights,
+                },
+            )
+
+        def call(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def __call__(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.loudness")
+    def loudness(
+        audio: Audio | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        channel_weights: list[float] | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """The integrated loudness of a whole recording in LUFS, after ITU-R BS.1770-4.
+
+        Limits:
+            - A recording shorter than 400 ms, silent, or with no block over -70 LUFS has no loudness: NaN.
+            - Loudness in LUFS is relative to full scale, not a sound pressure level.
+            - Channel order is not read from the file: up to three channels weigh 1 each, and more need
+              `channel_weights`.
+            - It measures the whole recording, not momentary or short-term loudness, loudness range, or true
+              peak.
+            - The sampling rate must be above 3364 Hz. The standard prints its filters at 48 kHz; at other
+              rates a 997 Hz sine reads within 0.05 LU of its value there.
+
+        Args:
+            audio: The audio to measure, one or more channels.
+
+        Outputs:
+            loudness: The integrated loudness of the whole recording, K-weighted and gated as in ITU-R
+                BS.1770-4.
+
+        `senselab.describe("signal.loudness")` has every setting, with its default and range.
+
+        Run `signal.Loudness` on the inputs: exactly `signal.Loudness(model, **params)(...)`.
+        """
+        return _signal_Loudness(
+            model,
+            channel_weights=channel_weights,
+            backend_params=backend_params,
+        )(audio)
+
 
 class text:
     """The `text.*` tasks."""
@@ -12316,6 +12555,7 @@ _audio_EmbeddingCentre = audio.EmbeddingCentre
 _audio_EmbeddingMean = audio.EmbeddingMean
 _audio_Embeddings = audio.Embeddings
 _audio_Enhance = audio.Enhance
+_audio_NormalizeLoudness = audio.NormalizeLoudness
 _audio_Redact = audio.Redact
 _audio_SceneQuality = audio.SceneQuality
 _audio_SpeakerEnrollment = audio.SpeakerEnrollment
@@ -12360,6 +12600,7 @@ _signal_Envelope = signal.Envelope
 _signal_Filter = signal.Filter
 _signal_GroupEmbeddings = signal.GroupEmbeddings
 _signal_Impute = signal.Impute
+_signal_Loudness = signal.Loudness
 _signal_MaskByLabel = signal.MaskByLabel
 _signal_MergeWindows = signal.MergeWindows
 _signal_Mix = signal.Mix

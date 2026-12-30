@@ -694,5 +694,34 @@ ABOUT: dict[str, About] = {
         ),
         backends={"numpy": "The only backend: a read-out of the frames, no model."},
     ),
+    "audio.normalize_loudness": About(
+        questions=("preparing-recordings",),
+        inputs={"audio": "The audio to bring to `target_lufs`, one or more channels."},
+        outputs={
+            "audio": Output(
+                measures="The audio times one gain, in its rate, length, and clock.",
+                units="Audio samples, in full scale.",
+                resolution="Sample by sample, the timeline of the input.",
+            ),
+            "report": Output(
+                measures="`measured_lufs` before the gain, the `gain_db` applied, `gain_lowered` (1 when the gain "
+                "was lowered to keep the largest sample at full scale), and `peak_after`.",
+                units="LUFS (NaN when the recording has no loudness), dB, 1 or 0, and full scale.",
+                resolution="One row over the whole recording.",
+            ),
+        },
+        use="Bringing recordings to one loudness without changing their dynamic range.",
+        limits=(
+            "One gain only: the dynamic range is unchanged, and 1.x's `dynamic_range_normalize` has no 2.x form.",
+            'With the default `peak_action="lower_gain"` a recording with high peaks ends quieter than the target: '
+            "read `gain_lowered`.",
+            "The peak is the largest sample, not the true peak between samples, which can pass full scale.",
+            'With `peak_action="allow"` samples can pass full scale, which `sl.write_audio` refuses until told how.',
+            "A recording with no loudness is returned unchanged.",
+            "Loudness in LUFS is relative to full scale, not a sound pressure level.",
+            "More than three channels need `channel_weights`. The sampling rate must be above 3364 Hz.",
+        ),
+        backends={"numpy": "The only backend: signal processing, no model."},
+    ),
 }
 """What each `audio.*` task tells you, by task name."""

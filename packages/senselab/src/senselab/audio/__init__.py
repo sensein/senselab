@@ -18,6 +18,7 @@ __all__ = [
     "EmbeddingMean",
     "Embeddings",
     "Enhance",
+    "NormalizeLoudness",
     "Redact",
     "SceneQuality",
     "SpeakerEnrollment",
@@ -36,6 +37,7 @@ __all__ = [
     "embedding_mean",
     "embeddings",
     "enhance",
+    "normalize_loudness",
     "redact",
     "scene_quality",
     "speaker_enrollment",
@@ -59,6 +61,7 @@ if TYPE_CHECKING:
     EmbeddingMean = _namespace.EmbeddingMean
     Embeddings = _namespace.Embeddings
     Enhance = _namespace.Enhance
+    NormalizeLoudness = _namespace.NormalizeLoudness
     Redact = _namespace.Redact
     SceneQuality = _namespace.SceneQuality
     SpeakerEnrollment = _namespace.SpeakerEnrollment
@@ -77,6 +80,7 @@ if TYPE_CHECKING:
     embedding_mean = _namespace.embedding_mean
     embeddings = _namespace.embeddings
     enhance = _namespace.enhance
+    normalize_loudness = _namespace.normalize_loudness
     redact = _namespace.redact
     scene_quality = _namespace.scene_quality
     speaker_enrollment = _namespace.speaker_enrollment
