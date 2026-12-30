@@ -367,6 +367,49 @@ ABOUT: dict[str, About] = {
             "yamnet": "Google's YAMNet over the 521 AudioSet labels, in its own TensorFlow environment; CPU only.",
         },
     ),
+    "audio.vocal_affect": About(
+        questions=("emotion-and-affect",),
+        inputs={
+            "audio": "The recording to score, one channel, at 16 kHz.",
+            "spans": "Without it, the whole recording. With it, where to look: any intervals on the recording's "
+            "clock, such as the turns of `audio.diarize`.",
+        },
+        outputs={
+            "affect": Output(
+                measures="How the voice sounds, window by window: `valence` (0 very negative, 1 very positive), "
+                "`arousal` (0 very calm, 1 very active), and `dominance` (0 very weak, 1 very strong), as the model "
+                "learned them from raters' averages. `valence` and `arousal` are named as in `video.facial_affect`, "
+                "where they run from -1 to 1.",
+                units="Numbers that are about 0 to 1 and can fall a little outside; one column each. A window without "
+                "sound is NaN. Windows are `start_ns`/`end_ns`, integer nanoseconds, labeled by their span, or by "
+                "their number without `spans`.",
+                resolution="One row per window: with `win_length_s`, windows of that length every `hop_length_s` (half "
+                "the window when not given); without it, windows of 12 s, the model's longest input, that tile each "
+                "span.",
+            )
+        },
+        use="Describing how valence, arousal, and dominance heard in a voice differ between conditions or change over "
+        "a conversation, in adults who speak English, as an exploratory measure.",
+        limits=(
+            "Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and `signal.resample`.",
+            "The numbers are not measures of what a person feels, of mood, or of any clinical state. Not evaluated by "
+            "senselab.",
+            "On natural podcast speech (MSP-Podcast, test set 3 of the Odyssey 2024 challenge), the model's card gives "
+            "a concordance correlation (CCC) with the raters' average of 0.58 for `valence`, 0.41 for `arousal`, and "
+            "0.58 for `dominance` (https://huggingface.co/3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes). Raters "
+            "agreed only moderately: Krippendorff's alpha, a different measure, was 0.59, 0.61, and 0.58 on test set 3 "
+            "of MSP-Podcast 2.0 (https://arxiv.org/abs/2509.09791).",
+            "English only, and trained on podcasts. No evidence for children under six years of age.",
+            "Do not read low values in speech affected by a speech or voice disorder as feelings. A sibling of this "
+            "model, which names emotions, called 69 to 82 % of the less intelligible read speech of people with "
+            'Parkinson\'s disease, cerebral palsy, ALS, or similar conditions "sad", and 49 to 74 % of the more '
+            "intelligible, against 4 % of the read speech of others (https://arxiv.org/abs/2504.16283). That study "
+            "did not test this model in the same way.",
+            "The model was trained on turns of about 3 to 11 seconds; values of much shorter windows rest on less. It "
+            "does not look for a voice: noise or music gets numbers too.",
+        ),
+        backends={"transformers": "WavLM large with three regression outputs, the default and only one."},
+    ),
     "audio.speaker_enrollment": About(
         questions=("who-is-speaking-and-when",),
         inputs={

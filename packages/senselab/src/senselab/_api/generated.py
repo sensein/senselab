@@ -80,6 +80,8 @@ import senselab.audio.tasks.voice_features.opensmile_backend
 import senselab.audio.tasks.embeddings.transformers_backend
 import senselab.audio.tasks.classify.transformers_backend
 import senselab.audio.tasks.classify.yamnet_backend
+import senselab.audio.tasks.vocal_affect.api
+import senselab.audio.tasks.vocal_affect.transformers_backend
 import senselab.audio.tasks.enhancement.speechbrain_backend
 import senselab.audio.tasks.scene_quality.brouhaha_backend
 import senselab.audio.tasks.word_consensus.consensus
@@ -1799,6 +1801,142 @@ class audio:
             hop_length_s=hop_length_s,
             backend_params=backend_params,
         )(audio)
+
+    class VocalAffect(ConfiguredTask):
+        """Score how a voice sounds in mono speech: `valence`, `arousal`, and `dominance`, one row per window.
+
+        The configured, immutable task audio.vocal_affect v1 (transform): audio, spans -> affect.
+        `help(senselab.audio.vocal_affect)` says what it takes and gives and where it fails.
+        """
+
+        name = "audio.vocal_affect"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            win_length_s: float | None = None,
+            hop_length_s: float | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "win_length_s": win_length_s,
+                    "hop_length_s": hop_length_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            win_length_s: float | None = UNSET,
+            hop_length_s: float | None = UNSET,
+        ) -> "audio.VocalAffect":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "win_length_s": win_length_s,
+                    "hop_length_s": hop_length_s,
+                },
+            )
+
+        def call(
+            self,
+            audio: Audio | str | PathLike[str],
+            spans: Intervals | str | PathLike[str] | None = None,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "audio": audio,
+                    "spans": spans,
+                },
+            )
+
+        def __call__(
+            self,
+            audio: Audio | str | PathLike[str],
+            spans: Intervals | str | PathLike[str] | None = None,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "audio": audio,
+                    "spans": spans,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("audio.vocal_affect")
+    def vocal_affect(
+        audio: Audio | str | PathLike[str],
+        spans: Intervals | str | PathLike[str] | None = None,
+        *,
+        model: ModelRef | str | None = None,
+        win_length_s: float | None = None,
+        hop_length_s: float | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Score how a voice sounds in mono speech: `valence`, `arousal`, and `dominance`, one row per window.
+
+        Limits:
+            - Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and
+              `signal.resample`.
+            - The numbers are not measures of what a person feels, of mood, or of any clinical state. Not
+              evaluated by senselab.
+            - On natural podcast speech (MSP-Podcast, test set 3 of the Odyssey 2024 challenge), the model's
+              card gives a concordance correlation (CCC) with the raters' average of 0.58 for `valence`,
+              0.41 for `arousal`, and 0.58 for `dominance`
+              (https://huggingface.co/3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes). Raters agreed only
+              moderately: Krippendorff's alpha, a different measure, was 0.59, 0.61, and 0.58 on test set 3
+              of MSP-Podcast 2.0 (https://arxiv.org/abs/2509.09791).
+            - English only, and trained on podcasts. No evidence for children under six years of age.
+            - Do not read low values in speech affected by a speech or voice disorder as feelings. A sibling
+              of this model, which names emotions, called 69 to 82 % of the less intelligible read speech of
+              people with Parkinson's disease, cerebral palsy, ALS, or similar conditions "sad", and 49 to
+              74 % of the more intelligible, against 4 % of the read speech of others
+              (https://arxiv.org/abs/2504.16283). That study did not test this model in the same way.
+            - The model was trained on turns of about 3 to 11 seconds; values of much shorter windows rest
+              on less. It does not look for a voice: noise or music gets numbers too.
+
+        Args:
+            audio: The recording to score, one channel, at 16 kHz.
+            spans: May be left out. Without it, the whole recording. With it, where to look: any intervals
+                on the recording's clock, such as the turns of `audio.diarize`.
+
+        Outputs:
+            affect: How the voice sounds, window by window: `valence` (0 very negative, 1 very positive),
+                `arousal` (0 very calm, 1 very active), and `dominance` (0 very weak, 1 very strong), as the
+                model learned them from raters' averages. `valence` and `arousal` are named as in
+                `video.facial_affect`, where they run from -1 to 1.
+
+        `senselab.describe("audio.vocal_affect")` has every setting, with its default and range.
+
+        Run `audio.VocalAffect` on the inputs: exactly `audio.VocalAffect(model, **params)(...)`.
+        """
+        return _audio_VocalAffect(
+            model,
+            win_length_s=win_length_s,
+            hop_length_s=hop_length_s,
+            backend_params=backend_params,
+        )(audio, spans)
 
     class WordConsensus(ConfiguredTask):
         """Make one transcript of several recognizers' `transcripts` of one recording, and say how far they
@@ -14227,6 +14365,7 @@ _audio_SpeechToText = audio.SpeechToText
 _audio_TurnTaking = audio.TurnTaking
 _audio_TurnTakingEvents = audio.TurnTakingEvents
 _audio_UnwrittenSpeech = audio.UnwrittenSpeech
+_audio_VocalAffect = audio.VocalAffect
 _audio_VoiceFeatures = audio.VoiceFeatures
 _audio_WordConsensus = audio.WordConsensus
 _labels_CheckRules = labels.CheckRules
