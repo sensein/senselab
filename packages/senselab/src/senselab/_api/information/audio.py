@@ -32,7 +32,9 @@ ABOUT: dict[str, About] = {
         outputs={
             "transcript": Output(
                 measures="What was said: the text, divided into segments and, by default, words, each with its start "
-                "and end time. Some backends add a per-word confidence.",
+                "and end time. `transformers` and `crisperwhisper` add a confidence to the words, the probability "
+                "that the model gave the text. It is missing where a word cannot be matched to it; with "
+                "`transformers` the result counts those.",
                 units="Text; each segment and word has a span, `start_ns`/`end_ns`, integer nanoseconds from the "
                 "start of the recording.",
                 resolution="Word times on the model's timestamp grid (20 ms for Whisper models); the grid is "
@@ -60,7 +62,8 @@ ABOUT: dict[str, About] = {
             "With `transformers` and `crisperwhisper` a recording fails when 30 seconds of it need more text than the "
             "model may write (`max_new_tokens`), as the rest would be missing. It happens in languages with many "
             "tokens a word, such as Hindi and Telugu, and when the model repeats a phrase. The backend param "
-            "`accept_cut_off` returns the transcript as it is; the run says how many windows were cut off, and where.",
+            "`accept_cut_off` returns the transcript as it is, and `results.reply_notes` counts the windows that were "
+            "cut off.",
             "With no `language` the model detects it and the transcript holds it; `und` means it could not be told, or "
             "more than one was heard. Give `language` for recordings of a few words, for children and for disordered "
             "speech, and when a recording is cut into short pieces: one piece heard in another language makes the "
@@ -215,12 +218,87 @@ ABOUT: dict[str, About] = {
             "Short turns, back-channels (mm-hm) and overlapping speech are often missed or merged.",
             "Similar voices can be merged into one speaker; one voice can be split in noisy or long recordings.",
             "Giving the number of speakers, when you know it, usually helps.",
-            'By default one speaker per instant; `backend_params={"pyannote": {"exclusive": False}}` keeps overlaps.',
+            "pyannote gives one speaker per instant by default, so overlapping speech has one of its speakers; "
+            '`backend_params={"pyannote": {"exclusive": False}}` keeps overlaps.',
+            "pyannote gives a voice that never speaks alone for 2 of 10 seconds to the most similar speaker. The "
+            "result's record, under `senselab:validation`, has two counts over all windows of 10 seconds: "
+            "`window_voices`, and those too short to help find the speakers (`window_voices_not_grouped`). They count "
+            "voices per window, not people: one person is counted again in each window, and windows overlap.",
+            "Sortformer tells at most four speakers apart. With more, some of them are given the label of another, "
+            "and the record may have `at_speaker_limit`.",
+            "The streaming model of Sortformer reads a long recording in chunks of about 27 seconds and remembers the "
+            "voices between them, so it takes longer recordings than version 1, which reads a recording whole and "
+            "runs out of memory on long ones.",
+            "On a CPU (8 cores of a Xeon Platinum 8462Y+), the streaming model took 94 seconds per hour of sound, "
+            "after loading, and 1.9 GiB of memory on one recording of 3 minutes, and gave the turns it gave on a GPU.",
+            "How many speakers there are depends on settings of the backends, such as `speaker_penalty` of "
+            "pyannote and `onset` of Sortformer. Their effect on children, disordered voices, recordings at home, and "
+            "languages other than English was not measured.",
         ),
         backends={
             "pyannote": "pyannote community-1, the default: any number of speakers; the model is gated on the Hub.",
-            "sortformer": "NVIDIA Sortformer: up to four speakers, overlapping turns, no speaker-count hints; "
-            "the model is not for commercial use.",
+            "sortformer": "NVIDIA Sortformer: up to four speakers, overlapping turns, no speaker-count hints. "
+            "`nvidia/diar_streaming_sortformer_4spk-v2` needs no sign-up and allows commercial use (CC-BY-4.0); "
+            "`nvidia/diar_sortformer_4spk-v1` does not.",
+        },
+    ),
+    "audio.speaker_roles": About(
+        questions=("who-is-speaking-and-when",),
+        inputs={
+            "audio": "A recording in which children and adults may be heard, one channel.",
+        },
+        outputs={
+            "spans": Output(
+                measures="When each voice type of the model is heard, in the model's own labels: `child`, `adult` and "
+                "`both` with `whisper-child-adult`; `KCHI` (the child who wears the recorder), `OCH` (another child), "
+                "`MAL` (a man) and `FEM` (a woman) with `vtc`. A voice type is no person: two women are both `FEM`.",
+                units="Spans as `start_ns`/`end_ns`, integer nanoseconds from the start of the recording. `score` is "
+                "the mean of the model's score for the label over the span, from 0 to 1, and is not calibrated.",
+                resolution="The models' frames of 20 ms.",
+            ),
+            "roles": Output(
+                measures="The same speech as `child` and `adult`: `both` is one of each, `KCHI` and `OCH` are `child`, "
+                "and `MAL` and `FEM` are `adult`. Rows of the two overlap where both are heard.",
+                units="As `spans`. In a frame, the score of a role is the sum of `both` and its own label with "
+                "`whisper-child-adult`, and the higher score of its two labels with `vtc`.",
+                resolution="The models' frames of 20 ms.",
+            ),
+        },
+        use="How long, and when, a child and an adult speak in recordings of the two together, and whether an adult is "
+        "heard in a recording of a child, as when a parent helps.",
+        limits=(
+            "Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and `signal.resample`.",
+            "`child` and `adult` are types of voice, never speakers. Do not use them as names of people, to compare "
+            "people between recordings, or to count them: `audio.diarize` tells the speakers of a recording apart.",
+            "Older children are heard as adults. In conversations put together from read English of 122 children and "
+            "128 adults, native speakers of Mandarin, `whisper-child-adult` found the child in 74 % of the time a "
+            "child of 5 to 6 years spoke alone, in 41 % at 7 to 9, 23 % at 10 to 12, and 5 % at 13 to 17. `vtc` "
+            "found 55, 23, 8, and 1 %. Most of the rest was given as an adult.",
+            "In those recordings the adult was found in 91 to 98 % of the time an adult spoke alone. An adult was "
+            "also heard as a child, in conversations of two adults for 12 % of the time with `whisper-child-adult` "
+            "and 1 % with `vtc`. In audiobooks read by 40 adults it was under 0.1 % with both.",
+            "Short pauses are partly filled: in those of 0.2 to 1.5 seconds someone was heard for about 25 % of the "
+            "time with `whisper-child-adult` and 44 % with `vtc`. When a child and an adult spoke at once, "
+            "`whisper-child-adult` gave both for 59 to 73 % of the time. `vtc` did for 43 % with the youngest "
+            "children and 6 % with the oldest.",
+            "`whisper-child-adult` was trained on conversations that its authors put together from AudioSet, short "
+            "pieces of YouTube videos labeled as the speech of a man, a woman, or a child. The children in them are "
+            "mostly young, and its authors presume that this is why it finds older children less well. It saw no real "
+            "conversation of a child and an adult in training.",
+            "Not tried here: natural conversations of children and adults, children under 5, children who speak "
+            "their first language, a far microphone, and rooms with noise. The authors of `whisper-child-adult` "
+            "report results in English only, worse from 8 years on, and false finds in noise. Those of `vtc` made it "
+            "for children up to about 5 years in many languages, and `OCH` is its weakest label.",
+            "`vtc` gives digital silence, samples of exactly 0 as in a muted part, as a woman (`FEM`) when it lasts "
+            "longer than about 10 seconds. The run warns of it and says in which recording and when: leave those "
+            "times out.",
+        ),
+        backends={
+            "whisper-child-adult": "The default. For a child and an adult who talk to each other, best with a child of "
+            "about 6 years or younger, as its authors say.",
+            "vtc": "VTC 2.1 (`coml/VTC-2`), for long recordings of a small child at home, made by a recorder the "
+            "child wears. It states no license, and its base, BabyHuBERT, forbids commercial use and surveillance "
+            "and was not designed or validated for clinical use: it does not run until you accept these terms.",
         },
     ),
     "audio.embeddings": About(
@@ -400,6 +478,45 @@ ABOUT: dict[str, About] = {
         ),
         backends={"brouhaha": "Brouhaha, in its own environment; the model is gated on the Hub."},
     ),
+    "audio.unwritten_speech": About(
+        questions=("private-information", "what-was-said"),
+        inputs={
+            "turns": "Who speaks when, labeled by speaker, as `audio.diarize` gives it. Keep the overlaps: "
+            '`backend_params={"pyannote": {"exclusive": False}}`.',
+            "transcript": "The transcript of the recording, with the times of its words.",
+        },
+        outputs={
+            "gaps": Output(
+                measures="Where someone speaks and no word is written near (`UNRECOGNIZED_SPEECH`).",
+                units="`start_ns`/`end_ns`, integer nanoseconds; `duration_s` in s.",
+                resolution="The coarser grid of the two inputs.",
+            ),
+            "overlaps": Output(
+                measures="Where two or more people speak at once (`OVERLAPPED_SPEECH`), whether or not words are "
+                "written there.",
+                units="`start_ns`/`end_ns`, integer nanoseconds; `duration_s` in s.",
+                resolution="The coarser grid of the two inputs.",
+            ),
+        },
+        use="Finding what a transcript lacks before you rely on it: which parts to listen to, or to silence before "
+        "sharing.",
+        limits=(
+            "It finds a minority of the words that are missing. In three meetings, each recorded in two ways, 2,959 of "
+            "14,236 words were not written. With `margin_s` at 0.3, at least half of a missing word was in a gap for "
+            "14 %, in an overlap for 28 %, and in either for 40 %. Most of the others are at the time of a word that "
+            "was written.",
+            "A smaller margin finds more and takes in more written words: at 0.1 s 24 % of the missing words were in "
+            "gaps, with 6 % of the written ones; at 0.3 s 14 and 1.6 %; at 0.5 s 10 and 0.8 %.",
+            "It is as good as the turns. In those meetings `audio.diarize` found half of the time in which people "
+            "spoke at once, and 78 % of what it gave as such was right.",
+            "Two empty lists do not say that nothing is missing: speech that neither the recognizer nor the diarizer "
+            "heard is in neither. With words and no turns at all, a run warns that nothing was compared.",
+            "Do not add the seconds of the two lists: people who speak at once where no word is written are in both.",
+            "An overlap says that words may be missing, not that they are. A sound that the diarizer takes for "
+            "speech counts as unwritten too.",
+        ),
+        backends={"numpy": "The only backend: no model."},
+    ),
     "audio.voice_features": About(
         questions=("how-the-voice-sounds", "speech-rate-and-pauses"),
         inputs={
@@ -503,6 +620,31 @@ ABOUT: dict[str, About] = {
             "It also masks the silence beside a word, however long, and speech there that has no word times. A "
             "transcript without word times is masked whole, so align it first.",
             "The voice itself still identifies the speaker.",
+        ),
+        backends={"numpy": "The only backend: no model."},
+    ),
+    "audio.mask_spans": About(
+        questions=("private-information",),
+        inputs={
+            "audio": "The recording to mask.",
+            "spans": "One or more lists of stretches to mask, on the recording's clock.",
+        },
+        outputs={
+            "audio": Output(
+                measures="The recording with the stretches silenced or replaced by a tone.",
+                units="Audio samples, at the input's sampling rate.",
+                resolution="Sample by sample.",
+            ),
+            "masked": Output(
+                measures="Where the audio was masked, with the labels of the stretches that met joined by `+`.",
+                units="`start_ns`/`end_ns`, integer nanoseconds on the audio's clock.",
+                resolution="Sample-exact edges.",
+            ),
+        },
+        use="Silencing stretches that another tool or a person marked, such as speech that nobody wrote down.",
+        limits=(
+            "It masks what it is given and looks for nothing. To mask words that text spans mark, use `audio.redact`.",
+            "Everything in a stretch is silenced, whoever speaks. What is said outside the stretches stays audible.",
         ),
         backends={"numpy": "The only backend: no model."},
     ),
@@ -621,6 +763,37 @@ ABOUT: dict[str, About] = {
             "The thresholds and windows in the params are not fitted to labeled dialogue.",
         ),
         backends={"numpy": "The only backend: a read-out of the frames, no model."},
+    ),
+    "audio.normalize_loudness": About(
+        questions=("preparing-recordings",),
+        inputs={"audio": "The audio to bring to `target_lufs`, one or more channels."},
+        outputs={
+            "audio": Output(
+                measures="The audio times one gain, in its rate, length, and clock.",
+                units="Audio samples, in full scale.",
+                resolution="Sample by sample, the timeline of the input.",
+            ),
+            "report": Output(
+                measures="`measured_lufs` before the gain, the `gain_db` applied, `gain_lowered` (1 when the gain "
+                "was lowered to keep the largest sample at full scale), and `peak_after`.",
+                units="LUFS (NaN when the recording has no loudness), dB, 1 or 0, and full scale.",
+                resolution="One row over the whole recording.",
+            ),
+        },
+        use="Bringing recordings to one loudness without changing their dynamic range.",
+        limits=(
+            "One gain only: the dynamic range is unchanged, and 1.x's `dynamic_range_normalize` has no 2.x form.",
+            'With the default `peak_action="lower_gain"` a recording with high peaks ends quieter than the target: '
+            "read `gain_lowered`.",
+            "The peak is the largest sample, not the true peak between samples, which can pass full scale.",
+            'With `peak_action="allow"` samples can pass full scale, which `sl.write_audio` refuses until told how.',
+            "A recording with no loudness is returned unchanged.",
+            "Loudness in LUFS is relative to full scale, not a sound pressure level.",
+            "More than three channels need `channel_weights`. The sampling rate must be above 3364 Hz.",
+            "The same sound in two channels reads 3 LU louder than in one, so it gets 3 dB less gain.",
+            "The whole recording is held in memory: 10 minutes of 48 kHz stereo needs about 1.7 GB.",
+        ),
+        backends={"numpy": "The only backend: signal processing, no model."},
     ),
 }
 """What each `audio.*` task tells you, by task name."""

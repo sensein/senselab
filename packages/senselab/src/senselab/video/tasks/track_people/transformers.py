@@ -19,7 +19,7 @@ from senselab.item_faults import init_model, per_item
 from senselab.multimodal.frame_notes import noted
 from senselab.multimodal.frames import PyAvFrames, StubFrames
 from senselab.video.tile_frames import Analyzed, Rows, Sample, Sampling, each
-from senselab.video.tile_rows import Box, rows_wire
+from senselab.video.tile_rows import Box, overlaps, rows_wire, with_box
 
 WORKER_MODULE = "senselab.video.tasks.track_people.transformers"
 BACKEND = "transformers"
@@ -231,15 +231,8 @@ class State:
     frames: StubFrames | PyAvFrames
 
 
-def overlaps(some: Sequence[Person], others: Sequence[Person]) -> numpy.ndarray:
-    """Return the intersection over the union of the box of each of `some` and each of `others`."""
-    one, other = (numpy.array([p.box for p in people]).reshape(-1, 4) for people in (some, others))
-    low = numpy.maximum(one[:, None, :2], other[None, :, :2])
-    high = numpy.minimum((one[:, :2] + one[:, 2:])[:, None], (other[:, :2] + other[:, 2:])[None])
-    shared = (high - low).clip(0).prod(-1)
-    both: numpy.ndarray = one[:, 2:].prod(-1)[:, None] + other[:, 2:].prod(-1)[None] - shared
-    share: numpy.ndarray = numpy.divide(shared, both, out=numpy.zeros_like(shared), where=both > 0)
-    return share
+def _boxes(people: Sequence[Person]) -> numpy.ndarray:
+    return numpy.array([p.box for p in people]).reshape(-1, 4)
 
 
 def same_people(before: Sequence[Sequence[Person]], after: Sequence[Sequence[Person]], least: float) -> dict[int, int]:
@@ -251,7 +244,7 @@ def same_people(before: Sequence[Sequence[Person]], after: Sequence[Sequence[Per
     seen: dict[int, int] = {}
     sums: dict[tuple[int, int], float] = {}
     for some, others in zip(before, after, strict=True):
-        share = overlaps(some, others)
+        share = overlaps(_boxes(some), _boxes(others), "union")
         for i, one in enumerate(some):
             seen[one.number] = seen.get(one.number, 0) + 1
             for j, other in enumerate(others):
@@ -320,6 +313,7 @@ class Pieces:
     def _follow(self, tile: _Tile) -> None:
         """Follow the frames held, name the people, and keep the frames that the next piece shares."""
         found = self._follower.follow(tile.frames, self._prompt, self._settings["least_part"])
+        found = [[p for p, held in zip(people, with_box(_boxes(people)), strict=True) if held] for people in found]
         shared = len(tile.before)
         named = same_people(tile.before, found[:shared], self._settings["join_overlap"])
         lost, new = _numbers(tile.before) - set(named.values()), _numbers(found[:shared]) - set(named)

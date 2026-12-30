@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 from senselab_core.kernel.declare import BackendSpec
-from senselab_core.kernel.identity import ModelRef, ResolvedModel
+from senselab_core.kernel.identity import ResolvedModel
 from senselab_core.runtime.call import packaged
 from senselab_core.runtime.catalogue import CatalogueEntry
 from senselab_core.runtime.precision import precision_of
@@ -37,8 +37,12 @@ DECLARED = {
     "audio.enhance/sepformer": {"cuda": "float32/tf32", "cpu": FULL},
     "audio.scene_quality/brouhaha": {"cuda": FULL, "cpu": FULL},
     "audio.turn_taking/maai": CONV,
+    "audio.speaker_roles/whisper-child-adult": CONV,
+    "audio.speaker_roles/vtc": CONV,
     "text.pii_spans/vllm": {"cuda": "bfloat16"},
     "text.pii_spans/transformers": {"cuda": "bfloat16"},
+    "text.decide/clef": {"cuda": "bfloat16"},
+    "text.decide/clef-flash": {"cuda": "bfloat16"},
     "text.dialogue_acts/vllm": {"cuda": "bfloat16"},
     "text.classify/transformers": CONV,
     "video.embeddings/transformers": {"cuda": FULL, "cpu": FULL},
@@ -47,6 +51,11 @@ DECLARED = {
     "video.describe_scene/transformers": {"cuda": "bfloat16", "mps": FULL, "cpu": FULL},
     "video.describe_scene/vllm": {"cuda": "bfloat16"},
     "video.facial_affect/pyfeat": CONV,
+    "video.body_pose/mediapipe": {"cpu": FULL},
+    "video.body_pose/movenet": {"cpu": FULL},
+    "video.body_pose/rtmw": {"cpu": FULL},
+    "video.face_boxes/metrika": CONV,
+    "video.face_boxes/retinaface": CONV,
     "video.face_boxes/mediapipe": {"cpu": FULL},
     "video.face_boxes/yunet": {"cpu": FULL},
     "video.face_landmarks/mediapipe": {"cpu": FULL},
@@ -89,7 +98,7 @@ def test_each_backend_of_a_catalogue_model_records_a_precision() -> None:
     served = _served()
     assert served
     for backend, entry in served:
-        model = ResolvedModel(ref=ModelRef.parse(f"{entry.id}@{entry.revision}"), identity=entry.revision)
+        model = ResolvedModel(ref=entry.ref, identity=entry.revision)
         for device in backend.devices:
             found = precision_of(backend, model, device, packaged().catalogue)
             assert found == (entry.precision.value if entry.precision else backend.precision[device])

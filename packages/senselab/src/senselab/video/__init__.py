@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 from senselab._api.namespaces import generated_attribute
 
 __all__ = [
+    "BodyPose",
     "DescribeScene",
     "Embeddings",
     "FaceBoxes",
@@ -19,11 +20,13 @@ __all__ = [
     "FrameMetrics",
     "Gaze",
     "LocalizeEvents",
+    "MatchBoxes",
     "SampleFrames",
     "Standardize",
     "Tiles",
     "Track",
     "TrackPeople",
+    "body_pose",
     "describe_scene",
     "embeddings",
     "face_boxes",
@@ -33,6 +36,7 @@ __all__ = [
     "frame_metrics",
     "gaze",
     "localize_events",
+    "match_boxes",
     "sample_frames",
     "standardize",
     "tiles",
@@ -43,6 +47,7 @@ __all__ = [
 if TYPE_CHECKING:
     from senselab._api.generated import video as _namespace
 
+    BodyPose = _namespace.BodyPose
     DescribeScene = _namespace.DescribeScene
     Embeddings = _namespace.Embeddings
     FaceBoxes = _namespace.FaceBoxes
@@ -52,11 +57,13 @@ if TYPE_CHECKING:
     FrameMetrics = _namespace.FrameMetrics
     Gaze = _namespace.Gaze
     LocalizeEvents = _namespace.LocalizeEvents
+    MatchBoxes = _namespace.MatchBoxes
     SampleFrames = _namespace.SampleFrames
     Standardize = _namespace.Standardize
     Tiles = _namespace.Tiles
     Track = _namespace.Track
     TrackPeople = _namespace.TrackPeople
+    body_pose = _namespace.body_pose
     describe_scene = _namespace.describe_scene
     embeddings = _namespace.embeddings
     face_boxes = _namespace.face_boxes
@@ -66,6 +73,7 @@ if TYPE_CHECKING:
     frame_metrics = _namespace.frame_metrics
     gaze = _namespace.gaze
     localize_events = _namespace.localize_events
+    match_boxes = _namespace.match_boxes
     sample_frames = _namespace.sample_frames
     standardize = _namespace.standardize
     tiles = _namespace.tiles

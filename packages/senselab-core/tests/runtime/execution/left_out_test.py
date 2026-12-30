@@ -34,6 +34,7 @@ from senselab_core.runtime.execution.run import Run, bind_sources, start
 from senselab_core.runtime.planner import Plan, plan
 from senselab_core.testing.pools import POOL_PROFILE, served
 from senselab_core.testing.synth_video import write_avi
+from senselab_core.testing.undeclared import without_tasks
 
 pytestmark = pytest.mark.contract
 
@@ -265,6 +266,26 @@ def test_a_file_a_group_went_without_is_named_once(tmp_path: Path, reader: TaskS
     assert some.left_out == [_unread("r1", "s[1].segments", "spans")] and some.failures == []
     assert none.left_out == [_unread("r0", "s[0].segments", "spans")]
     assert "1 unreadable" in repr(some) and "1 unreadable" in repr(none)
+
+
+@pytest.mark.parametrize("reader", [JOIN, ADMITTED], ids=["propagates", "accepts"])
+@pytest.mark.parametrize("renamed", [None, TITLE.name], ids=["not declared", "renamed"])
+def test_a_group_is_read_where_its_tasks_are_not_declared(
+    tmp_path: Path, reader: TaskSpec, renamed: str | None
+) -> None:
+    """Its value, the file it went without and the failures are those a process that has the tasks reads."""
+    names = ["b", "unreadable", f"review:{tmp_path / 'ready'}"]
+    placed = _heard(names, reader)
+    [results] = _results(tmp_path, placed)
+    assert isinstance(results.run, Run)
+
+    def read(given: ResultSet) -> tuple[object, ...]:
+        return dict(given.outputs("joined")), given.left_out, given.failures
+
+    known = read(results)
+    assert (len(results.left_out), len(results.failures)) == (2, 1)
+    with without_tasks(*(node.task for node in placed.graph.nodes), renamed=renamed):
+        assert read(results.run.results()) == known
 
 
 def test_a_group_whose_task_accepts_an_absence_names_the_file_it_did_without(tmp_path: Path) -> None:

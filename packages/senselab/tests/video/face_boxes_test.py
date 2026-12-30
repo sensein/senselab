@@ -81,9 +81,7 @@ def test_the_model_is_refused_until_its_terms_are_accepted(tmp_path: Path) -> No
     with sl.use(config=sl.RunConfig()), pytest.raises(ApiError) as refused:
         sl.video.face_boxes(video, whole, model=f"{yunet.id}@{yunet.revision}")
     assert refused.value.envelope.code == "license_refused"
-    assert "Allowed for video.face_boxes: litert-community/MediaPipe-FaceDetector-BlazeFace-Full-Range (mediapipe)" in (
-        str(refused.value)
-    )
+    assert "Allowed for video.face_boxes: metrika-labs/FaceDetector-medium (metrika), " in str(refused.value)
     assert 'accept={"opencv/face_detection_yunet"}' in str(refused.value).splitlines()[-1]
 
 

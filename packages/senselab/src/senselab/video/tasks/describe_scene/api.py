@@ -93,7 +93,17 @@ class DescribeSceneParams(TaskParams):
     )
 
 
-@task(name="video.describe_scene", version="1", kind="transform", data_sources=(SETTINGS_SOURCE,))
+@task(
+    name="video.describe_scene",
+    version="1",
+    kind="transform",
+    data_sources=(SETTINGS_SOURCE,),
+    reply_changes={
+        "invalid_replies": "replies that were no valid description",
+        "repaired": "frames whose second reply, a correction, was taken",
+        "cut_off": "replies that ended at `max_new_tokens`",
+    },
+)
 class DescribeScene:
     """Describe the visible environment of a recorded call in one frame, as a vision-language model answers.
 
@@ -108,7 +118,7 @@ class DescribeScene:
     confidence. A reply that is not valid is sent back once for correction, unless it was cut off at `max_new_tokens`
     or lists more tiles than it counts; a frame with no valid reply is `Absent` (`invalid-reply`) in every output,
     never filled in, and one the model refuses as too long is `too-long`. A valid reply without a remark leaves `notes`
-    `Absent` (`not-stated`). The counts of invalid, repaired and cut-off replies are in the result's provenance.
+    `Absent` (`not-stated`). Invalid, repaired and cut-off replies are counted in `results.reply_notes`.
 
     On cuda, `transformers` gives the same reply to the same frame in every run on one kind of GPU with the locked env,
     alone or in a batch. Another GPU or driver may give another reply. That costs memory and time; its backend param

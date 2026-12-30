@@ -3,6 +3,7 @@
 import functools
 import weakref
 from collections import Counter
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +12,6 @@ import pytest
 import soundfile
 from senselab_core.kernel.dataset import Record
 from senselab_core.kernel.signals import Audio
-from senselab_core.kernel.wire import wire_form
 from senselab_core.runtime.execution.results import KEPT_BYTES, Group, NotRun, Output, ResultSet
 
 import senselab as sl
@@ -20,11 +20,11 @@ LONG = KEPT_BYTES // 4 + 1
 """The samples of a sound that a result set lets go when the next one is read."""
 
 
-def _sound(value: float = 0.5, channels: int = 1, samples: int = 100) -> object:
-    return wire_form(Audio.from_array(numpy.full((channels, samples), value, dtype=numpy.float32), 16_000.0))
+def _sound(value: float = 0.5, channels: int = 1, samples: int = 100) -> Audio:
+    return Audio.from_array(numpy.full((channels, samples), value, dtype=numpy.float32), 16_000.0)
 
 
-def _results(**given: dict[str, object] | None) -> ResultSet:
+def _results(**given: Mapping[str, object] | None) -> ResultSet:
     """Return results of a record each, by id; None for one that did not run."""
     return ResultSet([(Record(id=i), NotRun("cancelled") if o is None else Output(o)) for i, o in given.items()])
 
@@ -145,8 +145,7 @@ def test_long_sounds_of_a_run_are_held_one_at_a_time(tmp_path: Path) -> None:
 
     def read() -> Output:
         given = Output({"x": _sound(samples=LONG)})
-        form: Any = given.outputs["x"]
-        seen.append(weakref.ref(form["groups"]["audio"]["data"]))
+        seen.append(weakref.ref(given.outputs["x"]))
         alive.append(sum(ref() is not None for ref in seen))
         return given
 
@@ -168,7 +167,7 @@ def test_the_sounds_of_a_real_run_are_written(tmp_path: Path) -> None:
     assert _names(tmp_path / "out") == ["a.wav_channels.flac", "b.wav_channels.flac"]
     for (_, given), report in zip(results, reports, strict=True):
         assert isinstance(given, Output)
-        want = given.outputs["channels"]["groups"]["audio"]["data"]  # type: ignore[index]
+        want = given.outputs["channels"].read()  # type: ignore[attr-defined]
         got = soundfile.read(report.path, dtype="float32", always_2d=True)[0].T
         assert float(numpy.abs(got - want).max()) == pytest.approx(report.moved, abs=1e-12)
 

@@ -13,6 +13,8 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, cast
 
 import huggingface_hub
 import pytest
@@ -21,12 +23,15 @@ from senselab_core.cli import main
 from senselab_core.kernel.companions import Companion
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec
 from senselab_core.kernel.identity import ModelRef
+from senselab_core.kernel.pipeline import Pipeline
 from senselab_core.runtime.call import Packaged, RunConfig, TaskCall, use_packaged
+from senselab_core.runtime.call import packaged as runtime_packaged
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.datasets import from_records
 from senselab_core.runtime.downloads import (
     Fetched,
     FetchFailed,
+    NoAccess,
     NotOnThisComputer,
     Used,
     fetch,
@@ -161,18 +166,20 @@ def hub(tmp_path: Path, site: Site, monkeypatch: pytest.MonkeyPatch) -> Path:
     return home / "hub"
 
 
-def _entry(name: str, revision: str, expression: str = "MIT", tasks: str = "[]", more: str = "") -> str:
+def _entry(  # noqa: PLR0913 - what a catalogue entry says
+    name: str, revision: str, expression: str = "MIT", tasks: str = "[]", more: str = "", gated: str = "false"
+) -> str:
     return (
         f"- {{id: '{name}', revision: {revision}, tasks: {tasks}, backends: [b], stacks: [s], default_for: {tasks}, "
         f"license: {{expression: {expression}, source: card, verified: {{date: 2026-12-27, how: hf-card}}, "
-        f"gated: false}}{more}}}\n"
+        f"gated: {gated}}}{more}}}\n"
     )
 
 
-def _catalogue(site: Site, unused: str = '["original/*"]') -> Catalogue:
+def _catalogue(site: Site, unused: str = '["original/*"]', gated: str = "false") -> Catalogue:
     return Catalogue.load(
         "format: catalogue@2.5\nentries:\n"
-        + _entry("org/main", COMMIT, tasks=f"[{TASK.name}]", more=f", unused: {unused}")
+        + _entry("org/main", COMMIT, tasks=f"[{TASK.name}]", more=f", unused: {unused}", gated=gated)
         + _entry("org/aligner", COMMIT, "CC-BY-NC-4.0")
         + _entry(f"{site.url}/encoder.pt", DIGEST)
     )
@@ -294,6 +301,58 @@ def test_a_run_whose_results_are_stored_needs_no_model(hub: Path, tmp_path: Path
     assert planned.run(store=store).wait(60).done
     with pytest.raises(NotOnThisComputer):
         _plan(times=False).run(store=store)
+
+
+@pytest.fixture
+def gated(packaged: Packaged, site: Site) -> Iterator[None]:
+    """The owner of the main model asks for a sign-up."""
+    previous = use_packaged(replace(packaged, catalogue=_catalogue(site, gated="true")))
+    yield
+    use_packaged(previous)
+
+
+def _online(**built: object) -> Plan:
+    """Plan the task as step `words` of the pipeline `p`, on a profile that downloads."""
+    pipeline = Pipeline("p", registry=runtime_packaged().registry, **cast(Any, built))
+    task = SimpleNamespace(spec=TASK, params=TASK.params(), backend_params={}, model=None)
+    made = pipeline.add(cast(Any, task), id="words", text=pipeline.input("text", "json"))
+    pipeline.output(value=made.out.value)
+    outer = Pipeline("outer", registry=runtime_packaged().registry)
+    held = outer.add(pipeline, text=outer.map(outer.input("text", "list[json]")))
+    outer.output(value=held.out.value)
+    records = from_records([{"id": "r", "inputs": {"text": "x"}}])
+    return plan(outer.graph(), records, config=ACCEPTING, execution=ExecutionProfile.load(), hardware=HOST)
+
+
+@pytest.mark.usefixtures("gated")
+@pytest.mark.parametrize("token", [None, "hf_of_someone_who_did_not_sign_up"], ids=["no-token", "no-sign-up"])
+def test_a_model_behind_a_sign_up_is_refused_before_anything_runs(
+    site: Site, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, token: str | None
+) -> None:
+    """The refusal names the model, its page and what the pipeline says of a run without the step."""
+    monkeypatch.setattr(huggingface_hub, "get_token", lambda: token)
+    site.broken, site.status = {"auth-check"}, 401 if token is None else 403
+    store = tmp_path / "store"
+    planned = _online(without={"words": "Or set `words` to none: no word is then found."})
+    with pytest.raises(NoAccess) as refused:
+        planned.run(store=store)
+    said = str(refused.value)
+    assert f"- model {MAIN} (used by 'p/words'): https://huggingface.co/org/main" in said and "aligner" not in said
+    assert "HF_TOKEN" in said and said.splitlines()[-1] == "Or set `words` to none: no word is then found."
+    assert not store.exists() and not run_dir_of(planned.hash).exists() and not site.built
+    assert site.asked == ["GET /api/models/org/main/auth-check"]
+
+
+@pytest.mark.usefixtures("gated")
+@pytest.mark.parametrize("how", ["may", "unknown", "stored"])
+def test_a_model_behind_a_sign_up_runs_for_who_may_have_it(site: Site, tmp_path: Path, how: str) -> None:
+    """It runs when the Hub lets the user, when the Hub does not say, and with a model that is here, unasked."""
+    if how == "stored":
+        _fetch(_plan())
+        site.asked.clear()
+    site.broken, site.status = {"auth-check"}, 200 if how == "may" else 500
+    assert _online().run(store=tmp_path / "store").wait(60).done
+    assert ("GET /api/models/org/main/auth-check" in site.asked) == (how != "stored")
 
 
 def _command(planned: Plan) -> list[str]:

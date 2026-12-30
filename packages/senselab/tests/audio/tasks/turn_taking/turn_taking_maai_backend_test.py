@@ -24,6 +24,7 @@ from huggingface_hub.utils._http import default_client_factory
 from senselab._api.packaged import CATALOGUE
 from senselab.audio.tasks.turn_taking import maai as worker
 from senselab.signal.tasks import series
+from senselab.url_files import download
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio, ChannelInfo, RegularGroup
@@ -299,10 +300,10 @@ def test_the_encoder_is_downloaded_by_the_hub_s_client_and_an_http_error_raises(
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             url = f"http://127.0.0.1:{server.server_port}"
-            worker.download(f"{url}/f.pt", tmp_path / "f.pt")
+            download(f"{url}/f.pt", tmp_path / "f.pt")
             assert (tmp_path / "f.pt").read_bytes() == BODY
             with pytest.raises(Exception, match="404"):
-                worker.download(f"{url}/other.pt", tmp_path / "other.pt")
+                download(f"{url}/other.pt", tmp_path / "other.pt")
         finally:
             server.shutdown()
             huggingface_hub.set_client_factory(default_client_factory)

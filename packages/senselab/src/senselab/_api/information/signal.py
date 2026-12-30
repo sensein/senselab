@@ -15,6 +15,12 @@ _BY_ID = (
 )
 """How the tasks that go by the position of an input count the records of a group."""
 
+_ONE_START = (
+    "The first samples are taken as one instant. Inputs whose absolute starts are known and more than half a sample "
+    "apart are refused: cut them to one start with `signal.crop`, or give them without a start. A file has no "
+    "known start, nor has a clip of one."
+)
+
 
 def _series(measures: str) -> Output:
     return Output(measures=measures, units=_SERIES, resolution="Sample by sample.")
@@ -77,6 +83,49 @@ ABOUT: dict[str, About] = {
             "All inputs have one sampling rate and the same channels; use `signal.resample` or `signal.channels` "
             "first.",
             "Sound can jump where two recordings meet, which can be heard as a click.",
+        ),
+        backends=_NO_MODEL,
+    ),
+    "signal.stack": About(
+        questions=("preparing-recordings",),
+        inputs={
+            "series": "The sounds or other evenly sampled series that were recorded together, in the order wanted.",
+        },
+        outputs={
+            "stacked": _series(
+                "One series with every channel of every input. A channel is named by the position of its input in the "
+                "list and its own name: `1:ch0` is `ch0` of the second. " + _BY_ID
+            ),
+        },
+        use="Making one recording of several devices, such as one microphone for each speaker.",
+        limits=(
+            _ONE_START,
+            "Two devices rarely start or run exactly together, and without known starts nothing is refused; "
+            "`signal.synchronize` measures by how much.",
+            "Inputs of other rates or lengths are refused: use `signal.resample`, and `signal.crop` or `signal.pad`.",
+            "The three axes of two accelerometers cannot be stacked: an accelerometer has one or three channels.",
+        ),
+        backends=_NO_MODEL,
+    ),
+    "signal.mix": About(
+        questions=("preparing-recordings",),
+        inputs={
+            "series": "The sounds or other evenly sampled series to add up, of one channel each.",
+        },
+        outputs={
+            "mixed": _series(
+                "The sum in one channel, on the timeline of the first input. `gains` go by the position of an input in "
+                "the list. " + _BY_ID
+            ),
+        },
+        use="Adding noise to a clean voice at a level you choose, to test how well a tool copes with it.",
+        limits=(
+            "A sum of sound can be above full scale. It is kept as it is: `signal.qc` gives the share of such samples, "
+            "and `write_audio` refuses to write them until you say how.",
+            "`gains` are factors, not a signal-to-noise ratio, which also depends on how loud each input is.",
+            _ONE_START,
+            "Inputs of other rates or lengths are refused: use `signal.resample`, and `signal.crop` or `signal.pad`.",
+            "An input of several channels is refused: use `signal.channels` first.",
         ),
         backends=_NO_MODEL,
     ),
@@ -223,6 +272,31 @@ ABOUT: dict[str, About] = {
         limits=(
             "Full-scale dB depends on recording gain; it is not sound pressure level.",
             "The result is not a sound: tasks for sound, `write_audio`, and listening pages do not take it.",
+        ),
+        backends=_NO_MODEL,
+    ),
+    "signal.loudness": About(
+        questions=("how-the-voice-sounds", "recording-quality"),
+        inputs={"audio": "The audio to measure, one or more channels."},
+        outputs={
+            "loudness": Output(
+                measures="The integrated loudness of the whole recording, K-weighted and gated as in ITU-R BS.1770-4.",
+                units="LUFS; NaN when the recording has no loudness.",
+                resolution="One row over the whole recording.",
+            )
+        },
+        use="Comparing recordings by loudness, and checking one against a target such as -23 LUFS.",
+        limits=(
+            "A recording shorter than 400 ms, silent, or with no block over -70 LUFS has no loudness: NaN.",
+            "Loudness in LUFS is relative to full scale, not a sound pressure level.",
+            "Channel order is not read from the file: up to three channels weigh 1 each, and more need "
+            "`channel_weights`.",
+            "It measures the whole recording, not momentary or short-term loudness, loudness range, or true peak.",
+            "The sampling rate must be above 3364 Hz. The standard prints its filters at 48 kHz; the gain at lower "
+            "rates is higher by up to 0.5 dB at 8 kHz and 0.15 dB at 16 kHz, so noise up to 3.6 kHz reads 0.2 to "
+            "0.3 LU high at 8 kHz and 0.1 LU at 16 kHz.",
+            "The same sound in two channels reads 3 LU louder than in one: the standard sums the channels' power.",
+            "The whole recording is held in memory: 10 minutes of 48 kHz stereo needs about 0.9 GB.",
         ),
         backends=_NO_MODEL,
     ),
@@ -441,6 +515,15 @@ ABOUT: dict[str, About] = {
         backends=_NO_MODEL,
         example=CODE_EXAMPLES["signal.select_rows"],
     ),
+    "signal.not_requested": About(
+        questions=("preparing-recordings",),
+        inputs={"recording": "The recording that nobody looked in."},
+        outputs={"rows": _spans("Nothing: the value is absent, with the cause `not-requested`.")},
+        use="Naming the output of a step that your pipeline leaves out by a setting, so that a reader sees that "
+        "nothing was looked for. An empty list would say that nothing was found.",
+        limits=("It looks at nothing in the recording.",),
+        backends=_NO_MODEL,
+    ),
     "signal.select_embeddings": About(
         questions=("who-is-speaking-and-when",),
         inputs={
@@ -478,19 +561,34 @@ ABOUT: dict[str, About] = {
             "flatline": _spans("Runs of one repeated non-zero value."),
             "discontinuities": _spans("Sudden steps between two samples."),
             "measures": Output(
-                measures="Per window, the measures named in `measures`: by default the shares of "
-                "samples out of range and "
-                "at the range limit; on request the signal-to-noise ratio, the "
-                "share of frames it ignores, mains hum level and clipped share.",
-                units="dB or a fraction from 0 to 1, per column.",
+                measures="Per window, the measures named in `measures`: by default out-of-range and at-range shares; "
+                "on request SNRs (frame, spectral-gating and peak), mains hum, clipped share, silence shares and "
+                "lead and tail, headroom, RMS, variance, dynamic range, mean absolute, mean absolute deviation, "
+                "crest factor, skew, kurtosis, entropy, interquartile range, zero-crossing rate, modulation depth, "
+                "and `channel_correlation`, one column per window rather than per channel.",
+                units="dB, bit, a unitless number, or the channel's own unit (squared for variance), per column.",
                 resolution="One row per window.",
             ),
         },
         use="Screening recordings for technical faults before analysis, and reporting data quality.",
         limits=(
             "It reports where and how much; deciding what to exclude is yours.",
-            "`snr_db` takes the quietest tenth of the frames as noise, so it reads too low for speech without pauses. "
-            "It ignores silent frames; `snr_frames_left_out` is their share.",
+            "`snr_db` takes the quietest tenth of its frames as noise, so it reads low without pauses. "
+            "Silent frames are left out; `snr_frames_left_out` is their share.",
+            "A measure undefined on a window, such as a crest factor of silence, reads NaN, not 0; "
+            "`snr_db` and `line_noise_db` with nothing to measure read the floor.",
+            "A constant window reads NaN for the spectral SNRs (every frame is silent), skew and kurtosis, "
+            "0 for entropy and modulation depth, and the floor for `snr_db` and `line_noise_db`.",
+            "The spectral SNRs leave silent frames out; `spectral_frames_left_out` is their share. A window of "
+            "a few frames reads lower: steady noise about 1 dB lower over 0.3 seconds than over 10 seconds.",
+            "Values are per channel. To give one number for a recording, take the smallest headroom and lead and "
+            "tail, not their mean.",
+            "The spectral SNRs and modulation depth hold the whole window in memory, about 3 GiB for an hour at "
+            "16 kHz; `window_s` bounds it.",
+            "Silence measures are refused off audio. "
+            "`clipped_fraction` is audio only too, and `clipping` is absent, not empty, on other types.",
+            "`line_noise_db` needs `line_hz`, and its band must lie below Nyquist.",
+            "Variance, skew and kurtosis are population values.",
         ),
         backends=_NO_MODEL,
     ),
@@ -651,6 +749,44 @@ ABOUT: dict[str, About] = {
         use="Aligning a camera's audio with a separate microphone or sensor.",
         limits=("Signals that repeat themselves cannot be aligned unambiguously; both series need one channel.",),
         backends=_NO_MODEL,
+    ),
+    "signal.synchrony": About(
+        questions=("how-the-voice-sounds", "emotion-and-affect"),
+        inputs={
+            "first": "A one-channel measured track, such as a level or a movement, on the clock the other is on.",
+            "second": "The other one-channel measured track, at the same rate and on the same clock.",
+        },
+        outputs={
+            "synchrony": Output(
+                measures="The Pearson correlation of `first` with `second` at each lag, over the whole series or in "
+                "windows, with the mean `|r|` of circular shifts of `second` and the share of them that reach `|r|`. A "
+                "positive lag means `second` leads `first`: a pattern appearing 3 samples earlier in `second` peaks "
+                "at lag +3.",
+                units="`s` for `lag_s`, `1` for the rest: `lag_samples`, `r`, `surrogate_abs_r`, `surrogate_p`, "
+                "`surrogates`, `pairs`, and `seed`.",
+                resolution="One row per window and per lag from `-max_lag_s` to `max_lag_s`.",
+            )
+        },
+        use="How far two speakers' level or movement move together, and by how much one leads the other: "
+        "read `r` by `lag_s`, against `surrogate_abs_r` and `surrogate_p`, which is not corrected for picking the "
+        "best lag.",
+        limits=(
+            "It measures numbers only: no age, language or speaker model, and it runs on the host CPU.",
+            "`surrogate_p` is of one lag: the largest `r` of many lags or windows is often under 0.05 by chance.",
+            "A lag with fewer than 3 pairs or a constant stretch has no value: `r` is NaN, never 0.",
+            "Drift is not handled: two series that both rise have a high `r` and a low `surrogate_p` with no link. "
+            "Remove slow changes first with `signal.filter` (`detrend` or `highpass`).",
+            "A series with gaps, such as a pitch where unvoiced, is refused: handle the gaps first.",
+            "`n` samples have at most `n - 1` shifts, so `surrogate_p` is never under `1/n`; `surrogates` is the "
+            "number used.",
+            "Different rates or clocks are refused; `signal.resample` brings rates together.",
+            "A pattern that repeats itself peaks at every repeat of its period.",
+            "The baseline shifts `second` in a circle, joining its end to its start.",
+            "Time grows with the length times the number of shifts: give a level or a movement, not sound at its rate.",
+            "With `window_s`, a last stretch shorter than a window is left out.",
+        ),
+        backends=_NO_MODEL,
+        example=CODE_EXAMPLES["signal.synchrony"],
     ),
     "signal.impute": About(
         questions=("preparing-recordings",),

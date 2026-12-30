@@ -15,6 +15,8 @@ for_children:
 - audio.align
 - audio.classify
 - audio.enhance
+- audio.mask_spans
+- audio.normalize_loudness
 - audio.redact
 - audio.scene_quality
 - audio.speech_to_text
@@ -39,15 +41,20 @@ for_children:
 - signal.envelope
 - signal.filter
 - signal.impute
+- signal.loudness
+- signal.mix
 - signal.pad
 - signal.qc
 - signal.resample
 - signal.spans
 - signal.spectrum
+- signal.stack
 - signal.summarize
 - signal.synchronize
+- signal.synchrony
 - signal.track_movement
 - signal.windows
+- text.decide
 - text.pii_spans
 not_for_children:
 - audio.backchannels
@@ -56,9 +63,11 @@ not_for_children:
 - audio.embedding_mean
 - audio.embeddings
 - audio.speaker_enrollment
+- audio.speaker_roles
 - audio.speaker_similarity
 - audio.turn_taking
 - audio.turn_taking_events
+- audio.unwritten_speech
 - labels.floor_transfers
 - labels.overlaps
 - metrics.asr_agreement
@@ -110,6 +119,8 @@ notes:
     It is given each recording twice, as its two series, in windows of 1 s, since the recordings are short. It refuses
     a sound that repeats, as a voice does within a window, because several lags fit it equally well; one with several
     channels; and one too short for two windows.
+  signal.synchrony: >-
+    It is given the level of each recording as both series. A recording shorter than the 1 s searched is refused.
   video.localize_events: >-
     It is asked for a red square, as in its example. No video made by senselab shows one, so that it finds nothing there
     is no sign that it can find an event.
@@ -161,6 +172,7 @@ producers:
   sound: {task: multimodal.demux, output: audio}
   tiles: {task: video.tiles, output: tiles}
   faces: {task: video.face_landmarks, output: faces}
+  followed: {task: video.track, output: boxes, inputs: {boxes: faces}}
   text_scores: {task: text.classify, output: scores}
   pii: {task: text.pii_spans, output: spans}
   spoken_pii: {task: text.pii_spans, output: spans, inputs: {text: transcript}}
@@ -180,6 +192,7 @@ types:
   list[Embedded]: embedding + clean_embedding
   list[Embedding]: embedding + clean_embedding
   list[Intervals]: turns
+  list[Text]: recording
   list[RegularSeries]: recording + filtered
   list[Transcript]: transcript + other_transcript
   TextSpans: text_scores
@@ -206,6 +219,8 @@ ports:
   signal.summarize.measures: measures
   signal.changes.measures: made
   signal.synchronize.other: recording
+  signal.synchrony.first: level
+  signal.synchrony.second: level
   signal.impute.gaps: gaps
   signal.select_embeddings.rows: made
   signal.activity.series: level
@@ -223,13 +238,23 @@ ports:
   metrics.expected_words.expected: other_transcript
   metrics.der.hypothesis: other_turns
   metrics.interval_detection.hypothesis: other_turns
+  metrics.tracking.reference: made
+  metrics.tracking.hypothesis: made
+  metrics.pose_similarity.reference: made
+  metrics.pose_similarity.hypothesis: made
+  metrics.box_detection.reference: faces
+  metrics.box_detection.hypothesis: faces
   metrics.span_f1.hypothesis: pii
   metrics.resample_error.hypothesis: filtered
   metrics.eer.trials: made
   video.localize_events.audio: sound
+  video.body_pose.boxes: made
   video.face_boxes.tiles: tiles
   video.face_landmarks.tiles: tiles
   video.facial_affect.tiles: tiles
   video.face_embeddings.tiles: tiles
   video.gaze.faces: faces
   video.track.boxes: faces
+  video.track_people.tiles: tiles
+  video.match_boxes.rows: faces
+  video.match_boxes.boxes: followed

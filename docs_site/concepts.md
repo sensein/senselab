@@ -74,11 +74,12 @@ print(quiet.lineage())  # the filter, then the resampling, then the values given
 
 It names an earlier result only when you hand on the very object that a call gave, unchanged, and both calls use one
 store. For a copy, a part, a changed value, a list, plain text, a number, or a value from `sl.run` or a file, it says "no
-earlier result is known for it". The stored result is the same either way.
+earlier result is known for it". It says so too of a value given to, or by, a pipeline written as a function, which is a
+draft. The stored result is the same either way.
 
 Another process can resume a run only if its inputs can be read again. Files can. A value held in memory, such as an
-earlier run's output, cannot, so give it as JSON: `json_form(value)`, from `senselab_core.kernel.wire`, writes a value or
-a run's output so that it reads back as the same value and finds the same stored results. Each array is written with
+earlier run's output, cannot, so give it as JSON: `results.json_forms("turns")` gives an output of a run so, and `json_form(value)`, from
+`senselab_core.kernel.wire`, any value. It reads back as the same value and finds the same stored results. Each array is written with
 its number type. A list of numbers typed by hand is accepted too, but is read as 64-bit numbers, which is another value
 than the 32-bit one most models give. JSON takes about seven times the bytes of the array in the run's directory. Above
 about a million numbers (seconds to write and read, and tens of megabytes per copy), give a recording or a video as its

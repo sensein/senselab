@@ -17,9 +17,11 @@ from huggingface_hub import constants
 from senselab._api.call import ApiError
 from senselab._api.packaged import CATALOGUE
 from senselab.audio.tasks.forced_alignment.mms import ADAPTER_FILES
+from senselab.audio.tasks.speaker_roles.whisper_child_adult import CHECKPOINT
 from senselab.cli import main
 from senselab.evaluation import compare
 from senselab.evaluation.tools import AnyTool
+from senselab.video.tasks.body_pose import rtmw
 from senselab_core.kernel.dataset import Dataset
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.identity import ModelRef
@@ -48,6 +50,8 @@ READ_BY = {
         "tokenizer_config.json",
         "special_tokens_map.json",
     ),
+    rtmw.MODEL_ID: (rtmw.MODEL_FILE,),
+    "AlexXu811/whisper-child-adult": (CHECKPOINT,),
 }
 """What the worker of each model with files left out reads of it."""
 

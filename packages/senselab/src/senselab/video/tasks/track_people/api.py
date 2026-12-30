@@ -39,19 +39,24 @@ class TrackPeople:
     The columns: `person_present`; `n_people`, the number of people found in the tile; `track`, the person's number;
     `person_score`, how sure the model is that the person is in this frame, from 0 to 1; and the box around what is
     seen of the person (`person_x`, `person_y`, `person_width`, `person_height`), in pixels of the video at the size
-    of its first frame, as the boxes in `tiles`.
+    of its first frame, as the boxes in `tiles`. The masks that the boxes are read from are not kept.
 
     `track` is a whole number from 1 on. No two tiles have one in common, and each recording starts again: track 1 of
     one is nobody of another. A number says nothing about who the person is. A frame in which the person was not found
     has no row for them: nothing is filled in.
 
     The video is followed in pieces that share some frames with the next. A person of one piece and one of the next get
-    the same number when their boxes overlap in the shared frames. `tracks` has a row for each number, from its first
-    box to its last, with the number of its `boxes`, the `longest_gap` without one in seconds, how many `joins` of
-    two pieces it goes over, and `ended_unclear`, 1 where the person was in the shared frames and nobody in the next
-    piece fit. The result's record, under `senselab:validation`, counts the `pieces`, the people `joined`, and those of
-    either piece who were `not_joined`, beside how much time was covered (`covered_ns`) and which instants of the rate
-    have no frame of their own (`held_frames`, `late_frames`, `passed_over`).
+    the same number when their boxes overlap, as a mean over the shared frames in which the earlier piece found the
+    person, by at least `join_overlap`; a frame in which the later one missed them counts as none. So someone hidden in
+    all the shared frames gets a new number, and nothing shows that the two are one. `tracks` has a row for each number,
+    from its first box to its last, with the number of its `boxes`, the `longest_gap` without one in seconds, how many
+    `joins` of two pieces it goes over, and `ended_unclear`, 1 where the person was in the shared frames and nobody in
+    the next piece fit. The result's record, under `senselab:validation`, counts the `pieces`, the people `joined`, and
+    those of either piece who were `not_joined`, beside how much time was covered (`covered_ns`) and which instants of
+    the rate have no frame of their own (`held_frames`, `late_frames`, `passed_over`).
+
+    Meta gives SAM 3 to those who sign up on the Hugging Face Hub and whom it approves, under a license of its own.
+    The license policy refuses it until you allow it: `sl.LicensePolicy(accept={"facebook/sam3"})`.
 
     Limits: a track can go over to someone else, and nothing shows it. Someone who comes back within a piece often
     keeps the number; after it, always gets a new one. Each tile is a camera of its own, and one that moves on the

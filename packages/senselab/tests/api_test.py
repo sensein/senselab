@@ -40,7 +40,7 @@ from senselab_core.kernel.declare import (
     list_item,
 )
 from senselab_core.kernel.graph import Graph
-from senselab_core.kernel.identity import TEXT_IDENTITY_FORMS
+from senselab_core.kernel.identity import TEXT_IDENTITY_FORMS, ModelRef
 from senselab_core.kernel.results import TextSpans, Transcript
 from senselab_core.kernel.signals import Audio, PlainText, RegularRecording
 from senselab_core.kernel.wire import from_wire_form
@@ -527,7 +527,11 @@ def test_facade_exposes_discovery_and_the_generated_names() -> None:
         "tasks",
     ]
     facade += [
+        "each",
+        "gather",
+        "pipeline",
         "register_identity_policy",
+        "route",
         "unregister_identity_policy",
         "use",
         "validate",
@@ -593,7 +597,8 @@ def test_describe_of_every_task_is_enough_to_write_a_call() -> None:
         assert "oneOf" not in json.dumps(document["outputs"])
         call = document["call"]
         assert set(call["keys"]) == {"task", "task_version", "inputs", "params", "model", "backend_params"}
-        assert call["model"]["allowed"] == [f"{m['id']}@{m['revision']}" for m in document["models"]]
+        named = [ModelRef.parse(ref) for ref in call["model"]["allowed"]]
+        assert [(n.id, n.ref) for n in named] == [(m["id"], m["revision"]) for m in document["models"]]
         assert call["backend"]["allowed"] == [b["name"] for b in document["backends"]]
         assert set(call["example"]) == {"task", "inputs", "params", "model", "backend_params"}
         for name in document["params"].get("required", ()):

@@ -9,6 +9,8 @@ import senselab._api.declarations
 import senselab.signal.tasks.resample
 import senselab.signal.tasks.pad
 import senselab.signal.tasks.concatenate
+import senselab.signal.tasks.stack
+import senselab.signal.tasks.mix
 import senselab.signal.tasks.channels
 import senselab.signal.tasks.mask_by_label
 import senselab.signal.tasks.filter
@@ -27,14 +29,17 @@ import senselab.signal.tasks.activity
 import senselab.signal.tasks.background_level
 import senselab.signal.tasks.track_movement
 import senselab.signal.tasks.select_rows
+import senselab.signal.tasks.not_requested
 import senselab.signal.tasks.spans
 import senselab.signal.tasks.qc
 import senselab.signal.tasks.summarize
 import senselab.signal.tasks.changes
 import senselab.signal.tasks.synchronize
+import senselab.signal.tasks.synchrony
 import senselab.signal.tasks.impute
 import senselab.signal.tasks.regularize
 import senselab.signal.tasks.peaks
+import senselab.signal.tasks.loudness
 import senselab.metrics.tasks.wer
 import senselab.metrics.tasks.mer
 import senselab.metrics.tasks.wil
@@ -45,6 +50,9 @@ import senselab.metrics.tasks.eer
 import senselab.metrics.tasks.span_f1
 import senselab.metrics.tasks.interval_detection
 import senselab.metrics.tasks.event_detection
+import senselab.metrics.tasks.box_detection
+import senselab.metrics.tasks.pose_similarity
+import senselab.metrics.tasks.tracking
 import senselab.metrics.tasks.resample_error
 import senselab.metrics.tasks.asr_agreement
 import senselab.metrics.tasks.expected_words
@@ -57,6 +65,8 @@ import senselab.audio.tasks.forced_alignment.pasketti_phonetic_backend
 import senselab.audio.tasks.speech_to_text.canary_qwen_backend
 import senselab.audio.tasks.speaker_diarization.pyannote_backend
 import senselab.audio.tasks.speaker_diarization.sortformer_backend
+import senselab.audio.tasks.speaker_roles.api
+import senselab.audio.tasks.speaker_roles.backends
 import senselab.audio.tasks.embeddings.speechbrain_backend
 import senselab.audio.tasks.voice_features.declaration
 import senselab.audio.tasks.voice_features.praat_backend
@@ -68,6 +78,8 @@ import senselab.audio.tasks.enhancement.speechbrain_backend
 import senselab.audio.tasks.scene_quality.brouhaha_backend
 import senselab.audio.tasks.word_consensus.consensus
 import senselab.audio.tasks.redact.mask
+import senselab.audio.tasks.redact.mask_spans
+import senselab.audio.tasks.unwritten_speech
 import senselab.audio.tasks.turn_taking.backchannels
 import senselab.audio.tasks.turn_taking.maai_backend
 import senselab.audio.tasks.turn_taking.events
@@ -93,13 +105,20 @@ import senselab.video.tasks.face_landmarks.api
 import senselab.video.tasks.face_landmarks.mediapipe_backend
 import senselab.video.tasks.gaze
 import senselab.video.tasks.track
+import senselab.video.tasks.match_boxes
 import senselab.video.tasks.track_people.api
 import senselab.video.tasks.track_people.transformers_backend
 import senselab.video.tasks.face_embeddings.api
 import senselab.video.tasks.face_embeddings.sface_backend
 import senselab.video.tasks.face_boxes.api
+import senselab.video.tasks.face_boxes.metrika_backend
 import senselab.video.tasks.face_boxes.mediapipe_backend
+import senselab.video.tasks.face_boxes.retinaface_backend
 import senselab.video.tasks.face_boxes.yunet_backend
+import senselab.video.tasks.body_pose.api
+import senselab.video.tasks.body_pose.mediapipe_backend
+import senselab.video.tasks.body_pose.movenet_backend
+import senselab.video.tasks.body_pose.rtmw_backend
 import senselab.video.tasks.facial_affect.api
 import senselab.video.tasks.facial_affect.pyfeat_backend
 import senselab.labels.tasks.membership
@@ -109,6 +128,7 @@ import senselab.labels.tasks.entrainment
 import senselab.labels.tasks.check_rules
 import senselab.audio.tasks.speaker_enrollment.centroid
 import senselab.audio.tasks.speaker_similarity.similarity
+import senselab.audio.tasks.normalize_loudness
 import senselab.audio.tasks.embedding_centring.mean
 import senselab.audio.tasks.embedding_centring.centre
 import senselab.text.tasks.pii_spans.vllm_backend
@@ -121,6 +141,8 @@ import senselab.text.tasks.conversation.disfluencies
 import senselab.text.tasks.conversation.turn_markers
 import senselab.text.tasks.classify.api
 import senselab.text.tasks.classify.transformers_backend
+import senselab.text.tasks.decide.api
+import senselab.text.tasks.decide.clef_backend
 import senselab.text.tasks.valence
 
 from collections.abc import Mapping
@@ -130,6 +152,7 @@ from senselab.labels.tasks.check_rules import Rule
 from senselab.signal.tasks.qc import QcMeasure
 from senselab.signal.tasks.spectrum import Measure
 from senselab.signal.tasks.summarize import Stat
+from senselab.text.tasks.decide.questions import Question
 from senselab.text.tasks.pii_spans.profile import PiiProfile
 from senselab.video.tasks.describe_scene.api import ScenePrompt
 from senselab.video.tasks.frame_metrics.api import Bars, CameraOff, NearBlack
@@ -139,7 +162,16 @@ from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Dataset
 from senselab_core.kernel.identity import ModelRef
 from senselab_core.kernel.media import Video
-from senselab_core.kernel.results import Embedding, EmbeddingRows, Events, Intervals, TextSpans, Transcript, Trials
+from senselab_core.kernel.results import (
+    Embedding,
+    EmbeddingRows,
+    Events,
+    Intervals,
+    LabelScores,
+    TextSpans,
+    Transcript,
+    Trials,
+)
 from senselab_core.kernel.signals import Audio, Recording, RegularSeries, Sequenced, Text
 from senselab_core.runtime.call import Result, TaskCall
 from senselab_core.runtime.execution.results import ResultSet
@@ -272,8 +304,8 @@ class audio:
             - With `transformers` and `crisperwhisper` a recording fails when 30 seconds of it need more
               text than the model may write (`max_new_tokens`), as the rest would be missing. It happens in
               languages with many tokens a word, such as Hindi and Telugu, and when the model repeats a
-              phrase. The backend param `accept_cut_off` returns the transcript as it is; the run says how
-              many windows were cut off, and where.
+              phrase. The backend param `accept_cut_off` returns the transcript as it is, and
+              `results.reply_notes` counts the windows that were cut off.
             - With no `language` the model detects it and the transcript holds it; `und` means it could not
               be told, or more than one was heard. Give `language` for recordings of a few words, for
               children and for disordered speech, and when a recording is cut into short pieces: one piece
@@ -285,16 +317,24 @@ class audio:
               speech and children who are native speakers of English were not tried, so give `language` when
               you know it.
             - On cuda, `transformers`, `qwen-asr` and `canary-qwen` may not be reproducible: another run may
-              answer the same input differently, which was not measured.
+              answer the same input differently, by how much is not known.
             - On mps, `crisperwhisper` may not be reproducible: another run may answer the same input
-              differently, which was not measured.
+              differently, by how much is not known.
+            - `results.reply_notes` counts what was left out of the model's replies, or changed in them:
+              `cut_off_windows`, windows whose text ended at `max_new_tokens`, so the rest is missing.
+            - The result's record, under `senselab:validation`, counts: `doubtful_times`, places where a
+              time cannot be right, of the three kinds that follow; `crowded_segments`, segments too short
+              for their text; `unordered_segments`, segments out of order with the one beside them;
+              `speech_outside_segments`, stretches of speech that are in no segment.
 
         Args:
             audio: The speech to transcribe, one channel.
 
         Outputs:
             transcript: What was said: the text, divided into segments and, by default, words, each with its
-                start and end time. Some backends add a per-word confidence.
+                start and end time. `transformers` and `crisperwhisper` add a confidence to the words, the
+                probability that the model gave the text. It is missing where a word cannot be matched to
+                it; with `transformers` the result counts those.
 
         `senselab.describe("audio.speech_to_text")` has every setting, with its default and range.
 
@@ -440,6 +480,8 @@ class audio:
             - In very quiet recordings the word times of `mms` still depend a little on the level.
             - `pasketti-phonetic` returns the phones it hears, not the given text: a search for names does
               not find them there, so `speech_pii` refuses it.
+            - The result's record, under `senselab:validation`, counts: `changed_times`, words with a time
+              that is not the model's own.
 
         Args:
             audio: The recording in which the words are spoken, one channel.
@@ -562,8 +604,31 @@ class audio:
             - Similar voices can be merged into one speaker; one voice can be split in noisy or long
               recordings.
             - Giving the number of speakers, when you know it, usually helps.
-            - By default one speaker per instant; `backend_params={"pyannote": {"exclusive": False}}` keeps
-              overlaps.
+            - pyannote gives one speaker per instant by default, so overlapping speech has one of its
+              speakers; `backend_params={"pyannote": {"exclusive": False}}` keeps overlaps.
+            - pyannote gives a voice that never speaks alone for 2 of 10 seconds to the most similar
+              speaker. The result's record, under `senselab:validation`, has two counts over all windows of
+              10 seconds: `window_voices`, and those too short to help find the speakers
+              (`window_voices_not_grouped`). They count voices per window, not people: one person is counted
+              again in each window, and windows overlap.
+            - Sortformer tells at most four speakers apart. With more, some of them are given the label of
+              another, and the record may have `at_speaker_limit`.
+            - The streaming model of Sortformer reads a long recording in chunks of about 27 seconds and
+              remembers the voices between them, so it takes longer recordings than version 1, which reads a
+              recording whole and runs out of memory on long ones.
+            - On a CPU (8 cores of a Xeon Platinum 8462Y+), the streaming model took 94 seconds per hour of
+              sound, after loading, and 1.9 GiB of memory on one recording of 3 minutes, and gave the turns
+              it gave on a GPU.
+            - How many speakers there are depends on settings of the backends, such as `speaker_penalty` of
+              pyannote and `onset` of Sortformer. Their effect on children, disordered voices, recordings at
+              home, and languages other than English was not measured.
+            - The result's record, under `senselab:validation`, counts: `window_voices`, pyannote's voices
+              over all windows of 10 seconds: not people; `window_voices_not_grouped`, those of
+              `window_voices` too short to help find the speakers; `at_speaker_limit`, 1 when Sortformer
+              found four speakers, the most it can, so there may be more; `streaming_settings_not_used`,
+              streaming settings changed for Sortformer version 1, which uses none of them;
+              `update_period_not_used`, 1 when `spkcache_update_period` was past the values that differ in
+              effect, and acted as the nearer end of them.
 
         Args:
             audio: The speech of one or more people, one channel.
@@ -685,6 +750,8 @@ class audio:
               it.
             - The default model's vectors are made to tell people apart, so they are identifying data.
               Whether another model's vectors identify a person is not known: treat them the same way.
+            - The result's record, under `senselab:validation`, counts: `shorter_than_training`, 1 for audio
+              shorter than the pieces the model was trained on.
 
         Args:
             audio: The speech to embed, one channel, best of one speaker.
@@ -1445,6 +1512,137 @@ class audio:
             backend_params=backend_params,
         )(audio)
 
+    class SpeakerRoles(ConfiguredTask):
+        """Find when a child and when an adult is heard in mono speech: a voice type for each span, and never
+        who it is.
+
+        The configured, immutable task audio.speaker_roles v1 (transform): audio -> spans, roles.
+        `help(senselab.audio.speaker_roles)` says what it takes and gives and where it fails.
+        """
+
+        name = "audio.speaker_roles"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {},
+                backend_params,
+            )
+
+        def with_params(
+            self,
+        ) -> "audio.SpeakerRoles":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {},
+            )
+
+        def call(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def __call__(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("audio.speaker_roles")
+    def speaker_roles(
+        audio: Audio | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Find when a child and when an adult is heard in mono speech: a voice type for each span, and never
+        who it is.
+
+        Limits:
+            - Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and
+              `signal.resample`.
+            - `child` and `adult` are types of voice, never speakers. Do not use them as names of people, to
+              compare people between recordings, or to count them: `audio.diarize` tells the speakers of a
+              recording apart.
+            - Older children are heard as adults. In conversations put together from read English of 122
+              children and 128 adults, native speakers of Mandarin, `whisper-child-adult` found the child in
+              74 % of the time a child of 5 to 6 years spoke alone, in 41 % at 7 to 9, 23 % at 10 to 12, and
+              5 % at 13 to 17. `vtc` found 55, 23, 8, and 1 %. Most of the rest was given as an adult.
+            - In those recordings the adult was found in 91 to 98 % of the time an adult spoke alone. An
+              adult was also heard as a child, in conversations of two adults for 12 % of the time with
+              `whisper-child-adult` and 1 % with `vtc`. In audiobooks read by 40 adults it was under 0.1 %
+              with both.
+            - Short pauses are partly filled: in those of 0.2 to 1.5 seconds someone was heard for about 25
+              % of the time with `whisper-child-adult` and 44 % with `vtc`. When a child and an adult spoke
+              at once, `whisper-child-adult` gave both for 59 to 73 % of the time. `vtc` did for 43 % with
+              the youngest children and 6 % with the oldest.
+            - `whisper-child-adult` was trained on conversations that its authors put together from
+              AudioSet, short pieces of YouTube videos labeled as the speech of a man, a woman, or a child.
+              The children in them are mostly young, and its authors presume that this is why it finds older
+              children less well. It saw no real conversation of a child and an adult in training.
+            - Not tried here: natural conversations of children and adults, children under 5, children who
+              speak their first language, a far microphone, and rooms with noise. The authors of
+              `whisper-child-adult` report results in English only, worse from 8 years on, and false finds
+              in noise. Those of `vtc` made it for children up to about 5 years in many languages, and `OCH`
+              is its weakest label.
+            - `vtc` gives digital silence, samples of exactly 0 as in a muted part, as a woman (`FEM`) when
+              it lasts longer than about 10 seconds. The run warns of it and says in which recording and
+              when: leave those times out.
+            - The result's record, under `senselab:validation`, counts: `voice_without_sound`, stretches
+              where a voice was heard and all samples are 0.
+
+        Args:
+            audio: A recording in which children and adults may be heard, one channel.
+
+        Outputs:
+            spans: When each voice type of the model is heard, in the model's own labels: `child`, `adult`
+                and `both` with `whisper-child-adult`; `KCHI` (the child who wears the recorder), `OCH`
+                (another child), `MAL` (a man) and `FEM` (a woman) with `vtc`. A voice type is no person:
+                two women are both `FEM`.
+            roles: The same speech as `child` and `adult`: `both` is one of each, `KCHI` and `OCH` are
+                `child`, and `MAL` and `FEM` are `adult`. Rows of the two overlap where both are heard.
+
+        `senselab.describe("audio.speaker_roles")` has every setting, with its default and range.
+
+        Run `audio.SpeakerRoles` on the inputs: exactly `audio.SpeakerRoles(model, **params)(...)`.
+        """
+        return _audio_SpeakerRoles(
+            model,
+            backend_params=backend_params,
+        )(audio)
+
     class VoiceFeatures(ConfiguredTask):
         """Voice features of mono speech: `features` is one `Intervals` row, the recording, with a named column
         of each.
@@ -1894,6 +2092,262 @@ class audio:
             backend_params=backend_params,
         )(audio, spans, transcript)
 
+    class MaskSpans(ConfiguredTask):
+        """Mask the audio in every interval of `spans`, in all channels, and return where.
+
+        The configured, immutable task audio.mask_spans v1 (transform): audio, spans -> audio, masked.
+        `help(senselab.audio.mask_spans)` says what it takes and gives and where it fails.
+        """
+
+        name = "audio.mask_spans"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            pad_s: float,
+            fill: Literal["silence", "bleep"],
+            bleep_hz: float | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "pad_s": pad_s,
+                    "fill": fill,
+                    "bleep_hz": bleep_hz,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            pad_s: float = UNSET,
+            fill: Literal["silence", "bleep"] = UNSET,
+            bleep_hz: float | None = UNSET,
+        ) -> "audio.MaskSpans":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "pad_s": pad_s,
+                    "fill": fill,
+                    "bleep_hz": bleep_hz,
+                },
+            )
+
+        def call(
+            self,
+            audio: Audio | str | PathLike[str],
+            spans: object,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "audio": audio,
+                    "spans": spans,
+                },
+            )
+
+        def __call__(
+            self,
+            audio: Audio | str | PathLike[str],
+            spans: object,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "audio": audio,
+                    "spans": spans,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("audio.mask_spans")
+    def mask_spans(
+        audio: Audio | str | PathLike[str],
+        spans: object,
+        *,
+        model: ModelRef | str | None = None,
+        pad_s: float,
+        fill: Literal["silence", "bleep"],
+        bleep_hz: float | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Mask the audio in every interval of `spans`, in all channels, and return where.
+
+        Limits:
+            - It masks what it is given and looks for nothing. To mask words that text spans mark, use
+              `audio.redact`.
+            - Everything in a stretch is silenced, whoever speaks. What is said outside the stretches stays
+              audible.
+
+        Args:
+            audio: The recording to mask.
+            spans: One or more lists of stretches to mask, on the recording's clock.
+
+        Outputs:
+            audio: The recording with the stretches silenced or replaced by a tone.
+            masked: Where the audio was masked, with the labels of the stretches that met joined by `+`.
+
+        `senselab.describe("audio.mask_spans")` has every setting, with its default and range.
+
+        Run `audio.MaskSpans` on the inputs: exactly `audio.MaskSpans(model, **params)(...)`.
+        """
+        return _audio_MaskSpans(
+            model,
+            pad_s=pad_s,
+            fill=fill,
+            bleep_hz=bleep_hz,
+            backend_params=backend_params,
+        )(audio, spans)
+
+    class UnwrittenSpeech(ConfiguredTask):
+        """List where someone speaks and the transcript has no word, and where two or more people speak at
+        once.
+
+        The configured, immutable task audio.unwritten_speech v1 (transform): turns, transcript -> gaps, overlaps.
+        `help(senselab.audio.unwritten_speech)` says what it takes and gives and where it fails.
+        """
+
+        name = "audio.unwritten_speech"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            margin_s: float,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "margin_s": margin_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            margin_s: float = UNSET,
+        ) -> "audio.UnwrittenSpeech":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "margin_s": margin_s,
+                },
+            )
+
+        def call(
+            self,
+            turns: Intervals | str | PathLike[str],
+            transcript: Transcript | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "turns": turns,
+                    "transcript": transcript,
+                },
+            )
+
+        def __call__(
+            self,
+            turns: Intervals | str | PathLike[str],
+            transcript: Transcript | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "turns": turns,
+                    "transcript": transcript,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("audio.unwritten_speech")
+    def unwritten_speech(
+        turns: Intervals | str | PathLike[str],
+        transcript: Transcript | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        margin_s: float,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """List where someone speaks and the transcript has no word, and where two or more people speak at
+        once.
+
+        Limits:
+            - It finds a minority of the words that are missing. In three meetings, each recorded in two
+              ways, 2,959 of 14,236 words were not written. With `margin_s` at 0.3, at least half of a
+              missing word was in a gap for 14 %, in an overlap for 28 %, and in either for 40 %. Most of
+              the others are at the time of a word that was written.
+            - A smaller margin finds more and takes in more written words: at 0.1 s 24 % of the missing
+              words were in gaps, with 6 % of the written ones; at 0.3 s 14 and 1.6 %; at 0.5 s 10 and 0.8
+              %.
+            - It is as good as the turns. In those meetings `audio.diarize` found half of the time in which
+              people spoke at once, and 78 % of what it gave as such was right.
+            - Two empty lists do not say that nothing is missing: speech that neither the recognizer nor the
+              diarizer heard is in neither. With words and no turns at all, a run warns that nothing was
+              compared.
+            - Do not add the seconds of the two lists: people who speak at once where no word is written are
+              in both.
+            - An overlap says that words may be missing, not that they are. A sound that the diarizer takes
+              for speech counts as unwritten too.
+            - The result's record, under `senselab:validation`, counts: `words_without_speech`, words of a
+              transcript whose turns have nobody speaking: none was compared.
+
+        Args:
+            turns: Who speaks when, labeled by speaker, as `audio.diarize` gives it. Keep the overlaps:
+                `backend_params={"pyannote": {"exclusive": False}}`.
+            transcript: The transcript of the recording, with the times of its words.
+
+        Outputs:
+            gaps: Where someone speaks and no word is written near (`UNRECOGNIZED_SPEECH`).
+            overlaps: Where two or more people speak at once (`OVERLAPPED_SPEECH`), whether or not words are
+                written there.
+
+        `senselab.describe("audio.unwritten_speech")` has every setting, with its default and range.
+
+        Run `audio.UnwrittenSpeech` on the inputs: exactly `audio.UnwrittenSpeech(model, **params)(...)`.
+        """
+        return _audio_UnwrittenSpeech(
+            model,
+            margin_s=margin_s,
+            backend_params=backend_params,
+        )(turns, transcript)
+
     class Backchannels(ConfiguredTask):
         """Pick the interpausal units of at most `max_s` whose midpoint is in a turn of another speaker,
         ordered by start.
@@ -2304,13 +2758,140 @@ class audio:
             backend_params=backend_params,
         )(frames, turns, ipus, backchannels)
 
+    class NormalizeLoudness(ConfiguredTask):
+        """The audio times one gain, to bring its integrated loudness to `target_lufs` LUFS.
+
+        The configured, immutable task audio.normalize_loudness v1 (transform): audio -> audio, report.
+        `help(senselab.audio.normalize_loudness)` says what it takes and gives and where it fails.
+        """
+
+        name = "audio.normalize_loudness"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            channel_weights: list[float] | None = None,
+            target_lufs: float,
+            peak_action: Literal["lower_gain", "allow"] = "lower_gain",
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "channel_weights": channel_weights,
+                    "target_lufs": target_lufs,
+                    "peak_action": peak_action,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            channel_weights: list[float] | None = UNSET,
+            target_lufs: float = UNSET,
+            peak_action: Literal["lower_gain", "allow"] = UNSET,
+        ) -> "audio.NormalizeLoudness":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "channel_weights": channel_weights,
+                    "target_lufs": target_lufs,
+                    "peak_action": peak_action,
+                },
+            )
+
+        def call(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def __call__(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("audio.normalize_loudness")
+    def normalize_loudness(
+        audio: Audio | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        channel_weights: list[float] | None = None,
+        target_lufs: float,
+        peak_action: Literal["lower_gain", "allow"] = "lower_gain",
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """The audio times one gain, to bring its integrated loudness to `target_lufs` LUFS.
+
+        Limits:
+            - One gain only: the dynamic range is unchanged, and 1.x's `dynamic_range_normalize` has no 2.x
+              form.
+            - With the default `peak_action="lower_gain"` a recording with high peaks ends quieter than the
+              target: read `gain_lowered`.
+            - The peak is the largest sample, not the true peak between samples, which can pass full scale.
+            - With `peak_action="allow"` samples can pass full scale, which `sl.write_audio` refuses until
+              told how.
+            - A recording with no loudness is returned unchanged.
+            - Loudness in LUFS is relative to full scale, not a sound pressure level.
+            - More than three channels need `channel_weights`. The sampling rate must be above 3364 Hz.
+            - The same sound in two channels reads 3 LU louder than in one, so it gets 3 dB less gain.
+            - The whole recording is held in memory: 10 minutes of 48 kHz stereo needs about 1.7 GB.
+
+        Args:
+            audio: The audio to bring to `target_lufs`, one or more channels.
+
+        Outputs:
+            audio: The audio times one gain, in its rate, length, and clock.
+            report: `measured_lufs` before the gain, the `gain_db` applied, `gain_lowered` (1 when the gain
+                was lowered to keep the largest sample at full scale), and `peak_after`.
+
+        `senselab.describe("audio.normalize_loudness")` has every setting, with its default and range.
+
+        Run `audio.NormalizeLoudness` on the inputs: exactly `audio.NormalizeLoudness(model, **params)(...)`.
+        """
+        return _audio_NormalizeLoudness(
+            model,
+            channel_weights=channel_weights,
+            target_lufs=target_lufs,
+            peak_action=peak_action,
+            backend_params=backend_params,
+        )(audio)
+
 
 class labels:
     """The `labels.*` tasks."""
 
     class Membership(ConfiguredTask):
-        """Pick the labels with the largest scores in each window of `Intervals` scores: one row per kept
-        label.
+        """Pick the labels with the largest scores in each window or span: one row per kept label.
 
         The configured, immutable task labels.membership v1 (transform): scores -> labels.
         `help(senselab.labels.membership)` says what it takes and gives and where it fails.
@@ -2348,7 +2929,7 @@ class labels:
 
         def call(
             self,
-            scores: Intervals | str | PathLike[str],
+            scores: LabelScores | str | PathLike[str],
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
             return self._call(
@@ -2359,7 +2940,7 @@ class labels:
 
         def __call__(
             self,
-            scores: Intervals | str | PathLike[str],
+            scores: LabelScores | str | PathLike[str],
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
             return self._run(
@@ -2385,23 +2966,25 @@ class labels:
     @staticmethod
     @checked("labels.membership")
     def membership(
-        scores: Intervals | str | PathLike[str],
+        scores: LabelScores | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
         top_k: int = 1,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Pick the labels with the largest scores in each window of `Intervals` scores: one row per kept
-        label.
+        """Pick the labels with the largest scores in each window or span: one row per kept label.
 
         Limits:
             - Keeps the top `top_k` labels whatever their scores; filter low scores yourself.
+            - Rows of `TextSpans` with the same start and end are one span; a label twice in a span is
+              refused.
 
         Args:
-            scores: One row per window and one score column per label, as `audio.classify` gives them.
+            scores: One row per window and one score column per label, as `audio.classify` gives them, or
+                one row per span and label with its score, as `text.classify` gives them.
 
         Outputs:
-            labels: The top labels of each window, from a classifier's scores.
+            labels: The top labels of each window or span, from a classifier's scores.
 
         `senselab.describe("labels.membership")` has every setting, with its default and range.
 
@@ -4039,6 +4622,549 @@ class metrics:
             backend_params=backend_params,
         )(reference, hypothesis)
 
+    class BoxDetection(ConfiguredTask):
+        """Score the boxes of a tool, such as faces or people, against labeled ones, frame by frame.
+
+        The configured, immutable task metrics.box_detection v1 (transform): reference, hypothesis -> metric.
+        `help(senselab.metrics.box_detection)` says what it takes and gives and where it fails.
+        """
+
+        name = "metrics.box_detection"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            measure: Literal["recall", "precision", "f1", "false_per_frame", "frames"],
+            reference_box: str | None = None,
+            hypothesis_box: str | None = None,
+            overlap: Literal["union", "smaller"] = "union",
+            min_overlap: float | None = None,
+            min_score: float | None = None,
+            only: str | None = None,
+            min_height: float | None = None,
+            max_height: float | None = None,
+            tolerance_s: float | None = None,
+            skipped: Literal["left_out", "missed"] = "left_out",
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "measure": measure,
+                    "reference_box": reference_box,
+                    "hypothesis_box": hypothesis_box,
+                    "overlap": overlap,
+                    "min_overlap": min_overlap,
+                    "min_score": min_score,
+                    "only": only,
+                    "min_height": min_height,
+                    "max_height": max_height,
+                    "tolerance_s": tolerance_s,
+                    "skipped": skipped,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            measure: Literal["recall", "precision", "f1", "false_per_frame", "frames"] = UNSET,
+            reference_box: str | None = UNSET,
+            hypothesis_box: str | None = UNSET,
+            overlap: Literal["union", "smaller"] = UNSET,
+            min_overlap: float | None = UNSET,
+            min_score: float | None = UNSET,
+            only: str | None = UNSET,
+            min_height: float | None = UNSET,
+            max_height: float | None = UNSET,
+            tolerance_s: float | None = UNSET,
+            skipped: Literal["left_out", "missed"] = UNSET,
+        ) -> "metrics.BoxDetection":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "measure": measure,
+                    "reference_box": reference_box,
+                    "hypothesis_box": hypothesis_box,
+                    "overlap": overlap,
+                    "min_overlap": min_overlap,
+                    "min_score": min_score,
+                    "only": only,
+                    "min_height": min_height,
+                    "max_height": max_height,
+                    "tolerance_s": tolerance_s,
+                    "skipped": skipped,
+                },
+            )
+
+        def call(
+            self,
+            reference: Intervals | str | PathLike[str],
+            hypothesis: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def __call__(
+            self,
+            reference: Intervals | str | PathLike[str],
+            hypothesis: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("metrics.box_detection")
+    def box_detection(
+        reference: Intervals | str | PathLike[str],
+        hypothesis: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        measure: Literal["recall", "precision", "f1", "false_per_frame", "frames"],
+        reference_box: str | None = None,
+        hypothesis_box: str | None = None,
+        overlap: Literal["union", "smaller"] = "union",
+        min_overlap: float | None = None,
+        min_score: float | None = None,
+        only: str | None = None,
+        min_height: float | None = None,
+        max_height: float | None = None,
+        tolerance_s: float | None = None,
+        skipped: Literal["left_out", "missed"] = "left_out",
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Score the boxes of a tool, such as faces or people, against labeled ones, frame by frame.
+
+        Limits:
+            - Results depend on the overlap; report it. Tools box more or less of a head than labels do, and
+              one whose boxes are only wider counts as missing the face: compare them with
+              `overlap="smaller"` too.
+            - A frame in which a tool has no row counts as not looked at, not as missed, unless you set
+              `skipped="missed"`. Tools look at some frames only: at `fps=8`, a video of 29.97 frames a
+              second gives about a quarter of the frames labeled every half second. Label frames that the
+              tools look at, such as those at the times of their rows. A comparison prints how many each
+              tool looked at, for which it scores each recording a second time.
+            - `false_per_frame` counts each tile of a picture as a frame.
+            - A box on somebody the labels leave out is false. Mark such places with `ignore`.
+            - The result's record, under `senselab:validation`, counts: `labeled_frames`, frames with a
+              label; `labeled_frames_not_looked_at`, labeled frames that the tool did not look at;
+              `frames_without_a_label`, frames of the tool that have no label, which are not scored;
+              `boxes_in_them`, labeled boxes in the frames that the tool did not look at; `boxes_ignored`,
+              boxes of the tool that count neither as right nor as false.
+
+        Args:
+            reference: The labeled boxes, a row for each box and labeled frame, with the tile as its label.
+                A frame without anybody is a row with a missing (NaN) box.
+            hypothesis: The boxes to score, such as the faces of `video.face_boxes`.
+
+        Outputs:
+            metric: The boxes found, missed, and given falsely in the labeled frames, at one overlap.
+
+        `senselab.describe("metrics.box_detection")` has every setting, with its default and range.
+
+        Run `metrics.BoxDetection` on the inputs: exactly `metrics.BoxDetection(model, **params)(...)`.
+        """
+        return _metrics_BoxDetection(
+            model,
+            measure=measure,
+            reference_box=reference_box,
+            hypothesis_box=hypothesis_box,
+            overlap=overlap,
+            min_overlap=min_overlap,
+            min_score=min_score,
+            only=only,
+            min_height=min_height,
+            max_height=max_height,
+            tolerance_s=tolerance_s,
+            skipped=skipped,
+            backend_params=backend_params,
+        )(reference, hypothesis)
+
+    class PoseSimilarity(ConfiguredTask):
+        """Score the body points of a tool against labeled ones, person by person, by COCO's object keypoint
+        similarity.
+
+        The configured, immutable task metrics.pose_similarity v1 (transform): reference, hypothesis -> metric.
+        `help(senselab.metrics.pose_similarity)` says what it takes and gives and where it fails.
+        """
+
+        name = "metrics.pose_similarity"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            measure: Literal["oks", "recall", "without_pose", "frames"],
+            spread: dict[str, float] | None = None,
+            min_oks: float | None = None,
+            min_oks_to_match: float | None = None,
+            box_share: float | None = None,
+            reference_box: str | None = None,
+            only: str | None = None,
+            tolerance_s: float | None = None,
+            skipped: Literal["left_out", "missed"] = "left_out",
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "measure": measure,
+                    "spread": spread,
+                    "min_oks": min_oks,
+                    "min_oks_to_match": min_oks_to_match,
+                    "box_share": box_share,
+                    "reference_box": reference_box,
+                    "only": only,
+                    "tolerance_s": tolerance_s,
+                    "skipped": skipped,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            measure: Literal["oks", "recall", "without_pose", "frames"] = UNSET,
+            spread: dict[str, float] | None = UNSET,
+            min_oks: float | None = UNSET,
+            min_oks_to_match: float | None = UNSET,
+            box_share: float | None = UNSET,
+            reference_box: str | None = UNSET,
+            only: str | None = UNSET,
+            tolerance_s: float | None = UNSET,
+            skipped: Literal["left_out", "missed"] = UNSET,
+        ) -> "metrics.PoseSimilarity":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "measure": measure,
+                    "spread": spread,
+                    "min_oks": min_oks,
+                    "min_oks_to_match": min_oks_to_match,
+                    "box_share": box_share,
+                    "reference_box": reference_box,
+                    "only": only,
+                    "tolerance_s": tolerance_s,
+                    "skipped": skipped,
+                },
+            )
+
+        def call(
+            self,
+            reference: Intervals | str | PathLike[str],
+            hypothesis: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def __call__(
+            self,
+            reference: Intervals | str | PathLike[str],
+            hypothesis: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("metrics.pose_similarity")
+    def pose_similarity(
+        reference: Intervals | str | PathLike[str],
+        hypothesis: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        measure: Literal["oks", "recall", "without_pose", "frames"],
+        spread: dict[str, float] | None = None,
+        min_oks: float | None = None,
+        min_oks_to_match: float | None = None,
+        box_share: float | None = None,
+        reference_box: str | None = None,
+        only: str | None = None,
+        tolerance_s: float | None = None,
+        skipped: Literal["left_out", "missed"] = "left_out",
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Score the body points of a tool against labeled ones, person by person, by COCO's object keypoint
+        similarity.
+
+        Limits:
+            - Read `oks` beside `without_pose`: a person without a pose counts as 0 in the first, so a tool
+              that leaves out the hard people and one that gets them wrong can have the same `oks`.
+            - A pose alike by less than 0.1 is taken as somebody else's (`min_oks_to_match`). On photographs
+              that left out 1 to 2 of 100 right poses of four tools, and 11 and 22 of the two weakest, whose
+              bad ones count as none. Of 100 people without a pose, 10 to 19 still got one of somebody
+              beside them.
+            - Poses too many cost nothing here, so a tool that guesses many places can score high. Count the
+              poses that nobody labeled beside this score.
+            - A labeled point that a tool never gives counts as 0 for everybody. A comparison names such
+              points. To compare the others alone, name them in `spread`.
+            - COCO's constants were measured on its own pictures. How well they fit small children is not
+              known.
+            - Only people in labeled frames that the tool looked at count, unless you set
+              `skipped="missed"`. Label frames that the tools look at. A comparison prints how many each
+              looked at, for which it scores each recording a second time.
+            - With `box_share` the area is a guess, and the result is not comparable with one from an
+              outline.
+            - The result's record, under `senselab:validation`, counts: `labeled_frames`, frames with a
+              label; `labeled_frames_not_looked_at`, labeled frames that the tool did not look at;
+              `frames_without_a_label`, frames of the tool that have no label, which are not scored;
+              `people_in_them`, people to be scored in the frames that the tool did not look at;
+              `people_without_a_labeled_point`, labeled rows with an area and no point, which are not
+              scored; `people_with_absent_nose`, people labeled with `nose`, which the tool lacks;
+              `people_with_absent_left_eye`, people labeled with `left_eye`, which the tool lacks;
+              `people_with_absent_right_eye`, people labeled with `right_eye`, which the tool lacks;
+              `people_with_absent_left_ear`, people labeled with `left_ear`, which the tool lacks;
+              `people_with_absent_right_ear`, people labeled with `right_ear`, which the tool lacks;
+              `people_with_absent_left_shoulder`, people labeled with `left_shoulder`, which the tool lacks;
+              `people_with_absent_right_shoulder`, people labeled with `right_shoulder`, which the tool
+              lacks; `people_with_absent_left_elbow`, people labeled with `left_elbow`, which the tool
+              lacks; `people_with_absent_right_elbow`, people labeled with `right_elbow`, which the tool
+              lacks; `people_with_absent_left_wrist`, people labeled with `left_wrist`, which the tool
+              lacks; `people_with_absent_right_wrist`, people labeled with `right_wrist`, which the tool
+              lacks; `people_with_absent_left_hip`, people labeled with `left_hip`, which the tool lacks;
+              `people_with_absent_right_hip`, people labeled with `right_hip`, which the tool lacks;
+              `people_with_absent_left_knee`, people labeled with `left_knee`, which the tool lacks;
+              `people_with_absent_right_knee`, people labeled with `right_knee`, which the tool lacks;
+              `people_with_absent_left_ankle`, people labeled with `left_ankle`, which the tool lacks;
+              `people_with_absent_right_ankle`, people labeled with `right_ankle`, which the tool lacks.
+
+        Args:
+            reference: The labeled points, a row for each person and labeled frame, with the tile as its
+                label, and the person's area. A frame without anybody is a row with missing (NaN) values.
+            hypothesis: The points to score, in columns of the same names.
+
+        Outputs:
+            metric: How alike the poses are to the labeled ones, or the share of people without one.
+
+        `senselab.describe("metrics.pose_similarity")` has every setting, with its default and range.
+
+        Run `metrics.PoseSimilarity` on the inputs: exactly `metrics.PoseSimilarity(model, **params)(...)`.
+        """
+        return _metrics_PoseSimilarity(
+            model,
+            measure=measure,
+            spread=spread,
+            min_oks=min_oks,
+            min_oks_to_match=min_oks_to_match,
+            box_share=box_share,
+            reference_box=reference_box,
+            only=only,
+            tolerance_s=tolerance_s,
+            skipped=skipped,
+            backend_params=backend_params,
+        )(reference, hypothesis)
+
+    class Tracking(ConfiguredTask):
+        """Score the tracks of a tool against labeled people: whether each keeps to one person, and a person to
+        one track.
+
+        The configured, immutable task metrics.tracking v1 (transform): reference, hypothesis -> metric.
+        `help(senselab.metrics.tracking)` says what it takes and gives and where it fails.
+        """
+
+        name = "metrics.tracking"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            measure: Literal["idf1", "swaps", "breaks", "without_track", "frames"],
+            reference_box: str | None = None,
+            hypothesis_box: str | None = None,
+            overlap: Literal["union", "smaller"] = "union",
+            min_overlap: float | None = None,
+            tolerance_s: float | None = None,
+            skipped: Literal["left_out", "missed"] = "left_out",
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "measure": measure,
+                    "reference_box": reference_box,
+                    "hypothesis_box": hypothesis_box,
+                    "overlap": overlap,
+                    "min_overlap": min_overlap,
+                    "tolerance_s": tolerance_s,
+                    "skipped": skipped,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            measure: Literal["idf1", "swaps", "breaks", "without_track", "frames"] = UNSET,
+            reference_box: str | None = UNSET,
+            hypothesis_box: str | None = UNSET,
+            overlap: Literal["union", "smaller"] = UNSET,
+            min_overlap: float | None = UNSET,
+            tolerance_s: float | None = UNSET,
+            skipped: Literal["left_out", "missed"] = UNSET,
+        ) -> "metrics.Tracking":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "measure": measure,
+                    "reference_box": reference_box,
+                    "hypothesis_box": hypothesis_box,
+                    "overlap": overlap,
+                    "min_overlap": min_overlap,
+                    "tolerance_s": tolerance_s,
+                    "skipped": skipped,
+                },
+            )
+
+        def call(
+            self,
+            reference: Intervals | str | PathLike[str],
+            hypothesis: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def __call__(
+            self,
+            reference: Intervals | str | PathLike[str],
+            hypothesis: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "reference": reference,
+                    "hypothesis": hypothesis,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("metrics.tracking")
+    def tracking(
+        reference: Intervals | str | PathLike[str],
+        hypothesis: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        measure: Literal["idf1", "swaps", "breaks", "without_track", "frames"],
+        reference_box: str | None = None,
+        hypothesis_box: str | None = None,
+        overlap: Literal["union", "smaller"] = "union",
+        min_overlap: float | None = None,
+        tolerance_s: float | None = None,
+        skipped: Literal["left_out", "missed"] = "left_out",
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Score the tracks of a tool against labeled people: whether each keeps to one person, and a person to
+        one track.
+
+        Limits:
+            - A swap mixes the data of two people, and a break only splits that of one. `idf1` does not say
+              which of the two went wrong: read `swaps` and `breaks` beside it.
+            - A break is counted once for each new track. Somebody who goes back and forth between two
+              tracks shows only in `idf1`.
+            - Boxes that the finder missed count as boxes without a track, and lower `idf1`. To compare
+              trackers alone, give all of them the same boxes.
+            - The fewer frames a second, the harder it is to follow somebody: compare trackers at one rate.
+            - Only labeled frames that the tracker looked at count, unless you set `skipped="missed"`. Label
+              frames that the trackers look at. A comparison prints how many each looked at, for which it
+              scores each recording a second time.
+            - The result's record, under `senselab:validation`, counts: `labeled_frames`, frames with a
+              label; `labeled_frames_not_looked_at`, labeled frames that the tool did not look at;
+              `frames_without_a_label`, frames of the tool that have no label, which are not scored;
+              `boxes_in_them`, labeled boxes in the frames that the tool did not look at; `boxes_ignored`,
+              boxes of the tool that count neither as right nor as false.
+
+        Args:
+            reference: The labeled boxes, with the number of each one's person in the column `person`.
+            hypothesis: The boxes with their tracks, such as `boxes` of `video.track`.
+
+        Outputs:
+            metric: How well each track keeps to one person, and each person to one track.
+
+        `senselab.describe("metrics.tracking")` has every setting, with its default and range.
+
+        Run `metrics.Tracking` on the inputs: exactly `metrics.Tracking(model, **params)(...)`.
+        """
+        return _metrics_Tracking(
+            model,
+            measure=measure,
+            reference_box=reference_box,
+            hypothesis_box=hypothesis_box,
+            overlap=overlap,
+            min_overlap=min_overlap,
+            tolerance_s=tolerance_s,
+            skipped=skipped,
+            backend_params=backend_params,
+        )(reference, hypothesis)
+
     class ResampleError(ConfiguredTask):
         """Score a resampled series against its reference: the relative RMS error.
 
@@ -4856,6 +5982,234 @@ class signal:
         """
         return _signal_Concatenate(
             model,
+            backend_params=backend_params,
+        )(series)
+
+    class Stack(ConfiguredTask):
+        """Regularly sampled series as the channels of one series, for example one microphone for each speaker.
+
+        The configured, immutable task signal.stack v1 (transform): series -> stacked.
+        `help(senselab.signal.stack)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.stack"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {},
+                backend_params,
+            )
+
+        def with_params(
+            self,
+        ) -> "signal.Stack":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {},
+            )
+
+        def call(
+            self,
+            series: object,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                },
+            )
+
+        def __call__(
+            self,
+            series: object,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.stack")
+    def stack(
+        series: object,
+        *,
+        model: ModelRef | str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Regularly sampled series as the channels of one series, for example one microphone for each speaker.
+
+        Limits:
+            - The first samples are taken as one instant. Inputs whose absolute starts are known and more
+              than half a sample apart are refused: cut them to one start with `signal.crop`, or give them
+              without a start. A file has no known start, nor has a clip of one.
+            - Two devices rarely start or run exactly together, and without known starts nothing is refused;
+              `signal.synchronize` measures by how much.
+            - Inputs of other rates or lengths are refused: use `signal.resample`, and `signal.crop` or
+              `signal.pad`.
+            - The three axes of two accelerometers cannot be stacked: an accelerometer has one or three
+              channels.
+
+        Args:
+            series: The sounds or other evenly sampled series that were recorded together, in the order
+                wanted.
+
+        Outputs:
+            stacked: One series with every channel of every input. A channel is named by the position of its
+                input in the list and its own name: `1:ch0` is `ch0` of the second. In a pipeline over the
+                records of each person (`over="person"`), the inputs are in the order of the record ids
+                sorted as text, not in that of the dataset: `take1`, `take10`, `take2`. Name them `take01`,
+                `take02`, `take10` to have them in the order of the takes. For each `group, _` of
+                `results.groups["person"]`, `group.records[position]` is the record at a position of that
+                person's list.
+
+        `senselab.describe("signal.stack")` has every setting, with its default and range.
+
+        Run `signal.Stack` on the inputs: exactly `signal.Stack(model, **params)(...)`.
+        """
+        return _signal_Stack(
+            model,
+            backend_params=backend_params,
+        )(series)
+
+    class Mix(ConfiguredTask):
+        """Regularly sampled series, each times its gain, summed into one channel, for example a voice and a
+        noise.
+
+        The configured, immutable task signal.mix v1 (transform): series -> mixed.
+        `help(senselab.signal.mix)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.mix"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            gains: tuple[float, ...] | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "gains": gains,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            gains: tuple[float, ...] | None = UNSET,
+        ) -> "signal.Mix":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "gains": gains,
+                },
+            )
+
+        def call(
+            self,
+            series: object,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                },
+            )
+
+        def __call__(
+            self,
+            series: object,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.mix")
+    def mix(
+        series: object,
+        *,
+        model: ModelRef | str | None = None,
+        gains: tuple[float, ...] | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Regularly sampled series, each times its gain, summed into one channel, for example a voice and a
+        noise.
+
+        Limits:
+            - A sum of sound can be above full scale. It is kept as it is: `signal.qc` gives the share of
+              such samples, and `write_audio` refuses to write them until you say how.
+            - `gains` are factors, not a signal-to-noise ratio, which also depends on how loud each input
+              is.
+            - The first samples are taken as one instant. Inputs whose absolute starts are known and more
+              than half a sample apart are refused: cut them to one start with `signal.crop`, or give them
+              without a start. A file has no known start, nor has a clip of one.
+            - Inputs of other rates or lengths are refused: use `signal.resample`, and `signal.crop` or
+              `signal.pad`.
+            - An input of several channels is refused: use `signal.channels` first.
+
+        Args:
+            series: The sounds or other evenly sampled series to add up, of one channel each.
+
+        Outputs:
+            mixed: The sum in one channel, on the timeline of the first input. `gains` go by the position of
+                an input in the list. In a pipeline over the records of each person (`over="person"`), the
+                inputs are in the order of the record ids sorted as text, not in that of the dataset:
+                `take1`, `take10`, `take2`. Name them `take01`, `take02`, `take10` to have them in the order
+                of the takes. For each `group, _` of `results.groups["person"]`, `group.records[position]`
+                is the record at a position of that person's list.
+
+        `senselab.describe("signal.mix")` has every setting, with its default and range.
+
+        Run `signal.Mix` on the inputs: exactly `signal.Mix(model, **params)(...)`.
+        """
+        return _signal_Mix(
+            model,
+            gains=gains,
             backend_params=backend_params,
         )(series)
 
@@ -7074,6 +8428,102 @@ class signal:
             backend_params=backend_params,
         )(rows, embeddings)
 
+    class NotRequested(ConfiguredTask):
+        """Give rows that are absent, with the cause `not-requested`, for a recording nobody looked for them
+        in.
+
+        The configured, immutable task signal.not_requested v1 (transform): recording -> rows.
+        `help(senselab.signal.not_requested)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.not_requested"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {},
+                backend_params,
+            )
+
+        def with_params(
+            self,
+        ) -> "signal.NotRequested":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {},
+            )
+
+        def call(
+            self,
+            recording: Recording | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "recording": recording,
+                },
+            )
+
+        def __call__(
+            self,
+            recording: Recording | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "recording": recording,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.not_requested")
+    def not_requested(
+        recording: Recording | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Give rows that are absent, with the cause `not-requested`, for a recording nobody looked for them
+        in.
+
+        Limits:
+            - It looks at nothing in the recording.
+
+        Args:
+            recording: The recording that nobody looked in.
+
+        Outputs:
+            rows: Nothing: the value is absent, with the cause `not-requested`.
+
+        `senselab.describe("signal.not_requested")` has every setting, with its default and range.
+
+        Run `signal.NotRequested` on the inputs: exactly `signal.NotRequested(model, **params)(...)`.
+        """
+        return _signal_NotRequested(
+            model,
+            backend_params=backend_params,
+        )(recording)
+
     class Spans(ConfiguredTask):
         """Combine, join or filter intervals on one clock, in integer nanoseconds.
 
@@ -7200,7 +8650,7 @@ class signal:
         """Where each channel of a regularly sampled series is broken, and per window how much it is, with no
         verdict.
 
-        The configured, immutable task signal.qc v1 (transform): series -> clipping, gaps, flatline, discontinuities, measures.
+        The configured, immutable task signal.qc v2 (transform): series -> clipping, gaps, flatline, discontinuities, measures.
         `help(senselab.signal.qc)` says what it takes and gives and where it fails.
         """
 
@@ -7309,8 +8759,23 @@ class signal:
 
         Limits:
             - It reports where and how much; deciding what to exclude is yours.
-            - `snr_db` takes the quietest tenth of the frames as noise, so it reads too low for speech
-              without pauses. It ignores silent frames; `snr_frames_left_out` is their share.
+            - `snr_db` takes the quietest tenth of its frames as noise, so it reads low without pauses.
+              Silent frames are left out; `snr_frames_left_out` is their share.
+            - A measure undefined on a window, such as a crest factor of silence, reads NaN, not 0; `snr_db`
+              and `line_noise_db` with nothing to measure read the floor.
+            - A constant window reads NaN for the spectral SNRs (every frame is silent), skew and kurtosis,
+              0 for entropy and modulation depth, and the floor for `snr_db` and `line_noise_db`.
+            - The spectral SNRs leave silent frames out; `spectral_frames_left_out` is their share. A window
+              of a few frames reads lower: steady noise about 1 dB lower over 0.3 seconds than over 10
+              seconds.
+            - Values are per channel. To give one number for a recording, take the smallest headroom and
+              lead and tail, not their mean.
+            - The spectral SNRs and modulation depth hold the whole window in memory, about 3 GiB for an
+              hour at 16 kHz; `window_s` bounds it.
+            - Silence measures are refused off audio. `clipped_fraction` is audio only too, and `clipping`
+              is absent, not empty, on other types.
+            - `line_noise_db` needs `line_hz`, and its band must lie below Nyquist.
+            - Variance, skew and kurtosis are population values.
 
         Args:
             series: The sound or other evenly sampled series to check.
@@ -7320,9 +8785,12 @@ class signal:
             gaps: Runs of exact zeros (dropouts).
             flatline: Runs of one repeated non-zero value.
             discontinuities: Sudden steps between two samples.
-            measures: Per window, the measures named in `measures`: by default the shares of samples out of
-                range and at the range limit; on request the signal-to-noise ratio, the share of frames it
-                ignores, mains hum level and clipped share.
+            measures: Per window, the measures named in `measures`: by default out-of-range and at-range
+                shares; on request SNRs (frame, spectral-gating and peak), mains hum, clipped share, silence
+                shares and lead and tail, headroom, RMS, variance, dynamic range, mean absolute, mean
+                absolute deviation, crest factor, skew, kurtosis, entropy, interquartile range,
+                zero-crossing rate, modulation depth, and `channel_correlation`, one column per window
+                rather than per channel.
 
         `senselab.describe("signal.qc")` has every setting, with its default and range.
 
@@ -7687,6 +9155,151 @@ class signal:
             max_offset_s=max_offset_s,
             backend_params=backend_params,
         )(reference, other)
+
+    class Synchrony(ConfiguredTask):
+        """The correlation of `first` with `second` at each lag, over the whole series or in windows.
+
+        The configured, immutable task signal.synchrony v1 (transform): first, second -> synchrony.
+        `help(senselab.signal.synchrony)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.synchrony"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            max_lag_s: float = 1.0,
+            window_s: float | None = None,
+            n_surrogates: int = 1000,
+            seed: int = 0,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "max_lag_s": max_lag_s,
+                    "window_s": window_s,
+                    "n_surrogates": n_surrogates,
+                    "seed": seed,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            max_lag_s: float = UNSET,
+            window_s: float | None = UNSET,
+            n_surrogates: int = UNSET,
+            seed: int = UNSET,
+        ) -> "signal.Synchrony":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "max_lag_s": max_lag_s,
+                    "window_s": window_s,
+                    "n_surrogates": n_surrogates,
+                    "seed": seed,
+                },
+            )
+
+        def call(
+            self,
+            first: RegularSeries | str | PathLike[str],
+            second: RegularSeries | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "first": first,
+                    "second": second,
+                },
+            )
+
+        def __call__(
+            self,
+            first: RegularSeries | str | PathLike[str],
+            second: RegularSeries | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "first": first,
+                    "second": second,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.synchrony")
+    def synchrony(
+        first: RegularSeries | str | PathLike[str],
+        second: RegularSeries | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        max_lag_s: float = 1.0,
+        window_s: float | None = None,
+        n_surrogates: int = 1000,
+        seed: int = 0,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """The correlation of `first` with `second` at each lag, over the whole series or in windows.
+
+        Limits:
+            - It measures numbers only: no age, language or speaker model, and it runs on the host CPU.
+            - `surrogate_p` is of one lag: the largest `r` of many lags or windows is often under 0.05 by
+              chance.
+            - A lag with fewer than 3 pairs or a constant stretch has no value: `r` is NaN, never 0.
+            - Drift is not handled: two series that both rise have a high `r` and a low `surrogate_p` with
+              no link. Remove slow changes first with `signal.filter` (`detrend` or `highpass`).
+            - A series with gaps, such as a pitch where unvoiced, is refused: handle the gaps first.
+            - `n` samples have at most `n - 1` shifts, so `surrogate_p` is never under `1/n`; `surrogates`
+              is the number used.
+            - Different rates or clocks are refused; `signal.resample` brings rates together.
+            - A pattern that repeats itself peaks at every repeat of its period.
+            - The baseline shifts `second` in a circle, joining its end to its start.
+            - Time grows with the length times the number of shifts: give a level or a movement, not sound
+              at its rate.
+            - With `window_s`, a last stretch shorter than a window is left out.
+
+        Args:
+            first: A one-channel measured track, such as a level or a movement, on the clock the other is
+                on.
+            second: The other one-channel measured track, at the same rate and on the same clock.
+
+        Outputs:
+            synchrony: The Pearson correlation of `first` with `second` at each lag, over the whole series
+                or in windows, with the mean `|r|` of circular shifts of `second` and the share of them that
+                reach `|r|`. A positive lag means `second` leads `first`: a pattern appearing 3 samples
+                earlier in `second` peaks at lag +3.
+
+        `senselab.describe("signal.synchrony")` has every setting, with its default and range.
+
+        Run `signal.Synchrony` on the inputs: exactly `signal.Synchrony(model, **params)(...)`.
+        """
+        return _signal_Synchrony(
+            model,
+            max_lag_s=max_lag_s,
+            window_s=window_s,
+            n_surrogates=n_surrogates,
+            seed=seed,
+            backend_params=backend_params,
+        )(first, second)
 
     class Impute(ConfiguredTask):
         """A series with its samples inside `gaps` filled, and an `Intervals` of the gaps that were.
@@ -8069,6 +9682,121 @@ class signal:
             backend_params=backend_params,
         )(series)
 
+    class Loudness(ConfiguredTask):
+        """The integrated loudness of a whole recording in LUFS, after ITU-R BS.1770-4.
+
+        The configured, immutable task signal.loudness v1 (transform): audio -> loudness.
+        `help(senselab.signal.loudness)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.loudness"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            channel_weights: list[float] | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "channel_weights": channel_weights,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            channel_weights: list[float] | None = UNSET,
+        ) -> "signal.Loudness":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "channel_weights": channel_weights,
+                },
+            )
+
+        def call(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def __call__(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.loudness")
+    def loudness(
+        audio: Audio | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        channel_weights: list[float] | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """The integrated loudness of a whole recording in LUFS, after ITU-R BS.1770-4.
+
+        Limits:
+            - A recording shorter than 400 ms, silent, or with no block over -70 LUFS has no loudness: NaN.
+            - Loudness in LUFS is relative to full scale, not a sound pressure level.
+            - Channel order is not read from the file: up to three channels weigh 1 each, and more need
+              `channel_weights`.
+            - It measures the whole recording, not momentary or short-term loudness, loudness range, or true
+              peak.
+            - The sampling rate must be above 3364 Hz. The standard prints its filters at 48 kHz; the gain
+              at lower rates is higher by up to 0.5 dB at 8 kHz and 0.15 dB at 16 kHz, so noise up to 3.6
+              kHz reads 0.2 to 0.3 LU high at 8 kHz and 0.1 LU at 16 kHz.
+            - The same sound in two channels reads 3 LU louder than in one: the standard sums the channels'
+              power.
+            - The whole recording is held in memory: 10 minutes of 48 kHz stereo needs about 0.9 GB.
+
+        Args:
+            audio: The audio to measure, one or more channels.
+
+        Outputs:
+            loudness: The integrated loudness of the whole recording, K-weighted and gated as in ITU-R
+                BS.1770-4.
+
+        `senselab.describe("signal.loudness")` has every setting, with its default and range.
+
+        Run `signal.Loudness` on the inputs: exactly `signal.Loudness(model, **params)(...)`.
+        """
+        return _signal_Loudness(
+            model,
+            channel_weights=channel_weights,
+            backend_params=backend_params,
+        )(audio)
+
 
 class text:
     """The `text.*` tasks."""
@@ -8433,8 +10161,11 @@ class text:
             - The rules, word lists and sentence-final marks are for English. A transcript that names no
               language is read as English, which the run says; `rules` refuses one in another language, and
               `vllm` until `lexicon` gives its lists.
-            - On cuda, `vllm` may not be reproducible: another run may answer the same input differently,
-              which was not measured.
+            - On cuda, `vllm` may not be reproducible: another run may answer the same input differently, by
+              how much is not known.
+            - `results.reply_notes` counts what was left out of the model's replies, or changed in them:
+              `invalid_replies`, replies that were not the answer asked for, whose utterances have no act;
+              `cut_off`, those of them that ended at the token limit.
 
         Args:
             transcript: The transcript with one segment per turn, as `text.turns` gives it.
@@ -8843,6 +10574,149 @@ class text:
             backend_params=backend_params,
         )(text)
 
+    class Decide(ConfiguredTask):
+        """Answer typed questions about a text, or about several named texts, with a probability for each
+        answer.
+
+        The configured, immutable task text.decide v1 (transform): texts -> probabilities, answers, levels, size.
+        `help(senselab.text.decide)` says what it takes and gives and where it fails.
+        """
+
+        name = "text.decide"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            questions: tuple[Question, ...],
+            names: tuple[str, ...] | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "questions": questions,
+                    "names": names,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            questions: tuple[Question, ...] = UNSET,
+            names: tuple[str, ...] | None = UNSET,
+        ) -> "text.Decide":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "questions": questions,
+                    "names": names,
+                },
+            )
+
+        def call(
+            self,
+            texts: object,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "texts": texts,
+                },
+            )
+
+        def __call__(
+            self,
+            texts: object,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "texts": texts,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("text.decide")
+    def decide(
+        texts: object,
+        *,
+        model: ModelRef | str | None = None,
+        questions: tuple[Question, ...],
+        names: tuple[str, ...] | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Answer typed questions about a text, or about several named texts, with a probability for each
+        answer.
+
+        Limits:
+            - Nothing is decided and no reason is given: the model writes no text.
+            - The probabilities were not measured on speech transcripts. Measure them on texts whose answers
+              you know before a rule reads them.
+            - All questions are answered together: another question, or another order, can change the
+              probabilities.
+            - An input over 16,384 tokens, texts and questions together, is refused and never cut. To take
+              more, give `backend_params={"clef": {"max_input_tokens": 32768}}` (`"clef-flash"` for the
+              other); how well a longer text is answered is not known.
+            - The wording of a question matters. Asked whether a text holds a name, address, or phone
+              number, both models said yes to a text where each was replaced by a placeholder such as
+              `[NAME]`. Told that placeholders do not count, they said no, but also when the name was left
+              in beside the other placeholders. This was one short text: do not take a low probability as a
+              sign that nothing personal is left.
+            - Needs a GPU with about 62 GB (`clef`) or 23 GB (`clef-flash`) of memory; they were run on an
+              H100. A higher `max_input_tokens` needs more.
+            - A text asked again mostly gets the same numbers. Clef gave the same ones for five texts in two
+              runs, and Clef Flash in three; in another run of Clef Flash they moved by up to 0.0009.
+            - The model cards state no languages, so none is refused. How well a text that is not English is
+              answered was not measured: single texts in Spanish, Chinese, and Icelandic got an answer, and
+              nobody checked it.
+            - Text that holds instructions to the model can change its answers. A text with one of the
+              model's control tokens, such as `<|im_end|>`, is refused.
+            - On cuda, `clef-flash` is not reproducible: probabilities up to 0.0009 apart in one of several
+              runs.
+            - On cuda, `clef` may not be reproducible: another run may answer the same input differently, by
+              how much is not known.
+
+        Args:
+            texts: The text the questions are about, in a list of one; or several texts, such as an original
+                and its masked copy, with a name for each in `names`.
+
+        Outputs:
+            probabilities: How probable each option is as the answer to its question. Those of a question
+                sum to 1.
+            answers: The most probable option of each question. Options that share the highest probability
+                are a row each, so a question with two rows has no single answer.
+            levels: The `expected_level` of each `score`: the mean of its levels weighted by their
+                probabilities. Without a `score` there are no rows.
+            size: The tokens of the texts, the tokens of the whole input, and the most that are taken.
+
+        `senselab.describe("text.decide")` has every setting, with its default and range.
+
+        Run `text.Decide` on the inputs: exactly `text.Decide(model, **params)(...)`.
+        """
+        return _text_Decide(
+            model,
+            questions=questions,
+            names=names,
+            backend_params=backend_params,
+        )(texts)
+
     class Valence(ConfiguredTask):
         """Reduce each scored span of a text to one signed number: its positive less its negative score, in
         [-1, 1].
@@ -9204,6 +11078,11 @@ class video:
             - An `fps` above the video's own rate takes every frame, so 64 frames cover more time than asked
               for: the result's record has the time (`covered_ns`, under `senselab:validation`).
             - Whether a vector can identify a person in the clip is not known: treat it as if it can.
+            - The result's record, under `senselab:validation`, counts: `held_frames`, instants of the rate
+              at which no new frame was there and the one before was still on screen; `late_frames`,
+              instants whose frame may be one too late, by the rounding of the frame times; `passed_over`,
+              instants that a frame is just too early for, so that the next one was taken; `covered_ns`,
+              nanoseconds that the frames read cover.
 
         Args:
             video: The clip to embed, a video or a part of one: `frames_per_clip` frames, or one more, at
@@ -9410,7 +11289,25 @@ class video:
             - Muse Glimmer comes with a use policy besides its license: read the model's entry in the
               catalogue first.
             - On cuda, `vllm` and `glimmer` may not be reproducible: another run may answer the same input
-              differently, which was not measured.
+              differently, by how much is not known.
+            - `results.reply_notes` counts what was left out of the model's replies, or changed in them:
+              `unparsed`, replies that could not be read, so events may be missing; `salvaged`, replies cut
+              off in their list, of which the whole events were kept; `cut_off`, replies that did not end by
+              themselves, of which nothing was kept; `bad_item`, events without a usable time, or that are
+              no event; `bad_label`, events with a label that was not asked for; `bad_order`, events that
+              end before they start, or have no length; `outside`, events with a time outside the window,
+              for which `glimmer` leaves out the reply; `clamped`, events with a time outside the window
+              that was moved to its edge.
+            - The result's record, under `senselab:validation`, counts: `held_frames`, instants of the rate
+              at which no new frame was there and the one before was still on screen; `late_frames`,
+              instants whose frame may be one too late, by the rounding of the frame times; `passed_over`,
+              instants that a frame is just too early for, so that the next one was taken; `empty`, replies
+              that say there is no event; `folded`, labels that were matched after changes of case, spaces,
+              or hyphens; `refused`, windows the model refused as too long; `audio_filled_samples`, samples
+              of silence added to sound that ends before the clip; `audio_absent`, clips without sound;
+              `audio_unused`, clips whose sound was not given to the model; `first_frame_gap`, clips whose
+              first frame is after their start; `upscaled_frames`, frames that the model's processor
+              enlarges.
 
         Args:
             video: The clip to search: a video, or a part of one, short enough for the model.
@@ -9559,6 +11456,11 @@ class video:
               frame.
             - An interval in a gap of the frame times has no frame; the result's record says where
               (`held_frames`, under `senselab:validation`).
+            - The result's record, under `senselab:validation`, counts: `held_frames`, instants of the rate
+              at which no new frame was there and the one before was still on screen; `late_frames`,
+              instants whose frame may be one too late, by the rounding of the frame times; `passed_over`,
+              instants that a frame is just too early for, so that the next one was taken; `covered_ns`,
+              nanoseconds that the frames read cover.
 
         Args:
             video: The video to take still frames from.
@@ -9699,6 +11601,11 @@ class video:
               there runs from the first frame to the end of the last, gaps included.
             - The dark-area, bar and camera-off thresholds come from senselab 1.x and are not fitted.
             - Tiles are not detected: without boxes you give, `tiles` is absent.
+            - The result's record, under `senselab:validation`, counts: `held_frames`, instants of the rate
+              at which no new frame was there and the one before was still on screen; `late_frames`,
+              instants whose frame may be one too late, by the rounding of the frame times; `passed_over`,
+              instants that a frame is just too early for, so that the next one was taken; `covered_ns`,
+              nanoseconds that the frames read cover.
 
         Args:
             video: The video to measure.
@@ -9845,9 +11752,12 @@ class video:
             - On cuda, `transformers` with `deterministic=False` is not reproducible: 10 of 16 frames,
               chosen as hard to decide, did not get one reply in four runs.
             - On mps, `transformers` may not be reproducible: another run may answer the same input
-              differently, which was not measured.
-            - On cuda, `vllm` may not be reproducible: another run may answer the same input differently,
-              which was not measured.
+              differently, by how much is not known.
+            - On cuda, `vllm` may not be reproducible: another run may answer the same input differently, by
+              how much is not known.
+            - `results.reply_notes` counts what was left out of the model's replies, or changed in them:
+              `invalid_replies`, replies that were no valid description; `repaired`, frames whose second
+              reply, a correction, was taken; `cut_off`, replies that ended at `max_new_tokens`.
 
         Args:
             video: A clip of the recorded call, usually of one frame: its first frame is described.
@@ -10093,6 +12003,12 @@ class video:
               middle of the picture: compare them within one tile, for a face that stays about where it is.
             - Tested on one photograph of one adult, not on children, dark scenes or side views.
             - No build for Linux on ARM or for Macs with an Intel processor.
+            - The result's record, under `senselab:validation`, counts: `held_frames`, instants of the rate
+              at which no new frame was there and the one before was still on screen; `late_frames`,
+              instants whose frame may be one too late, by the rounding of the frame times; `passed_over`,
+              instants that a frame is just too early for, so that the next one was taken; `covered_ns`,
+              nanoseconds that the frames read cover; `frames_over_num_faces`, frames in which a tile had
+              more faces than `num_faces`.
 
         Args:
             video: The video that shows the faces.
@@ -10238,6 +12154,8 @@ class video:
               values.
             - With a camera above the screen, looking at the screen reads as looking down; set
               `target_pitch_deg` for looks at the screen.
+            - The result's record, under `senselab:validation`, counts: `tiles_with_a_face`, tiles that had
+              a face: more than one is more than one camera.
 
         Args:
             faces: The faces of `video.face_landmarks`, with head pose and iris offset.
@@ -10398,6 +12316,8 @@ class video:
               where they fit about alike.
             - Many people in one tile take long: an hour at 10 frames a second about 20 seconds with 5
               people, and about 20 minutes with 30.
+            - The result's record, under `senselab:validation`, counts: `tiles_with_few_boxes_a_second`,
+              tiles with too few boxes a second to follow people well.
 
         Args:
             boxes: The boxes to follow, from any tool that finds faces, people, or objects: a row for each
@@ -10421,6 +12341,166 @@ class video:
             margin=margin,
             backend_params=backend_params,
         )(boxes)
+
+    class MatchBoxes(ConfiguredTask):
+        """Give each row of measures the track of the box it belongs to, by their places at the same time.
+
+        The configured, immutable task video.match_boxes v1 (transform): rows, boxes -> rows.
+        `help(senselab.video.match_boxes)` says what it takes and gives and where it fails.
+        """
+
+        name = "video.match_boxes"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            rows_box: str | None = None,
+            boxes_box: str | None = None,
+            overlap: Literal["union", "smaller"] = "union",
+            tolerance_s: float | None = None,
+            min_overlap: float | None = None,
+            margin: float | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "rows_box": rows_box,
+                    "boxes_box": boxes_box,
+                    "overlap": overlap,
+                    "tolerance_s": tolerance_s,
+                    "min_overlap": min_overlap,
+                    "margin": margin,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            rows_box: str | None = UNSET,
+            boxes_box: str | None = UNSET,
+            overlap: Literal["union", "smaller"] = UNSET,
+            tolerance_s: float | None = UNSET,
+            min_overlap: float | None = UNSET,
+            margin: float | None = UNSET,
+        ) -> "video.MatchBoxes":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "rows_box": rows_box,
+                    "boxes_box": boxes_box,
+                    "overlap": overlap,
+                    "tolerance_s": tolerance_s,
+                    "min_overlap": min_overlap,
+                    "margin": margin,
+                },
+            )
+
+        def call(
+            self,
+            rows: Intervals | str | PathLike[str],
+            boxes: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "rows": rows,
+                    "boxes": boxes,
+                },
+            )
+
+        def __call__(
+            self,
+            rows: Intervals | str | PathLike[str],
+            boxes: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "rows": rows,
+                    "boxes": boxes,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("video.match_boxes")
+    def match_boxes(
+        rows: Intervals | str | PathLike[str],
+        boxes: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        rows_box: str | None = None,
+        boxes_box: str | None = None,
+        overlap: Literal["union", "smaller"] = "union",
+        tolerance_s: float | None = None,
+        min_overlap: float | None = None,
+        margin: float | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Give each row of measures the track of the box it belongs to, by their places at the same time.
+
+        Limits:
+            - Only places are compared. A face on the wrong track stays there: check the tracks first, and
+              read the limits of `video.track`.
+            - Two people whose boxes overlap, such as a child on a lap, are often both left without a track,
+              so follow faces where you can. On made clips of moving people, at 10 frames a second, 99 of
+              100 faces or more got their person's track, but of whole bodies 87 of 100 in a room and 67 in
+              a crowd.
+            - If the person's own box was missed, the row can take a neighbor's track: up to 1 of 1,000 such
+              faces and 19 of 1,000 such bodies did on those clips. Recorded video was not tried.
+            - To find faces in boxes of whole bodies, set `overlap="smaller"`: the default finds nothing
+              there. Do not set it for two boxes of faces, where a small face can get the track of a larger
+              one around it.
+            - Read both at 10 frames a second or more. A row takes the track of the nearest frame, up to 0.1
+              s away, and in that time somebody who moves can be where another person was.
+            - The result's record counts the rows without a track, by reason. Look at it: a measure of a
+              person is over the rows that have the track alone.
+            - The result's record, under `senselab:validation`, counts: `rows_without_a_frame_near`, rows
+              without a track, since `boxes` has no frame near enough in time; `rows_that_fit_no_box`, rows
+              without a track, since they overlap no box enough; `rows_that_fit_two_alike`, rows without a
+              track, since they fit two boxes alike; `rows_of_a_box_without_a_track`, rows without a track,
+              since their box has none.
+
+        Args:
+            rows: The measures, a row for each face or person in a frame, with its box, such as `gaze` of
+                `video.gaze` or `affect` of `video.facial_affect`.
+            boxes: The followed boxes, `boxes` of `video.track`, of the same video and the same tiles.
+
+        Outputs:
+            rows: The rows given, with the track of the box that each belongs to (`track`), how much the two
+                boxes overlap (`track_overlap`), and how much the next best ones do (`track_next_overlap`).
+
+        `senselab.describe("video.match_boxes")` has every setting, with its default and range.
+
+        Run `video.MatchBoxes` on the inputs: exactly `video.MatchBoxes(model, **params)(...)`.
+        """
+        return _video_MatchBoxes(
+            model,
+            rows_box=rows_box,
+            boxes_box=boxes_box,
+            overlap=overlap,
+            tolerance_s=tolerance_s,
+            min_overlap=min_overlap,
+            margin=margin,
+            backend_params=backend_params,
+        )(rows, boxes)
 
     class TrackPeople(ConfiguredTask):
         """Find the people in each tile of a video and follow each one: a box per person and frame, with a
@@ -10537,16 +12617,19 @@ class video:
             - The box is around what is seen of the person: smaller behind a table, larger with an arm
               stretched out.
             - Speed and memory depend on the number of people, not on the length: on an H100, 4 to 8 frames
-              a second and 3 to 6 GB with up to 19 people, and 2 to 4 frames a second and up to 14 GB in
-              crowds, where PyTorch set aside up to 38 GB of a card that had them. Ten minutes with up to 24
-              people took 20 minutes, and never more than 6 GB. A longer `piece_s` finds more of those who
-              come back and takes more of both.
+              a second and 3 to 6 gigabytes with up to 19 people, and 2 to 6 frames a second and up to 14
+              gigabytes in crowds, where PyTorch set aside up to 38 gigabytes of a card that had them. Ten
+              minutes with up to 24 people took 20 minutes, and never more than 6 gigabytes. A longer
+              `piece_s` finds more of those who come back and takes more of both.
             - A cut within a tile is not looked for, and a track can go over it. `video.sample_frames` finds
               cuts; give each shot as a tile with a name of its own.
             - Children were not measured in videos. In 2,100 pictures of Open Images V7 it found 94 % of
               1,004 labeled children and 96 % of 1,593 adults.
-            - The license of SAM 3 allows research and commercial use, but no military, weapons, or
-              espionage use, and asks a publication to name SAM 3.
+            - Refused until you allow it, as the license of SAM 3 is its own: research and commercial use,
+              but no military, weapons, nuclear, or espionage use, and a publication names SAM 3.
+              `sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"facebook/sam3"})))` allows it.
+            - Masks are not kept: the output has boxes. Someone hidden where two pieces of the video meet
+              can get a new number.
             - Each tile is one camera's picture, from its own place and with its own lens: do not compare
               positions or sizes between tiles, and do not conclude that two people look at each other. The
               tiles share the recording's clock, but each picture came with a delay of its own, which is not
@@ -10703,6 +12786,11 @@ class video:
             - The cards of both models point to training data with non-commercial terms, so both are refused
               until you allow them. The authors of SFace name CASIA-WebFace, VGGFace2 and MS1MV2, sets of
               photographs collected from the web; which of them trained this file is not stated.
+            - The result's record, under `senselab:validation`, counts: `held_frames`, instants of the rate
+              at which no new frame was there and the one before was still on screen; `late_frames`,
+              instants whose frame may be one too late, by the rounding of the frame times; `passed_over`,
+              instants that a frame is just too early for, so that the next one was taken; `covered_ns`,
+              nanoseconds that the frames read cover.
 
         Args:
             video: The video that shows the faces.
@@ -10819,26 +12907,46 @@ class video:
 
         Limits:
             - `n_faces` is the number of faces the detector found: people who turn away or stand far off are
-              not in it. Of one portrait, `yunet` found faces from 30 pixels high in a picture 960 wide,
-              from 22 in an upright one, none at 10 or 20.
-            - Found in 4,469 labeled pictures of Open Images V7 (4,812 faces, 1,347 of them of children), by
-              the height of the face in pixels, below 32, to 64, to 128, to 256, and above: `mediapipe` 6,
-              48, 76, 84, and 81 %, with 447 boxes where no face is labeled; `yunet` at its
-              `score_threshold` of 0.6 51, 76, 86, 88, and 90 %, with 1,072; `yunet` at 0.8 29, 65, 77, 82,
-              and 85 %, with 352. Some of these boxes are faces that nobody labeled. Children's faces were
-              found as often as adults'. Of faces cut by the border of the picture, from 64 pixels high,
-              `mediapipe` found 36 %, `yunet` 63 % at 0.6 and 52 % at 0.8.
-            - For small, distant, or turned-away faces take YuNet: give its line of the table of models as
-              `model=`. In 25 videos of dancers, whose faces are small and often turned away, `mediapipe`
-              gave the least usable tracks in `video.track`: 8,471 new tracks in 40,488 boxes, where `yunet`
-              gave 3,874 in 50,127 at 0.8, and 8,059 in 91,633 at 0.6.
+              not in it.
+            - The default is the most widely usable detector, not the most accurate: Metrika's has the
+              Apache 2.0 license, asks for no sign-up or permission, and runs on an ordinary computer. For
+              more small and turned faces with fewer wrong boxes, take `retinaface` (RetinaFace with a
+              ResNet-50): give its line of the table of models as `model=`.
+            - COCO val2017, 5,000 pictures, faces found by height in pixels (below 32, 32 to 64, from 32),
+              and wrong boxes per 100 pictures: Metrika 82, 95, and 96 %, with 10; RetinaFace 91, 99, and 99
+              %, with 2; `mediapipe` 60, 94, and 94 %, with 11; `yunet` at 0.8 72, 93, and 93 %, with 1.
+              From 32 pixels at 10 wrong boxes per 100 pictures, WIDER FACE (12,662 faces): Metrika 73,
+              RetinaFace 90, `yunet` 82, `mediapipe` 57 %; Open Images (4,627 faces): Metrika 80, RetinaFace
+              87, `yunet` 81, `mediapipe` 75 %.
+            - Read those figures with their training pictures in mind: Metrika was trained on Open Images,
+              on a part it does not name, so its Open Images figure may be too good; RetinaFace and YuNet
+              were trained on the training part of WIDER FACE. COCO was not used by either Metrika or
+              RetinaFace as far as is known. The figures are of single pictures, not of video, and were made
+              with our own scripts, which search and merge boxes a little differently from senselab;
+              senselab reads a tile at 960 pixels wide at most.
+            - `metrika` shrinks each tile to 640 pixels on its longer side before it searches it: a face 32
+              pixels high in a 1920 x 1080 video reaches the network at about 11 pixels. The COCO pictures
+              are at most 640 wide, so its 82 % below 32 pixels does not carry over to larger video.
+              `face_height_read`, in pixels of the tile, does not show this, and with `parts: 1` a larger
+              `tile_width` does not help. For small faces set `backend_params={"settings": {"parts": 2}}`:
+              on COCO it found 97 % of the faces below 32 pixels instead of 82 %, with 37.7 wrong boxes per
+              100 pictures instead of 10.4.
+            - Time for one picture, on 8 CPU cores and on an H100: `metrika` 8 and 4 ms, `retinaface` 193
+              and 12 ms. `metrika` and `retinaface` install torch, several GB on Linux, and have no build
+              for Macs with an Intel processor.
+            - `yunet` finds more small faces than `metrika` too: at 0.6, its packaged threshold, 93 % of the
+              COCO faces below 32 pixels, with 8.5 wrong boxes per 100 pictures. In 25 videos of dancers,
+              whose faces are small and often turned away, `mediapipe` gave the least usable tracks in
+              `video.track`: 8,471 new tracks in 40,488 boxes, where `yunet` gave 3,874 in 50,127 at 0.8,
+              and 8,059 in 91,633 at 0.6. `metrika` and `retinaface` were not compared on tracks.
             - A low `score_threshold` keeps more true faces and more wrong boxes. `signal.select_rows` drops
               rows by `face_score` later; a face that was not found cannot be brought back.
-            - In both backends two boxes that share more than 0.3 of the area they cover together
-              (`face_overlap`) are taken for one face, and in `mediapipe` a box of which more than 0.6 lies
-              in another (`face_share`) too: a face in front of a much larger one can be left out. `n_faces`
-              does not say so. With `yunet`, a face close to the camera, higher than 480 pixels, can also
-              hide one in front of it: a row whose `face_height_read` is well above 480 is worth a look.
+            - In every backend two boxes that share more than 0.3 of the area they cover together
+              (`face_overlap`) are taken for one face, and in `metrika`, `retinaface`, and `mediapipe` a box
+              of which more than 0.6 lies in another (`face_share`) too: a face in front of a much larger
+              one can be left out. `n_faces` does not say so. With `yunet`, a face close to the camera,
+              higher than 480 pixels, can also hide one in front of it: a row whose `face_height_read` is
+              well above 480 is worth a look.
             - A face on a poster, a screen or a photograph in the room is a face, and a box need not be a
               face: look at `face_score`.
             - Nothing says who a face is, and the order of the rows says nothing about it.
@@ -10846,9 +12954,14 @@ class video:
               positions or sizes between tiles, and do not conclude that two people look at each other. The
               tiles share the recording's clock, but each picture came with a delay of its own, which is not
               known. A tile is not a person: several can be in it.
-            - `yunet` is refused until you allow it. Its file has the MIT license, but it was trained on
-              WIDER FACE, pictures with non-commercial terms. `mediapipe` has the Apache 2.0 license, was
-              trained on pictures whose people agreed, and runs without a permission.
+            - `retinaface` and `yunet` are refused until you allow them. Nobody states terms for the weights
+              of `retinaface`; YuNet's file has the MIT license; both were trained on WIDER FACE, pictures
+              with non-commercial terms.
+            - The result's record, under `senselab:validation`, counts: `held_frames`, instants of the rate
+              at which no new frame was there and the one before was still on screen; `late_frames`,
+              instants whose frame may be one too late, by the rounding of the frame times; `passed_over`,
+              instants that a frame is just too early for, so that the next one was taken; `covered_ns`,
+              nanoseconds that the frames read cover.
 
         Args:
             video: The video that shows the faces.
@@ -10856,9 +12969,10 @@ class video:
                 the whole frame.
 
         Outputs:
-            faces: Each face found in each tile: its box, the detector's score, and the places of the eyes
-                and the nose, with the number of faces found (`n_faces`). `yunet` also gives the corners of
-                the mouth, `mediapipe` its middle and the ears.
+            faces: Each face found in each tile: its box and the detector's score, with the number of faces
+                found (`n_faces`). `retinaface` also gives the eyes, the nose, and the corners of the mouth;
+                `yunet` the same; `mediapipe` the eyes, the nose, the middle of the mouth, and the ears;
+                `metrika`, the default, gives no points.
 
         `senselab.describe("video.face_boxes")` has every setting, with its default and range.
 
@@ -10869,6 +12983,160 @@ class video:
             fps=fps,
             backend_params=backend_params,
         )(video, tiles)
+
+    class BodyPose(ConfiguredTask):
+        """Measure where the joints of the person in each box are: named points in pixels, each with a score.
+
+        The configured, immutable task video.body_pose v1 (transform): video, boxes -> poses.
+        `help(senselab.video.body_pose)` says what it takes and gives and where it fails.
+        """
+
+        name = "video.body_pose"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            box: str | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "box": box,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            box: str | None = UNSET,
+        ) -> "video.BodyPose":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "box": box,
+                },
+            )
+
+        def call(
+            self,
+            video: Video | str | PathLike[str],
+            boxes: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "video": video,
+                    "boxes": boxes,
+                },
+            )
+
+        def __call__(
+            self,
+            video: Video | str | PathLike[str],
+            boxes: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "video": video,
+                    "boxes": boxes,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("video.body_pose")
+    def body_pose(
+        video: Video | str | PathLike[str],
+        boxes: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        box: str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Measure where the joints of the person in each box are: named points in pixels, each with a score.
+
+        Limits:
+            - `movenet` and `mediapipe` need the head up in the picture. Where the body lies across it or is
+              upside down, or the video is turned without saying so, their points are wrong. For 500 upright
+              people of COCO the likeness to the labels, OKS, fell from 0.81 to 0.46, 0.28, and 0.45 with
+              `movenet` when the picture was turned by 90, 180, and 270 degrees, and from 0.70 to 0.16,
+              0.11, and 0.19 with `mediapipe`. The middle score of `movenet` fell too, from 0.53 to 0.26,
+              0.13, and 0.25; that of `mediapipe` stayed at 0.96 or more. Lying is no trouble in itself:
+              drawn infants on their backs with the head up gave 0.94 with both. Use `rtmw` for the others:
+              it fell least, from 0.92 to 0.90, 0.77, and 0.90.
+            - The default, `movenet`, is the one most people can use: its license is not refused, it needs
+              no sign-up, and it runs on an ordinary computer. It is not the most accurate: `rtmw` came much
+              closer to the labels.
+            - Google's model card of `movenet` names pictures from YouTube among those it was trained on,
+              and states no terms for them.
+            - Every box gets a pose, also a box with nobody in it. Boxes that a finder got wrong give wrong
+              poses.
+            - Several people: where they overlap, a point can be on the other person. The model card of
+              `movenet` says that it is not for pictures of several people. With the boxes of labeled public
+              pictures (COCO val2017), the pose was more like another labeled person's for 16 % of the
+              people whose boxes overlap by more than a fifth with `movenet`, for 14 % with `mediapipe`, and
+              for 4.5 % with `rtmw`.
+            - Hidden limbs get a place too, and it is a guess. The points that people had marked as hidden
+              were off by 10 % of the box in the middle case with `movenet`, against 2 % for those in view;
+              with `mediapipe` by 18 % against 3 %, and with `rtmw` by 4 % against 1.3 %. The scores tell
+              them apart only in part: `movenet` gave the hidden ones 0.24 and the others 0.52, `mediapipe`
+              0.98 and 1.00.
+            - Small people are measured less well. On COCO's scale from 0 to 1, `movenet` reached 0.69 for
+              everybody and 0.59 for people under 100 pixels high, `mediapipe` 0.52 and 0.38, and `rtmw`
+              0.87 and 0.83.
+            - Hardly tested on young children: 12 babies and toddlers and 79 older children of COCO were
+              measured about as well as adults of like size. Not tested on people with a movement disorder,
+              in a wheelchair, or with a prosthesis.
+            - The scores of no backend are fitted to how often a point is right, and each has a scale of its
+              own.
+            - The meters of `mediapipe` are the model's guess from one picture, not a measurement, and were
+              not tested.
+            - Each frame is measured on its own, so points shake from frame to frame. Smooth the series
+              before you take a speed from them.
+            - The result's record, under `senselab:validation`, counts: `rows_of_several_frames`, rows that
+              hold several frames, of which the first was measured; `frames_not_measured`, frames in those
+              rows after the first; `rows_without_a_frame`, rows in which no frame starts, so they have no
+              pose; `boxes_in_pixels_not_square`, boxes in a video whose pixels are not square, so people
+              look squeezed or wide.
+
+        Args:
+            video: The video that shows the people.
+            boxes: Who to measure and when: a row for each person in each frame, with columns for the `x`,
+                `y`, `width`, and `height` of a box around the whole body, in pixels. They come from a tool
+                that finds people, from `video.track` over its rows, or from your own marks. The task finds
+                nobody itself.
+
+        Outputs:
+            poses: The rows given, with the place of each named point of the body and the model's score for
+                it.
+
+        `senselab.describe("video.body_pose")` has every setting, with its default and range.
+
+        Run `video.BodyPose` on the inputs: exactly `video.BodyPose(model, **params)(...)`.
+        """
+        return _video_BodyPose(
+            model,
+            box=box,
+            backend_params=backend_params,
+        )(video, boxes)
 
     class FacialAffect(ConfiguredTask):
         """Score the expression of each face in each tile of a video: emotions, valence, arousal, action units.
@@ -10975,11 +13243,19 @@ class video:
               known. A tile is not a person: several can be in it.
             - By the model's card, AU20 does not work (F1 0.057), and AU06 and AU15 are weak.
             - `gaze_pitch` (up) and `gaze_yaw` (to the person's right) are the model's own estimate from the
-              face crop, not checked here against a known gaze, and not those of `video.gaze`.
+              face crop, and not those of `video.gaze`. On 1,792 pictures of 15 adults at their laptops,
+              whose gaze was known, they were off by 22.9 degrees in the median. To suppose that everyone
+              looks straight at the camera was off by 14.8, and `video.gaze` by 13.2. For most of these
+              people they also turned the wrong way.
             - Tested on one photograph of one adult, not on children, dark scenes or side views.
             - The default model is licensed for noncommercial research only.
             - On another device an action unit can differ by a few hundredths in rare frames.
             - The license of the face detector, RetinaFace, is unclear. A plan lists it.
+            - The result's record, under `senselab:validation`, counts: `held_frames`, instants of the rate
+              at which no new frame was there and the one before was still on screen; `late_frames`,
+              instants whose frame may be one too late, by the rounding of the frame times; `passed_over`,
+              instants that a frame is just too early for, so that the next one was taken; `covered_ns`,
+              nanoseconds that the frames read cover.
 
         Args:
             video: The video that shows the faces.
@@ -11009,13 +13285,17 @@ _audio_EmbeddingCentre = audio.EmbeddingCentre
 _audio_EmbeddingMean = audio.EmbeddingMean
 _audio_Embeddings = audio.Embeddings
 _audio_Enhance = audio.Enhance
+_audio_MaskSpans = audio.MaskSpans
+_audio_NormalizeLoudness = audio.NormalizeLoudness
 _audio_Redact = audio.Redact
 _audio_SceneQuality = audio.SceneQuality
 _audio_SpeakerEnrollment = audio.SpeakerEnrollment
+_audio_SpeakerRoles = audio.SpeakerRoles
 _audio_SpeakerSimilarity = audio.SpeakerSimilarity
 _audio_SpeechToText = audio.SpeechToText
 _audio_TurnTaking = audio.TurnTaking
 _audio_TurnTakingEvents = audio.TurnTakingEvents
+_audio_UnwrittenSpeech = audio.UnwrittenSpeech
 _audio_VoiceFeatures = audio.VoiceFeatures
 _audio_WordConsensus = audio.WordConsensus
 _labels_CheckRules = labels.CheckRules
@@ -11024,6 +13304,7 @@ _labels_FloorTransfers = labels.FloorTransfers
 _labels_Membership = labels.Membership
 _labels_Overlaps = labels.Overlaps
 _metrics_AsrAgreement = metrics.AsrAgreement
+_metrics_BoxDetection = metrics.BoxDetection
 _metrics_Cer = metrics.Cer
 _metrics_Der = metrics.Der
 _metrics_Eer = metrics.Eer
@@ -11031,8 +13312,10 @@ _metrics_EventDetection = metrics.EventDetection
 _metrics_ExpectedWords = metrics.ExpectedWords
 _metrics_IntervalDetection = metrics.IntervalDetection
 _metrics_Mer = metrics.Mer
+_metrics_PoseSimilarity = metrics.PoseSimilarity
 _metrics_ResampleError = metrics.ResampleError
 _metrics_SpanF1 = metrics.SpanF1
+_metrics_Tracking = metrics.Tracking
 _metrics_Wer = metrics.Wer
 _metrics_Wil = metrics.Wil
 _metrics_Wip = metrics.Wip
@@ -11049,8 +13332,11 @@ _signal_Envelope = signal.Envelope
 _signal_Filter = signal.Filter
 _signal_GroupEmbeddings = signal.GroupEmbeddings
 _signal_Impute = signal.Impute
+_signal_Loudness = signal.Loudness
 _signal_MaskByLabel = signal.MaskByLabel
 _signal_MergeWindows = signal.MergeWindows
+_signal_Mix = signal.Mix
+_signal_NotRequested = signal.NotRequested
 _signal_Pad = signal.Pad
 _signal_Place = signal.Place
 _signal_Qc = signal.Qc
@@ -11061,17 +13347,21 @@ _signal_SelectEmbeddings = signal.SelectEmbeddings
 _signal_SelectRows = signal.SelectRows
 _signal_Spans = signal.Spans
 _signal_Spectrum = signal.Spectrum
+_signal_Stack = signal.Stack
 _signal_Summarize = signal.Summarize
 _signal_Synchronize = signal.Synchronize
+_signal_Synchrony = signal.Synchrony
 _signal_TrackMovement = signal.TrackMovement
 _signal_Windows = signal.Windows
 _text_Classify = text.Classify
+_text_Decide = text.Decide
 _text_DialogueActs = text.DialogueActs
 _text_Disfluencies = text.Disfluencies
 _text_PiiSpans = text.PiiSpans
 _text_TurnMarkers = text.TurnMarkers
 _text_Turns = text.Turns
 _text_Valence = text.Valence
+_video_BodyPose = video.BodyPose
 _video_DescribeScene = video.DescribeScene
 _video_Embeddings = video.Embeddings
 _video_FaceBoxes = video.FaceBoxes
@@ -11081,6 +13371,7 @@ _video_FacialAffect = video.FacialAffect
 _video_FrameMetrics = video.FrameMetrics
 _video_Gaze = video.Gaze
 _video_LocalizeEvents = video.LocalizeEvents
+_video_MatchBoxes = video.MatchBoxes
 _video_SampleFrames = video.SampleFrames
 _video_Standardize = video.Standardize
 _video_Tiles = video.Tiles

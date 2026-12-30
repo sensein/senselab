@@ -335,10 +335,13 @@ ADAPTERS = {
     "senselab_core/runtime/execution/hashing.py",
     "senselab_core/runtime/execution/nodes.py",
     "senselab_core/runtime/execution/providers.py",
+    "senselab_core/runtime/execution/pipelines/build.py",
+    "senselab_core/runtime/execution/pipelines/definition.py",
+    "senselab_core/runtime/execution/pipelines/values.py",
     "senselab_core/runtime/locks.py",
     "senselab_core/testing/pools.py",
 }
-"""The pool adapters and the lease adapter: the only senselab modules that import the vendored pydra."""
+"""The pool adapters, the lease adapter, and the writer of function pipelines: only these import the vendored pydra."""
 
 
 def _vendored_imports(tree: ast.AST) -> list[str]:

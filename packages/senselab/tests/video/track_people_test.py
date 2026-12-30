@@ -188,6 +188,27 @@ def test_a_frame_without_a_person_is_a_row_and_a_gap_stays_one() -> None:
 
 
 @logic
+@pytest.mark.parametrize(("hidden", "numbers"), [((4, 5), 2), ((4,), 1)])
+def test_someone_hidden_where_two_pieces_meet_keeps_the_number_only_if_seen_in_part_of_the_shared_frames(
+    hidden: tuple[int, ...], numbers: int
+) -> None:
+    """The pieces share the frames 4 and 5 of 8."""
+    follower = _Follower(lambda piece, i: [] if 4 * piece + i in hidden else [_at(0, 0.5)])
+    rows, note = _run(follower, 8, [(0, 8)])
+    assert len({t for t in _column(rows, "track") if not numpy.isnan(t)}) == numbers
+    assert _column(_tracks(follower), "ended_unclear") == [0] * numbers
+    assert note["counts"]["not_joined"] == 0
+
+
+@logic
+def test_a_box_without_an_area_is_no_person() -> None:
+    """A mask of one column has no width: no tool could read its box."""
+    flat = Person(1, (0.5, 0.25, 0.0, 0.5), 0.5)
+    rows, _ = _run(_Follower(lambda *_: [_at(0, 0.0), flat]), 4, [(0, 4)])
+    assert _column(rows, "n_people") == [1] * 4 and set(_column(rows, "track")) == {1.0}
+
+
+@logic
 def test_no_piece_holds_the_whole_video() -> None:
     """The frames held do not grow with the video."""
     follower = _Follower(lambda *_: [_at(0, 0.0)])

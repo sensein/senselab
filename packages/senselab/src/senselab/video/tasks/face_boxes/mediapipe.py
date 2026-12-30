@@ -4,7 +4,7 @@
 takes the settings in `params["backend_params"]["settings"]`. `mediapipe` and `huggingface_hub` load with the model.
 """
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +13,8 @@ from senselab_worker.precision import check_precision
 
 from senselab.item_faults import init_model
 from senselab.multimodal.frames import PyAvFrames, StubFrames
-from senselab.video.found_faces import BOX, INIT_KEYS, Face, State, StubFaces, boxes, columns_of, overlap, shares
+from senselab.video.found_faces import INIT_KEYS, Face, State, StubFaces, boxes, columns_of
+from senselab.video.tasks.face_boxes.parts import find
 from senselab.video.tasks.face_landmarks.mediapipe import check_release, tensor_types
 
 WORKER_MODULE = "senselab.video.tasks.face_boxes.mediapipe"
@@ -63,41 +64,6 @@ class FullRange:
             )
             faces.append(Face(placed, float(found.categories[0].score)))
         return faces
-
-
-def windows(shape: Sequence[int], settings: Mapping[str, Any]) -> Iterator[tuple[slice, slice]]:
-    """Yield the rows and columns of a tile of `shape`: all of it, then of each of its parts, evenly spread."""
-    yield slice(None), slice(None)
-    parts = settings["parts"]
-    if parts == 1:
-        return
-    sides = [max(1, round(side * settings["part_share"])) for side in shape[:2]]
-    starts = [[round((whole - side) * n / (parts - 1)) for n in range(parts)] for whole, side in zip(shape, sides)]
-    for down in starts[0]:
-        for right in starts[1]:
-            yield slice(down, down + sides[0]), slice(right, right + sides[1])
-
-
-def find(model: Any, pixels: numpy.ndarray, settings: Mapping[str, Any]) -> list[Face]:  # noqa: ANN401 - a Detector
-    """Return the faces of a tile, best score first, each once.
-
-    Of two boxes that overlap by more than `face_overlap`, or share more than `face_share` of the smaller one, the one
-    with the lower score is left out.
-    """
-    found = []
-    for down, right in windows(pixels.shape, settings):
-        corner = numpy.array([right.start or 0, down.start or 0])
-        for face in model.detect(pixels[down, right], settings):
-            placed = face.placed.copy()
-            placed[:2] += corner
-            placed[len(BOX) :] += numpy.tile(corner, len(_POINTS))
-            found.append(face._replace(placed=placed))
-    kept: list[Face] = []
-    for face in sorted(found, key=lambda f: -f.score):
-        same = (overlap(face, o) > settings["face_overlap"] or shares(face, o) > settings["face_share"] for o in kept)
-        if (face.placed[2 : len(BOX)] > 0).all() and not any(same):
-            kept.append(face)
-    return kept
 
 
 def load(init: dict[str, Any]) -> State:

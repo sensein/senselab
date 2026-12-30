@@ -16,7 +16,7 @@ min_groups: 60
 min_label_groups: 40
 # The fewest groups with another value than the most common one an interval is given for.
 min_differing: 2
-# Which way each metric task is better.
+# Which way each metric task is better, by its param `measure` where that differs.
 better:
   metrics.wer: lower
   metrics.mer: lower
@@ -27,6 +27,22 @@ better:
   metrics.span_f1: higher
   metrics.interval_detection: higher
   metrics.event_detection: higher
+  metrics.box_detection: {recall: higher, precision: higher, f1: higher, false_per_frame: lower, frames: higher}
+  metrics.pose_similarity: {oks: higher, recall: higher, without_pose: lower, frames: higher}
+  metrics.tracking: {idf1: higher, swaps: lower, breaks: lower, without_track: lower, frames: higher}
+# The measure that says how much of the labels a score of that metric is over, which a comparison prints for each tool, and
+# what it counts. `points` is the function that says which labeled points a tool gives in a recording.
+covers:
+  metrics.box_detection:
+    measure: frames
+    counts: labeled frames looked at
+  metrics.pose_similarity:
+    measure: frames
+    counts: labeled frames looked at
+    points: senselab.metrics.tasks.pose_similarity:given_points
+  metrics.tracking:
+    measure: frames
+    counts: labeled frames looked at
 # How far apart two values are that count as one: this, or this part of the largest value when that is above 1.
 same_value: 1.0e-9
 # The lowest coverage measured of a nominal 95 % interval, by number of groups, where this share of people is one a tool

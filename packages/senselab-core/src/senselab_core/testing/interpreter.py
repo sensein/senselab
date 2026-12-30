@@ -9,8 +9,9 @@ is given as `__main__`.
 import functools
 import json
 import sys
-import tempfile
 from pathlib import Path
+
+from senselab_core.testing.folders import process_folder
 
 _BODY = """import json, runpy, sys
 from pathlib import Path
@@ -25,7 +26,7 @@ runpy.run_module(module, run_name="__main__", alter_sys=True)
 
 @functools.cache
 def _interpreter() -> Path:
-    path = Path(tempfile.mkdtemp(prefix="senselab-test-python-")) / "python"
+    path = process_folder("senselab-test-python-") / "python"
     path.write_text(f"#!{sys.executable} -I\n" + _BODY)
     path.chmod(0o755)
     return path
