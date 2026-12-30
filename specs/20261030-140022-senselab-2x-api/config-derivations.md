@@ -5351,7 +5351,7 @@ label, 54 differ in the first or last frame of a window and 5 elsewhere, where t
 
 ### n_surrogates
 
-1000: a share of shifts then comes in steps of 0.001, fine enough to read it against 0.05 and 0.01, and a minute of a 100 Hz track takes under a second. A design choice.
+1000: the most shifts, each used once; a share of them then comes in steps of 0.001, fine enough to read it against 0.05 and 0.01, and a minute of a 100 Hz track takes under a second. A design choice.
 
 ### seed
 

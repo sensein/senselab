@@ -178,3 +178,30 @@ def test_several_channels_are_refused_naming_channels(run: Run, refused: Refused
 def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case
     """The task and backend satisfy the generated contract."""
     case()
+
+
+@pytest.mark.logic
+def test_a_short_series_uses_each_shift_once_so_p_is_at_least_one_over_n(run: Run) -> None:
+    """10 samples have 9 shifts: each row uses at most those, and `surrogate_p` is a tenth or more."""
+    rng = numpy.random.default_rng(12)
+    out = run(synchrony, {"max_lag_s": 0.02}, first=_group(rng.standard_normal(10)), second=_group(rng.random(10)))
+    rows = _rows(out["synchrony"])
+    assert [row["surrogates"] for row in rows] == [9.0] * 5
+    assert all(row["surrogate_p"] >= 0.1 for row in rows)
+
+
+@pytest.mark.logic
+def test_under_independence_surrogate_p_is_uniform(run: Run) -> None:
+    """With all 9 shifts of independent windows, `surrogate_p` is uniform on tenths (Dvoretzky-Kiefer-Wolfowitz)."""
+    windows, width = 10_000, 10
+    rng = numpy.random.default_rng(13)
+    first, second = rng.standard_normal(windows * width), rng.standard_normal(windows * width)
+    out = run(
+        synchrony, {"max_lag_s": 0.01, "window_s": 0.1, "n_surrogates": 9}, first=_group(first), second=_group(second)
+    )
+    p = numpy.array([row["surrogate_p"] for row in _rows(out["synchrony"]) if row["lag_samples"] == 0.0])
+    tenths = numpy.rint(p * width)
+    assert len(p) == windows and numpy.allclose(p * width, tenths)
+    share = numpy.array([(tenths <= j).mean() for j in range(1, width + 1)])
+    bound = math.sqrt(math.log(2 / 1e-6) / (2 * windows))  # exceeded by chance less than once in a million
+    assert numpy.abs(share - numpy.arange(1, width + 1) / width).max() <= bound

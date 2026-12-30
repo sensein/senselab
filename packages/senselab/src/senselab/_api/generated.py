@@ -8748,15 +8748,21 @@ class signal:
             - `surrogate_p` is of one lag: the largest `r` of many lags or windows is often under 0.05 by
               chance.
             - A lag with fewer than 3 pairs or a constant stretch has no value: `r` is NaN, never 0.
+            - Drift is not handled: two series that both rise have a high `r` and a low `surrogate_p` with
+              no link. Remove slow changes first with `signal.filter` (`detrend` or `highpass`).
+            - A series with gaps, such as a pitch where unvoiced, is refused: handle the gaps first.
+            - `n` samples have at most `n - 1` shifts, so `surrogate_p` is never under `1/n`; `surrogates`
+              is the number used.
             - Different rates or clocks are refused; `signal.resample` brings rates together.
             - A pattern that repeats itself peaks at every repeat of its period.
             - The baseline shifts `second` in a circle, joining its end to its start.
-            - Time grows with the length times `n_surrogates`: give a level or a pitch, not sound at its own
-              rate.
+            - Time grows with the length times the number of shifts: give a level or a movement, not sound
+              at its rate.
             - With `window_s`, a last stretch shorter than a window is left out.
 
         Args:
-            first: A one-channel measured track, such as a pitch or a level, on the clock the other is on.
+            first: A one-channel measured track, such as a level or a movement, on the clock the other is
+                on.
             second: The other one-channel measured track, at the same rate and on the same clock.
 
         Outputs:

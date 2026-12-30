@@ -2,7 +2,7 @@
 
 # Largest lag, either way, searched, in seconds.
 max_lag_s: 1.0
-# Circular shifts of `second` each lag is compared with.
+# The most circular shifts of `second` each lag is compared with.
 n_surrogates: 1000
 # The seed of the circular shifts.
 seed: 0

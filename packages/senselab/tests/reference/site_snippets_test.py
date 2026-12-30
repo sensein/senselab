@@ -30,6 +30,7 @@ from senselab.evaluation.conditions import recordings_of
 from senselab.reference import _site, _specs
 from senselab.signal.tasks.group_embeddings import GroupEmbeddingsParams, group
 from senselab.signal.tasks.synchrony import COLUMNS as SYNCHRONY_COLUMNS
+from senselab.signal.tasks.synchrony import UNITS as SYNCHRONY_UNITS
 from senselab.video.tasks.body_pose import movenet as body_pose
 from senselab.video.tasks.face_boxes import mediapipe as mediapipe_boxes
 from senselab.video.tasks.face_embeddings import sface
@@ -231,7 +232,7 @@ SAMPLES = {
         clock_id="sample",
         time_step_ns=1,
         value_names=SYNCHRONY_COLUMNS,
-        value_units=("s", "1", "1", "1", "1", "1", "1"),
+        value_units=SYNCHRONY_UNITS,
         values=numpy.zeros((1, len(SYNCHRONY_COLUMNS))),
     ),
     ("video.track", "boxes"): FOLLOWED[0],

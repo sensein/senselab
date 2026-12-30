@@ -704,7 +704,7 @@ ABOUT: dict[str, About] = {
     "signal.synchrony": About(
         questions=("how-the-voice-sounds", "emotion-and-affect"),
         inputs={
-            "first": "A one-channel measured track, such as a pitch or a level, on the clock the other is on.",
+            "first": "A one-channel measured track, such as a level or a movement, on the clock the other is on.",
             "second": "The other one-channel measured track, at the same rate and on the same clock.",
         },
         outputs={
@@ -714,20 +714,26 @@ ABOUT: dict[str, About] = {
                 "positive lag means `second` leads `first`: a pattern appearing 3 samples earlier in `second` peaks "
                 "at lag +3.",
                 units="`s` for `lag_s`, `1` for the rest: `lag_samples`, `r`, `surrogate_abs_r`, `surrogate_p`, "
-                "`pairs`, and `seed`.",
+                "`surrogates`, `pairs`, and `seed`.",
                 resolution="One row per window and per lag from `-max_lag_s` to `max_lag_s`.",
             )
         },
-        use="How far two speakers' pitch, level or movement move together, and by how much one leads the other: "
-        "read `r` by `lag_s`, against `surrogate_abs_r` and `surrogate_p`.",
+        use="How far two speakers' level or movement move together, and by how much one leads the other: "
+        "read `r` by `lag_s`, against `surrogate_abs_r` and `surrogate_p`, which is not corrected for picking the "
+        "best lag.",
         limits=(
             "It measures numbers only: no age, language or speaker model, and it runs on the host CPU.",
             "`surrogate_p` is of one lag: the largest `r` of many lags or windows is often under 0.05 by chance.",
             "A lag with fewer than 3 pairs or a constant stretch has no value: `r` is NaN, never 0.",
+            "Drift is not handled: two series that both rise have a high `r` and a low `surrogate_p` with no link. "
+            "Remove slow changes first with `signal.filter` (`detrend` or `highpass`).",
+            "A series with gaps, such as a pitch where unvoiced, is refused: handle the gaps first.",
+            "`n` samples have at most `n - 1` shifts, so `surrogate_p` is never under `1/n`; `surrogates` is the "
+            "number used.",
             "Different rates or clocks are refused; `signal.resample` brings rates together.",
             "A pattern that repeats itself peaks at every repeat of its period.",
             "The baseline shifts `second` in a circle, joining its end to its start.",
-            "Time grows with the length times `n_surrogates`: give a level or a pitch, not sound at its own rate.",
+            "Time grows with the length times the number of shifts: give a level or a movement, not sound at its rate.",
             "With `window_s`, a last stretch shorter than a window is left out.",
         ),
         backends=_NO_MODEL,

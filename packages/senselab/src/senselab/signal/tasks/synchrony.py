@@ -24,8 +24,8 @@ SETTINGS: dict[str, Any] = load_yaml(resources.files("senselab").joinpath(SETTIN
 FEWEST_PAIRS: Final = 3  # invariant: a correlation of two points is always 1 or -1
 ILL_CONDITIONED: Final = 1e-8  # invariant: under this share of the window's spread, FFT rounding can reach r
 TIE: Final = 1e-7  # invariant: above the FFT rounding of r, so equal correlations count as equal
-COLUMNS = ("lag_s", "lag_samples", "r", "surrogate_abs_r", "surrogate_p", "pairs", "seed")
-UNITS = ("s", "1", "1", "1", "1", "1", "1")
+COLUMNS = ("lag_s", "lag_samples", "r", "surrogate_abs_r", "surrogate_p", "surrogates", "pairs", "seed")
+UNITS = ("s", "1", "1", "1", "1", "1", "1", "1")
 
 
 class SynchronyParams(TaskParams):
@@ -50,7 +50,7 @@ class SynchronyParams(TaskParams):
     n_surrogates: int = Field(
         default=SETTINGS["n_surrogates"],
         ge=0,
-        description="Circular shifts of `second` each lag is compared with; 0 gives no baseline.",
+        description="The most circular shifts of `second` per lag, each used once; 0 gives no baseline.",
         examples=[1000],
         json_schema_extra={"contract_probe": 10},
     )
@@ -77,17 +77,22 @@ class Synchrony:
     that appears 3 samples earlier in `second` gives its highest correlation at lag +3, and one that appears later
     gives it at a negative lag. `synchrony` has one row per window and per lag from `-max_lag_s` to `max_lag_s`,
     labeled by its window, with `lag_s`, `lag_samples`, the Pearson correlation `r` over the pairs at that lag, their
-    number `pairs`, the `seed`, and two numbers against chance: `second` is shifted in a circle `n_surrogates` times,
-    by random amounts drawn from `seed`; `surrogate_abs_r` is the mean `|r|` of the shifts and `surrogate_p` the share
-    of them, with the observed one counted, that reach the observed `|r|`. A shift keeps each series' slow changes,
-    which shuffling its samples would break. The tool gives no yes or no on whether the series move together.
+    number `pairs`, the `seed`, and three numbers against chance: `second` is shifted in a circle by `n_surrogates`
+    different amounts, drawn from `seed`; `surrogate_abs_r` is the mean `|r|` of the shifts, `surrogate_p` the share
+    of them, with the observed one counted, that reach the observed `|r|`, and `surrogates` the number of shifts both
+    are of. A window of `n` samples has only `n - 1` shifts, all used when `n_surrogates` is larger, so `surrogate_p`
+    is never under `1/n`. The tool gives no yes or no on whether the series move together.
+
+    Drift is not handled: two series that both rise or fall have a high `|r|` and a low `surrogate_p` with no link
+    between them. Remove slow changes first, with `signal.filter` (`detrend` or `highpass`).
 
     Each `surrogate_p` is of its own lag: it is not corrected for how many lags or windows you read. A lag with fewer
     than 3 pairs, or with either paired stretch constant, has no value: `r`, `surrogate_abs_r` and `surrogate_p` are
     NaN, never 0. Only the length both series have is used. The series need one channel and one rate, on one clock;
     `signal.channels` takes several channels down to one, `signal.resample` brings rates together. Sample 0 of a
     series without a clock is taken as the other's sample 0. Both series are held in memory, and the time grows with
-    their length times `n_surrogates`, so give a track, such as a level or a pitch, not sound at its sampling rate.
+    their length times the number of shifts, so give a track, such as a level or a movement, not sound at its sampling
+    rate. Missing values are refused: handle the gaps of a track, such as the unvoiced stretches of a pitch, first.
     """
 
     inputs = {"first": RegularSeries, "second": RegularSeries}
@@ -170,13 +175,16 @@ def _baseline(
     observed: numpy.ndarray,
     n_surrogates: int,
     rng: numpy.random.Generator,
-) -> tuple[numpy.ndarray, numpy.ndarray]:
-    """Return the mean `|r|` and the share reaching `|observed|`, over circular shifts of `y` by 1 to `len(y) - 1`."""
+) -> tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray]:
+    """Return the mean `|r|`, the share reaching `|observed|` and the count, over distinct circular shifts of `y`.
+
+    The shifts are `n_surrogates` of the `len(y) - 1`, or all of them.
+    """
     total = numpy.zeros_like(observed)
     finite = numpy.zeros_like(observed)
     reached = numpy.zeros_like(observed)
-    for _ in range(n_surrogates):
-        shifted = numpy.abs(curve(numpy.roll(y, int(rng.integers(1, len(y))))))
+    for shift in rng.permutation(len(y) - 1)[:n_surrogates] + 1:
+        shifted = numpy.abs(curve(numpy.roll(y, int(shift))))
         kept = numpy.isfinite(shifted)
         total += numpy.where(kept, shifted, 0.0)
         finite += kept
@@ -184,7 +192,7 @@ def _baseline(
     given = numpy.isfinite(observed) & (finite > 0)
     nothing = numpy.full_like(observed, numpy.nan)
     mean = numpy.divide(total, finite, out=nothing.copy(), where=given)
-    return mean, numpy.divide(1 + reached, finite + 1, out=nothing, where=given)
+    return mean, numpy.divide(1 + reached, finite + 1, out=nothing, where=given), finite
 
 
 def _one_channel(name: str, given: Any) -> None:  # noqa: ANN401 - a series
@@ -247,13 +255,13 @@ def _work(inputs: Mapping[str, Any], params: SynchronyParams) -> dict[str, Any]:
     for index, (first_at, stop) in enumerate(windows):
         curve = _correlator(x[first_at:stop], max_lag)
         found = curve(y[first_at:stop])
-        mean, p = _baseline(curve, y[first_at:stop], found, params.n_surrogates, rng)
+        mean, p, used = _baseline(curve, y[first_at:stop], found, params.n_surrogates, rng)
         starts += [series.ns_at(first_at, rate)] * (2 * max_lag + 1)
         stops += [series.ns_at(stop, rate)] * (2 * max_lag + 1)
         labels += [index] * (2 * max_lag + 1)
-        for lag, r, chance, share in zip(range(-max_lag, max_lag + 1), found, mean, p, strict=True):
+        for lag, r, chance, share, shifts in zip(range(-max_lag, max_lag + 1), found, mean, p, used, strict=True):
             count = max(stop - first_at - abs(lag), 0)
-            values.append([lag / rate, lag, r, chance, share, count, params.seed])
+            values.append([lag / rate, lag, r, chance, share, shifts, count, params.seed])
     return {
         "synchrony": Intervals(
             start_ns=numpy.array(starts, dtype=numpy.int64),
