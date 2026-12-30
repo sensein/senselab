@@ -83,6 +83,7 @@ import statistics
 import subprocess
 import sys
 import threading
+import time
 import traceback
 import uuid
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
@@ -236,8 +237,13 @@ _EXC_CLASS = re.compile(
     r"^((?:[A-Za-z_][A-Za-z0-9_]{0,63}\.){0,8}[A-Z][A-Za-z0-9_]{0,63}"
     r"(?:Error|Exception|Interrupt|Exit|Warning|Iteration|Timeout))(?::|$)"
 )
-_FRAME = re.compile(r'^\s*File "([^"]+)", line (\d+)')
+_FRAME = re.compile(r'^\s*File "([^"]+)", line ([0-9]+)')
 _CODE_PATH = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./+-]{0,255}$")
+_SITE_DIRS = frozenset({"site-packages", "dist-packages"})
+_CODE_FRAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./+-]{0,255}:[0-9]{1,9}$")
+_RECORD_CODE = re.compile(r"^[EW]_[A-Z0-9_]{1,64}$")
+_JOB_ID = re.compile(r"^[0-9]{1,20}$")
+_NODE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.-]{0,63}$")
 _PREAMBLE_KEYS = frozenset({"sys_prefix", "python", "torch", "torch_cuda", "canary_failed", "interpreter_ok"})
 _RESERVED_ROOTS = ("checkout",)
 ENGINE_LOG_MAX = 64 << 20
@@ -1156,13 +1162,94 @@ def run_step(
     if step.shards is not None and shard is None:
         parts = [run_step(step, analysis, config, upstream, upstream_schemas, i) for i in range(step.shards.count)]
         return _combined(step, parts)
-    seen: dict[str, Path] = {}
+    seen: dict[str, Any] = {}
+    started = time.monotonic()
     with _quiet_log():
         try:
-            return _run_step(step, analysis, config, upstream, upstream_schemas or {}, seen, shard)
+            outcome = _run_step(step, analysis, config, upstream, upstream_schemas or {}, seen, shard)
         except (OSError, TypeError, ValueError):
-            _append_driver_log(seen.get("result"), "driver error\n" + _trace(config.profile))
-            return _failed(step, "E_DRIVER", out=seen.get("result"))
+            result = seen.get("result")
+            _append_driver_log(result, "driver error\n" + _trace(config.profile))
+            if result is not None:
+                keyed = _failed(step, "E_DRIVER", result.name, out=result)
+                _file_failure(step, config, keyed, shard, started, None)
+            return _failed(step, "E_DRIVER", out=result)
+        _file_failure(step, config, outcome, shard, started, seen.get("summary"))
+        return outcome
+
+
+def _code_only(value: object, pattern: re.Pattern[str]) -> str | None:
+    return value if isinstance(value, str) and pattern.fullmatch(value) else None
+
+
+def failure_record(
+    step: StepSpec,
+    config: RunConfig,
+    outcome: StepOutcome,
+    shard: int | None,
+    elapsed: float,
+    summary: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """A failed step's record: only fields that carry code, never a message, a path outside the code or data.
+
+    ``exc_class``, ``frame``, ``frame_external`` and ``attempt`` come from ``summary``, the one this run wrote
+    (None for a step refused before its run or reused, so an earlier run's summary is never read), each
+    re-checked against its pattern. ``node`` is null under confidential
+    provenance, as in ``R/attempts.jsonl``; the Slurm job id names it.
+    """
+    summary = summary if isinstance(summary, Mapping) else {}
+    attempt = summary.get("attempt")
+    exit_code = outcome.exit
+    env = _job_env(config)
+    node = None if config.profile.policy.confidential_provenance else socket.gethostname()
+    return {
+        "step": step.name,
+        "shard": shard,
+        "key": outcome.key,
+        "restricted": step.restricted,
+        "attempt": attempt if type(attempt) is int else None,
+        "exit": exit_code if type(exit_code) is int else None,
+        "codes": sorted({c for c in outcome.codes if isinstance(c, str) and _RECORD_CODE.fullmatch(c)}),
+        "exc_class": _code_only(summary.get("exc_class"), _EXC_CLASS),
+        "frame": _code_only(summary.get("frame"), _CODE_FRAME),
+        "frame_external": _code_only(summary.get("frame_external"), _CODE_FRAME),
+        "slurm_job_id": _code_only(env.get("SLURM_JOB_ID"), _JOB_ID),
+        "node": _code_only(node, _NODE),
+        "elapsed_s": round(elapsed, 1),
+        "finished": _now(),
+    }
+
+
+def _file_failure(
+    step: StepSpec,
+    config: RunConfig,
+    outcome: StepOutcome,
+    shard: int | None,
+    started: float,
+    summary: Mapping[str, Any] | None,
+) -> None:
+    """Write a keyed failed step's record (`restricted.write_failure`), or clear an earlier one once it succeeds.
+
+    Only with a ``released_metrics_root`` in the profile. Records are looked up by key, one per shard for a
+    sharded step; a record whose key no run uses any more stays until removed by hand. Nothing is written when
+    the result is done by then (a concurrent run succeeded). Any failure here goes to ``R/logs/driver.log``
+    and never changes the outcome.
+    """
+    profile = config.profile
+    if outcome.key is None or restricted.failure_path(profile, outcome.key) is None:
+        return
+    try:
+        if outcome.ok:
+            restricted.clear_failure(profile, outcome.key)
+            return
+        if outcome.out is not None and cache.is_done(outcome.out):
+            return
+        record = failure_record(step, config, outcome, shard, time.monotonic() - started, summary)
+        logs = outcome.out / LOGS if step.restricted and outcome.out is not None else None
+        log = logs / restricted.SCAN_LOG if logs is not None and logs.is_dir() else None
+        restricted.write_failure(profile, outcome.key, record, results_root_of(step, profile), log)
+    except Exception:
+        _append_driver_log(outcome.out, "could not write the failure record\n" + _trace(profile))
 
 
 @contextlib.contextmanager
@@ -1201,7 +1288,7 @@ def _run_step(
     config: RunConfig,
     upstream: Mapping[str, StepOutcome],
     schemas: Mapping[str, MetricsSchema],
-    seen: dict[str, Path],
+    seen: dict[str, Any],
     shard: int | None = None,
 ) -> StepOutcome:
     try:
@@ -1240,6 +1327,7 @@ def _run_step(
                     execution.resumed = os.path.lexists(result / WORK)
                     execution.attempt = _attempt_number(result, attempt)
                     summary = _summary_or_driver_error(execution, log)
+                    seen["summary"] = summary
         except cache.CacheError as error:
             return _failed(step, error.code, keyed.key)
     status: Status = "executed" if summary["executed"] else "failed"
@@ -1371,7 +1459,7 @@ class _Execution:
         self.passed: bool | None = None
         self.verdict: str | None = None
         self.extracted: dict[str, Any] | None = None
-        self.frame: tuple[str | None, str | None] = (None, None)
+        self.frame: tuple[str | None, str | None, str | None] = (None, None, None)
         self.gate: Gate | None = None
         self.venv: env.VenvResult | None = None
         self.overlay: LockRef | None = None
@@ -1575,6 +1663,7 @@ class _Execution:
             "exit": self._exit(),
             "exc_class": self.frame[0],
             "frame": self.frame[1],
+            "frame_external": self.frame[2],
             "codes": sorted(self.codes),
             "pass": self.passed,
             "sys_prefix_ok": None if self.preamble is None else self._prefix_ok(),
@@ -2275,21 +2364,26 @@ def _parse_preamble(data: bytes) -> dict[str, Any] | None:
     return parsed
 
 
-def _traceback(stderr: Path, checkout: Path) -> tuple[str | None, str | None]:
-    """The exception class and the last checkout-relative ``file:line`` of the last Python traceback."""
+def _traceback(stderr: Path, checkout: Path) -> tuple[str | None, str | None, str | None]:
+    """The exception class, the last checkout-relative ``file:line`` and the last site-packages ``file:line``.
+
+    All three come from the last Python traceback in the stderr tail. The third is the innermost frame outside
+    the checkout under a ``site-packages`` or ``dist-packages`` dir, relative to it (``pandas/io/parquet.py:NN``);
+    frames elsewhere (the stdlib, ``<frozen ...>``) are not reported. No message text is kept.
+    """
     try:
         fd = os.open(stderr, os.O_RDONLY | os.O_NOFOLLOW)
         with os.fdopen(fd, "rb") as handle:
             handle.seek(max(0, os.fstat(handle.fileno()).st_size - TRACEBACK_TAIL))
             text = handle.read().decode("utf-8", errors="replace")
     except OSError:
-        return None, None
+        return None, None, None
     start = text.rfind("Traceback (most recent call last):")
     if start < 0:
-        return None, None
+        return None, None, None
     lines = text[start:].splitlines()[1:]
     root = os.path.realpath(checkout)
-    frame = None
+    frame = external = None
     exc = None
     for line in lines:
         match = _FRAME.match(line)
@@ -2298,11 +2392,26 @@ def _traceback(stderr: Path, checkout: Path) -> tuple[str | None, str | None]:
             rel = os.path.relpath(path, root)
             if path.startswith(root + os.sep) and _CODE_PATH.match(rel) and ".." not in rel.split("/"):
                 frame = f"{rel}:{match.group(2)}"
+            else:
+                external = _site_frame(match.group(1), match.group(2)) or external
         elif line and not line[0].isspace():
             found = _EXC_CLASS.match(line)
             exc = found.group(1) if found else None
             break
-    return exc, frame
+    return exc, frame, external
+
+
+def _site_frame(path: str, line: str) -> str | None:
+    """``<module path>:<line>`` relative to the last ``site-packages``/``dist-packages`` component, or None."""
+    parts = os.path.normpath(path).split(os.sep)
+    marks = [i for i, part in enumerate(parts) if part in _SITE_DIRS]
+    if not marks:
+        return None
+    module = parts[marks[-1] + 1 :]
+    rel = "/".join(module)
+    if not module or ".." in module or not _CODE_PATH.match(rel):
+        return None
+    return f"{rel}:{line}"
 
 
 # --- expectations ------------------------------------------------------------------------------

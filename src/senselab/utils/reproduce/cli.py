@@ -23,7 +23,9 @@ Subcommands:
   ``verify-inputs`` job per input whose pre-check found a mismatch or a missing file; each step prints as
   ``never-ran`` with its codes, and each such job as ``verify-submitted <id> <job id>``.
 - ``lint``: check manifests and patches against the profile.
-- ``status``: print each step's key, status, exit and codes from ``run.json`` and ``summary.json``.
+- ``status``: print each step's key, status, exit and codes from ``run.json`` and ``summary.json``; with
+  ``--profile``, a failed step's line adds the exception class, frame and site-packages frame of its failure
+  record (`restricted.failure_path`), when there is one.
 - ``verify-inputs``: re-hash registered inputs and append a record each (`inputs.verify`); one line of counts
   per input id. ``--registry-only`` checks the registry files and their manifests and hashes nothing.
 
@@ -38,7 +40,9 @@ Exit codes, for every subcommand:
 
 ``run`` and ``status`` print one line per step, tab-separated: name, the first 8 hex of the key (``-``
 when there is none), status, exit (``-``), and the comma-joined codes (``-``). A code that is not an
-``E_*``/``W_*`` name prints as ``?``; nothing else from a run reaches the terminal.
+``E_*``/``W_*`` name prints as ``?``; nothing else from a run reaches the terminal. ``status --profile`` adds
+three fields to a failed step's line that has a failure record: ``exc_class``, ``frame`` and ``frame_external``
+(``-`` when null, ``?`` when off their shape; ``scan_failed`` first when the hook refused the record).
 """
 
 from __future__ import annotations
@@ -197,6 +201,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     status = sub.add_parser("status", help="per step: key, status, exit, codes")
     status.add_argument("run_dir", type=Path, help="<runs_root>/<date>/<analysis>")
+    status.add_argument("--profile", type=Path, help="the site profile, to add each failed step's failure record")
 
     verify = sub.add_parser("verify-inputs", help="re-hash registered inputs and record each result")
     verify.add_argument("ids", nargs="*", help="registered input ids")
@@ -1191,8 +1196,35 @@ def _summary(run_dir: Path, step: str, key: str) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
+_RECORD_FIELDS = ("exc_class", "frame", "frame_external")
+_RECORD_SHAPES = (run._EXC_CLASS, run._CODE_FRAME, run._CODE_FRAME)
+
+
+def failure_fields(profile: Profile, key: str) -> str | None:
+    """The failure record's ``exc_class``, ``frame`` and ``frame_external``, tab-joined; None without a record."""
+    path = restricted.failure_path(profile, key)
+    if path is None:
+        return None
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        with os.fdopen(fd, "rb") as handle:
+            data = json.loads(handle.read(1 << 16))
+    except Exception:
+        return None
+    if not isinstance(data, dict):
+        return None
+    if data.get("scan_failed") is True:
+        return "scan_failed\t-\t-"
+    shown = []
+    for name, shape in zip(_RECORD_FIELDS, _RECORD_SHAPES):
+        value = data.get(name)
+        shown.append("-" if value is None else value if isinstance(value, str) and shape.fullmatch(value) else "?")
+    return "\t".join(shown)
+
+
 def _cmd_status(args: argparse.Namespace) -> int:
     run_dir = Path(args.run_dir)
+    profile = _profile(args) if args.profile is not None else None
     try:
         rows = run.read_run_record(run_dir / run.RUN_JSON)
     except (OSError, ValueError) as error:
@@ -1208,9 +1240,14 @@ def _cmd_status(args: argparse.Namespace) -> int:
             if summary is not None:
                 exit_code = summary.get("exit", exit_code)
                 codes = summary.get("codes") if isinstance(summary.get("codes"), list) else codes
-        print(status_line(row["step"], key, str(status), exit_code, codes or []))
+        line = status_line(row["step"], key, str(status), exit_code, codes or [])
+        failing = status in ("failed", "never-ran") or (status != run.PENDING and exit_code != 0)
+        if profile is not None and failing and isinstance(key, str) and _KEY.match(key):
+            extra = failure_fields(profile, key)
+            line += "" if extra is None else "\t" + extra
+        print(line)
         pending |= status == run.PENDING
-        failed |= status in ("failed", "never-ran") or (status != run.PENDING and exit_code != 0)
+        failed |= failing
     if failed:
         return EXIT_FAILED
     return EXIT_PENDING if pending else EXIT_OK
