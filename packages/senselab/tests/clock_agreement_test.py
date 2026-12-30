@@ -5,7 +5,7 @@ from collections.abc import Mapping
 import pytest
 from senselab_core.kernel.declare import InputsAgree, TaskSpec
 from senselab_core.kernel.media import Video
-from senselab_core.kernel.signals import Recording
+from senselab_core.kernel.signals import Audio, Recording
 from senselab_core.kernel.time import ClockFrame, TimeAnchor, clocks_in
 from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.call import packaged
@@ -101,5 +101,7 @@ def test_a_task_of_clocked_inputs_declares_their_agreement_or_compares_no_clock(
 def test_value_clocks_of_a_generated_recording_name_its_anchor() -> None:
     """The clocks a stored recording carries are its anchor's, and its identity is named beside them."""
     audio = _value("Audio", "audio")
-    assert isinstance(audio, Recording)
-    assert value_clocks(audio) == ValueClocks(names=(audio.anchor.clock_id,), recording=audio.identity)
+    assert isinstance(audio, Audio)
+    assert value_clocks(audio) == ValueClocks(
+        names=(audio.anchor.clock_id,), recording=audio.identity, step_ns=round(1_000_000_000 / audio.sampling_rate)
+    )

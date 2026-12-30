@@ -12,7 +12,7 @@ The test asserts that every clip ran and that each condition matches at least it
 import json
 import os
 from collections import defaultdict
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +25,6 @@ from senselab.metrics.tasks.interval_detection import IntervalDetectionParams, s
 from senselab.pipelines import localize_events
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.results import Events, Intervals
-from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime import video_io
 from senselab_core.runtime.hardware import GpuInfo, probe_hardware
 from senselab_core.runtime.layers import load_profile
@@ -115,9 +114,8 @@ def _points(clock: str, times: list[float], label: str) -> Events:
     )
 
 
-def _matched(entry: dict[str, Any], asked: str, form: Mapping[str, Any], clock: str) -> tuple[int, int]:
-    """Return the references of `entry` matched by its output `form` for `asked`, and how many were predicted."""
-    found = from_wire_form(form)
+def _matched(entry: dict[str, Any], asked: str, found: object, clock: str) -> tuple[int, int]:
+    """Return the references of `entry` matched by its output `found` for `asked`, and how many were predicted."""
     if asked in POINTS:
         assert isinstance(found, Events | Absent), (entry["file"], found)
         hyp = found if isinstance(found, Events) else _points(clock, [], asked)
@@ -178,9 +176,7 @@ def test_localize_events_pipeline_on_the_synthetic_clips(
             found = results.outputs("points" if asked in POINTS else "segments")
             for entry in entries:
                 clock = video_io.open_video(Path(where) / entry["file"]).anchor.clock_id
-                form = found[entry["file"]]
-                assert isinstance(form, Mapping), (entry["file"], form)
-                tp, predicted = _matched(entry, asked, form, clock)
+                tp, predicted = _matched(entry, asked, found[entry["file"]], clock)
                 row = table[f"{entry['kind']}{' + clock' if entry['clock'] else ''}, asked {asked}"]
                 row["matched"] += tp
                 row["references"] += len(entry["events"])

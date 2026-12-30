@@ -137,6 +137,16 @@ def test_reversed_and_out_of_window_times_clamped_or_dropped() -> None:
 
 
 @logic
+@pytest.mark.parametrize(("end", "clamped"), [(20.0, 0), (20.1, 1)])
+def test_an_event_up_to_the_end_the_prompt_states_is_not_counted_as_changed(end: float, clamped: int) -> None:
+    """A window of 19.967 s is 20.0 s in its prompt: an event up to there ends with the window."""
+    window = 19_967_000_000
+    assert "20.0" in reply.prompt({"head": "{win}", "rules": ""}, "", [("square", "")], window)
+    rows, counts = reply.parse(json.dumps([{"label": "square", "start_s": 5, "end_s": end}]), list(LABELS), window)
+    assert (rows, counts["clamped"]) == ([("square", 5 * NS, window)], clamped)
+
+
+@logic
 def test_truncated_reply_salvaged() -> None:
     """A list cut off by the token limit keeps its whole objects and is counted as salvaged."""
     text = '[{"label": "square", "start_s": 1.0, "end_s": 2.0}, {"label": "tone", "start_s": 3.0, "end'

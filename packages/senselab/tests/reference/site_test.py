@@ -155,7 +155,11 @@ def test_describe_and_help_say_what_a_task_does_takes_gives_and_where_it_fails(n
     assert described["description"] and about.limits and all(about.limits)
     varying = {(b.name, v.on): v.measured for b in PACKAGED_REGISTRY.backends(name) for v in b.varies}
     own, added = described["limits"][: len(about.limits)], described["limits"][len(about.limits) :]
+    spec = PACKAGED_REGISTRY.spec(name)
+    kinds = bool(spec.reply_changes) + bool(spec.other_counts)
+    counts, added = added[len(added) - kinds :], added[: len(added) - kinds]
     assert own == list(about.limits) and bool(added) == bool(varying)
+    assert all(any(f"`{count}`, " in line for line in counts) for count in {**spec.reply_changes, **spec.other_counts})
     for (backend, kind), measured in varying.items():
         [line] = [t for t in added if t.startswith(f"On {kind}, ") and f"`{backend}`" in t]
         assert ("may not be reproducible" if measured is None else f"is not reproducible: {measured}") in line

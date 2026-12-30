@@ -32,7 +32,9 @@ ABOUT: dict[str, About] = {
         outputs={
             "transcript": Output(
                 measures="What was said: the text, divided into segments and, by default, words, each with its start "
-                "and end time. Some backends add a per-word confidence.",
+                "and end time. `transformers` and `crisperwhisper` add a confidence to the words, the probability "
+                "that the model gave the text. It is missing where a word cannot be matched to it; with "
+                "`transformers` the result counts those.",
                 units="Text; each segment and word has a span, `start_ns`/`end_ns`, integer nanoseconds from the "
                 "start of the recording.",
                 resolution="Word times on the model's timestamp grid (20 ms for Whisper models); the grid is "
@@ -60,7 +62,8 @@ ABOUT: dict[str, About] = {
             "With `transformers` and `crisperwhisper` a recording fails when 30 seconds of it need more text than the "
             "model may write (`max_new_tokens`), as the rest would be missing. It happens in languages with many "
             "tokens a word, such as Hindi and Telugu, and when the model repeats a phrase. The backend param "
-            "`accept_cut_off` returns the transcript as it is; the run says how many windows were cut off, and where.",
+            "`accept_cut_off` returns the transcript as it is, and `results.reply_notes` counts the windows that were "
+            "cut off.",
             "With no `language` the model detects it and the transcript holds it; `und` means it could not be told, or "
             "more than one was heard. Give `language` for recordings of a few words, for children and for disordered "
             "speech, and when a recording is cut into short pieces: one piece heard in another language makes the "
@@ -215,12 +218,81 @@ ABOUT: dict[str, About] = {
             "Short turns, back-channels (mm-hm) and overlapping speech are often missed or merged.",
             "Similar voices can be merged into one speaker; one voice can be split in noisy or long recordings.",
             "Giving the number of speakers, when you know it, usually helps.",
-            'By default one speaker per instant; `backend_params={"pyannote": {"exclusive": False}}` keeps overlaps.',
+            "pyannote gives one speaker per instant by default, so overlapping speech has one of its speakers; "
+            '`backend_params={"pyannote": {"exclusive": False}}` keeps overlaps.',
+            "pyannote gives a voice that never speaks alone for 2 of 10 seconds to the most similar speaker. The "
+            "result's record, under `senselab:validation`, has two counts over all windows of 10 seconds: "
+            "`window_voices`, and those too short to help find the speakers (`window_voices_not_grouped`). They count "
+            "voices per window, not people: one person is counted again in each window, and windows overlap.",
+            "Sortformer tells at most four speakers apart. The record has `at_speaker_limit` when it found four, as "
+            "there may be more.",
+            "How many speakers there are depends on settings of the backends, such as `speaker_penalty` of "
+            "pyannote and `onset` of Sortformer. Their effect on children, disordered voices, recordings at home, and "
+            "languages other than English was not measured.",
         ),
         backends={
             "pyannote": "pyannote community-1, the default: any number of speakers; the model is gated on the Hub.",
             "sortformer": "NVIDIA Sortformer: up to four speakers, overlapping turns, no speaker-count hints; "
             "the model is not for commercial use.",
+        },
+    ),
+    "audio.speaker_roles": About(
+        questions=("who-is-speaking-and-when",),
+        inputs={
+            "audio": "A recording in which children and adults may be heard, one channel.",
+        },
+        outputs={
+            "spans": Output(
+                measures="When each voice type of the model is heard, in the model's own labels: `child`, `adult` and "
+                "`both` with `whisper-child-adult`; `KCHI` (the child who wears the recorder), `OCH` (another child), "
+                "`MAL` (a man) and `FEM` (a woman) with `vtc`. A voice type is no person: two women are both `FEM`.",
+                units="Spans as `start_ns`/`end_ns`, integer nanoseconds from the start of the recording. `score` is "
+                "the mean of the model's score for the label over the span, from 0 to 1, and is not calibrated.",
+                resolution="The models' frames of 20 ms.",
+            ),
+            "roles": Output(
+                measures="The same speech as `child` and `adult`: `both` is one of each, `KCHI` and `OCH` are `child`, "
+                "and `MAL` and `FEM` are `adult`. Rows of the two overlap where both are heard.",
+                units="As `spans`. In a frame, the score of a role is the sum of `both` and its own label with "
+                "`whisper-child-adult`, and the higher score of its two labels with `vtc`.",
+                resolution="The models' frames of 20 ms.",
+            ),
+        },
+        use="How long, and when, a child and an adult speak in recordings of the two together, and whether an adult is "
+        "heard in a recording of a child, as when a parent helps.",
+        limits=(
+            "Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and `signal.resample`.",
+            "`child` and `adult` are types of voice, never speakers. Do not use them as names of people, to compare "
+            "people between recordings, or to count them: `audio.diarize` tells the speakers of a recording apart.",
+            "Older children are heard as adults. In conversations put together from read English of 122 children and "
+            "128 adults, native speakers of Mandarin, `whisper-child-adult` found the child in 74 % of the time a "
+            "child of 5 to 6 years spoke alone, in 41 % at 7 to 9, 23 % at 10 to 12, and 5 % at 13 to 17. `vtc` "
+            "found 55, 23, 8, and 1 %. Most of the rest was given as an adult.",
+            "In those recordings the adult was found in 91 to 98 % of the time an adult spoke alone. An adult was "
+            "also heard as a child, in conversations of two adults for 12 % of the time with `whisper-child-adult` "
+            "and 1 % with `vtc`. In audiobooks read by 40 adults it was under 0.1 % with both.",
+            "Short pauses are partly filled: in those of 0.2 to 1.5 seconds someone was heard for about 25 % of the "
+            "time with `whisper-child-adult` and 44 % with `vtc`. When a child and an adult spoke at once, "
+            "`whisper-child-adult` gave both for 59 to 73 % of the time. `vtc` did for 43 % with the youngest "
+            "children and 6 % with the oldest.",
+            "`whisper-child-adult` was trained on conversations that its authors put together from AudioSet, short "
+            "pieces of YouTube videos labeled as the speech of a man, a woman, or a child. The children in them are "
+            "mostly young, and its authors presume that this is why it finds older children less well. It saw no real "
+            "conversation of a child and an adult in training.",
+            "Not tried here: natural conversations of children and adults, children under 5, children who speak "
+            "their first language, a far microphone, and rooms with noise. The authors of `whisper-child-adult` "
+            "report results in English only, worse from 8 years on, and false finds in noise. Those of `vtc` made it "
+            "for children up to about 5 years in many languages, and `OCH` is its weakest label.",
+            "`vtc` gives digital silence, samples of exactly 0 as in a muted part, as a woman (`FEM`) when it lasts "
+            "longer than about 10 seconds. The run warns of it and says in which recording and when: leave those "
+            "times out.",
+        ),
+        backends={
+            "whisper-child-adult": "The default. For a child and an adult who talk to each other, best with a child of "
+            "about 6 years or younger, as its authors say.",
+            "vtc": "VTC 2.1 (`coml/VTC-2`), for long recordings of a small child at home, made by a recorder the "
+            "child wears. It states no license, and its base, BabyHuBERT, forbids commercial use and surveillance "
+            "and was not designed or validated for clinical use: it does not run until you accept these terms.",
         },
     ),
     "audio.embeddings": About(

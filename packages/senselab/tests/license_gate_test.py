@@ -31,9 +31,11 @@ NON_COMMERCIAL = {
     "nvidia/diar_sortformer_4spk-v1",
     "facebook/mms-1b-all",
     "py-feat/face_multitask_v2",
+    "coml/VTC-2",
 }
 ENCODER = "https://dl.fbaipublicfiles.com/librilight/CPC_checkpoints/60k_epoch4-d0f474de.pt"
 UNKNOWN = {
+    "Tau-J/RTMPose",
     "j-hartmann/emotion-english-distilroberta-base",
     "pyannote/brouhaha",
     ENCODER,
@@ -115,6 +117,19 @@ def test_a_known_license_with_unclear_terms_is_shown_as_it_is() -> None:
     ):
         why = _refused(LicensePolicy(), *_use_of(name))[name]
         assert "license Apache-2.0; its card names the training data" in why and data in why
+
+
+def test_the_terms_vtc_takes_from_its_base_are_read_before_it_is_downloaded() -> None:
+    """The refusal comes at planning; it names commercial and clinical use, surveillance, and the base's license."""
+    why = _refused(LicensePolicy(), *_use_of("coml/VTC-2"))["coml/VTC-2"]
+    for said in (
+        "states no license of its own",
+        "BabyHuBERT",
+        "https://osf.io/b79v4",
+        "forbids commercial use and surveillance",
+        "not designed or validated for clinical use",
+    ):
+        assert said in why, said
 
 
 def test_a_tool_that_is_non_commercial_is_refused_by_its_backends_name() -> None:

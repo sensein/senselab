@@ -5,13 +5,23 @@ from pathlib import Path
 from typing import Any
 
 from senselab_core.kernel.declare import TaskSpec
-from senselab_core.runtime.call import Result, RunConfig, TaskCall, bind_input, naming, packaged, refuse_absent
-from senselab_core.runtime.execution.ancestry import GivenToCall
+from senselab_core.runtime.call import (
+    Origin,
+    Result,
+    RunConfig,
+    TaskCall,
+    bind_input,
+    naming,
+    packaged,
+    refuse_absent,
+)
+from senselab_core.runtime.execution.ancestry import GivenToCall, Lineage, ancestry
 from senselab_core.runtime.execution.executor import FaultRecord, Stored
 from senselab_core.runtime.execution.fragments import check_version, fragment_jobs, node_fragment
 from senselab_core.runtime.execution.handed_on import came_from, give_out
 from senselab_core.runtime.execution.lineage import read_records
 from senselab_core.runtime.execution.outputs import InputClocks, job_clocks, served
+from senselab_core.runtime.execution.portable import StoredContexts, reading_store
 from senselab_core.runtime.execution.results import NotRun, Output
 from senselab_core.runtime.execution.run import start
 from senselab_core.runtime.execution.stored_inputs import StoredInputs
@@ -26,6 +36,13 @@ class CallFailed(RuntimeError):
         """Hold the failure and name it in the message."""
         super().__init__(f"{failure.type} ({failure.fault}): {failure.message}")
         self.failure = failure
+
+
+def _lineage(result: Result, output: str) -> Lineage:
+    """Return what made `output` of the `result` of a call."""
+    origin = result.origins[output]
+    stored = Stored(origin.entry, origin.output_identity, origin.lineage_digest)
+    return ancestry(StoredContexts(reading_store(result.store)), stored, result.given)
 
 
 def _checked(task: TaskCall) -> tuple[TaskSpec, dict[str, object]]:
@@ -91,7 +108,8 @@ def call(
     held = dict(bound.values())
     run = start(placed, session, values=held)
     run.wait()
-    [(_, gave)] = list(run.results())
+    results = run.results()
+    [(_, gave)] = list(results)
     if isinstance(gave, FaultRecord):
         raise CallFailed(gave)
     if isinstance(gave, NotRun):
@@ -106,17 +124,23 @@ def call(
     outputs = served(spec, found.outputs, event.port_frames, event.element_frames)
     given = GivenToCall(read_records(job, (), policy), {port: step for port, (_, step) in earlier.items()})
     give_out(outputs, Stored(entry, identity, found.lineage), given, event.port_frames, event.element_frames)
-    reused = run.reused(entry.checksum)
-    return Result(
-        outputs=outputs,
+    origin = Origin(
+        step=spec.name.rpartition(".")[2],
         output_identity=identity,
         entry=entry,
         context=found.context,
         placement=placement,
-        reused=reused,
-        store=Path(run.store().path),
+        reused=run.reused(entry.checksum),
         lineage_digest=found.lineage,
-        given=given,
-        not_given=tuple(p for p in spec.optional if p not in inputs),
         language=event.language,
+        reply_notes=tuple(results.reply_notes),
+    )
+    return Result(
+        outputs=outputs,
+        origins=dict.fromkeys(outputs, origin),
+        store=Path(run.store().path),
+        given=given,
+        _lineage=_lineage,
+        reply_notes=origin.reply_notes,
+        not_given=tuple(p for p in spec.optional if p not in inputs),
     )

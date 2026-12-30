@@ -39,11 +39,13 @@ for_children:
 - signal.envelope
 - signal.filter
 - signal.impute
+- signal.mix
 - signal.pad
 - signal.qc
 - signal.resample
 - signal.spans
 - signal.spectrum
+- signal.stack
 - signal.summarize
 - signal.synchronize
 - signal.track_movement
@@ -56,6 +58,7 @@ not_for_children:
 - audio.embedding_mean
 - audio.embeddings
 - audio.speaker_enrollment
+- audio.speaker_roles
 - audio.speaker_similarity
 - audio.turn_taking
 - audio.turn_taking_events
@@ -161,6 +164,7 @@ producers:
   sound: {task: multimodal.demux, output: audio}
   tiles: {task: video.tiles, output: tiles}
   faces: {task: video.face_landmarks, output: faces}
+  followed: {task: video.track, output: boxes, inputs: {boxes: faces}}
   text_scores: {task: text.classify, output: scores}
   pii: {task: text.pii_spans, output: spans}
   spoken_pii: {task: text.pii_spans, output: spans, inputs: {text: transcript}}
@@ -223,13 +227,22 @@ ports:
   metrics.expected_words.expected: other_transcript
   metrics.der.hypothesis: other_turns
   metrics.interval_detection.hypothesis: other_turns
+  metrics.tracking.reference: made
+  metrics.tracking.hypothesis: made
+  metrics.pose_similarity.reference: made
+  metrics.pose_similarity.hypothesis: made
+  metrics.box_detection.reference: faces
+  metrics.box_detection.hypothesis: faces
   metrics.span_f1.hypothesis: pii
   metrics.resample_error.hypothesis: filtered
   metrics.eer.trials: made
   video.localize_events.audio: sound
+  video.body_pose.boxes: made
   video.face_boxes.tiles: tiles
   video.face_landmarks.tiles: tiles
   video.facial_affect.tiles: tiles
   video.face_embeddings.tiles: tiles
   video.gaze.faces: faces
   video.track.boxes: faces
+  video.match_boxes.rows: faces
+  video.match_boxes.boxes: followed

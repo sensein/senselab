@@ -302,16 +302,21 @@ def _check_plain(t: object, where: str, seen: set[type[BaseModel]]) -> None:
         raise NonCanonicalParams(f"{where}: {t!r} has no canonical JSON form; declare a canonical type")
 
 
+BY_REFERENCE = ("clock_id", "start")
+"""The properties of `InputsAgree` that are of a run, not of a value, checked before a job is looked up."""
+
+
 class InputsAgree(Frozen):
     """The two input ports `ports` hold values with equal `property`; one list port named twice, its members.
 
     For `clock_id`, a recording's clock and every clock any other value carries (`clocks_in`) are one live clock in the
-    run, which the runtime checks from references before a job is looked up.
+    run. For `start`, recordings whose absolute start is known start at most half a sample apart; one of unknown start
+    agrees with any.
     """
 
     kind: Literal["inputs_agree"] = "inputs_agree"
     ports: tuple[str, str]
-    property: Literal["clock_id", "text", "sampling_rate", "channels", "frames"]
+    property: Literal["clock_id", "start", "text", "sampling_rate", "channels", "frames"]
 
 
 class ParamsOrdered(Frozen):
@@ -370,6 +375,8 @@ class TaskSpec(Frozen):
     `same_rows` names output ports of `ROWED` types whose rows are of the same things, in one order, such as faces and
     their embeddings: outputs that differ in their number of rows are refused. A task with an output of each of these
     types has to say it, or `()` when their rows are of different things.
+    `reply_changes` and `other_counts` map each count a backend may give in its `senselab_worker.notes.validation` to
+    what it says: that something was left out of a model's reply or changed in it, or anything else.
     """
 
     name: NonEmptyStr
@@ -391,6 +398,8 @@ class TaskSpec(Frozen):
     by_position: tuple[NonEmptyStr, ...] = ()
     same_rows: tuple[NonEmptyStr, ...] | None = None
     optional: tuple[NonEmptyStr, ...] = ()
+    reply_changes: StrMap = FrozenMapping({})
+    other_counts: StrMap = FrozenMapping({})
 
     @model_validator(mode="after")
     def _optional_inputs_come_last(self) -> "TaskSpec":
@@ -400,6 +409,14 @@ class TaskSpec(Frozen):
                 f"{self.name}: optional names {self.optional}; they are the last of the inputs {list(self.inputs)}, "
                 "after at least one that every call gives"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _counts_have_a_name_and_one_meaning(self) -> "TaskSpec":
+        if both := sorted(self.reply_changes.keys() & self.other_counts.keys()):
+            raise ValueError(f"{self.name}: {both} are in both reply_changes and other_counts: keep each in one")
+        if not all(name.strip() and what.strip() for name, what in {**self.reply_changes, **self.other_counts}.items()):
+            raise ValueError(f"{self.name}: a count in reply_changes or other_counts has no name or no meaning")
         return self
 
     @model_validator(mode="after")
@@ -557,7 +574,7 @@ class TaskSpec(Frozen):
         return found
 
     def check_inputs(self, values: Mapping[str, object]) -> None:
-        """Check each `InputsAgree` constraint but clock agreement, which the runtime checks by reference, on `values`.
+        """Check each `InputsAgree` constraint on `values`, but for those of a property `BY_REFERENCE`.
 
         A constraint on an optional input that is left out is not checked.
 
@@ -565,7 +582,7 @@ class TaskSpec(Frozen):
             InconsistentInputs: two inputs differ in a property the task declares they share.
         """
         for c in self.constraints:
-            if isinstance(c, InputsAgree) and c.property != "clock_id" and set(c.ports) <= set(values):
+            if isinstance(c, InputsAgree) and c.property not in BY_REFERENCE and set(c.ports) <= set(values):
                 first, second = (getattr(values[p], c.property) for p in c.ports)
                 if first != second:
                     raise InconsistentInputs(
@@ -1031,6 +1048,8 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
     input_forms: Mapping[str, str] = FrozenMapping({}),
     by_position: tuple[str, ...] = (),
     same_rows: tuple[str, ...] | None = None,
+    reply_changes: Mapping[str, str] = FrozenMapping({}),
+    other_counts: Mapping[str, str] = FrozenMapping({}),
     registry: Registry | None = None,
 ) -> Callable[[C], C]:
     """Set the decorated class's `spec` to its `TaskSpec`, and declare it in `registry` when one is given.
@@ -1043,7 +1062,8 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
     `span_keyed` the Video ports keyed by a clip's span (`TaskSpec.span_keyed`), `source_keyed`
     those keyed by its source file too; `input_forms` the contract harness's
     form of a port's value (`TaskSpec.input_forms`); `by_position` the list ports read by position and
-    `same_rows` the outputs with a row for each of the same things (`TaskSpec`).
+    `same_rows` the outputs with a row for each of the same things (`TaskSpec`); `reply_changes` and `other_counts` say
+    what the counts of its backends mean (`TaskSpec`).
 
     The class holds `inputs` and `outputs`, each mapping port names to kernel value types (a port protocol, a
     `Recording` or a `Formatted` result), to `bool`, or to `list[T]` of one, and may hold `Params`, a `TaskParams`
@@ -1076,6 +1096,8 @@ def task(  # noqa: PLR0913 - a task declares its name, version, kind, constraint
             by_position=by_position,
             same_rows=same_rows,
             optional=tuple(optional),
+            reply_changes=reply_changes,
+            other_counts=other_counts,
         )
         if registry is not None:
             registry.add_task(spec, replaces, cls.__module__)

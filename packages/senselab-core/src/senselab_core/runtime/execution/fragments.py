@@ -6,6 +6,7 @@ values and upstream inputs. A job's checksum is pydra's, of its compiled node (`
 
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from typing import NamedTuple
 
 from senselab_worker.units import NS_PER_S
 
@@ -135,13 +136,24 @@ def absent_source(job: JobRef, port: str) -> str:
     return f"{job.node}{list(job.element)}.{port}"
 
 
+class MergedFrames(NamedTuple):
+    """The frames of one value that several jobs gave: its own, those of its members, and the clocks left unbound."""
+
+    frame: ClockFrame
+    items: tuple[ClockFrame, ...]
+    unbound: tuple[str, ...]
+
+
 def upstream_ref(
-    ref: ResultRef, port: str, item: int | None, frame: ClockFrame | None = None, unbound: tuple[str, ...] = ()
+    ref: ResultRef,
+    port: str,
+    item: int | None,
+    merged: MergedFrames | None = None,
 ) -> UpstreamRef:
     """Return where output port `port` of the upstream result `ref`, or its element `item`, is stored.
 
-    The read carries the clocks the value carries and their live anchors: `frame` and the clocks left `unbound` when
-    given (`reads.read_given`), else those of `ref`'s own frame.
+    The read carries the clocks the value carries, and each member of a list read whole its own, and their live
+    anchors: those `merged` of several jobs when given (`reads.read_given`), else those of `ref`'s own frames.
 
     Raises:
         ValueError: the result failed, or records no such port or element.
@@ -164,8 +176,10 @@ def upstream_ref(
         port_hasher=hasher,
         length_ns=ref.lengths_ns.get(port) if item is None else _item_length(ref, port, item),
         clocks=ref.clocks_of(port, item),
-        frame=own if frame is None else frame,
-        unbound=unbound,
+        frame=own if merged is None else merged.frame,
+        unbound=() if merged is None else merged.unbound,
+        item_clocks=() if item is not None else ref.element_clocks.get(port, ()),
+        item_frames=() if item is not None else ref.element_frames.get(port, ()) if merged is None else merged.items,
     )
 
 
@@ -330,7 +344,7 @@ def _clocks(spec: TaskSpec, held: Mapping[str, object], upstream: Mapping[str, U
     inputs = {
         **{p: InputClocks.of_port(v) for p, v in held.items()},
         **{
-            p: [InputClocks(r.clocks, r.frame, frozenset(r.unbound)) for r in up.refs if isinstance(r, UpstreamRef)]
+            p: [clocks for r in up.refs if isinstance(r, UpstreamRef) for clocks in _read_clocks(r)]
             for p, up in upstream.items()
         },
     }
@@ -338,6 +352,15 @@ def _clocks(spec: TaskSpec, held: Mapping[str, object], upstream: Mapping[str, U
         return job_clocks(spec, inputs)
     except (InconsistentInputs, AmbiguousClock) as exc:
         return FaultRecord.from_exception(exc)
+
+
+def _read_clocks(ref: UpstreamRef) -> list[InputClocks]:
+    """Return the clocks of what `ref` reads: of each member of a list read whole, else of the one value."""
+    unbound = frozenset(ref.unbound)
+    if not ref.item_clocks:
+        return [InputClocks(ref.clocks, ref.frame, unbound)]
+    frames = ref.item_frames or (ClockFrame(),) * len(ref.item_clocks)
+    return [InputClocks(c, f, unbound) for c, f in zip(ref.item_clocks, frames, strict=True)]
 
 
 def _upstream_input(

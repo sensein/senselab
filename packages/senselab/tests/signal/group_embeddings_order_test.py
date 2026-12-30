@@ -15,7 +15,6 @@ from senselab_core.kernel.declare import REGISTRY, BackendSpec, Env, Registry, T
 from senselab_core.kernel.embedding_groups import EmbeddingGroups
 from senselab_core.kernel.pipeline import Gathered, PipelineError, Port
 from senselab_core.kernel.results import Intervals
-from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.call import Packaged, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.envs import EnvHandle
@@ -112,20 +111,14 @@ def _grouped(pipeline: sl.Pipeline, embeddings: Port | Gathered, **outputs: Port
     pipeline.output(groups=grouped.out.groups, **outputs)
 
 
-def _held(value: object) -> object:
-    assert isinstance(value, Mapping)
-    return from_wire_form(value)
-
-
-def _starts(value: object) -> list[int]:
-    held = _held(value)
+def _starts(held: object) -> list[int]:
     assert isinstance(held, Intervals)
     return [int(start) for start in held.start_ns]
 
 
 def _found(results: ResultSet) -> tuple[Group, EmbeddingGroups]:
     [(group, _)] = results.groups["family"]
-    held = _held(results.outputs("groups")["f1"])
+    held = results.outputs("groups")["f1"]
     assert isinstance(held, EmbeddingGroups)
     return group, held
 
@@ -212,7 +205,7 @@ def test_a_recording_the_run_could_not_embed_now_is_not_left_out(recordings: Dat
     made = []
     for _ in range(2):
         results = sl.run(_rows_pipeline(), family)
-        held = _held(results.outputs("groups")["f1"])
+        held = results.outputs("groups")["f1"]
         assert isinstance(held, Absent) and (held.cause_class, held.cause) == ("environment", "resource-unavailable")
         made.append(results.lineage("groups", "f1").nodes)
     assert made[0] != made[1]
@@ -251,12 +244,12 @@ def test_a_recording_without_turns_keeps_a_place_among_the_embeddings(
 def test_a_family_in_which_no_recording_has_turns_is_that_absence(recordings: Dataset, tmp_path: Path) -> None:
     """Nothing can be grouped, and the cause says so."""
     results = sl.run(_turns_pipeline(), _family(tmp_path, {"v1": (UNREADABLE,), "v2": (UNREADABLE,)}))
-    held = _held(results.outputs("groups")["f1"])
+    held = results.outputs("groups")["f1"]
     assert isinstance(held, Absent) and held.cause == "unreadable"
 
 
 def test_turns_the_run_could_not_make_now_are_the_family_s_absence(recordings: Dataset, tmp_path: Path) -> None:
     """The group is the absence of the environment, never a result over the others."""
     results = sl.run(_turns_pipeline(), _family(tmp_path, {"v1": (0.1,), "v2": (UNAVAILABLE,), "v3": (1.0,)}))
-    held = _held(results.outputs("groups")["f1"])
+    held = results.outputs("groups")["f1"]
     assert isinstance(held, Absent) and (held.cause_class, held.cause) == ("environment", "resource-unavailable")

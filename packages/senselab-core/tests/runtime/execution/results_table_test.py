@@ -11,7 +11,6 @@ from senselab_core.kernel.dataset import Record
 from senselab_core.kernel.results import Embedding, Events, Intervals, Metric, TextSpans, Transcript, TranscriptNode
 from senselab_core.kernel.signals import PlainText
 from senselab_core.kernel.time import Span
-from senselab_core.kernel.wire import wire_form
 from senselab_core.runtime.execution.executor import FaultRecord
 from senselab_core.runtime.execution.results import Group, Output, ResultSet
 
@@ -29,8 +28,8 @@ TURNS = Intervals(
 
 
 def _results(*values: object) -> ResultSet:
-    """Return a record `r0`, `r1`, ... for each value, held as a run holds it, or a fault as it is."""
-    held = [v if isinstance(v, FaultRecord) else Output({"out": wire_form(v)}) for v in values]  # type: ignore[arg-type]
+    """Return a record `r0`, `r1`, ... for each value, or the fault itself."""
+    held = [v if isinstance(v, FaultRecord) else Output({"out": v}) for v in values]
     return ResultSet([(Record(id=f"r{i}"), v) for i, v in enumerate(held)])
 
 
@@ -53,7 +52,7 @@ def test_a_table_has_a_row_for_each_interval() -> None:
 
 def test_a_table_of_an_output_made_once_is_of_all_records() -> None:
     """The first column says so in every row."""
-    table = ResultSet([], {"out": Output({"out": wire_form(TURNS)})}).table("out")
+    table = ResultSet([], {"out": Output({"out": TURNS})}).table("out")
     assert [(row["record"], row["label"]) for row in table] == [("all records", "A"), ("all records", "B")]
 
 
@@ -108,7 +107,7 @@ def test_a_group_and_a_plain_value_have_rows() -> None:
     """A grouped output has the group's key as its first column; a number and a list of values are rows too."""
     grouped = ResultSet([], groups={"subject": (["out"], [(Group("subject", "01", ("a",)), Output({"out": 0.5}))])})
     assert grouped.table("out") == [{"subject": "01", "value": 0.5}]
-    listed = ResultSet([(Record(id="a"), Output({"out": [wire_form(TURNS), wire_form(TURNS)]}))])
+    listed = ResultSet([(Record(id="a"), Output({"out": [TURNS, TURNS]}))])
     assert [(row["item"], row["label"]) for row in listed.table("out")] == [(0, "A"), (0, "B"), (1, "A"), (1, "B")]
 
 

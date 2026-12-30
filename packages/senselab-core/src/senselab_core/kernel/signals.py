@@ -679,4 +679,4 @@ def text_identity(field: str, given: object) -> str:
     if isinstance(given, Mapping) and set(given) == {"content"} and isinstance(given["content"], str):
         return PlainText(content=given["content"]).identity
     forms = " or ".join(TEXT_IDENTITY_FORMS)
-    raise ValueError(f"field {field!r} takes {forms}; got {given!r}")
+    raise ValueError(f"field {field!r} takes {forms}; got a {type(given).__name__}")
