@@ -296,7 +296,7 @@ ABOUT: dict[str, About] = {
             "rates is higher by up to 0.5 dB at 8 kHz and 0.15 dB at 16 kHz, so noise up to 3.6 kHz reads 0.2 to "
             "0.3 LU high at 8 kHz and 0.1 LU at 16 kHz.",
             "The same sound in two channels reads 3 LU louder than in one: the standard sums the channels' power.",
-            "The whole recording is held in memory: 10 minutes of 48 kHz stereo needs about 1 GB.",
+            "The whole recording is held in memory: 10 minutes of 48 kHz stereo needs about 0.9 GB.",
         ),
         backends=_NO_MODEL,
     ),
