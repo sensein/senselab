@@ -49,6 +49,7 @@ for_children:
 - signal.stack
 - signal.summarize
 - signal.synchronize
+- signal.synchrony
 - signal.track_movement
 - signal.windows
 - text.decide
@@ -116,6 +117,8 @@ notes:
     It is given each recording twice, as its two series, in windows of 1 s, since the recordings are short. It refuses
     a sound that repeats, as a voice does within a window, because several lags fit it equally well; one with several
     channels; and one too short for two windows.
+  signal.synchrony: >-
+    It is given the level of each recording as both series. A recording shorter than the 1 s searched is refused.
   video.localize_events: >-
     It is asked for a red square, as in its example. No video made by senselab shows one, so that it finds nothing there
     is no sign that it can find an event.
@@ -214,6 +217,8 @@ ports:
   signal.summarize.measures: measures
   signal.changes.measures: made
   signal.synchronize.other: recording
+  signal.synchrony.first: level
+  signal.synchrony.second: level
   signal.impute.gaps: gaps
   signal.select_embeddings.rows: made
   signal.activity.series: level

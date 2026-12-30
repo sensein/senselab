@@ -35,6 +35,7 @@ import senselab.signal.tasks.qc
 import senselab.signal.tasks.summarize
 import senselab.signal.tasks.changes
 import senselab.signal.tasks.synchronize
+import senselab.signal.tasks.synchrony
 import senselab.signal.tasks.impute
 import senselab.signal.tasks.regularize
 import senselab.signal.tasks.peaks
@@ -8995,6 +8996,151 @@ class signal:
             backend_params=backend_params,
         )(reference, other)
 
+    class Synchrony(ConfiguredTask):
+        """The correlation of `first` with `second` at each lag, over the whole series or in windows.
+
+        The configured, immutable task signal.synchrony v1 (transform): first, second -> synchrony.
+        `help(senselab.signal.synchrony)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.synchrony"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            max_lag_s: float = 1.0,
+            window_s: float | None = None,
+            n_surrogates: int = 1000,
+            seed: int = 0,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "max_lag_s": max_lag_s,
+                    "window_s": window_s,
+                    "n_surrogates": n_surrogates,
+                    "seed": seed,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            max_lag_s: float = UNSET,
+            window_s: float | None = UNSET,
+            n_surrogates: int = UNSET,
+            seed: int = UNSET,
+        ) -> "signal.Synchrony":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "max_lag_s": max_lag_s,
+                    "window_s": window_s,
+                    "n_surrogates": n_surrogates,
+                    "seed": seed,
+                },
+            )
+
+        def call(
+            self,
+            first: RegularSeries | str | PathLike[str],
+            second: RegularSeries | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "first": first,
+                    "second": second,
+                },
+            )
+
+        def __call__(
+            self,
+            first: RegularSeries | str | PathLike[str],
+            second: RegularSeries | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "first": first,
+                    "second": second,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.synchrony")
+    def synchrony(
+        first: RegularSeries | str | PathLike[str],
+        second: RegularSeries | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        max_lag_s: float = 1.0,
+        window_s: float | None = None,
+        n_surrogates: int = 1000,
+        seed: int = 0,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """The correlation of `first` with `second` at each lag, over the whole series or in windows.
+
+        Limits:
+            - It measures numbers only: no age, language or speaker model, and it runs on the host CPU.
+            - `surrogate_p` is of one lag: the largest `r` of many lags or windows is often under 0.05 by
+              chance.
+            - A lag with fewer than 3 pairs or a constant stretch has no value: `r` is NaN, never 0.
+            - Drift is not handled: two series that both rise have a high `r` and a low `surrogate_p` with
+              no link. Remove slow changes first with `signal.filter` (`detrend` or `highpass`).
+            - A series with gaps, such as a pitch where unvoiced, is refused: handle the gaps first.
+            - `n` samples have at most `n - 1` shifts, so `surrogate_p` is never under `1/n`; `surrogates`
+              is the number used.
+            - Different rates or clocks are refused; `signal.resample` brings rates together.
+            - A pattern that repeats itself peaks at every repeat of its period.
+            - The baseline shifts `second` in a circle, joining its end to its start.
+            - Time grows with the length times the number of shifts: give a level or a movement, not sound
+              at its rate.
+            - With `window_s`, a last stretch shorter than a window is left out.
+
+        Args:
+            first: A one-channel measured track, such as a level or a movement, on the clock the other is
+                on.
+            second: The other one-channel measured track, at the same rate and on the same clock.
+
+        Outputs:
+            synchrony: The Pearson correlation of `first` with `second` at each lag, over the whole series
+                or in windows, with the mean `|r|` of circular shifts of `second` and the share of them that
+                reach `|r|`. A positive lag means `second` leads `first`: a pattern appearing 3 samples
+                earlier in `second` peaks at lag +3.
+
+        `senselab.describe("signal.synchrony")` has every setting, with its default and range.
+
+        Run `signal.Synchrony` on the inputs: exactly `signal.Synchrony(model, **params)(...)`.
+        """
+        return _signal_Synchrony(
+            model,
+            max_lag_s=max_lag_s,
+            window_s=window_s,
+            n_surrogates=n_surrogates,
+            seed=seed,
+            backend_params=backend_params,
+        )(first, second)
+
     class Impute(ConfiguredTask):
         """A series with its samples inside `gaps` filled, and an `Intervals` of the gaps that were.
 
@@ -12770,6 +12916,7 @@ _signal_Spectrum = signal.Spectrum
 _signal_Stack = signal.Stack
 _signal_Summarize = signal.Summarize
 _signal_Synchronize = signal.Synchronize
+_signal_Synchrony = signal.Synchrony
 _signal_TrackMovement = signal.TrackMovement
 _signal_Windows = signal.Windows
 _text_Classify = text.Classify
