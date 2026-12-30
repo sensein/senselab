@@ -45,12 +45,11 @@ def _lineage(result: Result, output: str) -> Lineage:
     return ancestry(StoredContexts(reading_store(result.store)), stored, result.given)
 
 
-def _checked(task: TaskCall) -> TaskSpec:
+def _checked(task: TaskCall) -> tuple[TaskSpec, dict[str, object]]:
+    """Return the declared task of a call and its inputs without those it leaves out (`TaskSpec.given`)."""
     spec = packaged().registry.spec(task.task)
     check_version(spec, task.task_version)
-    if set(task.inputs) != set(spec.inputs):
-        raise ValueError(f"{task.task!r} takes inputs {sorted(spec.inputs)}; the call gives {sorted(task.inputs)}")
-    return spec
+    return spec, spec.given(task.inputs)
 
 
 def call(
@@ -81,9 +80,9 @@ def call(
             not what its port takes (`InputMismatch`).
         CallFailed: the backend failed the item, or a hold or cancellation kept it from running.
     """
-    spec = _checked(task)
+    spec, inputs = _checked(task)
     with naming(f"task {spec.name!r}"):
-        bound = {port: bind_input(port, spec.inputs[port], value)[:2] for port, value in task.inputs.items()}
+        bound = {port: bind_input(port, spec.inputs[port], value)[:2] for port, value in inputs.items()}
         values = {port: value for port, (_, value) in bound.items()}
         refuse_absent(values, spec.accepting)
     spec.check_inputs(values)
@@ -102,7 +101,7 @@ def call(
     stored, policy = StoredInputs(placed.store, run_config.identity_policy), run_config.identity_policy
     earlier = {
         port: known
-        for port, value in task.inputs.items()
+        for port, value in inputs.items()
         if (known := came_from(value, bound[port][0], spec.inputs[port], stored, policy)) is not None
     }
     placed = replace(placed, origins={port: ref for port, (ref, _) in earlier.items()})
@@ -143,4 +142,5 @@ def call(
         given=given,
         _lineage=_lineage,
         reply_notes=origin.reply_notes,
+        not_given=tuple(p for p in spec.optional if p not in inputs),
     )

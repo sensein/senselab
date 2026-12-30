@@ -47,6 +47,7 @@ for_children:
 - signal.pad
 - signal.qc
 - signal.resample
+- signal.segment
 - signal.spans
 - signal.spectrogram
 - signal.spectrum

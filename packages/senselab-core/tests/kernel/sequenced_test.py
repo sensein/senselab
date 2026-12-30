@@ -4,9 +4,10 @@ from pathlib import Path
 
 import numpy
 import pytest
-from senselab_core.kernel.declare import PORT_PROTOCOLS, kernel_types
+from senselab_core.kernel.declare import kernel_types
 from senselab_core.kernel.graph import _accepts
 from senselab_core.kernel.media import Video
+from senselab_core.kernel.port_types import PORT_PROTOCOLS
 from senselab_core.kernel.signals import Audio, RegularGroup, Sequenced
 from senselab_core.testing.synth_video import synth_video
 

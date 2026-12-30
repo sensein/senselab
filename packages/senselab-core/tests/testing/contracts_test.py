@@ -409,6 +409,18 @@ def test_a_host_backend_that_reads_only_the_wire_form_fails(monkeypatch: pytest.
         _case(_registry(audio, _reader(monkeypatch, lambda v: v["anchor"]["clock_id"])), GIVEN)()
 
 
+@pytest.mark.contract
+@pytest.mark.usefixtures("stub_worker_importable")
+def test_a_worker_that_needs_an_optional_input_fails_its_case() -> None:
+    """Every backend is asked for its result without each optional input; one that reads it anyway is named."""
+    floored = {"inputs": {"audio": "Audio", "floor": "Audio"}, "optional": ("floor",)}
+    worker = {"worker": "optional_input_worker_fixture", "stack": "torch"}
+    name = "fake::runs_without_floor"
+    _case(_registry(floored, {**worker, "load_stub": {"needs_floor": False}}), name)()
+    with pytest.raises(AssertionError, match=r"'fake' does not serve a call of 't.bad' without input 'floor'"):
+        _case(_registry(floored, {**worker, "load_stub": {"needs_floor": True}}), name)()
+
+
 @pytest.mark.logic
 def test_a_backend_of_an_env_of_its_own_is_given_the_wire_form_alone() -> None:
     """Its cases are what they were: a call sends it the wire form."""

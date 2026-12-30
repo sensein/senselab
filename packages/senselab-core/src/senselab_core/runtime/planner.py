@@ -64,10 +64,12 @@ from senselab_core.runtime.explain import (
     class_needs,
     explain,
     node_sizing,
+    not_given_lines,
     sized_node,
     store_lines,
     undetermined_lines,
     waits,
+    warn_left_out,
 )
 from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.keys import declared_slices, slice_identities
@@ -343,7 +345,9 @@ def one_node_graph(call: TaskCall, registry: Registry, *, every_port: bool = Fal
         model=call.model,
     )
     outputs = {port: f"{CALL_NODE}.{port}" for port in spec.outputs}
-    return Graph(inputs=inputs, nodes=(node,), edges=edges, outputs=outputs, built=BuiltWith(name=spec.name))
+    optional = tuple(port for port, _ in ports if port in spec.optional)
+    built = BuiltWith(name=spec.name)
+    return Graph(inputs=inputs, optional=optional, nodes=(node,), edges=edges, outputs=outputs, built=built)
 
 
 def _completed(graph: Graph, registry: Registry) -> Graph:
@@ -509,6 +513,7 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
         *(graph, dataset, call, spec, bind or {}, inputs or {}),
         accepting=accepting_inputs(leaves, specs),
         placed=placed_inputs(leaves, specs),
+        optional=graph.optional,
         open_stored=open_stored,
     )
     record_groups(graph, manifest)
@@ -608,6 +613,12 @@ class Plan:
     def absent(self) -> Mapping[str, Absent]:
         """The `Absent` of each node absent at plan time, by path (`plan_absent`); pydra completes its jobs absent."""
         return plan_absent(self.logical)
+
+    @functools.cached_property
+    def not_given(self) -> dict[str, tuple[str, ...]]:
+        """The ids of the records without each optional graph input (`Graph.optional`), by input, in order."""
+        rows = self.manifest.rows
+        return {name: tuple(r.id for r in rows if name not in r.inputs) for name in self.logical.graph.optional}
 
     @property
     def groups(self) -> dict[str, tuple[tuple[int, ...], ...]]:
@@ -715,17 +726,18 @@ class Plan:
         Raises:
             As `store_counts`.
         """
+        said = functools.partial(
+            explain,
+            *(self.hash, self.logical, self.placement),
+            absent=self.absent,
+            ignored=self.ignored,
+            empty=not self.manifest.rows,
+            not_given=not_given_lines(self.not_given, len(self.manifest.rows)),
+            refused=self.refusal_text,
+        )
         profile = self.execution
         if profile is None:
-            return explain(
-                self.hash,
-                self.logical,
-                self.placement,
-                absent=self.absent,
-                ignored=self.ignored,
-                empty=not self.manifest.rows,
-                refused=self.refusal_text,
-            )
+            return said()
         from senselab_core.runtime.execution import plan_walk  # noqa: PLC0415 - plan_walk imports this module
 
         reading = self._reading(profile, measures, units, hardware, values, (store, root))
@@ -754,18 +766,7 @@ class Plan:
                 )
             )
         )
-        return explain(
-            self.hash,
-            self.logical,
-            self.placement,
-            sizing=sizing,
-            footer=[*counted, *waits(profile)],
-            absent=self.absent,
-            ignored=self.ignored,
-            empty=not self.manifest.rows,
-            refused=self.refusal_text,
-            missing=self.missing_text,
-        )
+        return said(sizing=sizing, footer=[*counted, *waits(profile)], missing=self.missing_text)
 
     def _reading(  # noqa: PLR0913 - what a plan is read against
         self,
@@ -947,7 +948,9 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
     run manifest and model identities. `store`, with no session, is the root of the result store the plan will run on,
     which holds its run directory too. `allow_ignored` acknowledges the files of the dataset's source that may be
     data and are not records (`DATA_LOSS`); the plan holds every ignored file (`Plan.ignored`), outside its identity.
-    A warning is logged when the Slurm job this process runs in already has too little time left to start a worker.
+    A warning is logged when the Slurm job this process runs in already has too little time left to start a worker, and
+    for each optional input that some records give and others do not (`Plan.not_given`), and for one that none gives
+    while the records hold an input that nothing reads.
 
     Raises:
         IgnoredInputs, InvalidGraph, NotRunYet, RecordBinding, ValueError, MissingProfileSlice, UnpinnedModel: as
@@ -990,7 +993,7 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
         [backend] = [b for b in packaged().registry.backends(target.task) if b.name == node.backend]
         clips.refuse_unread(backend, target.inputs)
     _warn_too_short(profile, session)
-    return Plan(
+    planned = Plan(
         logical=found.logical,
         manifest=found.manifest,
         placement=placed,
@@ -1007,6 +1010,11 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
         ignored={} if dataset is None else dict(dataset.ignored),
         without=without(target) if isinstance(target, Graph) else {},
     )
+    read = {planned.logical.bind.get(port, port) for port in planned.logical.graph.inputs}
+    records = () if dataset is None or not planned.not_given else dataset.records()
+    unread = sorted({name for record in records for name in record.inputs} - read)
+    warn_left_out(planned.not_given, len(planned.manifest.rows), unread)
+    return planned
 
 
 def _warn_too_short(profile: ExecutionProfile, session: Any) -> None:  # noqa: ANN401 - a PoolSession

@@ -31,7 +31,6 @@ from senselab_core.kernel.built import Built
 from senselab_core.kernel.declare import (
     LIST_PORT,
     PORT_NAME,
-    PORT_PROTOCOLS,
     Registry,
     RetiredTask,
     TaskSpec,
@@ -42,6 +41,7 @@ from senselab_core.kernel.declare import (
 )
 from senselab_core.kernel.formats import GRAPH_FORMAT, FormatTag, Formatted
 from senselab_core.kernel.identity import Params
+from senselab_core.kernel.port_types import PORT_PROTOCOLS
 from senselab_core.kernel.refused import Refused
 
 BackendEntries = Annotated[
@@ -107,6 +107,7 @@ IssueCode = Literal[
     "output_per_element",
     "cycle",
     "unbound_input",
+    "optional_input_needed",
     "route_outputs_differ",
     "route_inputs_differ",
     "until_not_bool",
@@ -330,7 +331,7 @@ class Graph(Formatted):
 
     Node ids are distinct and none is `input`; an edge targets a node's input port, and a port is bound by one edge or
     by edges with a `position` only. `input_absent` gives each graph input that does not propagate an `Absent` its mode,
-    `accept`, or `drop` for a `list[T]` input.
+    `accept`, or `drop` for a `list[T]` input. `optional` names the graph inputs that may be left out.
     """
 
     digest_excluded: ClassVar[frozenset[str]] = frozenset({"built"})
@@ -340,6 +341,7 @@ class Graph(Formatted):
     input_absent: Annotated[Mapping[PortName, AbsentMode], AfterValidator(FrozenMapping), PlainSerializer(dict)] = (
         _empty()
     )
+    optional: Annotated[tuple[PortName, ...], AfterValidator(lambda names: tuple(sorted(set(names))))] = ()
     nodes: tuple[Node, ...] = ()
     edges: tuple[Edge, ...] = ()
     outputs: Annotated[Mapping[PortName, PortRef], AfterValidator(FrozenMapping), PlainSerializer(dict)] = _empty()
@@ -356,6 +358,8 @@ class Graph(Formatted):
         if any(split(e.target)[0] == INPUT for e in self.edges):
             raise ValueError("an edge cannot target a graph input")
         _check_bindings(self.edges)
+        if unknown := sorted(set(self.optional) - set(self.inputs)):
+            raise ValueError(f"optional names {unknown[0]!r}, which is not a graph input")
         for name, mode in self.input_absent.items():
             if name not in self.inputs:
                 raise ValueError(f"input_absent names {name!r}, which is not a graph input")
@@ -400,6 +404,19 @@ def walk(graph: Graph, prefix: str = "") -> Iterator[tuple[str, Node]]:
         yield path, node
         for segment, inner in nested(node):
             yield from walk(inner, path + PATH_SEPARATOR + segment)
+
+
+def optional_ports(node: Node, registry: Registry) -> frozenset[str]:
+    """Return the input ports of `node` that may be left unbound; none for a task `registry` does not declare.
+
+    Those of a task are its `optional` ones, those of a pipeline, route or loop the inputs its graphs declare optional
+    and no graph of it declares required.
+    """
+    if isinstance(node, TaskNode):
+        return frozenset(next((s.optional for s in registry.tasks() if s.name == node.task), ()))
+    graphs = branches(node)
+    required = {p for g in graphs for p in g.inputs if p not in g.optional}
+    return frozenset(p for g in graphs for p in g.optional) - required
 
 
 def task_nodes(graph: Graph) -> tuple[TaskNode, ...]:
@@ -978,6 +995,24 @@ def _check_input_types(level: _Level) -> None:
             )
 
 
+def _check_optional(level: "_Level") -> None:
+    """Refuse an optional input that an output, a list or a port that needs it reads."""
+    graph = level.graph
+    for edge in graph.edges:
+        (source, name), (node, port) = split(edge.source), split(edge.target)
+        if source != INPUT or name not in graph.optional or node not in level.by_id:
+            continue
+        listed = edge.position is not None or edge.kind not in ("plain", "map")
+        if listed or port not in optional_ports(level.by_id[node], level.registry):
+            why = f"step {node!r} needs it at port {port!r}"
+            level.issue("optional_input_needed", node, port, f"input {name!r} may be left out, and {why}")
+    for output, ref in graph.outputs.items():
+        source, name = split(ref)
+        if source == INPUT and name in graph.optional:
+            why = f"output {output!r} needs it"
+            level.issue("optional_input_needed", None, output, f"input {name!r} may be left out, and {why}")
+
+
 def _validate_level(graph: Graph, registry: Registry, prefix: str, issues: list[GraphIssue]) -> dict[str, str]:
     """Append the issues of `graph`, a level nested under `prefix`, and return its output types by name."""
     level = _Level(graph, registry, prefix, issues)
@@ -991,9 +1026,11 @@ def _validate_level(graph: Graph, registry: Registry, prefix: str, issues: list[
     level.check_gates()
     bound = {e.target for e in graph.edges}
     for node_id, ports in level.inputs.items():
+        optional = optional_ports(level.by_id[node_id], registry)
         for port in ports:
-            if f"{node_id}.{port}" not in bound:
+            if f"{node_id}.{port}" not in bound and port not in optional:
                 level.issue("unbound_input", node_id, port, f"{node_id}.{port}: no edge binds this input")
+    _check_optional(level)
     found = level.output_types()
     for cycle in _cycles(graph):
         for node_id in cycle:

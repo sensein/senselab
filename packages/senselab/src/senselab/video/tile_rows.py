@@ -15,6 +15,8 @@ TILE_ROWS = ("senselab.video.tile_rows", "senselab.video.tasks.rows", "senselab.
 """This module and the ones it imports, which a worker that imports it is given the source of."""
 BOX = ("x", "y", "width", "height")
 LABEL_BOX = ("label_x", "label_y", "label_width", "label_height")
+WHOLE_FRAME = "T0"
+"""The label of the one tile of a video looked at whole, which `video.tiles` gives it too."""
 FILL_STRIDE = 8
 """The step, in pixels each way, of the pixels whose mean color a blanked label takes."""
 Box = tuple[int, int, int, int]

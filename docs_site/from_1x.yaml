@@ -368,10 +368,10 @@ rows:
   tasks: [signal.pad, signal.concatenate]
   status: renamed or merged
 - area: Preprocessing
-  1x: segment_audios_at_pauses
-  tasks: []
-  in_2x: signal.segment
-  status: planned
+  1x: segment_audios_at_pauses and pause_aware_boundaries
+  tasks: [signal.segment]
+  status: partial
+  note: The greedy last pause that fits, with a threshold in place of the energy percentile. The 1.x default strategy, `dp`, is not carried. The pause is read from the largest RMS level over the channels, not the mean of the channels, and the cut is the middle sample of the pause, not its quietest frame. It gives intervals in integer nanoseconds for `signal.crop`, not the pieces themselves, and `max_s` is rounded down to whole samples.
 - area: Preprocessing
   1x: loudness normalization
   tasks: [signal.loudness, audio.normalize_loudness]

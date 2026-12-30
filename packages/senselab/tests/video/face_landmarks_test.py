@@ -313,6 +313,20 @@ def test_an_injected_fault_and_a_missing_blendshape_are_typed() -> None:
 
 
 @logic
+def test_without_tiles_the_whole_frame_is_one_tile() -> None:
+    """Left out, `tiles` is the whole frame from the start to past the last frame, as a row without columns gives it."""
+    item = _item("a", [])
+    whole = rows_wire(
+        ["T0"], [(0, 1 << 62)], {}, numpy.zeros((1, 0)), item["inputs"]["video"]["anchor"]["clock_id"], STEP
+    )
+    given, left_out = (
+        _faces(_run([{"id": "a", "inputs": {**item["inputs"], "tiles": tiles}}])[0]) for tiles in (whole, None)
+    )
+    assert left_out.label.size and set(left_out.label.tolist()) == {"T0"}
+    assert wire_form(left_out).keys() == wire_form(given).keys() and left_out == given
+
+
+@logic
 def test_no_tile_gives_no_row() -> None:
     """An empty `tiles` is an empty result with every column."""
     out = _faces(_run([_item("a", [])])[0])
@@ -337,7 +351,7 @@ def test_the_task_states_the_rate_used_when_none_is_given() -> None:
 def test_the_task_the_backend_and_the_model_are_declared() -> None:
     """`mediapipe` runs the pinned Face Landmarker on the CPU; its catalogue entry is pinned and licensed."""
     spec = REGISTRY.spec(TASK)
-    assert dict(spec.inputs) == {"video": "Video", "tiles": "Intervals"}
+    assert dict(spec.inputs) == {"video": "Video", "tiles": "Intervals"} and spec.optional == ("tiles",)
     [backend] = REGISTRY.backends(TASK)
     assert (backend.name, backend.env.name, backend.devices) == ("mediapipe", "mediapipe-face", ("cpu",))
     entry = CATALOGUE.default(TASK)
