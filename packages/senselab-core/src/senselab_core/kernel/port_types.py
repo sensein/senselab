@@ -6,10 +6,10 @@ from types import UnionType
 
 from senselab_core.kernel._base import FrozenMapping
 from senselab_core.kernel.formats import Formatted
-from senselab_core.kernel.results import Embedded, Timed
+from senselab_core.kernel.results import Embedded, LabelScores, Timed
 from senselab_core.kernel.signals import Recording, RegularSeries, Sequenced, Text
 
-PORT_PROTOCOLS: tuple[type, ...] = (Embedded, RegularSeries, Sequenced, Text, Timed)
+PORT_PROTOCOLS: tuple[type, ...] = (Embedded, LabelScores, RegularSeries, Sequenced, Text, Timed)
 """The protocols a port may name (ADR-005); a value of any type implementing one is accepted."""
 
 

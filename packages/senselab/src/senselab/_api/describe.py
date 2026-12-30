@@ -94,28 +94,43 @@ def _link_ports(ports: dict[str, Any], declared: Mapping[str, str], *, given: bo
     """Return `ports` with each kernel-typed port linked to its schema.
 
     With `given` (the inputs), each port also says how a call gives it, `input_binding` of its type in `PORT_FORMS`,
-    and takes the forms of `bind_input`; an output port is only linked.
+    and takes the forms of `bind_input`; an output port is only linked. A protocol port that no one model holds,
+    such as `LabelScores`, is linked to the schema of every type that meets it.
     """
     defs: dict[str, Any] = {}
     properties = {}
-    for port, prop in ports["properties"].items():
-        model = input_model(declared[port])
-        if model is None:
-            item = list_item(declared[port])
-            form = JSON_FORM if item is None else LIST_FORM.format(item=takes(item)) if given else declared[port]
-            properties[port] = {**prop, "description": form}
-            continue
+
+    def link(model: type[BaseModel]) -> dict[str, str]:
         schema = _format_schema(model)
         for field in text_identity_fields(model) if given else ():
             schema["properties"][field] = _text_identity_schema(schema["properties"][field])
         defs.update(schema.pop("$defs", {}))
         defs[model.__name__] = schema
+        return {"$ref": f"#/$defs/{model.__name__}"}
+
+    for port, prop in ports["properties"].items():
+        model = input_model(declared[port])
+        if model is None:
+            item = list_item(declared[port])
+            if item is None and declared[port] in kernel_types():
+                names = takes(declared[port]).replace(" or ", ", ").split(", ")
+                refs = [link(kernel_types()[n]) for n in names]
+                said = PORT_FORMS[input_binding(declared[port])].format(type=takes(declared[port]))
+                properties[port] = (
+                    {**prop, "description": said, "anyOf": refs}
+                    if given
+                    else {**prop, "description": takes(declared[port])}
+                )
+                continue
+            form = JSON_FORM if item is None else LIST_FORM.format(item=takes(item)) if given else declared[port]
+            properties[port] = {**prop, "description": form}
+            continue
+        ref = link(model)
         if not given:
-            properties[port] = {**prop, "$ref": f"#/$defs/{model.__name__}"}
+            properties[port] = {**prop, **ref}
             continue
         form = PORT_FORMS[input_binding(declared[port])].format(type=takes(declared[port]))
         by_str = STRING_FORMS.get(input_binding(declared[port]))
-        ref = {"$ref": f"#/$defs/{model.__name__}"}
         properties[port] = (
             {**prop, "description": form, "anyOf": [{"type": "string", "description": by_str}, ref]}
             if by_str
