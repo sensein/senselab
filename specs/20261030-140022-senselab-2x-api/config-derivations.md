@@ -3188,6 +3188,22 @@ clip's crops, AU14 by 0.033 in another's. The gaps between the fourth and the fi
 same. Were the other neighbor taken everywhere, the largest move would be 0.068 (AU05). The emotions, valence, arousal,
 gaze and head angles do not read the action units. Two runs of one env on one H100 were equal.
 
+### How well the model's gaze does
+
+py-feat's table has a `gaze_pitch` and a `gaze_yaw`. They are given as the model has them, and the page states how far off they
+are, so that people can decide (owner, 2026-12-29). They were compared with the direction from the face to the point looked at in MPIIFaceGaze (15 adults at their laptops,
+1,792 pictures drawn from it), as angles to the line from the face to the camera:
+
+| | Error, median | 90th percentile |
+| --- | --- | --- |
+| The model's gaze | 22.9 | 42.3 |
+| Everyone looks straight at the camera | 14.8 | 23.1 |
+| `video.gaze` at that date | 13.2 | 23.1 |
+
+Its rank correlation with the truth was -0.46 in yaw and -0.47 in pitch. In yaw it was negative for 12 of the 15 people, in
+pitch for 14. In a regression on the turn of the eyes in the head, the slope was -0.55 in yaw and -0.79 in pitch. On faces
+drawn by a computer, whose gaze is exact, the sign was right (slope 0.96 in yaw), so no change of sign repairs it.
+
 ## packages/senselab/src/senselab/data/env_locks/inputs.yaml (facial tasks)
 
 - `opencv-face`: `opencv` with `huggingface-hub`, which fetches the weights. It is an env of its own so that the lock of
