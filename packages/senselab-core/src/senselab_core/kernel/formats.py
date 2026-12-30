@@ -56,7 +56,7 @@ PARITY_OUTPUTS_FORMAT = "parity-outputs@4.0"
 PARITY_COMPARISON_FORMAT = "parity-comparison@1.1"
 """The format of one parity decision and the thresholds it was made under, `parity_reference.py compare`."""
 
-GRAPH_FORMAT = "graph@2.0"
+GRAPH_FORMAT = "graph@2.1"
 """The format of a graph document: task, pipeline, route and loop nodes joined by plain, `map`, `gather` and `collect`
 edges (ADR-001)."""
 RETIRED_GRAPH_FORMATS = frozenset({"graph@1"})
@@ -84,7 +84,7 @@ PLACEMENT_FORMAT = "placement@4.1"
 RETIRED_PLACEMENT_FORMATS = frozenset({"placement@2", "placement@3"})
 """Placement formats 2.x no longer reads, as `<name>@<major>`."""
 
-PLAN_FRAGMENT_FORMAT = "plan-fragment@12.1"
+PLAN_FRAGMENT_FORMAT = "plan-fragment@12.2"
 """The format of a plan fragment: jobs of one node of a plan, their input identities and the placement."""
 RETIRED_PLAN_FRAGMENT_FORMATS = frozenset(
     {

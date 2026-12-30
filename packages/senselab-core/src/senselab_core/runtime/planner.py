@@ -32,20 +32,19 @@ from senselab_core.kernel.graph import (
     TaskNode,
     element_axis,
     group_key,
-    leaf_graph,
+    grouping_issues,
     map_tasks,
     node_splits,
-    optional_inputs,
     split,
     task_node,
     validate,
     walk,
 )
 from senselab_core.kernel.identity import InputIdentity, ModelRef, ResolvedModel, ReusePolicy
+from senselab_core.kernel.leaves import leaf_graph
 from senselab_core.kernel.placement import NodePlacement, PlanPlacement
 from senselab_core.kernel.plan import LogicalPlan, plan_hash, slice_identity
 from senselab_core.kernel.refused import Refused
-from senselab_core.kernel.split_rules import grouping_issues, hoisted_nodes
 from senselab_core.runtime import clips
 from senselab_core.runtime.calibration import Estimate, LengthProfile
 from senselab_core.runtime.call import (
@@ -70,7 +69,7 @@ from senselab_core.runtime.explain import (
     store_lines,
     undetermined_lines,
     waits,
-    warn_partly_given,
+    warn_left_out,
 )
 from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.keys import declared_slices, slice_identities
@@ -143,13 +142,11 @@ class NotRunYet(ValueError):
 def check_runnable(graph: Graph) -> None:
     """Refuse what the runner does not run yet.
 
-    That is a route or loop not at the root or one `leaf_graph` refuses, a pipeline in a pipeline or one reading
-    its input by other than a plain edge or passing it through, an `input_absent` mode, a task's `fill` absent mode,
-    an element split of any but the one shape run (one `map` edge, from a list port of a node not split per element),
-    a gather over a per-element node not itself split over a list that reads several split nodes, a pipeline whose
-    nodes read a per-record input beside a node split less than it (`_check_hoisted`), the reads
-    `_check_groups` refuses, a route whose splits do not pair (`_check_routes`), and a loop `_check_loops` refuses. A
-    pipeline's, route's and loop's nodes are checked inlined (`leaf_graph`).
+    That is a route or loop not at the root, a node `leaf_graph` refuses, an `input_absent` mode, a task's `fill`
+    absent mode, an element split over more than one list or over one made per element (`_check_element_splits`),
+    the reads `_check_groups` refuses, a route whose splits
+    do not pair (`_check_routes`), and a loop `_check_loops` refuses. A pipeline's, route's and loop's nodes are checked
+    inlined (`leaf_graph`).
 
     Raises:
         NotRunYet: naming the first such construct.
@@ -168,19 +165,8 @@ def check_runnable(graph: Graph) -> None:
     except ValueError as err:
         raise NotRunYet(None, f"a pipeline, route or loop the runner does not inline ({err})") from err
     axes = node_splits(flat)
-    element_splits = _check_element_splits(flat, axes)
-    for e in flat.edges:
-        target, source = split(e.target)[0], split(e.source)[0]
-        if e.kind == "collect" and source == INPUT:
-            raise NotRunYet(target, f"a collect of graph input {e.source}")
-        while e.kind == "gather" and any(map(element_axis, axes.get(source, ()))) and source not in element_splits:
-            read = {split(f.source)[0] for f in flat.edges if split(f.target)[0] == source}
-            stateful = [n for n in read if n == INPUT or axes[n]]
-            if len(stateful) > 1:
-                raise NotRunYet(target, f"a gather over {source}, a per-element node that reads several split nodes")
-            [source] = stateful
+    _check_element_splits(flat, axes)
     _check_groups(graph, axes)
-    _check_hoisted(graph, axes)
     _check_routes(graph, flat, axes)
     _check_loops(graph, flat, axes)
 
@@ -303,48 +289,22 @@ def record_groups(graph: Graph, manifest: InputManifest) -> dict[str, tuple[tupl
     return {key: tuple(tuple(rows[v]) for v in sorted(rows)) for key, rows in found.items()}
 
 
-def _check_hoisted(graph: Graph, axes: Mapping[str, tuple[str, ...]]) -> None:
-    """Refuse a pipeline whose nodes read both a split node it runs beside (`hoisted_nodes`) and a per-record input.
-
-    Raises:
-        NotRunYet: naming the first such pipeline.
-    """
-    for pipeline, hoisted in hoisted_nodes(graph).items():
-        inner = next(n for n in graph.nodes if n.id == pipeline)
-        assert isinstance(inner, PipelineNode)
-        held = [e for e in inner.graph.edges if split(e.target)[0] not in hoisted]
-        beside = [
-            e.source
-            for e in held
-            if split(e.source)[0] in hoisted and axes[f"{pipeline}{PATH_SEPARATOR}{split(e.source)[0]}"]
-        ]
-        ports = {split(e.source)[1] for e in held if split(e.source)[0] == INPUT}
-        fed = [e for e in graph.edges if e.kind == "map" and split(e.source)[0] == INPUT]
-        records = sorted(
-            split(e.target)[1] for e in fed if split(e.target)[0] == pipeline and split(e.target)[1] in ports
-        )
-        if beside and records:
-            raise NotRunYet(
-                pipeline,
-                f"a read of {beside[0]}, split less than the pipeline, beside its per-record input {records[0]!r}",
-            )
-
-
-def _check_element_splits(graph: LeafGraph, axes: Mapping[str, tuple[str, ...]]) -> set[str]:
-    """Return the element splits of `graph`; refuse any but one `map`, from a node not split per element.
+def _check_element_splits(graph: LeafGraph, axes: Mapping[str, tuple[str, ...]]) -> None:
+    """Refuse a node of `graph` run over the elements of two lists, or of a list made per element.
 
     Raises:
         NotRunYet: naming the first such element split.
     """
     element_splits = {split(e.target)[0] for e in graph.edges if e.kind == "map" and split(e.source)[0] != INPUT}
     for node in (n.id for n in graph.nodes if n.id in element_splits):
-        maps = [e for e in graph.edges if e.kind == "map" and split(e.target)[0] == node]
-        if len(maps) != 1 or any(map(element_axis, axes.get(split(maps[0].source)[0], ()))):
+        maps = [
+            e for e in graph.edges if e.kind == "map" and split(e.target)[0] == node and split(e.source)[0] != INPUT
+        ]
+        if len({e.source for e in maps}) != 1 or any(map(element_axis, axes.get(split(maps[0].source)[0], ()))):
             over = ", ".join(f"{e.source} -> {e.target}" for e in maps)
             raise NotRunYet(
                 node, f"an element split over {over}; one runs over one list of a node not split per element"
             )
-    return element_splits
 
 
 class InvalidGraph(ValueError):
@@ -385,7 +345,9 @@ def one_node_graph(call: TaskCall, registry: Registry, *, every_port: bool = Fal
         model=call.model,
     )
     outputs = {port: f"{CALL_NODE}.{port}" for port in spec.outputs}
-    return Graph(inputs=inputs, nodes=(node,), edges=edges, outputs=outputs, built=BuiltWith(name=spec.name))
+    optional = tuple(port for port, _ in ports if port in spec.optional)
+    built = BuiltWith(name=spec.name)
+    return Graph(inputs=inputs, optional=optional, nodes=(node,), edges=edges, outputs=outputs, built=built)
 
 
 def _completed(graph: Graph, registry: Registry) -> Graph:
@@ -551,7 +513,7 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
         *(graph, dataset, call, spec, bind or {}, inputs or {}),
         accepting=accepting_inputs(leaves, specs),
         placed=placed_inputs(leaves, specs),
-        optional=optional_inputs(graph, registry),
+        optional=graph.optional,
         open_stored=open_stored,
     )
     record_groups(graph, manifest)
@@ -653,9 +615,9 @@ class Plan:
 
     @functools.cached_property
     def not_given(self) -> dict[str, tuple[str, ...]]:
-        """The ids of the records without each optional graph input (`optional_inputs`), by input, in order."""
-        optional = sorted(optional_inputs(self.logical.graph, packaged().registry))
-        return {name: tuple(r.id for r in self.manifest.rows if name not in r.inputs) for name in optional}
+        """The ids of the records without each optional graph input (`Graph.optional`), by input, in order."""
+        rows = self.manifest.rows
+        return {name: tuple(r.id for r in rows if name not in r.inputs) for name in self.logical.graph.optional}
 
     @property
     def groups(self) -> dict[str, tuple[tuple[int, ...], ...]]:
@@ -986,7 +948,8 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
     which holds its run directory too. `allow_ignored` acknowledges the files of the dataset's source that may be
     data and are not records (`DATA_LOSS`); the plan holds every ignored file (`Plan.ignored`), outside its identity.
     A warning is logged when the Slurm job this process runs in already has too little time left to start a worker, and
-    for each optional input that some records give and others do not (`Plan.not_given`).
+    for each optional input that some records give and others do not (`Plan.not_given`), and for one that none gives
+    while the records hold an input that nothing reads.
 
     Raises:
         IgnoredInputs, InvalidGraph, NotRunYet, RecordBinding, ValueError, MissingProfileSlice, UnpinnedModel: as
@@ -1045,7 +1008,10 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
         run_root=root,
         ignored={} if dataset is None else dict(dataset.ignored),
     )
-    warn_partly_given(planned.not_given, len(planned.manifest.rows))
+    read = {planned.logical.bind.get(port, port) for port in planned.logical.graph.inputs}
+    records = () if dataset is None or not planned.not_given else dataset.records()
+    unread = sorted({name for record in records for name in record.inputs} - read)
+    warn_left_out(planned.not_given, len(planned.manifest.rows), unread)
     return planned
 
 

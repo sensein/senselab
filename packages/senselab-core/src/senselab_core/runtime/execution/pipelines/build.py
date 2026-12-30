@@ -308,6 +308,17 @@ def _outputs(spec: TaskSpec, wiring: _Wiring, node: Any) -> dict[str, Any]:  # n
     return found
 
 
+def left_out_of(value: object) -> str | None:
+    """Return the name of an input that may be left out and that `value` is, or holds in a list or mark; else None."""
+    if isinstance(value, StepValue):
+        return value.optional
+    if isinstance(value, Marked):
+        return left_out_of(value.value)
+    if isinstance(value, list | tuple):
+        return next((name for held in value if (name := left_out_of(held))), None)
+    return None
+
+
 def writing(what: str) -> Build:
     """Return the pipeline being written.
 
@@ -334,6 +345,11 @@ def add(tool: Composable, inputs: Mapping[str, object], name: str | None = None)
     except WrongInputs as error:
         raise PipelineError(str(error), (), error.ports) from None
     path = build.named(name or spec.name.rsplit(".", 1)[-1])
+    for port, value in inputs.items():
+        listed = isinstance(value, list | tuple)
+        if (held := left_out_of(value)) and (listed or port not in spec.optional):
+            why = f"step {path!r} needs it at port {port!r}"
+            raise PipelineError(f"input {held!r} may be left out, and {why}", (), [port])
     wiring = _wired(build, spec, path, inputs)
     own, workflow = node_name(path), Workflow.under_construction()
     _check_lists(build, spec, own, wiring)

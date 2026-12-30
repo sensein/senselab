@@ -1,5 +1,6 @@
 """Function pipelines (draft): `sl.pipeline`, `each`, `gather`, `route`; called, nested, over a dataset, resumed."""
 
+import linecache
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
@@ -478,8 +479,8 @@ def test_a_step_that_reads_a_list_of_one_runs_on_each_item(tmp_path: Path) -> No
     assert result.placed == sl.signal.Place()(elements=alone, spans=clips[0].extents).placed
 
 
-def test_two_steps_on_each_item_of_an_empty_list_fail_and_say_so(tmp_path: Path) -> None:
-    """The recording with no items gives the reason, not a missing result; the other recording gives its output."""
+def test_two_steps_on_each_item_of_an_empty_list_gather_the_empty_list(tmp_path: Path) -> None:
+    """The step after the gather of the recording with no items runs on the empty list, and refuses it."""
 
     @sl.pipeline
     def twice(audio: Audio) -> Any:  # noqa: ANN401
@@ -493,8 +494,27 @@ def test_two_steps_on_each_item_of_an_empty_list_fail_and_say_so(tmp_path: Path)
         recording(tmp_path / "r" / f"{name}.wav", seconds=seconds)
     results = sl.run(twice, sl.Dataset.files(tmp_path / "r"))
     [(record, failure)] = results.failures
-    assert getattr(record, "id", None) == "none.wav" and "is empty here" in str(failure)
+    assert getattr(record, "id", None) == "none.wav" and failure.message == "no element to place"
     assert {n: v == failure for n, v in results.outputs("placed").items()} == {"none.wav": True, "some.wav": False}
+
+
+def test_a_participant_with_no_item_for_a_second_step_fails_and_says_so(tmp_path: Path) -> None:
+    """`gather(by=)` of what a second step gave for each item fails, with its reason, where there is no item."""
+
+    @sl.pipeline
+    def joined(audio: Audio) -> Any:  # noqa: ANN401
+        long = sl.signal.Spans(op="min_duration", duration_s=1.2)(spans=[sl.audio.Diarize()(audio=audio).turns])
+        cut = sl.signal.Crop()(series=audio, spans=long.spans)
+        mono = sl.signal.Channels(op="mean")(series=sl.each(cut.clips))
+        again = sl.signal.Channels(op="mean")(series=mono.channels)
+        return {"joined": sl.signal.Concatenate()(series=sl.gather(again.channels, by="participant")).joined}
+
+    rows = [
+        {"id": p, "entities": {"participant": p}, "inputs": {"audio": recording(tmp_path / f"{p}.wav", seconds=s)}}
+        for p, s in (("some", 3), ("none", 2))
+    ]
+    [(group, failure)] = sl.run(joined, sl.Dataset.from_records(rows)).failures
+    assert getattr(group, "value", None) == "none" and failure.type == "EmptyList"
 
 
 def test_gather_joins_the_recordings_of_a_participant(tmp_path: Path) -> None:
@@ -857,3 +877,127 @@ def test_a_pipeline_input_that_every_step_can_do_without_may_be_none(tmp_path: P
     assert agreed(said[0], said[1], None).recording == want
     records = [{"id": "r", "inputs": {"primary": said[0], "secondary": said[1]}}]
     assert set(sl.run(agreed, sl.Dataset.from_records(records)).outputs("recording")) == {"r"}
+
+
+def _words(*texts: str) -> list[Transcript]:
+    return [Transcript(segments=(TranscriptNode(text=text),)) for text in texts]
+
+
+def test_an_input_declared_required_is_required_of_every_record() -> None:
+    """A record without it is refused, though every step that reads it could do without."""
+
+    @sl.pipeline
+    def agreed(primary: Transcript, secondary: Transcript, spans: Intervals) -> Any:  # noqa: ANN401
+        return {"recording": sl.metrics.asr_agreement(primary, secondary, spans).recording}
+
+    said = _words("a b", "a c")
+    records = [{"id": "r", "inputs": {"primary": said[0], "secondary": said[1]}}]
+    with pytest.raises(ValueError, match="no input 'spans'"):
+        sl.run(agreed, sl.Dataset.from_records(records))
+
+
+def test_an_optional_input_that_a_step_needs_is_refused_when_planned() -> None:
+    """Also where the step is in a pipeline inside, or reads it in a list; the message names input, step and port."""
+
+    @sl.pipeline
+    def needs(primary: Transcript | None, secondary: Transcript) -> Any:  # noqa: ANN401
+        return {"recording": sl.metrics.asr_agreement(primary, secondary).recording}  # type: ignore[arg-type]
+
+    @sl.pipeline
+    def inner(primary: Transcript, secondary: Transcript) -> Any:  # noqa: ANN401
+        return {"recording": sl.metrics.asr_agreement(primary, secondary).recording}
+
+    @sl.pipeline
+    def outer(primary: Transcript | None, secondary: Transcript) -> Any:  # noqa: ANN401
+        return {"recording": inner(primary, secondary)["recording"]}
+
+    @sl.pipeline
+    def declares(primary: Transcript | None, secondary: Transcript) -> Any:  # noqa: ANN401
+        return {"recording": sl.metrics.asr_agreement(primary, secondary).recording}  # type: ignore[arg-type]
+
+    @sl.pipeline
+    def given(primary: Transcript, secondary: Transcript) -> Any:  # noqa: ANN401
+        return {"recording": declares(primary, secondary)["recording"]}
+
+    records = sl.Dataset.from_records([{"id": "r", "inputs": {}}])
+    said = "input 'primary' may be left out, and {} needs it at {} 'primary'"
+    for pipeline, who, where in (
+        (needs, "step 'asr_agreement'", "port"),
+        (outer, "pipeline 'inner'", "input"),
+        (given, "step '.*asr_agreement'", "port"),
+    ):
+        with pytest.raises(ApiError, match=said.format(who, where)):
+            sl.plan(pipeline, records)
+
+
+@pytest.mark.parametrize(
+    "written",
+    ["spans is None", "spans is not None", "spans == None", "None != spans", "spans", "not spans", "1 if spans else 2"],
+)
+def test_a_test_of_whether_an_optional_input_is_there_is_refused_at_definition(written: str) -> None:
+    """The function is written once for all records, so the test would answer the same for every one."""
+    source = (
+        "def chosen(primary: Transcript, spans: Intervals | None):\n"
+        f"    if {written}:\n"
+        "        pass\n"
+        "    return {'recording': sl.metrics.asr_agreement(primary, primary, spans).recording}\n"
+    )
+    held: dict[str, Any] = {"Transcript": Transcript, "Intervals": Intervals, "sl": sl}
+    linecache.cache[written] = (len(source), None, source.splitlines(keepends=True), written)
+    exec(compile(source, written, "exec"), held)  # noqa: S102 - the pipeline under test
+    with pytest.raises(ApiError, match="'spans' may be left out.*written once for all records"):
+        sl.pipeline(held["chosen"])
+
+
+def test_a_pipeline_may_default_an_optional_input_to_none() -> None:
+    """It is then called as a tool is, without the input; another default is still refused."""
+
+    @sl.pipeline
+    def agreed(primary: Transcript, secondary: Transcript, spans: Intervals | None = None) -> Any:  # noqa: ANN401
+        return {"recording": sl.metrics.asr_agreement(primary, secondary, spans).recording}
+
+    said = _words("a b", "a c")
+    want = sl.metrics.asr_agreement(said[0], said[1]).recording
+    assert agreed(said[0], said[1]).recording == want
+    with pytest.raises(ApiError, match="has a default"):
+
+        @sl.pipeline
+        def numbered(primary: Transcript, spans: Intervals | None = 3) -> Any:  # type: ignore[assignment]  # noqa: ANN401
+            return {}
+
+
+def test_a_list_holds_the_inputs_beside_what_steps_gave(tmp_path: Path) -> None:
+    """A list of inputs and a step's output keeps its order, and holds each recording's own."""
+
+    @sl.pipeline
+    def compared(audio: Audio) -> Any:  # noqa: ANN401
+        low = sl.signal.Filter(kind="lowpass", cutoff_hz=(1000.0,))(series=audio).filtered
+        return {"joined": sl.signal.Concatenate()(series=[low, audio, low]).joined}
+
+    for name, seconds in (("a", 2), ("b", 3)):
+        recording(tmp_path / "r" / f"{name}.wav", seconds=seconds)
+    found = sl.run(compared, sl.Dataset.files(tmp_path / "r")).outputs("joined")
+    for name in ("a.wav", "b.wav"):
+        path = tmp_path / "r" / name
+        low = sl.signal.Filter(kind="lowpass", cutoff_hz=(1000.0,))(series=path).filtered
+        want = sl.signal.Concatenate()(series=[low, path, low]).joined
+        assert found[name] == want, name
+
+
+def test_an_optional_input_reaches_a_route(tmp_path: Path) -> None:
+    """A case of a route reads it where its step can do without it, and a record that lacks it runs."""
+
+    def agree(primary: Any, spans: Any) -> dict[str, Any]:  # noqa: ANN401
+        return {"recording": sl.metrics.asr_agreement(primary, primary, spans).recording}
+
+    @sl.pipeline
+    def chosen(audio: Audio, primary: Transcript, spans: Intervals | None) -> Any:  # noqa: ANN401
+        sl.route(LongEnough()(audio).ok, then=agree, primary=primary, spans=spans)
+        return {"turns": sl.audio.Diarize()(audio=audio).turns}
+
+    [route] = [n for n in chosen.write().graph.nodes if n.id == "route"]
+    [case] = getattr(route, "cases")  # noqa: B009 - a route node
+    assert len(case.graph.optional) == 1
+    record = {"audio": recording(tmp_path / "a.wav"), "primary": _words("a b")[0]}
+    results = sl.run(chosen, sl.Dataset.from_records([{"id": "r", "inputs": record}]))
+    assert set(results.outputs("turns")) == {"r"} and not results.failures

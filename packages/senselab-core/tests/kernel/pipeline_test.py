@@ -1,4 +1,4 @@
-"""The `Pipeline` builder: it builds a `graph@2.0` document, checks it at build time and lists it without running."""
+"""The `Pipeline` builder: it builds a `graph@2.1` document, checks it at build time and lists it without running."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -400,6 +400,18 @@ def test_a_step_may_leave_out_an_input_that_may_be(given: dict[str, None]) -> No
 
 
 @pytest.mark.logic
+def test_the_builder_declares_an_optional_input_and_refuses_it_where_it_is_needed() -> None:
+    """`optional=True` declares it; `add` refuses it at a port that needs it, naming the input, step and port."""
+    p = _pipeline()
+    audio, floor = p.input("audio", "Audio"), p.input("floor", "Audio", optional=True)
+    with pytest.raises(PipelineError, match=r"input 'floor' may be left out.*step 'f'.*'audio'"):
+        p.add(FakeTask("speech.floored"), id="f", audio=floor)
+    p.add(FakeTask("speech.floored"), id="f", audio=audio, floor=floor)
+    assert p.graph().optional == ("floor",)
+    assert Pipeline.from_graph("again", p.graph(), registry=p.registry).graph().optional == ("floor",)
+
+
+@pytest.mark.logic
 def test_listing_shows_each_level_without_running() -> None:
     """`listing` is the tree of every level, nested pipelines, route cases and loop bodies included."""
     gate = _pipeline("with_speech")
@@ -527,8 +539,21 @@ def test_list_of_ports_builds_collect_edges() -> None:
     assert collected(graph, "pool.embeddings") == ("second.embedding", "first.embedding")
     with pytest.raises(PipelineError, match="empty"):
         p.add(FakeTask("speech.pool"), embeddings=[], id="empty")
-    with pytest.raises(PipelineError, match="collect"):
-        p.add(FakeTask("speech.pool"), embeddings=[p.map(first.out.embedding)], id="mapped")  # type: ignore[list-item]
+    with pytest.raises(PipelineError, match="not gather"):
+        p.add(FakeTask("speech.pool"), embeddings=[p.gather(first.out.embedding)], id="g")  # type: ignore[list-item]
+
+
+@pytest.mark.logic
+def test_a_mapped_port_is_a_member_of_a_list() -> None:
+    """`[map(port), port]` builds a `map` edge and a `collect` edge, at their places in the list."""
+    p = _pipeline()
+    one = p.add(FakeTask("speech.embed"), audio=p.input("audio", "Audio"), id="one")
+    many = p.input("many", "list[Embedding]")
+    pool = p.add(FakeTask("speech.pool"), embeddings=[p.map(many), one.out.embedding], id="pool")
+    p.output(embedding=pool.out.embedding)
+    edges = [(e.source, e.kind, e.position) for e in p.graph().edges if e.target == "pool.embeddings"]
+    assert sorted(edges) == [("input.many", "map", 0), ("one.embedding", "collect", 1)]
+    assert "embeddings <- [map input.many, one.embedding]" in p.listing()
 
 
 @pytest.mark.logic

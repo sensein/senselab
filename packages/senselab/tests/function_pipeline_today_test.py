@@ -11,7 +11,8 @@ from senselab.pipelines import voice_activity as packaged_voice_activity
 from senselab.pipelines.draft.clips import clips
 from senselab.pipelines.draft.speech_pii import speech_pii
 from senselab.pipelines.draft.voice_activity import voice_activity
-from senselab_core.kernel.graph import Graph, leaf_graph
+from senselab_core.kernel.graph import Graph
+from senselab_core.kernel.leaves import leaf_graph
 from senselab_core.kernel.pipeline import Pipeline as TodayPipeline
 from senselab_core.kernel.signals import Audio
 from senselab_core.runtime.execution.results import Output, ResultSet

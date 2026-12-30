@@ -1,8 +1,10 @@
 """A pipeline: a function that pydra constructs a workflow from, and the graph that is planned and run."""
 
+import ast
 import functools
 import inspect
 import re
+import textwrap
 import typing
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping
@@ -34,7 +36,7 @@ from senselab_core.runtime.execution import nodes
 from senselab_core.runtime.execution.compiler import node_name
 from senselab_core.runtime.execution.executor import GraphScope
 from senselab_core.runtime.execution.nodes import ELEMENTS, GRAPH_INPUT, PORT_INPUT, RECORD_FIELD, RECORDS
-from senselab_core.runtime.execution.pipelines.build import BUILD, INSIDE, Build, item_type
+from senselab_core.runtime.execution.pipelines.build import BUILD, INSIDE, Build, item_type, left_out_of
 from senselab_core.runtime.execution.pipelines.values import Outputs, StepValue, port_name, port_type
 from senselab_core.vendor.pydra.compose import python, workflow
 from senselab_core.vendor.pydra.engine.workflow import Workflow
@@ -59,18 +61,46 @@ class Settings(SimpleNamespace):
         return iter(vars(self).items())
 
 
+def _tested(node: ast.AST) -> list[ast.expr]:
+    """Return the expressions that `node` tests for truth or compares with None."""
+    if isinstance(node, ast.If | ast.IfExp | ast.While | ast.Assert):
+        return [node.test]
+    if isinstance(node, ast.UnaryOp):
+        return [node.operand] if isinstance(node.op, ast.Not) else []
+    if isinstance(node, ast.BoolOp):
+        return node.values
+    if isinstance(node, ast.comprehension):
+        return node.ifs
+    if isinstance(node, ast.Compare) and all(isinstance(o, ast.Is | ast.IsNot | ast.Eq | ast.NotEq) for o in node.ops):
+        held = [node.left, *node.comparators]
+        return held if any(isinstance(o, ast.Constant) and o.value is None for o in held) else []
+    return []
+
+
+def _asked(function: Callable[..., Any], names: Iterable[str]) -> str | None:
+    """Return the first of `names` whose presence `function` tests, None for none, or where it has no source."""
+    try:
+        tree = ast.parse(textwrap.dedent(inspect.getsource(function)))
+    except (OSError, TypeError, SyntaxError):
+        return None
+    tested = (held for node in ast.walk(tree) for held in _tested(node))
+    return next((held.id for held in tested if isinstance(held, ast.Name) and held.id in names), None)
+
+
 @dataclass(frozen=True, repr=False)
 class Pipeline:
     """A function whose positional parameters are a pipeline's inputs and whose keyword-only ones are its settings.
 
-    `settings` are the settings that were changed.
+    An input typed `T | None` may be left out, and may default to None. `settings` are the settings that were changed.
     """
 
     function: Callable[..., Any]
     settings: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        """Refuse a function whose parameters are not inputs with a type and no default, and settings after a `*`.
+        """Refuse a parameter that is no input with a type, or one with a default other than None where optional.
+
+        Settings come after a `*`. A test of whether an optional input is there is refused too.
 
         Raises:
             PipelineError: naming the parameter.
@@ -79,8 +109,15 @@ class Pipeline:
             if p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD):
                 raise PipelineError(f"{self.name}: name each input and setting; {p} does not")
             if p.kind is not p.KEYWORD_ONLY and p.default is not p.empty:
+                hint = typing.get_type_hints(self.function).get(p.name)
+                if p.default is None and without_none(hint) is not None:
+                    continue
                 raise PipelineError(f"{self.name}: input {p.name!r} has a default; write settings after a `*`")
-        self.inputs  # noqa: B018 - a wrong type is refused when the pipeline is defined
+        if asked := _asked(self.function, self.optional):
+            raise PipelineError(
+                f"{self.name}: input {asked!r} may be left out, and the function is written once for all records, so "
+                f"no test in it can tell; give {asked!r} to the step as it is"
+            )
         held = inspect.signature(self.function)
         given = [p.replace(default=self.settings.get(p.name, p.default)) for p in held.parameters.values()]
         named = {n: getattr(self.function, n) for n in ("__doc__", "__name__", "__qualname__", "__module__")}
@@ -158,12 +195,26 @@ class Pipeline:
     def add_to(self, build: Build, inputs: Mapping[str, object]) -> Outputs:
         """Add the steps of this pipeline on `inputs` to the one being written, under its name; return its outputs."""
         path, outer = build.named(self.name), build.prefix
+        inputs = {port: self._held(path, port, value) for port, value in inputs.items()}
         build.inside.append(self.built())
         build.prefix = f"{path}{INSIDE}"
         try:
             return Outputs(path, self._written(inputs))
         finally:
             build.prefix = outer
+
+    def _held(self, path: str, port: str, value: object) -> object:
+        """Return `value` as input `port` of this pipeline, step `path` of another, holds it.
+
+        Raises:
+            PipelineError: the value may be left out and the input is required.
+        """
+        if port in self.optional:
+            return replace(value, optional=value.optional or port) if isinstance(value, StepValue) else value
+        if name := left_out_of(value):
+            why = f"pipeline {path!r} needs it at input {port!r}"
+            raise PipelineError(f"input {name!r} may be left out, and {why}")
+        return value
 
     def _written(self, inputs: Mapping[str, object]) -> dict[str, StepValue]:
         """Run the function on `inputs` and return the outputs it named."""
@@ -207,7 +258,7 @@ class Pipeline:
             for port, declared in self.inputs.items():
                 lazy = getattr(read, f"{GRAPH_INPUT}{port}")
                 lazy._type = read._node.state.nest_output_type(port_type(declared))
-                given[port] = StepValue(lazy, port)
+                given[port] = StepValue(lazy, port, port if port in self.optional else None)
             token = BUILD.set(build)
             try:
                 found.update(self._written(given))
@@ -287,7 +338,10 @@ class _Reading:
                 source = source.removeprefix(f"{case}{PATH_SEPARATOR}")
                 edges_in[case].append(Edge(source=source, target=f"{name}.{port}", kind=how, position=position))
         for path, into in entering.items():
-            nodes_in[""].append(self._route(path, nodes_in, edges_in, {entry: kind for entry, kind in into.values()}))
+            left_out = {f"{INPUT}.{name}" for name in self.pipeline.optional}
+            optional = tuple(entry for (source, _), (entry, _) in into.items() if source in left_out)
+            taken = {entry: kind for entry, kind in into.values()}
+            nodes_in[""].append(self._route(path, nodes_in, edges_in, taken, optional))
             edges_in[""] += [Edge(source=s, target=f"{path}.{e}", kind=k) for (s, k), (e, _) in into.items()]
         constants = self.build.constants
         return Written(
@@ -295,6 +349,7 @@ class _Reading:
                 built=self.built,
                 inputs={p: f"list[{k}]" for p, k in self.pipeline.inputs.items()}
                 | {name: self._declared(c.step, c.port) for name, c in constants.items()},
+                optional=tuple(self.pipeline.optional),
                 nodes=tuple(nodes_in[""]),
                 edges=tuple(edges_in[""]),
                 outputs={name: self._output(name, value) for name, value in self.outputs.items()},
@@ -308,15 +363,17 @@ class _Reading:
         nodes_in: Mapping[str, list[TaskNode | RouteNode]],
         edges_in: Mapping[str, list[Edge]],
         inputs: Mapping[str, str],
+        optional: tuple[str, ...],
     ) -> RouteNode:
-        """Return route `path`, whose cases all take `inputs`."""
+        """Return route `path`, whose cases all take `inputs`, those of `optional` ones that may be left out."""
         gate, cases = self.build.routes[path]
         graphs = {}
         for case, outputs in cases.items():
             held = f"{path}{PATH_SEPARATOR}{case}"
             refs = {n: self._source(v).source.removeprefix(f"{held}{PATH_SEPARATOR}") for n, v in outputs.items()}
             nodes, edges = tuple(nodes_in[held]), tuple(edges_in[held])
-            graphs[case] = Graph(built=self.built, inputs=inputs, nodes=nodes, edges=edges, outputs=refs)
+            held_in = {"inputs": inputs, "optional": optional, "nodes": nodes, "edges": edges}
+            graphs[case] = Graph.model_validate({**held_in, "built": self.built, "outputs": refs})
         first = RouteCase(id=CASE_THEN, when=self._source(gate).source, graph=graphs[CASE_THEN])
         return RouteNode(id=path, kind="route", cases=(first,), otherwise=graphs.get(OTHERWISE))
 
@@ -330,7 +387,8 @@ class _Reading:
         for name, lazy in node.lazy_inputs:
             read, kind, port = self._source(lazy), item_type(lazy), node.entries.get(name, (name,))[0]
             if name in node.entries:
-                read = _Read(read.source, "collect", placed[port])
+                held: EdgeKind = "map" if split(read.source)[0] == INPUT else "collect"
+                read = _Read(read.source, held, placed[port])
                 placed[port] += 1
             yield port.removeprefix(PORT_INPUT), read, port_name(kind)
 

@@ -224,7 +224,9 @@ def call_nodes(worker: object, carried: Sequence[object]) -> list[object]:
         assert isinstance(carry, JobCarry)
         store = worker_store(carry.store, carry.work)
         policy = carry.run.identity_policy
-        job = read_inputs(carry.job, carry.inputs, functools.partial(stored_port, store), read_held, policy)
+        job = read_inputs(
+            carry.job, carry.inputs, functools.partial(stored_port, store), read_held, policy, carry.members
+        )
         if isinstance(job, FaultRecord):
             found[index] = _failed((InputGap if job.gap else ItemFailed)(job))
             continue

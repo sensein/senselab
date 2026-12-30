@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Final
 
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import IgnoredReason
-from senselab_core.kernel.graph import leaf_graph
+from senselab_core.kernel.leaves import leaf_graph
 from senselab_core.kernel.license import LicenseSet
 from senselab_core.kernel.placement import NodePlacement, PlanPlacement
 from senselab_core.kernel.plan import LogicalPlan
@@ -310,11 +310,20 @@ def not_given_lines(not_given: Mapping[str, Sequence[str]], records: int) -> lis
     return lines
 
 
-def warn_partly_given(not_given: Mapping[str, Sequence[str]], records: int) -> None:
-    """Log the line of each optional input that some of the plan's `records` give and others do not."""
+def warn_left_out(not_given: Mapping[str, Sequence[str]], records: int, unread: Sequence[str]) -> None:
+    """Log the line of each optional input that some of the plan's `records` give and others do not.
+
+    Also log, once, the optional inputs no record gives beside `unread`, the record inputs that nothing reads.
+    """
     partly = {name: lacking for name, lacking in not_given.items() if 0 < len(lacking) < records}
     for line in not_given_lines(partly, records):
         logger.warning("%s", line)
+    absent = ", ".join(repr(name) for name, lacking in not_given.items() if records and len(lacking) == records)
+    if absent and unread:
+        held = ", ".join(map(repr, unread))
+        logger.warning(
+            "optional input %s was given by no record; the records hold %s, which nothing reads", absent, held
+        )
 
 
 def explain(  # noqa: PLR0913 - the plan and its placement, then keyword-only lines per node and the footer

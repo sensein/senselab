@@ -273,7 +273,7 @@ def test_a_table_backed_input_is_refused_at_the_boundary(tmp_path: Path) -> None
     with pytest.raises(series_io.TableBackedInput, match="CSV or Parquet"):
         bind_input("series", "Accelerometry", recording)
     stamping.VERIFIED.clear()
-    job = SimpleNamespace(values={"series": recording})
+    job = SimpleNamespace(values={"series": recording}, members={})
     fault = stale(job)  # type: ignore[arg-type]
     assert fault is not None and "UndecodableSource" in fault.model_dump_json()
     audio = audio_io.open_audio(write_wav(tone(220.0, duration_s=0.1, sampling_rate=8_000), tmp_path / "a.wav"))

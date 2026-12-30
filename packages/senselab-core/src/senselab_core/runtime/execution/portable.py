@@ -34,6 +34,7 @@ from senselab_core.kernel.identity import (
     Equivalence,
     ExecutionContext,
     IdentityPolicy,
+    InputIdentity,
     ModelIdentity,
     ReusePolicy,
     acceptable,
@@ -191,7 +192,8 @@ class JobCarry:
     """What a pool job carries beside its node's inputs, unkeyed (`Carried.job`): no value of any input.
 
     `job` is the senselab job, its upstream inputs as refs and no graph-input value; `inputs` locates each graph input
-    by port (a file `held_form` wrote). `placement` holds the batch formation the job is keyed by; `context` is the
+    by port (a file `held_form` wrote), and `members` each one in a list by its identity (`Job.members`).
+    `placement` holds the batch formation the job is keyed by; `context` is the
     lookup context, built where the job is submitted, and `lookup` whether entries are ranked in it rather than in the
     execute context (`lookup_context`). `decoder` reads the job's file-backed inputs. `reads` is what the job reads
     (`read_records`); `attempt` is the run attempt that submitted the job; `store` and `work` open the store its worker
@@ -213,6 +215,7 @@ class JobCarry:
     store: Path
     work: Path
     inputs: Mapping[str, Path] = field(default_factory=dict)
+    members: Mapping[InputIdentity, Path] = field(default_factory=dict)
     equivalence: Equivalence = field(default_factory=lambda: NO_EQUIVALENCE)
     lookup: bool = False
     units: float | None = None
@@ -275,7 +278,7 @@ class CarriedJob:
     @property
     def outside(self) -> list[dict[str, object]]:
         """The address of each entry the job reads that an earlier run stored, as `senselab:externalReads` lists it."""
-        reads = [r for up in self.job.upstream.values() if up.outside for r in up.refs if isinstance(r, UpstreamRef)]
+        reads = [r for up in self.job.upstream.values() for r in up.outside if isinstance(r, UpstreamRef)]
         return [r.entry.model_dump(mode="json") for r in (*reads, *self.job.origins.values())]
 
     @property
@@ -943,10 +946,7 @@ def record_reuse(
         "senselab:reusePolicy": policy.value,
         POLICY_ATTRIBUTE: policy_record(doc.run.identity_policy, doc.backend, section[IDENTITY_POLICY]["types"]),
     }
-    if doc.not_given:
-        own[NOT_GIVEN_ATTRIBUTE] = doc.not_given
-    if doc.outside:
-        own[EXTERNAL_ATTRIBUTE] = doc.outside
+    own |= {k: v for k, v in ((NOT_GIVEN_ATTRIBUTE, doc.not_given), (EXTERNAL_ATTRIBUTE, doc.outside)) if v}
     if stored.env_license is None:
         own["senselab:unlicensedReuse"] = True
     if rounding := _recorded(entry, ROUNDING):
