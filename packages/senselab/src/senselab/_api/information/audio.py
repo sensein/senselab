@@ -34,7 +34,14 @@ ABOUT: dict[str, About] = {
                 measures="What was said: the text, divided into segments and, by default, words, each with its start "
                 "and end time. `transformers` and `crisperwhisper` add a confidence to the words, the probability "
                 "that the model gave the text. It is missing where a word cannot be matched to it; with "
-                "`transformers` the result counts those.",
+                "`transformers` the result counts those. With `transformers`, a transcript of one segment also "
+                "carries `no_speech_prob` and `token_entropy` on that segment. `no_speech_prob` is the model's "
+                "probability that the segment holds no speech: the share of the no-speech token right after the "
+                "start token, before the first word, the greatest over the pieces of a longer recording. "
+                "`token_entropy` is the mean, over the non-special tokens of every piece of the recording, of "
+                "the entropy, in nats (natural logarithm), of each token's distribution. Neither is given per "
+                "word, nor on any segment of a transcript with several, nor by other backends: it is missing, "
+                "not guessed.",
                 units="Text; each segment and word has a span, `start_ns`/`end_ns`, integer nanoseconds from the "
                 "start of the recording.",
                 resolution="Word times on the model's timestamp grid (20 ms for Whisper models); the grid is "

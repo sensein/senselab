@@ -367,18 +367,52 @@ class TranscriptNode(Frozen):
     """A stretch of a transcript: its `text`, its `span` if timed, an optional `confidence`, and its `children`.
 
     `children` are the stretches it divides into (a segment into words), in order.
+
+    `no_speech_prob` and `token_entropy` are the model's own scores of the stretch, when it gave them: a
+    probability in `[0, 1]` that the stretch holds no speech, and the mean entropy in nats of the decoded
+    tokens' distributions over its non-special tokens. Both are None where the backend gave no such score; a
+    node carries them only where they were measured for that stretch, not inherited by its children or its
+    parent.
     """
 
     text: str
     span: Span | None = None
     confidence: Probability | None = None
+    no_speech_prob: Probability | None = None
+    token_entropy: Annotated[FiniteFloat, Field(ge=0)] | None = None
     children: tuple["TranscriptNode", ...] = ()
+
+    @model_serializer(mode="wrap")
+    def _omit_absent_scores(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        """Serialize `no_speech_prob` and `token_entropy` only when there is one, so unscored nodes keep their form."""
+        data: dict[str, Any] = handler(self)
+        for name in ("no_speech_prob", "token_entropy"):
+            if data.get(name) is None:
+                data.pop(name, None)
+        return data
 
     def nodes(self) -> Iterator["TranscriptNode"]:
         """Yield this node and every node below it, depth first, in order."""
         yield self
         for child in self.children:
             yield from child.nodes()
+
+
+def _node_has_scores(node: object) -> bool:
+    """Whether `node`, a `TranscriptNode` or its mapping form, carries a `no_speech_prob` or `token_entropy`."""
+    if isinstance(node, TranscriptNode):
+        return (
+            node.no_speech_prob is not None
+            or node.token_entropy is not None
+            or any(_node_has_scores(child) for child in node.children)
+        )
+    if isinstance(node, Mapping):
+        return (
+            node.get("no_speech_prob") is not None
+            or node.get("token_entropy") is not None
+            or any(_node_has_scores(child) for child in node.get("children") or ())
+        )
+    return False
 
 
 class Transcript(Formatted):
@@ -392,7 +426,8 @@ class Transcript(Formatted):
 
     `language` is the ISO 639 code of the language it is in, given or detected, `und` (`UNDETERMINED`) when it is in
     more than one or could not be told, and None when nobody said. One without a language is written as
-    `transcript@3.0`, without the field.
+    `transcript@3.0`, without the field. One with a node carrying `no_speech_prob` or `token_entropy` is written as
+    `transcript@3.2`; a transcript with neither new score keeps its earlier format.
     """
 
     format: FormatTag = "transcript@3.1"
@@ -408,7 +443,11 @@ class Transcript(Formatted):
     @classmethod
     def _format_of_its_fields(cls, data: object) -> object:
         """Give a transcript that names no format the earliest one that holds its fields."""
-        if isinstance(data, Mapping) and "format" not in data and data.get("language") is None:
+        if not isinstance(data, Mapping) or "format" in data:
+            return data
+        if any(_node_has_scores(segment) for segment in data.get("segments") or ()):
+            return {**data, "format": "transcript@3.2"}
+        if data.get("language") is None:
             return {**data, "format": "transcript@3.0"}
         return data
 
