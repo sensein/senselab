@@ -28,6 +28,7 @@ _WORKER_SOURCES = {
     "senselab.audio.tasks.classify.common": str(_HERE.parent / "classify" / "common.py"),
     "senselab.item_faults": str(_HERE.parents[2] / "item_faults.py"),
     "senselab.stand_ins": str(_HERE.parents[2] / "stand_ins.py"),
+    "senselab.url_files": str(_HERE.parents[2] / "url_files.py"),
 }
 
 

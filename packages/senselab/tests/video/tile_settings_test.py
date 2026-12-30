@@ -4,8 +4,11 @@ from typing import Any
 
 import pytest
 import senselab.video.tasks.body_pose.mediapipe_backend
+import senselab.video.tasks.body_pose.movenet_backend
 import senselab.video.tasks.body_pose.rtmw_backend
 import senselab.video.tasks.face_boxes.mediapipe_backend
+import senselab.video.tasks.face_boxes.metrika_backend
+import senselab.video.tasks.face_boxes.retinaface_backend
 import senselab.video.tasks.face_boxes.yunet_backend
 import senselab.video.tasks.face_embeddings.sface_backend
 import senselab.video.tasks.face_landmarks.mediapipe_backend

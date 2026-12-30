@@ -205,10 +205,11 @@ def task_entry(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | 
                 "backends": m["backends"],
                 "license": _license(m["license"]),
                 "unclear": m["unclear"],
-                "default": f"{m['id']}@{m['revision']}" == d["default_model"],
+                "ref": ref,
+                "default": ref == d["default_model"],
                 "max_input_s": _max_input_s(m["id"], models),
             }
-            for m in d["models"]
+            for m, ref in zip(d["models"], d["call"]["model"]["allowed"], strict=True)
         ],
         "default_model": d["default_model"],
         "refused_by_default": _refused(declared.values(), [m["id"] for m in d["models"]], models),

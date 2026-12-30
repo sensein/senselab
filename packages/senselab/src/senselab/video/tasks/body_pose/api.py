@@ -30,20 +30,39 @@ class BodyPose:
 
     Each point has its place (`left_wrist_x`, `left_wrist_y`) and the model's score (`left_wrist_score`). Which points
     there are depends on the backend, and one that a backend does not have is no column. Points of the same name are
-    the same place in both. `mediapipe` gives 33 points of the body, also in meters from the middle of the hips
-    (`left_wrist_world_x` to the image's right, `_world_y` down, `_world_z` away from the camera), whether the point is
-    in the picture at all (`left_wrist_presence`), and how sure it is that a person is there (`pose_score`). `rtmw`
-    gives 133: 17 of the body, the feet, 68 of the face (`face_0` to `face_67`), and 21 of each hand. The scores of
-    the two are on different scales: `mediapipe`'s are from 0 to 1, `rtmw`'s are not and can be over 10.
+    the same place in all. Without a `model`, `movenet` measures 17 points of the body, in 2D: no feet, hands, or face.
+    `mediapipe` gives 33 points of the body, also in meters from the middle of the hips (`left_wrist_world_x` to the
+    image's right, `_world_y` down, `_world_z` away from the camera), whether the point is in the picture at all
+    (`left_wrist_presence`), and how sure it is that a person is there (`pose_score`). `rtmw` gives 133: 17 of the
+    body, the feet, 68 of the face (`face_0` to `face_67`), and 21 of each hand.
 
-    | Points, each after `left_` and `right_` unless noted | `mediapipe` | `rtmw` |
-    | --- | --- | --- |
-    | `nose` (no side), `eye`, `ear`, `shoulder`, `elbow`, `wrist` | yes | yes |
-    | `hip`, `knee`, `ankle`, `heel` | yes | yes |
-    | `eye_inner`, `eye_outer`, `thumb`, `index`, `pinky`, `foot_index` | yes | no |
-    | `mouth_left`, `mouth_right` (whole names) | yes | no |
-    | `big_toe`, `small_toe`, `hand_root`, and four of each finger, `thumb_4` the tip | no | yes |
-    | `face_0` to `face_67` (no side) | no | yes |
+    The scores of each backend are on a scale of its own, so a threshold for one is wrong for another. For upright
+    people the middle one is 0.5 with `movenet`, 1.0 with `mediapipe`, and 4 with `rtmw`, which can pass 10.
+
+    | Points, each after `left_` and `right_` unless noted | `movenet` | `mediapipe` | `rtmw` |
+    | --- | --- | --- | --- |
+    | `nose` (no side), `eye`, `ear`, `shoulder`, `elbow`, `wrist` | yes | yes | yes |
+    | `hip`, `knee`, `ankle` | yes | yes | yes |
+    | `heel` | no | yes | yes |
+    | `eye_inner`, `eye_outer`, `thumb`, `index`, `pinky`, `foot_index` | no | yes | no |
+    | `mouth_left`, `mouth_right` (whole names) | no | yes | no |
+    | `big_toe`, `small_toe`, `hand_root`, and four of each finger, `thumb_4` the tip | no | no | yes |
+    | `face_0` to `face_67` (no side) | no | no | yes |
+
+    How close each came to points that people had marked, for the points of the body, on COCO's scale (OKS) from 0
+    to 1. `movenet` and `rtmw` were trained on COCO, which favors them there. The rows of cyclists and art are the
+    fairer ones for `movenet`; `rtmw` was trained on other art too.
+
+    | People, in the boxes of the labels | `movenet` | `mediapipe` | `rtmw` |
+    | --- | --- | --- | --- |
+    | Everyday pictures, COCO val2017 (6,352) | 0.69 | 0.52 | 0.87 |
+    | Those whose box shares over a fifth with another's (1,137) | 0.57 | 0.38 | 0.83 |
+    | Those under 100 pixels high (1,641) | 0.59 | 0.38 | 0.83 |
+    | Cyclists (480) | 0.91 | 0.80 | 0.97 |
+    | People in works of art (3,821) | 0.63 | 0.59 | 0.89 |
+    | Drawn infants on their backs, head up in the picture (600) | 0.94 | 0.94 | 0.96 |
+    | 500 upright people of COCO | 0.81 | 0.70 | 0.92 |
+    | The same, turned by 90, 180, and 270 degrees | 0.46, 0.28, 0.45 | 0.16, 0.11, 0.19 | 0.90, 0.77, 0.90 |
 
     A row is measured once, in the first frame that starts in it. The result's record, under `senselab:validation`,
     counts the rows of several frames (`rows_of_several_frames`), the frames in them that were not measured

@@ -77,6 +77,9 @@ distributions:
   env-lock/pyfeat:
     allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula, gpl-3-only]
     allow_bundled: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula, copyleft-ok]
+  env-lock/torch-face:
+    allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula]
+    allow_bundled: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula, copyleft-ok]
   env-lock/nemo:
     allow: [permissive, permissive-other, runtime-exception, weak-copyleft-ok, vendor-eula, nemo-undeclared]
 
@@ -109,6 +112,11 @@ classifiers:
 # Dated manual records for a package whose installed metadata names no license, or that is not installed on every
 # platform (so its metadata is not there to read). A manual record is the fallback and never overrides metadata.
 manual:
+- {package: fla-core, expression: MIT, source: fla_core 0.6.0 wheel licenses/LICENSE and License field, verified: {date: '2026-12-28', how: manual}, reason: Installed metadata and the PyPI release name no license expression.}
+- {package: flash-linear-attention, expression: MIT, source: flash_linear_attention 0.6.0 wheel licenses/LICENSE and License field, verified: {date: '2026-12-28', how: manual}, reason: Installed metadata and the PyPI release name no license expression.}
+- {package: flashinfer-cubin, expression: Apache-2.0, source: flashinfer_cubin 0.6.17 wheel License field (from the FlashInfer release), verified: {date: '2026-12-28', how: manual}, reason: Installed metadata and the PyPI release name no license expression.}
+- {package: flashinfer-jit-cache, expression: Apache-2.0, source: flashinfer_jit_cache 0.6.17+cu130 wheel License field (from the FlashInfer release), verified: {date: '2026-12-28', how: manual}, reason: Installed metadata and the PyPI release name no license expression.}
+- {package: pypdfium2, expression: BSD-3-Clause AND Apache-2.0, source: pypdfium2 5.16.1 wheel License field and licenses/LICENSES, verified: {date: '2026-12-28', how: manual}, reason: Installed metadata and the PyPI release name no license expression.}
 - {package: pyannote-audio, expression: MIT, source: pyannote_audio 4.0.7 wheel licenses/LICENSE and https://github.com/pyannote/pyannote-audio/blob/main/LICENSE, verified: {date: '2026-11-01', how: manual}, reason: Installed metadata and the PyPI release name no license expression.}
 - {package: pyannote-core, expression: MIT, source: https://github.com/pyannote/pyannote-core/blob/main/LICENSE, verified: {date: '2026-11-01', how: manual}, reason: Installed metadata and the PyPI release name no license expression.}
 - {package: pyannote-database, expression: MIT, source: https://github.com/pyannote/pyannote-database/blob/master/LICENSE, verified: {date: '2026-11-01', how: manual}, reason: Installed metadata and the PyPI release name no license expression.}

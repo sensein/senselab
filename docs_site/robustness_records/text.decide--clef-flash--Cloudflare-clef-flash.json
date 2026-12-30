@@ -1,0 +1,82 @@
+{
+    "format": "robustness-record@2.0",
+    "task": "text.decide",
+    "backend": "clef-flash",
+    "model": "Cloudflare/clef-flash",
+    "versions": {
+        "task_version": "1",
+        "backend_version": "1",
+        "env_lock": "3cf887fb8c485ace72e233c9a237fab7326b7a661fc1070c99eece939afe4384",
+        "model_revision": "22b75507981345858dd152fbd9a6f8c0c4068b0a",
+        "recordings": "b5f181b97fc8cad0a2eed24f5d56a0fd0620e0093ff59819c2a5b8c260278a0a",
+        "setting": "24649ac9251efc655af5f6a93cd4bda2910ec222560e2944361ad742c562e738"
+    },
+    "commit": "509909a833f652df654eefbbb5035142385a4879",
+    "date": "2026-12-29",
+    "kind": "text",
+    "device": "NVIDIA H100 80GB HBM3",
+    "inputs": {},
+    "seconds": 31.1,
+    "tried": [
+        {
+            "recording": "blank",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "the text holds no word, so there is nothing to answer about",
+            "repeat": "same"
+        },
+        {
+            "recording": "chinese",
+            "status": "ran",
+            "generated": true,
+            "repeat": "differs"
+        },
+        {
+            "recording": "emoji",
+            "status": "ran",
+            "generated": true,
+            "repeat": "differs"
+        },
+        {
+            "recording": "empty",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "the text holds no word, so there is nothing to answer about",
+            "repeat": "same"
+        },
+        {
+            "recording": "icelandic",
+            "status": "ran",
+            "generated": true,
+            "repeat": "same"
+        },
+        {
+            "recording": "invented_person",
+            "status": "ran",
+            "generated": true,
+            "repeat": "differs"
+        },
+        {
+            "recording": "long",
+            "status": "refused",
+            "generated": true,
+            "fault_type": "ContentFault",
+            "reason": "the text has 22231 tokens and with the questions 22372, over the limit of 16384: give a shorter text or fewer questions, or raise max_input_tokens",
+            "repeat": "same"
+        },
+        {
+            "recording": "one_word",
+            "status": "ran",
+            "generated": true,
+            "repeat": "differs"
+        },
+        {
+            "recording": "sentence",
+            "status": "ran",
+            "generated": true,
+            "repeat": "differs"
+        }
+    ]
+}

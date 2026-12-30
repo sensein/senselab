@@ -40,8 +40,13 @@ def tracked_files(root: Path = ROOT) -> list[str]:
     return [p for p in out.stdout.decode().split("\0") if p.endswith(SUFFIXES)]
 
 
+MODEL_NAMES = re.compile(r"RetinaFace-R50")
+"""Published names that read as ids."""
+
+
 def kinds(line: str) -> list[str]:
     """The kinds of id `line` carries, each once."""
+    line = MODEL_NAMES.sub("", line)
     return [kind for kind, pattern in PATTERNS.items() if pattern.search(line)]
 
 
