@@ -19,6 +19,7 @@ __all__ = [
     "FacialAffect",
     "FrameMetrics",
     "Gaze",
+    "Kinematics",
     "LocalizeEvents",
     "MatchBoxes",
     "SampleFrames",
@@ -34,6 +35,7 @@ __all__ = [
     "facial_affect",
     "frame_metrics",
     "gaze",
+    "kinematics",
     "localize_events",
     "match_boxes",
     "sample_frames",
@@ -54,6 +56,7 @@ if TYPE_CHECKING:
     FacialAffect = _namespace.FacialAffect
     FrameMetrics = _namespace.FrameMetrics
     Gaze = _namespace.Gaze
+    Kinematics = _namespace.Kinematics
     LocalizeEvents = _namespace.LocalizeEvents
     MatchBoxes = _namespace.MatchBoxes
     SampleFrames = _namespace.SampleFrames
@@ -69,6 +72,7 @@ if TYPE_CHECKING:
     facial_affect = _namespace.facial_affect
     frame_metrics = _namespace.frame_metrics
     gaze = _namespace.gaze
+    kinematics = _namespace.kinematics
     localize_events = _namespace.localize_events
     match_boxes = _namespace.match_boxes
     sample_frames = _namespace.sample_frames

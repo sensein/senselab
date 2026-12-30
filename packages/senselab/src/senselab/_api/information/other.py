@@ -645,6 +645,52 @@ ABOUT: dict[str, About] = {
         backends={"numpy": "The only backend: the places of the boxes, no model."},
         example=CODE_EXAMPLES["video.track"],
     ),
+    "video.kinematics": About(
+        questions=("events-in-video",),
+        inputs={
+            "poses": "The body points of `video.body_pose`: a row per person and frame, with `<point>_x` and "
+            "`<point>_y` in pixels and `<point>_score`.",
+            "spans": "The stretches to measure smoothness in, on the same clock, such as the turns of a recording.",
+        },
+        outputs={
+            "measures": Output(
+                measures="For each row of `poses`: `track` first when `poses` has that column, the angle in degrees "
+                "at the middle point of each joint, and the speed of each named point in pixels a second, raw and "
+                "divided by the reference length at that row.",
+                units=f"{_NS} on the poses' clock; angles in degrees; speeds in px/s; normalized speeds without a "
+                "unit.",
+                resolution="The rows of `poses`, in their order. A point that is missing, or under `min_score`, "
+                "gives NaN, never 0, and a speed across a row without the point, or across a step longer than "
+                "`longest_gap_s`, is NaN.",
+            ),
+            "smoothness": Output(
+                measures="For each span and each group with a row in it: the spectral arc length of each named "
+                "point's speed profile in the span, at most 0, closer to 0 the smoother. Rows are labeled by the "
+                "span and carry `track` first when `poses` has that column.",
+                units=f"{_NS} on the spans' clock; smoothness without a unit.",
+                resolution="One row per span and group. A span with fewer than two speeds of a point, or with a "
+                "NaN speed between them, has NaN.",
+            ),
+        },
+        use="Measuring how a joint bends and how fast a point moves, and how smooth a movement is, from body points.",
+        limits=(
+            "Angles and lengths are in the plane of the picture. A person turning toward the camera changes both, "
+            "so a normalized speed is free of the distance to the camera only for a body facing the camera; pixels "
+            "are not distances in the world.",
+            "Body points jump from frame to frame, so speed needs smoothing first: smooth the `x` and `y` columns "
+            "before the call, as in the example. This tool does not smooth.",
+            "Scores have a scale of their own for each backend of `video.body_pose`, so `min_score` is stated by "
+            "the caller, not packaged. A point under it gives NaN.",
+            "Without a `track` column, `poses` with more than one label are refused: give the rows a `track`, or "
+            "keep one label with `signal.select_rows` first.",
+            "Smoothness uses the speed profile normalized by its largest spectral amplitude, kept to "
+            "`max_freq_hz` (10 unless set), over the stretch from the first to the last amplitude at least "
+            "`amplitude_threshold` (0.05 unless set), with zero-padding level `padding` (4 unless set). When the "
+            "rate of the rows is under twice `max_freq_hz`, frequencies end at half the rate. It runs no model.",
+        ),
+        backends={"numpy": "The only backend: geometry and a Fourier transform, no model."},
+        example=CODE_EXAMPLES["video.kinematics"],
+    ),
     "video.match_boxes": About(
         questions=("events-in-video",),
         inputs={
