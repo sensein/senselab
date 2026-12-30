@@ -10,6 +10,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 from hypothesis.extra import numpy as hnp
 from pydantic import ValidationError
+from senselab._api.call import ApiError
 from senselab._api.declarations import ClassifyParams, MembershipParams
 from senselab.audio.tasks.classify import (
     transformers_backend,  # noqa: F401 - declares the classify backends
@@ -116,9 +117,23 @@ def test_text_with_no_scores_to_rank() -> None:
     for bad in (unscored, twice):
         with pytest.raises(ContentFault):
             _top_text(bad)
+
+
+@pytest.mark.logic
+def test_labels_without_scores_to_rank_are_refused_before_the_run() -> None:
+    """A pipeline cannot wire `Events` into `scores`, a call with them is refused, and `describe` names both types."""
+
+    def of_events(found: Events) -> Any:  # noqa: ANN401 - a pipeline's return
+        return {"labels": sl.labels.membership(scores=found).labels}  # type: ignore[arg-type]
+
+    with pytest.raises(Exception, match="Events") as refused:
+        sl.pipeline(of_events).write()
+    print(type(refused.value).__name__, refused.value)
     events = Events(time_ns=numpy.array([0]), label=numpy.array(["a"]), value=None, clock_id=CLOCK, time_step_ns=1)
-    with pytest.raises(ContentFault, match="Events"):
-        membership.top_labels(events, 1)
+    with pytest.raises(ApiError, match="takes LabelScores|LabelScores, got Events"):
+        sl.labels.membership(events)  # type: ignore[arg-type]
+    port = sl.describe("labels.membership")["inputs"]["properties"]["scores"]
+    assert [ref["$ref"].rsplit("/", 1)[1] for ref in port["anyOf"]] == ["Intervals", "TextSpans"]
 
 
 @pytest.mark.logic

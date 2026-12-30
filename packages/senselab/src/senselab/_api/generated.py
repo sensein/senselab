@@ -159,7 +159,7 @@ from senselab_core.kernel.results import (
     EmbeddingRows,
     Events,
     Intervals,
-    Labeled,
+    LabelScores,
     TextSpans,
     Transcript,
     Trials,
@@ -2537,7 +2537,7 @@ class labels:
 
         def call(
             self,
-            scores: Labeled | str | PathLike[str],
+            scores: LabelScores | str | PathLike[str],
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
             return self._call(
@@ -2548,7 +2548,7 @@ class labels:
 
         def __call__(
             self,
-            scores: Labeled | str | PathLike[str],
+            scores: LabelScores | str | PathLike[str],
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
             return self._run(
@@ -2574,7 +2574,7 @@ class labels:
     @staticmethod
     @checked("labels.membership")
     def membership(
-        scores: Labeled | str | PathLike[str],
+        scores: LabelScores | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
         top_k: int = 1,

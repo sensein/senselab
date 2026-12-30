@@ -266,7 +266,7 @@ WIRE_INPUTS: Mapping[str, Callable[[str, str], object]] = {
     "list[Text]": lambda item, port: [_text(item, port)],
     "Transcript": wire_transcript,
     "Intervals": _intervals,
-    "Labeled": _intervals,
+    "LabelScores": _intervals,
     "Events": _events,
     "Embedding": _embedding,
     "list[Embedding]": lambda item, port: [_embedding(item, f"{port}{i}") for i in range(3)],

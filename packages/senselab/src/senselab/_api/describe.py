@@ -92,7 +92,7 @@ def _link_ports(ports: dict[str, Any], declared: Mapping[str, str], *, given: bo
 
     With `given` (the inputs), each port also says how a call gives it, `input_binding` of its type in `PORT_FORMS`,
     and takes the forms of `bind_input`; an output port is only linked. A protocol port that no one model holds,
-    such as `Labeled`, is linked to the schema of every type that meets it.
+    such as `LabelScores`, is linked to the schema of every type that meets it.
     """
     defs: dict[str, Any] = {}
     properties = {}

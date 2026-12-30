@@ -9,7 +9,7 @@ from senselab_core.kernel.results import (
     Annotation,
     Embedding,
     Intervals,
-    Labeled,
+    LabelScores,
     LayerEmbeddings,
     TextSpans,
     Transcript,
@@ -229,8 +229,8 @@ class Membership:
     label with its score. `labels` is of the same type.
     """
 
-    inputs = {"scores": Labeled}
-    outputs = {"labels": Labeled}
+    inputs = {"scores": LabelScores}
+    outputs = {"labels": LabelScores}
     Params = MembershipParams
 
 

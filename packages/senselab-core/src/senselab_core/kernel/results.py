@@ -264,6 +264,11 @@ class Intervals(Formatted):
         | None
     ) = None
 
+    @property
+    def label_scores(self) -> numpy.ndarray | None:
+        """`values`: a column of scores per label in `value_names`."""
+        return self.values
+
     @model_validator(mode="after")
     def _check_columns(self) -> "Intervals":
         _check_lengths(start_ns=self.start_ns, end_ns=self.end_ns, label=self.label)
@@ -344,12 +349,12 @@ class Timed(Protocol):
 
 
 @runtime_checkable
-class Labeled(Protocol):
-    """A result of labeled rows, such as scores per label: `Intervals` and `TextSpans`."""
+class LabelScores(Protocol):
+    """A result that can carry scores to rank its labels by."""
 
     @property
-    def label(self) -> numpy.ndarray:
-        """The label of each row."""
+    def label_scores(self) -> numpy.ndarray | None:
+        """The scores of the labels; None when it carries none."""
         ...
 
 
@@ -464,6 +469,11 @@ class TextSpans(Formatted):
         ]
         | None
     ) = None
+
+    @property
+    def label_scores(self) -> numpy.ndarray | None:
+        """`score`: the score of each row's `label`."""
+        return self.score
 
     @model_validator(mode="after")
     def _check_columns(self) -> "TextSpans":

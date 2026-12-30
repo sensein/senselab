@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from typing import Any, overload
 
 import numpy
-from senselab_core.kernel.results import Intervals, Labeled, TextSpans
+from senselab_core.kernel.results import Intervals, TextSpans
 from senselab_worker.faults import ContentFault
 
 from senselab._api.declarations import MembershipParams
@@ -67,22 +67,17 @@ def _top_text_spans(scores: TextSpans, top_k: int) -> TextSpans:
 def top_labels(scores: Intervals, top_k: int) -> Intervals: ...
 @overload
 def top_labels(scores: TextSpans, top_k: int) -> TextSpans: ...
-@overload
-def top_labels(scores: Labeled, top_k: int) -> Intervals | TextSpans: ...
-def top_labels(scores: Labeled, top_k: int) -> Intervals | TextSpans:
+def top_labels(scores: Intervals | TextSpans, top_k: int) -> Intervals | TextSpans:
     """Return the `top_k` largest-scoring labels of each window or span of `scores`, best first, one row each.
 
     A tie keeps the earlier column, or row, first; a window or span has `min(top_k, labels)` rows. The result is of
     the type of `scores`.
 
     Raises:
-        ContentFault: `scores` are not `Intervals` or `TextSpans`, carry no scores, or hold columns in different
-            units or one label twice in a span.
+        ContentFault: `scores` carry no scores, or hold columns in different units or one label twice in a span.
     """
     if isinstance(scores, TextSpans):
         return _top_text_spans(scores, top_k)
-    if not isinstance(scores, Intervals):
-        raise ContentFault(f"labels.membership ranks `Intervals` or `TextSpans`, not {type(scores).__name__}")
     if scores.values is None or not scores.value_names:
         raise ContentFault("the scores carry no values to rank")
     units = set(scores.value_units)
