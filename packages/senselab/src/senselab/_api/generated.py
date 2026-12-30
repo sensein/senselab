@@ -117,6 +117,8 @@ import senselab.video.tasks.face_landmarks.mediapipe_backend
 import senselab.video.tasks.gaze
 import senselab.video.tasks.track
 import senselab.video.tasks.match_boxes
+import senselab.video.tasks.track_people.api
+import senselab.video.tasks.track_people.transformers_backend
 import senselab.video.tasks.face_embeddings.api
 import senselab.video.tasks.face_embeddings.sface_backend
 import senselab.video.tasks.face_boxes.api
@@ -13942,6 +13944,191 @@ class video:
             backend_params=backend_params,
         )(rows, boxes)
 
+    class TrackPeople(ConfiguredTask):
+        """Find the people in each tile of a video and follow each one: a box per person and frame, with a
+        number.
+
+        The configured, immutable task video.track_people v1 (transform): video, tiles -> people, tracks.
+        `help(senselab.video.track_people)` says what it takes and gives and where it fails.
+        """
+
+        name = "video.track_people"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            fps: int | float | str | None = None,
+            prompt: str = "person",
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "fps": fps,
+                    "prompt": prompt,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            fps: int | float | str | None = UNSET,
+            prompt: str = UNSET,
+        ) -> "video.TrackPeople":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "fps": fps,
+                    "prompt": prompt,
+                },
+            )
+
+        def call(
+            self,
+            video: Video | str | PathLike[str],
+            tiles: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "video": video,
+                    "tiles": tiles,
+                },
+            )
+
+        def __call__(
+            self,
+            video: Video | str | PathLike[str],
+            tiles: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "video": video,
+                    "tiles": tiles,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("video.track_people")
+    def track_people(
+        video: Video | str | PathLike[str],
+        tiles: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        fps: int | float | str | None = None,
+        prompt: str = "person",
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Find the people in each tile of a video and follow each one: a box per person and frame, with a
+        number.
+
+        Limits:
+            - Counted by a script of ours that ran the model on the frames themselves, at 10 a second, in 12
+              videos of dancers (105 people) and 14 of pedestrians (462, labels 5 times a second): it found
+              94 and 80 % of the labeled bodies, with 1 second shared by two pieces in place of 2. A track
+              went over to someone else 257 and 269 times, which is for each dancer about once in 18
+              seconds, and for each pedestrian about once in 15 seconds. People got 71 and 188 new tracks.
+              The share of boxes that are right when each person has one track (IDF1) was 75.1 and 65.6 %.
+            - Known trackers on the boxes of a person detector, RT-DETR, in the same videos: IDF1 at most
+              41.3 and 51.5 % (C-BIoU). On the labeled boxes themselves, which no detector gives, at most
+              59.7 % (ByteTrack) and 68.1 % (C-BIoU), so with perfect boxes C-BIoU was better in the crowds.
+            - Of the people who were away for a second or longer, 48 of 102 dancers and 245 of 465
+              pedestrians had the same number again. After the end of a piece someone who comes back always
+              has a new one.
+            - A track that goes over to someone else shows nowhere. Look at the video before you use a track
+              for one person, first where `ended_unclear` is 1, `lowest_join_overlap` is near
+              `join_overlap`, or people overlap.
+            - It also finds people whom nobody labeled, such as those who watch in the background, and it
+              misses small ones in a crowd.
+            - The box is around what is seen of the person: smaller behind a table, larger with an arm
+              stretched out.
+            - Speed and memory depend on the number of people, not on the length: on an H100, 4 to 8 frames
+              a second and 3 to 6 gigabytes with up to 19 people, and 2 to 6 frames a second and up to 14
+              gigabytes in crowds, where PyTorch set aside up to 38 gigabytes of a card that had them. Ten
+              minutes with up to 24 people took 20 minutes, and never more than 6 gigabytes. A longer
+              `piece_s` finds more of those who come back and takes more of both.
+            - The frames of a piece are held in ordinary memory, for each tile: 12 seconds, which is about
+              0.7 gigabytes for a 16:9 tile at 10 frames a second, and more in proportion at a higher `fps`
+              (2.0 gigabytes at 30). A tile under 1792 pixels wide takes less.
+            - If the GPU runs out of memory, follow shorter pieces: `backend_params={"transformers":
+              {"settings": {"piece_s": 5}}}`. On a 51 second public video of many pedestrians, the most
+              memory held fell from 18 to 13 gigabytes, with 142 numbers instead of 122.
+            - A cut within a tile is not looked for, and a track can go over it. `video.sample_frames` finds
+              cuts; give each shot as a tile with a name of its own.
+            - Children were not measured in videos. In 2,100 pictures of Open Images V7 it found 94 % of
+              1,004 labeled children and 96 % of 1,593 adults.
+            - Refused until you allow it, in the class `unknown`, as the license of SAM 3 sets conditions on
+              use. It allows research and commercial use; you must follow the laws that apply, privacy and
+              data protection laws among them, and trade controls; no military, weapons, nuclear, or
+              espionage use; no reverse engineering; a publication names SAM 3.
+              `sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"facebook/sam3"})))` allows it.
+            - On a public test video of this repository (5 seconds: a video call of seven adults), it found
+              the 7 people of a hand count, each with one number in all 52 frames looked at;
+              `video.face_boxes` with `video.track` gave 7 tracks, one from 1.7 seconds on. Nobody crosses
+              or leaves, and it is shorter than a piece. It took 71 seconds with loading the model, and 4
+              gigabytes of an A100.
+            - Counted by program on the function as packaged, in MP4 copies of the 12 videos of dancers, a
+              hard case: a dancer's number changed about once in 16 seconds (268 times). Most changes (230)
+              and nearly all of those to someone else (189 of 198) were within a piece. Where two pieces
+              meet, a number changed about 1 time in 11 (38 of 414), mostly to a new one (29). It found 94 %
+              of the labeled bodies, with an IDF1 of 73.9 %. In crowds of pedestrians about 1 in 3 changed
+              there (99 of 275, 56 to a new one). Calm scenes longer than a piece were not measured.
+            - Masks are not kept. Someone hidden where two pieces of the video meet can get a new number.
+            - Each tile is one camera's picture, from its own place and with its own lens: do not compare
+              positions or sizes between tiles, and do not conclude that two people look at each other. The
+              tiles share the recording's clock, but each picture came with a delay of its own, which is not
+              known. A tile is not a person: several can be in it.
+            - The result's record, under `senselab:validation`, counts: `held_frames`, instants of the rate
+              at which no new frame was there and the one before was still on screen; `late_frames`,
+              instants whose frame may be one too late, by the rounding of the frame times; `passed_over`,
+              instants that a frame is just too early for, so that the next one was taken; `covered_ns`,
+              nanoseconds that the frames read cover; `pieces`, stretches of a tile that were followed in
+              one go; `joined`, people of one piece who have the same number in the next; `not_joined`,
+              people in the shared frames of one of two pieces who fit nobody of the other.
+
+        Args:
+            video: The video that shows the people.
+            tiles: Where to look and when: the output of `video.tiles`, or any spans of the video to look at
+                the whole frame.
+
+        Outputs:
+            people: Each person found in each tile: a number that stays the same (`track`), a box around
+                what is seen of the person, and how sure the model is, with the number of people found
+                (`n_people`).
+            tracks: Each number: how many boxes it has, the longest time without one, how many `joins` of
+                two pieces of the video it goes over, the lowest overlap of those joins
+                (`lowest_join_overlap`, NaN without one), and whether nobody in the next piece fit
+                (`ended_unclear`).
+
+        `senselab.describe("video.track_people")` has every setting, with its default and range.
+
+        Run `video.TrackPeople` on the inputs: exactly `video.TrackPeople(model, **params)(...)`.
+        """
+        return _video_TrackPeople(
+            model,
+            fps=fps,
+            prompt=prompt,
+            backend_params=backend_params,
+        )(video, tiles)
+
     class FaceEmbeddings(ConfiguredTask):
         """Find the faces in each tile of a video, frame by frame, and give for each a vector made to tell
         people apart.
@@ -14211,9 +14398,9 @@ class video:
               pixels high in a 1920 x 1080 video reaches the network at about 11 pixels. The COCO pictures
               are at most 640 wide, so its 82 % below 32 pixels does not carry over to larger video.
               `face_height_read`, in pixels of the tile, does not show this, and with `parts: 1` a larger
-              `tile_width` does not help. For small faces set `backend_params={"settings": {"parts": 2}}`:
-              on COCO it found 97 % of the faces below 32 pixels instead of 82 %, with 37.7 wrong boxes per
-              100 pictures instead of 10.4.
+              `tile_width` does not help. For small faces set `backend_params={"metrika": {"settings":
+              {"parts": 2}}}`: on COCO it found 97 % of the faces below 32 pixels instead of 82 %, with 37.7
+              wrong boxes per 100 pictures instead of 10.4.
             - Time for one picture, on 8 CPU cores and on an H100: `metrika` 8 and 4 ms, `retinaface` 193
               and 12 ms. `metrika` and `retinaface` install torch, several GB on Linux, and have no build
               for Macs with an Intel processor.
@@ -14697,3 +14884,4 @@ _video_SampleFrames = video.SampleFrames
 _video_Standardize = video.Standardize
 _video_Tiles = video.Tiles
 _video_Track = video.Track
+_video_TrackPeople = video.TrackPeople

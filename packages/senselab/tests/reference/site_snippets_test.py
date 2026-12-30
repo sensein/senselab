@@ -37,6 +37,7 @@ from senselab.video.tasks.face_embeddings import sface
 from senselab.video.tasks.facial_affect import pyfeat
 from senselab.video.tasks.gaze import KEPT
 from senselab.video.tasks.track import TrackParams, tracked
+from senselab.video.tasks.track_people import transformers as people
 from senselab.video.tile_rows import BOX
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Record
@@ -264,6 +265,8 @@ SAMPLES = {
             (("video.face_boxes", "faces"), metrika.COLUMNS),
             (("video.face_embeddings", "faces"), sface.COLUMNS),
             (("video.facial_affect", "affect"), pyfeat.COLUMNS),
+            (("video.track_people", "people"), people.COLUMNS),
+            (("video.track_people", "tracks"), people.TRACKS),
         )
     },
 }

@@ -48,6 +48,7 @@ UNKNOWN = {
     EMOTIEFF,
     "drivendata/pasketti-word",
     "drivendata/pasketti-phonetic",
+    "facebook/sam3",
     "opencv/face_detection_yunet",
     "opencv/face_recognition_sface",
     "py-feat/retinaface_r34",
@@ -64,6 +65,7 @@ DEFAULTS = {
     "audio.vocal_affect",
     "video.face_embeddings",
     "video.facial_affect",
+    "video.track_people",
 }
 
 
@@ -125,6 +127,17 @@ def test_a_known_license_with_unclear_terms_is_shown_as_it_is() -> None:
     ):
         why = _refused(LicensePolicy(), *_use_of(name))[name]
         assert "license Apache-2.0; its card names the training data" in why and data in why
+
+
+def test_a_license_with_conditions_on_use_says_so_in_the_class_of_the_unclear_ones() -> None:
+    """The SAM License allows commercial use and sets conditions on use, as OpenRAIL does."""
+    for name in ("facebook/sam3", "pyannote/brouhaha"):
+        entry = _entry(name)
+        why = _refused(LicensePolicy(), *_use_of(name))[name]
+        assert license_class(entry.license, entry.unclear) == "unknown"
+        assert f"has conditions on use: license {entry.license.expression}; " in why and "unclear" not in why
+    sam = _entry("facebook/sam3")
+    assert sam.unclear is None and sam.license.commercial_use == "yes"
 
 
 def test_the_terms_vtc_takes_from_its_base_are_read_before_it_is_downloaded() -> None:
@@ -284,3 +297,9 @@ def test_a_refused_run_writes_no_file_but_the_header_in_a_chosen_store(tmp_path:
         with pytest.raises(LicenseRefused):
             planned.run()
     assert [p.name for p in store.rglob("*") if p.is_file()] == ["pydra-store.json"]
+
+
+def test_no_model_offers_a_choice_of_licenses() -> None:
+    """`license_class` does not judge each license of an `OR`; one of two refused licenses would be allowed."""
+    offered = {e.id: e.license.expression for e in CATALOGUE.entries if " or " in e.license.expression.lower()}
+    assert offered == {}
