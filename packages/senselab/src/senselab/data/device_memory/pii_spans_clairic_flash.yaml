@@ -1,0 +1,4 @@
+# The most device memory Clairic Flash held on an H100, in bytes (26271 MiB used of 81559 MiB); a card with less is
+# refused at placement.
+format: device-memory@1.0
+device_memory_bytes: 27547140096

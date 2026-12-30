@@ -1,8 +1,11 @@
-format: face-landmarks-settings@2.0
+format: face-landmarks-settings@3.0
 # What each key means is said by its field in video/tasks/face_landmarks/settings.py.
 max_fps: 8.0
 tile_width: 640
 motion_width: 160
+# The field of view of a phone's main camera or a common webcam. Another one shifts the head's angles off the middle
+# of the picture: the pages of video.face_landmarks and video.gaze say by how much.
+long_side_fov_deg: 67.0
 num_faces:
 min_face_detection_confidence: 0.5
 min_face_presence_confidence: 0.5

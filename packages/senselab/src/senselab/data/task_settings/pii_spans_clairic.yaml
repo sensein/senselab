@@ -1,0 +1,3 @@
+# The most values of one category the clairic backends of text.pii_spans ask of one text.
+format: pii-spans-clairic-settings@1.0
+max_items: 32

@@ -198,3 +198,29 @@ def test_a_state_is_loaded_and_run_in_its_precision_given_the_dtype_of_its_weigh
     for items in given:
         assert "error" not in str(held.answer(items, {}))
     assert reads == [0, 1, 0] and not allowed.allow_tf32
+
+
+def test_a_state_that_refuses_forward_hooks_gets_none_and_is_still_held_to_tf32(cuda_torch: Any) -> None:  # noqa: ANN401 - as above
+    """A model's own code may refuse to run with a hook on its modules; the flags a request leaves are still read."""
+    seen: list[int] = []
+    register = cuda_torch.nn.modules.module.register_module_forward_pre_hook
+
+    def counting(hook: Any) -> Any:  # noqa: ANN401 - torch's signature
+        seen.append(1)
+        return register(hook)
+
+    cuda_torch.nn.modules.module.register_module_forward_pre_hook = counting
+    state = SimpleNamespace(reads_forwards=False)
+
+    def handle(*_: object) -> list[dict[str, Any]]:
+        return [{"outputs": {}}]
+
+    held = Loaded(lambda _init: state, handle, {"dtype": "float32", "device": "cuda"})
+    assert held.answer([{}], {}) == [{"outputs": {}}] and not seen
+
+    def turns_on(*_: object) -> list[dict[str, Any]]:
+        cuda_torch.backends.cudnn.allow_tf32 = cuda_torch.backends.cuda.matmul.allow_tf32 = True
+        return [{"outputs": {}}]
+
+    held = Loaded(lambda _init: state, turns_on, {"dtype": "float32", "device": "cuda"})
+    assert str(held.answer([{}], {})[0]["error"]) == LIBRARY_TURNS_TF32_ON

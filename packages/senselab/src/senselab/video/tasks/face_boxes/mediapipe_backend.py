@@ -11,6 +11,7 @@ from senselab.video.tasks.face_boxes.mediapipe import MODEL_ID, WORKER_MODULE
 from senselab.video.tasks.face_boxes.parts import PARTS
 from senselab.video.tasks.face_boxes.settings import BoxesParams, BoxesSettings, packaged_settings
 from senselab.video.tasks.face_landmarks.mediapipe import WORKER_MODULE as LANDMARKS
+from senselab.video.tasks.face_landmarks.pose import __name__ as POSE
 from senselab.video.tasks.packaged import packaged_defaults
 
 _FILE = resources.files("senselab").joinpath("video", "data", "face_boxes_mediapipe.yaml")
@@ -36,7 +37,7 @@ class MediapipeBoxesParams(BoxesParams):
     "video.face_boxes",
     WORKER_MODULE,
     SETTINGS_SOURCE,
-    imported=(FOUND_FACES, PARTS, LANDMARKS),
+    imported=(FOUND_FACES, PARTS, LANDMARKS, POSE),
     name="mediapipe",
     params=MediapipeBoxesParams,
     models=(MODEL_ID,),
