@@ -478,8 +478,8 @@ def test_a_step_that_reads_a_list_of_one_runs_on_each_item(tmp_path: Path) -> No
     assert result.placed == sl.signal.Place()(elements=alone, spans=clips[0].extents).placed
 
 
-def test_two_steps_on_each_item_of_an_empty_list_fail_and_say_so(tmp_path: Path) -> None:
-    """The recording with no items gives the reason, not a missing result; the other recording gives its output."""
+def test_two_steps_on_each_item_of_an_empty_list_gather_the_empty_list(tmp_path: Path) -> None:
+    """The step after the gather of the recording with no items runs on the empty list, and refuses it."""
 
     @sl.pipeline
     def twice(audio: Audio) -> Any:  # noqa: ANN401
@@ -493,8 +493,27 @@ def test_two_steps_on_each_item_of_an_empty_list_fail_and_say_so(tmp_path: Path)
         recording(tmp_path / "r" / f"{name}.wav", seconds=seconds)
     results = sl.run(twice, sl.Dataset.files(tmp_path / "r"))
     [(record, failure)] = results.failures
-    assert getattr(record, "id", None) == "none.wav" and "is empty here" in str(failure)
+    assert getattr(record, "id", None) == "none.wav" and failure.message == "no element to place"
     assert {n: v == failure for n, v in results.outputs("placed").items()} == {"none.wav": True, "some.wav": False}
+
+
+def test_a_participant_with_no_item_for_a_second_step_fails_and_says_so(tmp_path: Path) -> None:
+    """`gather(by=)` of what a second step gave for each item fails, with its reason, where there is no item."""
+
+    @sl.pipeline
+    def joined(audio: Audio) -> Any:  # noqa: ANN401
+        long = sl.signal.Spans(op="min_duration", duration_s=1.2)(spans=[sl.audio.Diarize()(audio=audio).turns])
+        cut = sl.signal.Crop()(series=audio, spans=long.spans)
+        mono = sl.signal.Channels(op="mean")(series=sl.each(cut.clips))
+        again = sl.signal.Channels(op="mean")(series=mono.channels)
+        return {"joined": sl.signal.Concatenate()(series=sl.gather(again.channels, by="participant")).joined}
+
+    rows = [
+        {"id": p, "entities": {"participant": p}, "inputs": {"audio": recording(tmp_path / f"{p}.wav", seconds=s)}}
+        for p, s in (("some", 3), ("none", 2))
+    ]
+    [(group, failure)] = sl.run(joined, sl.Dataset.from_records(rows)).failures
+    assert getattr(group, "value", None) == "none" and failure.type == "EmptyList"
 
 
 def test_gather_joins_the_recordings_of_a_participant(tmp_path: Path) -> None:
@@ -857,3 +876,21 @@ def test_a_pipeline_input_that_every_step_can_do_without_may_be_none(tmp_path: P
     assert agreed(said[0], said[1], None).recording == want
     records = [{"id": "r", "inputs": {"primary": said[0], "secondary": said[1]}}]
     assert set(sl.run(agreed, sl.Dataset.from_records(records)).outputs("recording")) == {"r"}
+
+
+def test_a_list_holds_the_inputs_beside_what_steps_gave(tmp_path: Path) -> None:
+    """A list of inputs and a step's output keeps its order, and holds each recording's own."""
+
+    @sl.pipeline
+    def compared(audio: Audio) -> Any:  # noqa: ANN401
+        low = sl.signal.Filter(kind="lowpass", cutoff_hz=(1000.0,))(series=audio).filtered
+        return {"joined": sl.signal.Concatenate()(series=[low, audio, low]).joined}
+
+    for name, seconds in (("a", 2), ("b", 3)):
+        recording(tmp_path / "r" / f"{name}.wav", seconds=seconds)
+    found = sl.run(compared, sl.Dataset.files(tmp_path / "r")).outputs("joined")
+    for name in ("a.wav", "b.wav"):
+        path = tmp_path / "r" / name
+        low = sl.signal.Filter(kind="lowpass", cutoff_hz=(1000.0,))(series=path).filtered
+        want = sl.signal.Concatenate()(series=[low, path, low]).joined
+        assert found[name] == want, name

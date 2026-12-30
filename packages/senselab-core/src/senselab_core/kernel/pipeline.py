@@ -1,4 +1,4 @@
-"""The `Pipeline` builder: it builds a `graph@2.0` document node by node and lists it without running anything.
+"""The `Pipeline` builder: it builds a `graph@2.1` document node by node and lists it without running anything.
 
 `add` takes a `Composable`, a configured task or a `Pipeline`; `route`, `cases` and `loop` take pipelines as
 branches and bodies. Every call builds the candidate graph and checks it, nested levels included, against the
@@ -146,8 +146,8 @@ class NodeRef:
     out: _Outputs
 
 
-Wiring = Port | Mapped | Gathered | Sequence[Port]
-"""What an input of a node takes: a port, a mapped or gathered port, or a list of ports (`collect`)."""
+Wiring = Port | Mapped | Gathered | Sequence[Port | Mapped]
+"""What an input of a node takes: a port, a mapped or gathered port, or a list of ports and mapped ports (`collect`)."""
 
 
 def _wires(value: Wiring) -> list[tuple[Port, EdgeKind, int | None]]:
@@ -160,9 +160,9 @@ def _wires(value: Wiring) -> list[tuple[Port, EdgeKind, int | None]]:
     if isinstance(value, Sequence) and not isinstance(value, str):
         if not value:
             raise PipelineError("a collect list is empty; give at least one port")
-        if not all(isinstance(p, Port) for p in value):
-            raise PipelineError("a collect list holds ports only, not map or gather wrappers")
-        return [(p, "collect", i) for i, p in enumerate(value)]
+        if not all(isinstance(p, (Port, Mapped)) for p in value):
+            raise PipelineError("a collect list holds ports and map(port) only, not gather wrappers")
+        return [(p.port, "map", i) if isinstance(p, Mapped) else (p, "collect", i) for i, p in enumerate(value)]
     raise PipelineError(f"give a port, map(port), gather(port) or a list of ports, not {type(value).__name__}")
 
 
@@ -507,12 +507,12 @@ def _output_names(node: Node) -> list[str]:
 
 
 def _wiring_lines(graph: Graph) -> dict[str, list[str]]:
-    """Each node's input lines `<port> <- <source>`, a `collect` port's sources as one list in position order."""
+    """Each node's input lines `<port> <- <source>`, a list port's sources as one list in position order."""
     lines: dict[str, list[str]] = {}
     done: set[str] = set()
     for edge in graph.edges:
         node, port = edge.target.split(".")
-        if edge.kind == "collect":
+        if edge.position is not None:
             if edge.target not in done:
                 done.add(edge.target)
                 lines.setdefault(node, []).append(f"{port} <- [{', '.join(collected(graph, edge.target))}]")

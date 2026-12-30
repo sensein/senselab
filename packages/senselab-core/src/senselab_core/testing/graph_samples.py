@@ -28,6 +28,7 @@ def register_graph_samples(register: Register) -> None:
         Edge(source="input.clips", target="e.audio", kind="map"),
         Edge(source="e.v", target="p.vs", kind="gather"),
         Edge(source="e.v", target="q.vs", kind="collect", position=0),
+        Edge(source="input.clips", target="q.vs", kind="map", position=1),
     )
     inner = Graph(inputs={"a": "Audio"}, nodes=nodes[:1], edges=(Edge(source="input.a", target="e.audio"),))
     other = Graph(inputs={"a": "Audio"}, outputs={"o": "input.a"})

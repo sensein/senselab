@@ -1,8 +1,8 @@
-"""The graph document `graph@2.0` and its checks.
+"""The graph document `graph@2.1` and its checks.
 
 Task, pipeline, route and loop nodes are joined by plain, `map`, `gather` and `collect` edges. A graph is data:
 it is read from JSON with `graph_form.read_graph`, checked against a registry with `validate` (and against a
-dataset's entities with `split_rules.grouping_issues`; `typed_outputs` adds its output types), ordered with `order`, its
+dataset's entities with `grouping_issues`; `typed_outputs` adds its output types), ordered with `order`, its
 per-element nodes named by `mapped_nodes` and their splits by `node_splits`, its fan-out issues by `fan_out_issues`,
 its nodes at every level by `walk`, and identified by `graph_digest`. `graph_schema` is its published JSON Schema;
 `rounds` names a loop round's nodes.
@@ -10,7 +10,7 @@ its nodes at every level by `walk`, and identified by `graph_digest`. `graph_sch
 
 import heapq
 from collections.abc import Callable, Collection, Iterator, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Annotated, Any, ClassVar, Literal, Union
 
 from pydantic import (
@@ -284,7 +284,8 @@ class Edge(Frozen):
 
     `map` runs the target once per element of a `list[T]` source; `gather` collects a mapped node's outputs into a
     list; `collect` edges, each with a distinct `position` from 0, together feed one `list[T]` port their sources in
-    position order.
+    position order. A `map` edge with a `position` runs the target once per element too, and shares such a port: the
+    element is a member of the list.
     """
 
     source: PortRef
@@ -293,9 +294,10 @@ class Edge(Frozen):
     position: int | None = Field(default=None, ge=0)
 
     @model_validator(mode="after")
-    def _position_iff_collect(self) -> "Edge":
-        if (self.kind == "collect") != (self.position is not None):
-            raise ValueError(f"{self.source} -> {self.target}: a collect edge has a position and no other edge has")
+    def _position_in_a_list(self) -> "Edge":
+        if self.kind != "map" and (self.kind == "collect") != (self.position is not None):
+            where = f"{self.source} -> {self.target}"
+            raise ValueError(f"{where}: a collect edge has a position, a map edge may have one, and no other edge has")
         return self
 
 
@@ -308,24 +310,26 @@ def _repeated(ids: list[str]) -> list[str]:
 
 
 def _check_bindings(edges: tuple[Edge, ...]) -> None:
-    """Refuse a port bound by several edges unless all are `collect`, with positions `0..n-1`."""
+    """Refuse a port bound by several edges unless all have positions, `0..n-1`."""
     by_port: dict[str, list[Edge]] = {}
     for e in edges:
         by_port.setdefault(e.target, []).append(e)
-    shared = sorted(t for t, es in by_port.items() if len(es) > 1 and any(e.kind != "collect" for e in es))
+    shared = sorted(t for t, es in by_port.items() if len(es) > 1 and any(e.position is None for e in es))
     if shared:
-        raise ValueError(f"ports {shared} are each bound by more than one edge; only collect edges share a port")
+        raise ValueError(
+            f"ports {shared} are each bound by more than one edge; only edges with a position share a port"
+        )
     for port, es in by_port.items():
         positions = sorted(e.position for e in es if e.position is not None)
         if positions and positions != list(range(len(es))):
-            raise ValueError(f"collect edges into {port} have positions {positions}; they are 0..{len(es) - 1}")
+            raise ValueError(f"edges into {port} have positions {positions}; they are 0..{len(es) - 1}")
 
 
 class Graph(Formatted):
-    """A `graph@2.0` document: typed inputs and their absence modes, nodes, edges and named outputs.
+    """A `graph@2.1` document: typed inputs and their absence modes, nodes, edges and named outputs.
 
     Node ids are distinct and none is `input`; an edge targets a node's input port, and a port is bound by one edge or
-    by `collect` edges only. `input_absent` gives each graph input that does not propagate an `Absent` its mode,
+    by edges with a `position` only. `input_absent` gives each graph input that does not propagate an `Absent` its mode,
     `accept`, or `drop` for a `list[T]` input.
     """
 
@@ -528,177 +532,15 @@ class LeafGraph:
     loops: Mapping[str, tuple[LeafEdge, ...]] = field(default_factory=dict)
 
 
-def leaf_graph(graph: Graph) -> LeafGraph:
-    """Return `graph` with each pipeline, route and loop node inlined: its task nodes, each at its path.
-
-    A pipeline's and a loop body's nodes are at `<node>/<inner>`, a route's at `<route>/<case>/<inner>` (`otherwise`
-    for its `otherwise`), each gated as `Leaf.gates` says. An edge into a pipeline's, loop's or route's port joins each
-    inner `plain` edge from that port, keeping the outer edge's kind; an edge from a pipeline's or loop's output leaves
-    the inner node the output names, and one from a route's output leaves each branch's, its `route` the output read.
-    A loop's nodes stand for its first round; `LeafGraph.loops` holds what feeds the later ones.
-
-    Raises:
-        ValueError: a pipeline or loop holds a pipeline, route or loop, reads one of its inputs by other than a plain
-            edge, or passes an input through to an output; a route is not at the root, or is refused (`_routed`); a
-            route's output is read by other than a plain edge, by a pipeline, or as a graph output; a loop's own
-            output (`LOOP_OUTPUTS`) is read, or a loop's output is a graph output.
-    """
-    nodes, edges, outputs, loops = _inlined(graph, "")
-    return LeafGraph(graph.inputs, tuple(nodes), tuple(edges), outputs, loops)
-
-
-def _leaf_edge(edge: Edge, source: str, target: str) -> LeafEdge:
-    return LeafEdge(source, target, edge.kind, edge.position)
-
-
-def _joined(edge: Edge, port: str, inner: list[LeafEdge]) -> list[str]:
-    """Return the targets `edge` into a pipeline's `port` reaches: each `inner` edge's from that port.
-
-    Raises:
-        ValueError: the pipeline reads `port` by other than a plain edge.
-    """
-    found = []
-    for into in (e for e in inner if split(e.source)[1] == port):
-        if into.kind != "plain":
-            raise ValueError(f"{into.source} -> {into.target}: a pipeline reads its input by a {into.kind} edge")
-        found.append(into.target)
-    return found
-
-
-_Branch = tuple[list[LeafEdge], dict[str, str]]
-"""A pipeline's or route branch's edges from its own inputs, and its outputs."""
-
-
-def _level_nodes(
-    graph: Graph, prefix: str
-) -> tuple[list[Leaf], list[LeafEdge], dict[str, _Branch], dict[str, list[_Branch]], dict[str, tuple[LeafEdge, ...]]]:
-    """Return the leaves of one level of `leaf_graph`, the edges inside its nested nodes, their branches, its loops.
-
-    A pipeline and a loop have one branch (`_Branch`), a route one per case in order and `otherwise` last; a loop's
-    carried edges are as `LeafGraph.loops` holds them.
-
-    Raises:
-        ValueError: a pipeline, route or loop below the root.
-    """
-    nodes: list[Leaf] = []
-    edges: list[LeafEdge] = []
-    inner: dict[str, _Branch] = {}
-    routes: dict[str, list[_Branch]] = {}
-    loops: dict[str, tuple[LeafEdge, ...]] = {}
-    for node in graph.nodes:
-        path = prefix + node.id
-        if isinstance(node, TaskNode):
-            nodes.append(Leaf(path, node))
-        elif isinstance(node, (PipelineNode, LoopNode)) and not prefix:
-            held, joined, given, _ = _inlined(branches(node)[0], path + PATH_SEPARATOR)
-            nodes += held
-            edges += [e for e in joined if split(e.source)[0] != INPUT]
-            into = [e for e in joined if split(e.source)[0] == INPUT]
-            inner[node.id] = (into, given)
-            if isinstance(node, LoopNode):
-                loops[node.id] = tuple(
-                    LeafEdge(given[output], e.target)
-                    for port, output in sorted(node.carry.items())
-                    for e in into
-                    if split(e.source)[1] == port and output in given
-                )
-        elif isinstance(node, RouteNode) and not prefix:
-            held, joined, routes[node.id] = _routed(graph, node)
-            nodes += held
-            edges += joined
-        else:
-            raise ValueError(f"node {path!r}: a {node.kind} node is not inlined here")
-    return nodes, edges, inner, routes, loops
-
-
-def _inlined(
-    graph: Graph, prefix: str
-) -> tuple[list[Leaf], list[LeafEdge], dict[str, str], dict[str, tuple[LeafEdge, ...]]]:
-    """Return the leaves, edges, outputs and loops (`LeafGraph.loops`) of one level of `leaf_graph`, under `prefix`.
-
-    An edge from the level's own input keeps the `input.<port>` source, for the level above to join.
-    """
-    nodes, edges, inner, routes, loops = _level_nodes(graph, prefix)
-
-    def source(ref: str) -> str:
-        node, port = split(ref)
-        if node in routes:
-            raise ValueError(f"{ref} is a route's output, which the run reads only into a task or route node")
-        if node in loops and port in LOOP_OUTPUTS:
-            raise ValueError(f"{ref} is a loop's own output, which the run does not read")
-        return inner[node][1][port] if node in inner else ref if node == INPUT else prefix + ref
-
-    def targets(e: Edge) -> list[str]:
-        target, port = split(e.target)
-        if target in inner:
-            return _joined(e, port, inner[target][0])
-        if target in routes:
-            return [t for into, _ in routes[target] for t in _joined(e, port, into)]
-        return [prefix + e.target]
-
-    for e in graph.edges:
-        node, port = split(e.source)
-        if node not in routes:
-            edges += [_leaf_edge(e, source(e.source), t) for t in targets(e)]
-        elif e.kind != "plain" or split(e.target)[0] in inner:
-            raise ValueError(f"{e.source} -> {e.target}: a route's output is read by a plain edge into a task or route")
-        else:
-            edges += [
-                LeafEdge(given[port], t, e.kind, e.position, e.source) for _, given in routes[node] for t in targets(e)
-            ]
-    return nodes, edges, _level_outputs(graph, prefix, loops, source), loops
-
-
-def _level_outputs(graph: Graph, prefix: str, loops: Collection[str], source: Callable[[str], str]) -> dict[str, str]:
-    """Return the outputs of one level of `leaf_graph`, each ref resolved by `source`.
-
-    Raises:
-        ValueError: an output is a loop's, or a nested level's passes an input through.
-    """
-    looped = sorted(ref for ref in graph.outputs.values() if split(ref)[0] in loops)
-    if looped:
-        raise ValueError(f"graph outputs {looped} are a loop's, which the run reads only into a task node")
-    outputs = {name: source(ref) for name, ref in graph.outputs.items()}
-    passed = sorted(name for name, ref in outputs.items() if prefix and split(ref)[0] == INPUT)
-    if passed:
-        raise ValueError(f"pipeline {prefix.rstrip(PATH_SEPARATOR)!r}: outputs {passed} pass an input through")
-    return outputs
-
-
-def _routed(graph: Graph, node: RouteNode) -> tuple[list[Leaf], list[LeafEdge], list[_Branch]]:
-    """Return root route `node`'s branches inlined (`leaf_graph`): their leaves, edges between them, and branches.
-
-    The branches (`_Branch`) are in case order, `otherwise` last; case `k`'s leaves are gated on the first `k + 1`
-    gates, `otherwise`'s on all.
-
-    Raises:
-        ValueError: a gate is not an output of a task node of `graph`, the route declares no output, or a branch holds
-            a pipeline, route or loop, joins its nodes by other than plain edges, or passes an input through.
-    """
-    tasks = {n.id for n in graph.nodes if isinstance(n, TaskNode)}
-    gates = [c.when for c in node.cases]
-    if not all(split(g)[0] in tasks for g in gates):
-        raise ValueError(f"route {node.id!r}: gates {gates} are not all task nodes' outputs")
-    if not node.cases[0].graph.outputs:
-        raise ValueError(f"route {node.id!r} declares no output")
-    leaves: list[Leaf] = []
-    edges: list[LeafEdge] = []
-    branches: list[_Branch] = []
-    for k, (segment, branch) in enumerate(nested(node)):
-        held, joined, given, _ = _inlined(branch, node.id + PATH_SEPARATOR + segment)
-        leaves += [replace(leaf, gates=tuple(gates[: k + 1])) for leaf in held]
-        between = [e for e in joined if split(e.source)[0] != INPUT]
-        if any(e.kind != "plain" for e in between):
-            raise ValueError(f"route {node.id!r}: a branch joins its nodes by other than plain edges")
-        edges += between
-        branches.append(([e for e in joined if split(e.source)[0] == INPUT], given))
-    return leaves, edges, branches
-
-
 def collected(graph: Graph, port: str) -> tuple[str, ...]:
-    """Return the sources of the `collect` edges into `port` (`<node>.<port>`) in position order; empty for none."""
-    edges = sorted((e for e in graph.edges if e.target == port and e.kind == "collect"), key=lambda e: e.position or 0)
-    return tuple(e.source for e in edges)
+    """Return the sources of the edges with a position into `port` (`<node>.<port>`), in its order; empty for none.
+
+    A mapped one is `map <node>.<port>`, as each run has one element of it.
+    """
+    edges = sorted(
+        (e for e in graph.edges if e.target == port and e.position is not None), key=lambda e: e.position or 0
+    )
+    return tuple(f"map {e.source}" if e.kind == "map" else e.source for e in edges)
 
 
 class GraphIssue(Frozen):
@@ -935,6 +777,20 @@ def fan_out_issues(graph: "Graph | LeafGraph") -> list[GraphIssue]:
     return _splits(graph).issues
 
 
+def grouping_issues(graph: Graph, entities: Collection[str]) -> list[GraphIssue]:
+    """Return an `unknown_grouping_key` issue for each node, at any level, whose `over` is not one of `entities`."""
+    return [
+        GraphIssue(
+            code="unknown_grouping_key",
+            node=path,
+            port=None,
+            message=f"node {path!r} groups over {node.over!r}; the dataset's entities are {sorted(entities)}",
+        )
+        for path, node in walk(graph)
+        if node.over is not None and node.over not in entities
+    ]
+
+
 class _Level:
     """One `validate` run over one graph level: each node's ports, resolved in topological order, and the issues."""
 
@@ -1084,7 +940,7 @@ class _Level:
         if len(types) != 1 or None in types:
             return None
         (wired,) = types
-        return f"list[{wired}]" if edges[0][1].kind == "collect" else wired
+        return f"list[{wired}]" if edges[0][1].position is not None else wired
 
     def check_edge(self, index: int, edge: Edge) -> None:
         where = f"{edge.source} -> {edge.target}"
@@ -1097,8 +953,10 @@ class _Level:
         if source is None or target is None:
             return
         carried = self.carried(index, edge, source)
-        if carried is None or (edge.kind == "map" and not _accepts(carried, target)):
-            self.issue("type_mismatch", node, port, f"{where}: map needs a list of {target}, got {source}")
+        member = edge.position is not None
+        if carried is None or (edge.kind == "map" and not _accepts(f"list[{carried}]" if member else carried, target)):
+            of = "the members of its list" if member else target
+            self.issue("type_mismatch", node, port, f"{where}: map needs a list of {of}, got {source}")
             return
         drops = source_node == INPUT and self.graph.input_absent.get(source_port) == "drop"
         if drops and node in self.specs and (refusal := self.specs[node].drop_refusal(port)):

@@ -248,6 +248,41 @@ representations are registered, and the second amendment's supplied checksums an
   - a read of a loop's own `rounds`, `converged` or `stopped`;
   - a loop output used as a graph output.
 
+## Amendment 2026-12-29: pipelines at any depth (#1141)
+
+- **Two levels.** A root pipeline, a loop's body, and a route's branch are each compiled from their leaf graph: every
+  pipeline inside is inlined, its nodes at their whole paths. The pydra workflow therefore never has more than two
+  levels, and a node's key is the same however deep it is written, since keys hold no path.
+- **One item, read more than once.** pydra pairs the readers of one split, and makes a cross product of two splits over
+  the same list. A node that has an item on two ports or in a list reads it through a `select(1)` node split over that
+  list, one for all its readers. So does every reader of a list when a second step on each of its items is gathered.
+- **A gather of a second step per item.** It reads a `select(2)` split over the list itself, beside the second step. A
+  record whose list is empty then has its group, and the gather its empty list (#1150).
+- These `select` nodes are pydra's own function: they have no job, no key, and no record. A job's read names the job
+  that gave the value (`reads.upstream_reads`).
+- **Accepted at plan now:** a pipeline in a pipeline, a loop's body, or a branch; a branch's output read by a pipeline;
+  a gather over a second step per item; one item on several ports or in a list; and a pipeline that reads one record's
+  value beside an inner node split less than it.
+- **Still refused:** a node over the items of two lists, which have no common order, or over a list made per item; a
+  route or loop that is not at the root; a pipeline that maps its own input at its root; and a route's output as a
+  graph output, since results and lineage name one step per output, and each case has another.
+
+## Amendment 2026-12-29: lists that mix inputs and results (#1141)
+
+- **`graph@2.1`: a `map` edge may have a `position`.** The target runs once per element, as with any `map` edge, and the
+  element is a member of the list its port takes. `collect` edges give the same port values that are the same for every
+  run. In the builder this is `[p.map(x), step.out.y]`.
+- The positions of a port are unique and without gaps, across both kinds of edge.
+- A `map` edge without a `position` keeps its meaning: the port takes the element itself.
+- Mapped graph inputs of one list pair by record. They are no cross product.
+- A record that lacks one of the inputs is refused at plan, by its id. No other member takes its place.
+- A `collect` edge may have a graph input as its source.
+- The plan hash of a graph of `@2.0` is unchanged, since the digest leaves the format string out, and so are the keys of
+  its jobs.
+- **Alternative rejected:** `collect` edges only, with a pipeline around the step whose input is one record's value. The
+  outermost pipeline would then refuse what an inner one takes.
+- **Still refused:** either edge from a graph input to a node with `over`.
+
 ## Amendment 2026-12-29: an input that may be left out (#1142)
 
 - A task declares it by `T | None`, after the inputs every call gives (`TaskSpec.optional`). The worker reads None.

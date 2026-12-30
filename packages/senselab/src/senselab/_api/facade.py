@@ -333,13 +333,13 @@ def _over_records(target: Pipeline) -> Graph:
     """Return the graph of `target` to run over records: once per record when one input, no list, must be given.
 
     Each record then gives that input and any that may be left out (`optional_inputs`). A graph with another input, or
-    with one that is read in another way than whole, is returned as it is.
+    with one that is mapped or gathered already, is returned as it is.
     """
     graph = target.graph()
     required = graph.inputs.keys() - optional_inputs(graph, packaged().registry)
     reads = [e for e in graph.edges if e.source.startswith("input.")]
     listed = any(kind.startswith("list[") for kind in graph.inputs.values())
-    if len(required) != 1 or listed or any(e.kind != "plain" for e in reads):
+    if len(required) != 1 or listed or any(e.kind not in ("plain", "collect") for e in reads):
         return graph
     edges = tuple(e.model_copy(update={"kind": "map"}) if e in reads else e for e in graph.edges)
     return Graph(
