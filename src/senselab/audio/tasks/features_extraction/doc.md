@@ -174,3 +174,75 @@ widths and logistic-equivalent sigmas; `ppg_boundary_probability` gives a contin
 `phone_rate_by_speaker`, `phone_class_duration_stats`, `turn_transition_timing` and `filler_support`
 summarise events against speaker spans. Definitions and measurements:
 `specs/20261017-104500-sparse-ppg-boundaries/design.md`.
+
+### Praat: pitch-range rule, CPP method, voicing, and senselab 1.3's rules
+
+Every Praat measure that needs a pitch range (pitch, intensity, HNR, slope and tilt, formants,
+spectral moments, jitter, shimmer) takes it from `extract_pitch_values`, which offers three rules:
+
+| `pitch_range_rule` | Range |
+|---|---|
+| `"narrowing"` (default) | From this recording's own percentiles inside `search_floor_hz`–`search_ceiling_hz` |
+| `"binned"` | senselab 1.3: 60–250 Hz if the trimmed mean of a 50–600 Hz pass is below 170 Hz, otherwise 100–500 Hz (`binned_*` settings) |
+| `"fixed"` | `search_floor_hz`–`search_ceiling_hz` itself, e.g. 50–1200 Hz |
+
+`cpp_method="frames"` (default) pools every frame with `extract_cpp_descriptors`;
+`cpp_method="voiced_intervals"` is senselab 1.3's method, Praat's own `Get CPPS` per voiced interval
+with values of 4 dB or less dropped (`extract_cpp_descriptors_voiced_intervals`,
+`VoicedIntervalCppSettings`).
+
+`pitch_voicing_threshold` and `pitch_silence_threshold` set Praat's voicing and silence thresholds
+for the range's wide pass and for the pass that mean and SD F0 come from. They default to Praat's own
+0.45 and 0.03. A higher voicing threshold calls fewer unvoiced frames voiced and drops some voiced
+ones, so the right value depends on the recordings: in tests held out by speaker
+(sensein/b2aiprep#373), 0.65 was best on clinical and home recordings, where breath and noise
+otherwise get called voiced, and Praat's 0.45 on clean laboratory speech, where false voicing is near
+zero at any threshold.
+
+senselab 1.3's Praat feature rules are the binned pitch range and voiced-interval CPP:
+
+```python
+from senselab.audio.tasks.features_extraction.praat_parselmouth import (
+    extract_praat_parselmouth_features_from_audios,
+)
+
+[features] = extract_praat_parselmouth_features_from_audios(
+    [audio],
+    pitch_range_rule="binned",
+    search_floor_hz=50.0,
+    search_ceiling_hz=600.0,
+    cpp_method="voiced_intervals",
+)
+```
+
+These options cover feature extraction only. senselab 1.3's `resample_audios` also low-passed 16 kHz
+audio at 7.9 kHz, even from 16 kHz to 16 kHz, which is not part of them. So they reproduce 1.3's
+values exactly only on 16 kHz audio prepared that way (`resample_audios(..., 16000, lowcut=7900.0)`).
+For other source rates 1.3 designed that filter at the target rate and used a different resampler, so
+this does not reproduce its conversion there; on audio from the current conversion the features
+follow 1.3's rules but differ by the conversion.
+
+Through `extract_features_from_audios`, pass the same keys in `parselmouth={...}`. The settings are
+part of the cache key of both functions, so one `cache_dir` can hold results under several settings.
+
+Notes on these options:
+
+- **Why the 1.3 rules are kept:** so values computed with senselab 1.3 can be recomputed. The binned
+  rule's two ranges follow Vogel et al. 2009, https://doi.org/10.3758/BRM.41.2.318.
+- **`"binned"` with no voiced frame:** 1.3's rule has no empty-contour guard. With no voiced frame,
+  or a contour of one value, the trimmed mean is NaN, the threshold test is false and the high range
+  (100–500 Hz) is returned with `pitch_failed` 0, so the measures that use the range are computed on
+  that recording. This is kept because 1.3 computed it so; check `pitch_frames` (0) to find these
+  recordings.
+- **`"voiced_intervals"` is operation for operation 1.3,** including a failure of Praat's
+  `To PowerCepstrogram` making the whole recording's CPP NaN. `cepstral_peak_prominence_frames` then
+  counts voiced intervals, not frames.
+- **`VoicedIntervalCppSettings` is separate from `CppsSettings`:** triage records `CppsSettings` field
+  by field, so new fields there would change what existing runs recorded.
+- **Invalid settings raise `ValueError`** before any analysis: an unknown `pitch_range_rule` or
+  `cpp_method`, a range whose floor is not below its ceiling, or a threshold outside 0–1. A failed
+  analysis, by contrast, returns NaN with `pitch_failed` 1.
+- **The cache key:** joblib hashes a cached function's code and arguments, not the values a closure
+  captures. So both functions pass every setting the closure reads as an argument (`settings_key`);
+  without it, a cache filled under one setting would answer for another. The cached functions changed
+  with these options, so existing caches are recomputed once.
