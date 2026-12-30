@@ -2,8 +2,7 @@
 
 `load` takes the pinned ONNX file in `init["model"]` and Metrika's face detector, the companion `DETECTOR`, or
 `"stub": True` for stubs of both and of the frame reader; `handle` takes the finder's settings in
-`params["backend_params"]["settings"]`. `torch`, `torchvision`'s PIL, `onnx2torch` and `huggingface_hub` load with the
-models.
+`params["backend_params"]["settings"]`. `torch`, `PIL`, `onnx2torch` and `huggingface_hub` load with the models.
 """
 
 import math

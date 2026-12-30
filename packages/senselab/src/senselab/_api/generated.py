@@ -14180,6 +14180,9 @@ class video:
               it: put
               `https://raw.githubusercontent.com/sb-ai-lab/EmotiEffLib/8de2d590c5d6174cd6c381848db64da54daff46f/models/affectnet_emotions/onnx/enet_b0_8_va_mtl.onnx`
               in `sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={...})))`.
+            - `emotieff` gives the numbers of EmotiEffLib's own code: on 30 public portraits of adults,
+              probabilities, `valence`, and `arousal` differed from it by less than 0.000001 on a CPU and
+              0.001 on a GPU.
             - `pyfeat` is licensed for noncommercial research only. It is the default.
             - Small faces are missed by `pyfeat`: one photograph, at five places in a tile of 480 pixels,
               was always found when the face was 17 pixels wide (3.5 % of the tile's width), and never at

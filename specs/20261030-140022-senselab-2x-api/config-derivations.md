@@ -5546,5 +5546,14 @@ those of version 1; the post-processing settings of the card's tables that are t
 
 ### device_memory_bytes
 
-771 817 472 bytes, the figure of `face_boxes_metrika.yaml`, whose detector this backend runs first: to be replaced by a
-measurement of both models together.
+771 817 472 bytes, the figure of `face_boxes_metrika.yaml`, whose detector this backend runs first. With both models on
+an A100 (job 35288428, commit df680f8a24), tiles of up to 1706 x 960 pixels with 9 or more faces had at most
+657 457 152 bytes of the GPU in use, less than the detector's figure on an H100, so the larger figure is kept.
+
+That job took, on the A100 and 8 CPUs, for 10, 100 and 1000 frames of 960 x 540 with one face each: 2.3, 5.5 and 39 s,
+and on the 8 CPUs alone 2.3, 11 and 108 s. The peak resident memory of the processes under the caller was 0.8 GB on the
+CPU and 1.9 GB with the GPU, the same for 100 and 1000 frames.
+
+Equality with EmotiEffLib 1.1.1 (job 35288241): its torch engine on the crops of the boxes that the backend reported,
+on 30 public NASA portraits (`face_people.yaml`), gave the same top emotion on all 30. The largest difference of a
+probability, `valence` or `arousal` was 7e-7 on the CPU and 6.2e-4 on the A100.
