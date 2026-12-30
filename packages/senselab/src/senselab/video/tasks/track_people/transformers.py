@@ -415,4 +415,4 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         clock = video["anchor"]["clock_id"]
         return {"people": found.wire(COLUMNS, pieces.rows(), clock), "tracks": pieces.tracks(found, clock)}
 
-    return noted(items, per_item(items, injected(params), follow, ("people",)), notes)
+    return noted(items, per_item(items, injected(params), follow, ("people", "tracks")), notes)

@@ -612,6 +612,44 @@ signal.spans: |
   union = pipeline.add(sl.signal.Spans(op="union", label="kept"), spans=[turns.out.turns, windows.out.windows])
   pipeline.output(spans=union.out.spans)
   results = sl.run(pipeline, sl.Dataset.from_records([{"id": "rec", "inputs": {"audio": "rec.wav"}}]))
+
+  # Talk time by speaker, from the turns of `audio.diarize`, written out here.
+  # `audio.diarize` gives them from a recording, with the label of each turn its speaker.
+  import numpy
+  from senselab_core.kernel.results import Intervals
+
+  turns = Intervals(
+      start_ns=numpy.array([0, 2_000_000_000, 2_000_000_000, 3_000_000_000, 6_000_000_000], dtype="int64"),
+      end_ns=numpy.array([4_000_000_000, 5_000_000_000, 4_000_000_000, 6_000_000_000, 8_000_000_000], dtype="int64"),
+      label=numpy.array(["SPEAKER_00", "SPEAKER_01", "SPEAKER_02", "SPEAKER_00", "SPEAKER_01"]),
+      clock_id="clock:a",
+      time_step_ns=1,
+  )
+  # Each speaker's union is the time they spoke, with time they held twice counted once in seconds. Turns are
+  # the input intervals, so a span held twice still counts as two turns. Overlapped time counts for every
+  # speaker, so a share is of the sum of the speakers' times, not of the time anyone spoke.
+  speech = {}
+  unions = {}
+  for speaker in dict.fromkeys(turns.label.tolist()):
+      own = sl.signal.select_rows(turns, labels=[speaker]).outputs["rows"]
+      kept = sl.signal.spans([own], op="union").outputs["spans"]
+      unions[speaker] = kept
+      speech[speaker] = ((kept.end_ns - kept.start_ns).sum() / 1e9, len(own.start_ns))
+  total = sum(seconds for seconds, _ in speech.values())
+  share = {speaker: seconds / total for speaker, (seconds, _) in speech.items()}
+  largest_share = max(share.values())
+  # Overlapped time is clock time at least two speakers speak: the union of the intersections of each pair.
+  pairs = []
+  speakers = list(unions)
+  for i, first in enumerate(speakers):
+      for second in speakers[i + 1:]:
+          pairs.append(sl.signal.spans([unions[first], unions[second]], op="intersect").outputs["spans"])
+  if pairs:
+      overlapped = sl.signal.spans(pairs, op="union").outputs["spans"]
+      overlapped_s = (overlapped.end_ns - overlapped.start_ns).sum() / 1e9
+  else:
+      overlapped_s = 0.0
+  print(speech, share, "largest:", largest_share, "overlapped_s:", overlapped_s)
 video.face_boxes: |
   from senselab_core.kernel.results import Intervals
   from senselab_core.runtime.video_io import open_video
