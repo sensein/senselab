@@ -479,7 +479,8 @@ rows:
 - area: Input and output
   1x: plotting and playback
   tasks: []
-  status: not planned yet
+  in_2x: '`senselab.plotting`: `plot_aligned` and `play`'
+  status: renamed or merged
 - area: Other
   1x: describe_audios (Audio Flamingo 3)
   tasks: []
