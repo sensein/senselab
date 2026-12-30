@@ -323,7 +323,8 @@ class _Reading:
         for name, lazy in node.lazy_inputs:
             read, kind, port = self._source(lazy), item_type(lazy), node.entries.get(name, (name,))[0]
             if name in node.entries:
-                read = _Read(read.source, "collect", placed[port])
+                held: EdgeKind = "map" if split(read.source)[0] == INPUT else "collect"
+                read = _Read(read.source, held, placed[port])
                 placed[port] += 1
             yield port.removeprefix(PORT_INPUT), read, port_name(kind)
 

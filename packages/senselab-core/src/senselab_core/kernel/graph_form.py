@@ -101,7 +101,7 @@ def graph_digest(graph: Graph) -> str:
     """Return `identity_digest("graph@2", canonical(graph))`.
 
     Raises:
-        ValueError: if the graph, or a graph nested in it, declares a later minor than `graph@2.0`, whose fields this
+        ValueError: if the graph, or a graph nested in it, declares a later minor than `graph@2.1`, whose fields this
             reader may not hold.
     """
     for g in _graphs(graph):

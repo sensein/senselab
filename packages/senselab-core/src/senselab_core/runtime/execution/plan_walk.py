@@ -130,7 +130,7 @@ class _Walk:
         self.placed, self.values, self.store, self.work, self.run = placed, values, store, work, run
         self.profile, self.envs = profile, envs
         self.graph_inputs = input_refs(placed, values)
-        self.given = Given()
+        self.given = Given(self.graph_inputs)
         self.readers: dict[str, bool] = {}
         self.hoisted = hoisted_paths(placed)
         self.asked: dict[tuple[str, tuple[int, ...]], _Asked] = {}

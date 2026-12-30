@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from elements_fixture import ECHO, FIRST, HEAR, MAYBE, SPLIT, TITLE, packaged_here
+from elements_fixture import ECHO, FIRST, HEAR, JOIN, MAYBE, SPLIT, TITLE, packaged_here
 from lineage_fixture import lineage_plan
 from routes_fixture import edge, task
 from senselab_core.kernel.dataset import HeldInput, Record, StoredInput
@@ -193,3 +193,25 @@ def test_a_whole_stored_list_has_another_key_than_the_held_list(tmp_path: Path, 
     assert [a.identity for a in _outputs(stored)] == [a.identity for a in _outputs(held)]
     assert held.run is not None
     assert {e.kind for e in terminal_events(held.run.events(own=True)).values()} == {"finished"}
+
+
+def test_a_stored_input_stands_in_a_list_beside_a_step(tmp_path: Path, ran: Ran) -> None:
+    """A member that an earlier run stored is read from the store, and the lineage names the step that made it."""
+    made = _made(ran, TITLE, "value", "a")
+    graph = {
+        "inputs": {"x": "list[json]"},
+        "nodes": [task("t", TITLE), task("j", JOIN)],
+        "edges": [
+            edge("input.x", "t.title", "map"),
+            edge("input.x", "j.values", "map") | {"position": 0},
+            edge("t.value", "j.values", "collect") | {"position": 1},
+        ],
+        "outputs": {"made": "j.value"},
+    }
+    records = RecordSet([Record(id="r", inputs={"x": made})])
+    placed = plan(
+        Graph.model_validate(graph), records, config=RunConfig(), execution=POOL_PROFILE, store=tmp_path / "store"
+    )
+    results = ran(placed)
+    assert _outputs(results) == ["t:a+t:t:a"]
+    assert "not recorded" not in str(results.lineage("made", "r"))

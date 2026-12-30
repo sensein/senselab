@@ -266,3 +266,19 @@ representations are registered, and the second amendment's supplied checksums an
 - **Still refused:** a node over the items of two lists, which have no common order, or over a list made per item; a
   route or loop that is not at the root; a pipeline that maps its own input at its root; and a route's output as a
   graph output, since results and lineage name one step per output, and each case has another.
+
+## Amendment 2026-12-29: lists that mix inputs and results (#1141)
+
+- **`graph@2.1`: a `map` edge may have a `position`.** The target runs once per element, as with any `map` edge, and the
+  element is a member of the list its port takes. `collect` edges give the same port values that are the same for every
+  run. In the builder this is `[p.map(x), step.out.y]`.
+- The positions of a port are unique and without gaps, across both kinds of edge.
+- A `map` edge without a `position` keeps its meaning: the port takes the element itself.
+- Mapped graph inputs of one list pair by record. They are no cross product.
+- A record that lacks one of the inputs is refused at plan, by its id. No other member takes its place.
+- A `collect` edge may have a graph input as its source.
+- The plan hash of a graph of `@2.0` is unchanged, since the digest leaves the format string out, and so are the keys of
+  its jobs.
+- **Alternative rejected:** `collect` edges only, with a pipeline around the step whose input is one record's value. The
+  outermost pipeline would then refuse what an inner one takes.
+- **Still refused:** either edge from a graph input to a node with `over`.
