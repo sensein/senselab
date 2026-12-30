@@ -76,7 +76,7 @@ def test_one_series_is_itself(run: Run) -> None:
 @pytest.mark.parametrize(
     ("series", "said"),
     [
-        ([], "no series to join"),
+        ([], "no series to combine"),
         ([_group([[1]]), _group([[1]], rate=2000.0)], "series 1 is at 2000.0 Hz and series 0 at 1000.0 Hz"),
         ([_group([[1]]), _group([[1]]), _group([[1], [2]])], "series 2 has channels"),
         ([_group([[1]]), _group([[1]], name="other")], "series 1 has channels"),

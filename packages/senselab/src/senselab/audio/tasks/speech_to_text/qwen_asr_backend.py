@@ -41,7 +41,7 @@ class QwenAsrParams(BackendParams):
 @backend(
     task="audio.speech_to_text",
     name="qwen-asr",
-    version="5",
+    version="6",
     audio_channels=1,
     audio_rate=EXPECTED_RATE,
     models=(MODEL_ID, PASKETTI_WORD),
