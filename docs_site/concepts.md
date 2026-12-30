@@ -37,6 +37,23 @@ with sl.use(execution=execution):
     spans = sl.text.pii_spans("Call Jordan at 617-555-0142.").outputs["spans"]
 ```
 
+## Default models
+
+A default model is chosen because most people can use it, not for best performance. Most people can use a model when its
+terms are clear and allow general use, it needs no sign-up, and it does not require an NVIDIA GPU. Without one, some are
+slow. Some defaults are exceptions today, and the page of the tool says so.
+
+To choose another model:
+
+- **What it finds**: the [comparisons](comparisons.html) have tools side by side on the same public data. For your own
+  recordings, use [`senselab.evaluation.compare`](api/senselab/reference/evaluation.html).
+- **Its terms**: the [model reference](senselab/reference/models.html#default-models) lists each default with its reason,
+  each model with its license, and what is [refused until you accept the terms](#licenses).
+- **What it runs on**: the tool's page has the devices and the GPU memory, and [Runs on](runs_on.html) the recordings it
+  was tried on.
+
+Then pass it as `model=`. `sl.describe(task)["default_model_why"]` says why a tool has the default it has.
+
 ## Runs
 
 `sl.plan(task, dataset)` turns a task or a pipeline and a dataset into a **plan**: every job, with its model commit
@@ -165,6 +182,21 @@ again).
 
 By default a task given an `Absent` input gives `Absent` outputs without running. Some tasks declare another mode
 for a port: accept the `Absent` as a value, drop the absent elements of a list, or put a fill value in its place.
+
+## Inputs that may be left out
+
+Some tasks have an input that may be left out, such as the `spans` of `metrics.asr_agreement`. The description of the
+input says so, and what the task then does. Leave it out of the call or the step, or give `None`. In a dataset, the
+records without it are run without it: the plan says for how many records the input is given and names some of the
+others, so that a misspelled name is seen before anything runs. The result names it in `not_given`.
+
+A pipeline says so of its own input by typing it `T | None`, or in the builder by `p.input(name, type, optional=True)`.
+The function of a pipeline is written once for all records, so its steps may not depend on whether an input is given:
+it gives the input to a step that can do without it. Where the steps would differ, write two pipelines. To check this,
+the function is run again with None for the inputs that may be left out.
+
+This is not an `Absent`: a step that could not compute a value gives an `Absent`, and the next task never takes that for
+an input left out.
 
 ## Licenses
 

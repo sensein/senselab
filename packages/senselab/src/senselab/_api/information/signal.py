@@ -343,10 +343,58 @@ ABOUT: dict[str, About] = {
         limits=("Band power is in the samples' units, so it depends on recording gain.",),
         backends=_NO_MODEL,
     ),
+    "signal.spectrogram": About(
+        questions=("how-the-voice-sounds", "recording-quality"),
+        inputs={
+            "series": "The sound or other evenly sampled series to transform.",
+        },
+        outputs={
+            "spectrogram": Output(
+                measures="Power per frame: bins (`linear`), mel bands (`mel`) or MFCC coefficients (`mfcc`).",
+                units="The samples' units squared for `linear` and `mel`; unitless for `mfcc`.",
+                resolution="One row per frame, a hop-wide cell centered on the frame's center, on the input's clock.",
+            )
+        },
+        use="How a sound's power moves through frequency over time, and mel or MFCC features for a model.",
+        limits=(
+            "`linear` and `mel` power is in the samples' units, so it depends on recording gain.",
+            "Frames at the ends are reflected, so they read the sound mirrored.",
+            "A mel band holding no bin is zeros, as in torchaudio, and the result's notes count them; fewer "
+            "`n_mels` or a longer `frame_s` fills them.",
+            "All frames of all channels are held in memory, about 3 to 4 GiB for an hour of one channel at 16 kHz.",
+            "`mfcc` floors mel power at 1e-10, then at 80 dB below the highest value in each channel.",
+            "A series too short to reflect a window is refused.",
+        ),
+        backends=_NO_MODEL,
+    ),
+    "signal.mel_filter_bank": About(
+        questions=("how-the-voice-sounds",),
+        inputs={
+            "spectrogram": "A `linear` spectrogram from `signal.spectrogram`, one `bin` column per frequency.",
+        },
+        outputs={
+            "mel_spectrogram": Output(
+                measures="The bins weighted into HTK mel bands, one column per band.",
+                units="The input's unit, unchanged.",
+                resolution="One row per frame, as the input.",
+            )
+        },
+        use="Making mel bands from a linear spectrogram already computed, without recomputing the frames.",
+        limits=(
+            "`rate` must be the sampling rate the spectrogram was made at: its rows do not carry one.",
+            "A mel band holding no bin is zeros, and the result's notes count them.",
+            "A table without `bin` columns is refused.",
+            "Bins must run `0, 1, 2, ...` in order, the same count in every channel.",
+        ),
+        backends=_NO_MODEL,
+    ),
     "signal.activity": About(
         questions=("speech-rate-and-pauses", "recording-quality"),
         inputs={
             "series": "The track to search, one channel, such as a level.",
+            "floor": "Without it, the floor is that of the track itself. The track whose `floor_percentile` is the "
+            "floor, in the same units, for levels that are `relative`: the level of the whole recording for one part "
+            "of it, or a group of channels for each of them.",
         },
         outputs={
             "spans": _spans(
@@ -371,6 +419,7 @@ ABOUT: dict[str, About] = {
         questions=("recording-quality", "speech-rate-and-pauses"),
         inputs={
             "series": "A level track, such as `signal.envelope` gives with `rms` and `dbfs`.",
+            "leave_out": "Without it, the whole track is searched. Spans to stay out of, such as those of speech.",
         },
         outputs={
             "background": Output(
@@ -719,6 +768,54 @@ ABOUT: dict[str, About] = {
         ),
         backends={"numpy": "The only backend: plain clustering, no model."},
         example=CODE_EXAMPLES["signal.group_embeddings"],
+    ),
+    "signal.reduce": About(
+        questions=("who-is-speaking-and-when",),
+        inputs={
+            "embeddings": "The embeddings to reduce together, all of one model: one per recording, or many rows from "
+            "one recording. Give one group at a time: the components are of the group given, and vectors reduced "
+            "apart are not comparable.",
+        },
+        outputs={
+            "reduced": Output(
+                measures="Each embedding in fewer dimensions, by principal components, in the order given: "
+                "`source` is the place of its value in the list, from 0, and `row` its row in that value, always 0 "
+                "for an `Embedding`. `explained_variance_ratio` holds, one per component, the share of the variance "
+                "of all dimensions of the vectors that were reduced that the component explains. `space` names the "
+                "fit, from the input space and the digest of the fit.",
+                units="`vectors` are unitless scores along the components; "
+                "`explained_variance_ratio` is a share from 0 to 1.",
+                resolution="One row for each row of each value that was present, in order. A row without an "
+                "embedding stays as a NaN row, with its cause in `missing`; an absent value is named in "
+                "`absent_source` with its `absent_cause`.",
+            )
+        },
+        use="Seeing the structure of many embeddings at a glance, or putting them in fewer dimensions for a plot.",
+        limits=(
+            "The vectors are centred on their mean: PCA is about the variance around it.",
+            "`scale` is off, so a dimension with a larger spread takes more of the result; set it to scale each "
+            "dimension to equal variance first.",
+            "The sign of each component is fixed so its first largest loading is positive, so the same input gives "
+            "the same result on every computer.",
+            "When two components explain the same share, any turn of those two axes fits equally well, so their "
+            "individual scores can differ between runs or computers, though the shares and the space they span do not.",
+            "`n_components` is at most the number of directions the centred vectors vary in, up to float32 rounding: "
+            "no more than one less than the number of vectors, or than the number of dimensions. More is refused, "
+            "with the number that is possible.",
+            "A row without an embedding stays in place as a NaN row and does not take part in the fit. An empty "
+            "list, or present values with no row that has a vector, is refused. With every value absent, the "
+            "result is an absence.",
+            "A dimension that is constant up to rounding holds no variance, so it adds no direction. With `scale` "
+            "it is refused, because it has no spread to scale. Vectors that are all the same have no variance to "
+            "explain and are refused.",
+            "Vectors of different models or of different lengths are refused: all of one space and one size.",
+            "The fit cannot be applied to new vectors: reduce everything you compare in one call. Vectors from "
+            "another fit have another `space`.",
+            "Reduced vectors can still identify a person: treat them as embeddings, which are identifying data.",
+            "Only PCA is here. t-SNE and UMAP are not here.",
+        ),
+        backends={"numpy": "The only backend: principal components in numpy, no model."},
+        example=CODE_EXAMPLES["signal.reduce"],
     ),
     "signal.summarize": About(
         questions=("preparing-recordings", "how-the-voice-sounds"),

@@ -24,12 +24,14 @@ __all__ = [
     "Impute",
     "Loudness",
     "MaskByLabel",
+    "MelFilterBank",
     "MergeWindows",
     "Mix",
     "NotRequested",
     "Pad",
     "Place",
     "Qc",
+    "Reduce",
     "Regularize",
     "Resample",
     "Rescale",
@@ -37,6 +39,7 @@ __all__ = [
     "SelectEmbeddings",
     "SelectRows",
     "Spans",
+    "Spectrogram",
     "Spectrum",
     "Stack",
     "Summarize",
@@ -58,12 +61,14 @@ __all__ = [
     "impute",
     "loudness",
     "mask_by_label",
+    "mel_filter_bank",
     "merge_windows",
     "mix",
     "not_requested",
     "pad",
     "place",
     "qc",
+    "reduce",
     "regularize",
     "resample",
     "rescale",
@@ -71,6 +76,7 @@ __all__ = [
     "select_embeddings",
     "select_rows",
     "spans",
+    "spectrogram",
     "spectrum",
     "stack",
     "summarize",
@@ -97,12 +103,14 @@ if TYPE_CHECKING:
     Impute = _namespace.Impute
     Loudness = _namespace.Loudness
     MaskByLabel = _namespace.MaskByLabel
+    MelFilterBank = _namespace.MelFilterBank
     MergeWindows = _namespace.MergeWindows
     Mix = _namespace.Mix
     NotRequested = _namespace.NotRequested
     Pad = _namespace.Pad
     Place = _namespace.Place
     Qc = _namespace.Qc
+    Reduce = _namespace.Reduce
     Regularize = _namespace.Regularize
     Resample = _namespace.Resample
     Rescale = _namespace.Rescale
@@ -110,6 +118,7 @@ if TYPE_CHECKING:
     SelectEmbeddings = _namespace.SelectEmbeddings
     SelectRows = _namespace.SelectRows
     Spans = _namespace.Spans
+    Spectrogram = _namespace.Spectrogram
     Spectrum = _namespace.Spectrum
     Stack = _namespace.Stack
     Summarize = _namespace.Summarize
@@ -131,12 +140,14 @@ if TYPE_CHECKING:
     impute = _namespace.impute
     loudness = _namespace.loudness
     mask_by_label = _namespace.mask_by_label
+    mel_filter_bank = _namespace.mel_filter_bank
     merge_windows = _namespace.merge_windows
     mix = _namespace.mix
     not_requested = _namespace.not_requested
     pad = _namespace.pad
     place = _namespace.place
     qc = _namespace.qc
+    reduce = _namespace.reduce
     regularize = _namespace.regularize
     resample = _namespace.resample
     rescale = _namespace.rescale
@@ -144,6 +155,7 @@ if TYPE_CHECKING:
     select_embeddings = _namespace.select_embeddings
     select_rows = _namespace.select_rows
     spans = _namespace.spans
+    spectrogram = _namespace.spectrogram
     spectrum = _namespace.spectrum
     stack = _namespace.stack
     summarize = _namespace.summarize

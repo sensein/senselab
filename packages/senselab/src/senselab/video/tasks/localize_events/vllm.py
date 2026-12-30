@@ -37,7 +37,7 @@ EMPTY_OUTPUTS_ALLOWED: Final = 1  # invariant: derivation in config-derivations.
 AUDIO_FILLED = "audio_filled_samples"
 """The validation count of the zero samples that filled audio ending before the clip, within the tolerance."""
 AUDIO_ABSENT = "audio_absent"
-"""The validation count that is 1 when the item had no audio (an `Absent` audio) and the video was sent alone."""
+"""The validation count that is 1 when the item had no audio, left out or `Absent`, and the video was sent alone."""
 FIRST_FRAME_GAP = "first_frame_gap"
 """The count that is 1 when the item's first frame is after its start; the note's span of this name runs from the
 item's start to its first frame."""
@@ -337,13 +337,13 @@ def clip_audio(
     The audio is the demux of the clip's source, its sample 0 at the source's zero; the span's samples are those from
     the first at or after its start to the first at or after its end (`signal.crop`'s rule). A whole video's span is
     its timeline (`Timeline.on_source`). Audio that ends at most `tolerance_s` before the span does is filled with
-    zeros to the span's end. An absent audio is None, with nothing filled.
+    zeros to the span's end. No audio, left out or absent, is None, with nothing filled.
 
     Raises:
         ContentFault: the audio is not mono at `rate`, naming `signal.channels` and `signal.resample`, or it ends
             more than `tolerance_s` before the span does.
     """
-    if isinstance(value, Mapping) and str(value.get("format", "")).startswith("absent@"):
+    if value is None or (isinstance(value, Mapping) and str(value.get("format", "")).startswith("absent@")):
         return None, 0
     samples, sampling_rate, _ = wire_audio(value)
     refuse_other_form(BACKEND, samples.shape[0], sampling_rate, rate)

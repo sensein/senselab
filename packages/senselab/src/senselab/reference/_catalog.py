@@ -4,16 +4,15 @@ import importlib
 import inspect
 import json
 import typing
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping
 from typing import Any
 
 from pydantic import BaseModel
-from senselab_core.kernel.declare import REGISTRY, BackendSpec, Registry, TaskSpec
+from senselab_core.kernel.declare import REGISTRY, Registry, TaskSpec
 from senselab_core.runtime.call import input_binding, input_model
 from senselab_core.runtime.catalogue import Catalogue
-from senselab_core.runtime.license_gate import noncommercial_tools
-from senselab_core.runtime.licenses import license_class
 
+from senselab._api.default_models import refused_names
 from senselab._api.describe import describe, packaged_pipelines
 from senselab._api.information import ABOUT, EXAMPLE_DATASET, PIPELINES, QUESTIONS, SAMPLES, Output
 from senselab._api.packaged import CATALOGUE, packaged_registry
@@ -69,16 +68,17 @@ def _example(spec: TaskSpec, described: Mapping[str, Any]) -> str:
         f'{port} = hf_hub_download("{repo}", "{path}", repo_type="dataset", revision="{revision}")'
         for port, path in samples.items()
     ]
-    args = [p if p in samples else _PLACEHOLDERS[input_binding(t)].format(port=p) for p, t in spec.inputs.items()]
+    given = {p: t for p, t in spec.inputs.items() if p not in spec.optional}
+    args = [p if p in samples else _PLACEHOLDERS[input_binding(t)].format(port=p) for p, t in given.items()]
     args += [f"{k}={v!r}" for k, v in call["params"].items()]
-    values = [p for p, t in spec.inputs.items() if input_binding(t) == "value"]
-    given = f"  # {', '.join(values)}: values an earlier call returned\n" if values else "\n"
+    values = [p for p, t in given.items() if input_binding(t) == "value"]
+    note = f"  # {', '.join(values)}: values an earlier call returned\n" if values else "\n"
     first_output = next(iter(spec.outputs))
     imports = "from huggingface_hub import hf_hub_download\n\n" if fetches else ""
     return (
         f"{imports}import senselab as sl\n\n"
         + "".join(f"{f}\n" for f in fetches)
-        + f"result = sl.{described['callable']['function']}({', '.join(args)}){given}"
+        + f"result = sl.{described['callable']['function']}({', '.join(args)}){note}"
         f'{first_output} = result.outputs["{first_output}"]\n'
     )
 
@@ -129,19 +129,6 @@ def _max_input_s(model_id: str, models: Catalogue) -> float | None:
 def _license(record: dict[str, Any] | None) -> dict[str, Any] | None:
     fields = ("expression", "commercial_use", "copyleft", "gated")
     return None if record is None else {k: record[k] for k in fields}
-
-
-def _refused(backends: Iterable[BackendSpec], model_ids: Sequence[str], catalogue: Catalogue) -> list[str]:
-    """Return the names of the models and tools of a task that a run refuses unless its license policy accepts them."""
-    held = [e for e in catalogue.entries if e.id in model_ids]
-    names = [e.id for e in held if license_class(e.license, e.unclear)]
-    for backend in backends:
-        if noncommercial_tools(backend):
-            names.append(backend.name)
-        for c in backend.companions:
-            if license_class(catalogue.license_of(c.resolved), catalogue.unclear(c.resolved)):
-                names.append(c.model.id)
-    return list(dict.fromkeys(names))
 
 
 def task_entry(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | None = None) -> dict[str, Any]:
@@ -211,7 +198,8 @@ def task_entry(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | 
             for m, ref in zip(d["models"], d["call"]["model"]["allowed"], strict=True)
         ],
         "default_model": d["default_model"],
-        "refused_by_default": _refused(declared.values(), [m["id"] for m in d["models"]], models),
+        "default_model_why": d["default_model_why"],
+        "refused_by_default": refused_names(declared.values(), [e for e in models.entries if name in e.tasks], models),
         "example": {"python": about.example or _example(spec, d), "call": d["call"]["example"]},
         "page": f"tasks/{name}.html",
         "schema": f"tasks/{name}.json",

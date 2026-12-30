@@ -31,7 +31,6 @@ from senselab_core.kernel._base import FrozenMapping, NonEmptyStr
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.content import input_identity
 from senselab_core.kernel.declare import (
-    PORT_PROTOCOLS,
     REGISTRY,
     BackendSpec,
     DuplicateDeclaration,
@@ -57,6 +56,7 @@ from senselab_core.kernel.identity import (
 )
 from senselab_core.kernel.license import License
 from senselab_core.kernel.media import Video, clip_span
+from senselab_core.kernel.port_types import PORT_PROTOCOLS
 from senselab_core.kernel.signals import Audio, PlainText, Recording, StaleSource, UndecodableSource, text_identity
 from senselab_core.kernel.time import TimeAnchor
 from senselab_core.kernel.wire import from_wire_form, holds_array_form
@@ -244,7 +244,8 @@ class Result:
     outputs. When several steps did, reading them raises a `LookupError`, and `origins[<output>]` has them. An output
     of a pipeline that is absent has no origin; `lineage` says what made it absent. `store` is the root of the result
     store that holds the outputs, and `given` what the call read of the values it was given, with the calls that gave
-    them. `reply_notes` is that of every step, one whose output is not the call's too.
+    them. `reply_notes` is that of every step, one whose output is not the call's too. `not_given` names the optional
+    inputs the call left out.
     """
 
     outputs: dict[str, object]
@@ -253,6 +254,7 @@ class Result:
     given: "GivenToCall" = field(repr=False, compare=False)
     _lineage: "Callable[[Result, str], Lineage]" = field(repr=False, compare=False)
     reply_notes: "tuple[ReplyNote, ...]" = field(default=(), compare=False)
+    not_given: tuple[str, ...] = ()
 
     def __getattr__(self, name: str) -> Any:  # noqa: ANN401 - an output has the type of its port
         """Return output `name` by its name, as `outputs[name]`; an unknown name raises `AttributeError`."""

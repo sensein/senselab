@@ -1,7 +1,7 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "x-senselab-format": "graph@2.1",
-    "description": "A `graph@2.1` document: typed inputs and their absence modes, nodes, edges and named outputs.\n\nNode ids are distinct and none is `input`; an edge targets a node's input port, and a port is bound by one edge or\nby edges with a `position` only. `input_absent` gives each graph input that does not propagate an `Absent` its mode,\n`accept`, or `drop` for a `list[T]` input.",
+    "description": "A `graph@2.1` document: typed inputs and their absence modes, nodes, edges and named outputs.\n\nNode ids are distinct and none is `input`; an edge targets a node's input port, and a port is bound by one edge or\nby edges with a `position` only. `input_absent` gives each graph input that does not propagate an `Absent` its mode,\n`accept`, or `drop` for a `list[T]` input. `optional` names the graph inputs that may be left out.",
     "properties": {
         "format": {
             "type": "string",
@@ -33,6 +33,15 @@
             },
             "title": "Input Absent",
             "type": "object"
+        },
+        "optional": {
+            "default": [],
+            "items": {
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                "type": "string"
+            },
+            "title": "Optional",
+            "type": "array"
         },
         "nodes": {
             "default": [],
@@ -193,7 +202,7 @@
     ],
     "$defs": {
         "Graph": {
-            "description": "A `graph@2.1` document: typed inputs and their absence modes, nodes, edges and named outputs.\n\nNode ids are distinct and none is `input`; an edge targets a node's input port, and a port is bound by one edge or\nby edges with a `position` only. `input_absent` gives each graph input that does not propagate an `Absent` its mode,\n`accept`, or `drop` for a `list[T]` input.",
+            "description": "A `graph@2.1` document: typed inputs and their absence modes, nodes, edges and named outputs.\n\nNode ids are distinct and none is `input`; an edge targets a node's input port, and a port is bound by one edge or\nby edges with a `position` only. `input_absent` gives each graph input that does not propagate an `Absent` its mode,\n`accept`, or `drop` for a `list[T]` input. `optional` names the graph inputs that may be left out.",
             "properties": {
                 "format": {
                     "type": "string",
@@ -224,6 +233,15 @@
                     },
                     "title": "Input Absent",
                     "type": "object"
+                },
+                "optional": {
+                    "default": [],
+                    "items": {
+                        "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                        "type": "string"
+                    },
+                    "title": "Optional",
+                    "type": "array"
                 },
                 "nodes": {
                     "default": [],

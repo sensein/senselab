@@ -7,6 +7,7 @@ import numpy
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.embedding_groups import EmbeddingGroups, GroupPair
 from senselab_core.kernel.option_probabilities import OptionProbabilities
+from senselab_core.kernel.reduced_embeddings import ReducedEmbeddings
 from senselab_core.kernel.results import EmbeddingRows, Intervals, LayerEmbeddings, RecognizerAgreement
 from senselab_core.kernel.time import Span
 from senselab_core.kernel.word_agreement import WordAgreement
@@ -26,6 +27,7 @@ def register_result_samples(register: Register) -> None:
     _register_word_comparison(register)
     _register_agreement(register)
     _register_groups(register)
+    _register_reduced(register)
     _register_option_probabilities(register)
 
 
@@ -189,6 +191,39 @@ def _register_groups(register: Register) -> None:
             {"lowest_similarity": numpy.array([0.7])},
             {"may_be_one_count": 2},
             {"absent_cause": ()},
+        ],
+    )
+
+
+def _register_reduced(register: Register) -> None:
+    def sample(space: str) -> ReducedEmbeddings:
+        return ReducedEmbeddings(
+            space=space,
+            method="pca",
+            vectors=numpy.array([[1.0, 0.5], [numpy.nan, numpy.nan], [0.0, -1.0], [2.0, 0.0]]),
+            missing=(None, "too-small", None, None),
+            source=numpy.array([0, 0, 1, 1]),
+            row=numpy.array([0, 1, 0, 1]),
+            explained_variance_ratio=numpy.array([0.75, 0.25]),
+            absent_source=numpy.array([2]),
+            absent_cause=("unreadable",),
+        )
+
+    register(
+        ReducedEmbeddings,
+        lambda: [sample("s"), sample("t")],
+        invalid_updates=[
+            {"explained_variance_ratio": None},
+            {"explained_variance_ratio": numpy.array([0.5])},
+            {"explained_variance_ratio": numpy.array([1.5, 0.25])},
+            {"explained_variance_ratio": numpy.array([0.25, 0.75])},
+            {"source": numpy.array([0, 0])},
+            {"row": numpy.array([0, 0, 0])},
+            {"missing": (None, None, None, None)},
+            {"missing": (None, "too-small", None)},
+            {"vectors": numpy.array([[1.0, numpy.nan], [numpy.nan, numpy.nan], [0.0, -1.0], [2.0, 0.0]])},
+            {"absent_source": numpy.array([1])},
+            {"method": "tsne"},
         ],
     )
 

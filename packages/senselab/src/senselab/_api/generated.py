@@ -15,6 +15,7 @@ import senselab.signal.tasks.channels
 import senselab.signal.tasks.mask_by_label
 import senselab.signal.tasks.filter
 import senselab.signal.tasks.group_embeddings
+import senselab.signal.tasks.reduce
 import senselab.signal.tasks.rescale
 import senselab.signal.tasks.crop
 import senselab.signal.tasks.crop_pyav_backend
@@ -25,6 +26,8 @@ import senselab.signal.tasks.windows
 import senselab.signal.tasks.windows_pyav_backend
 import senselab.signal.tasks.segment
 import senselab.signal.tasks.spectrum
+import senselab.signal.tasks.spectrogram
+import senselab.signal.tasks.mel_filter_bank
 import senselab.signal.tasks.above_background
 import senselab.signal.tasks.activity
 import senselab.signal.tasks.background_level
@@ -55,6 +58,8 @@ import senselab.metrics.tasks.box_detection
 import senselab.metrics.tasks.pose_similarity
 import senselab.metrics.tasks.tracking
 import senselab.metrics.tasks.resample_error
+import senselab.metrics.tasks.cca
+import senselab.metrics.tasks.cka
 import senselab.metrics.tasks.asr_agreement
 import senselab.metrics.tasks.expected_words
 import senselab.audio.tasks.speech_to_text.huggingface
@@ -79,6 +84,8 @@ import senselab.audio.tasks.enhancement.speechbrain_backend
 import senselab.audio.tasks.scene_quality.brouhaha_backend
 import senselab.audio.tasks.word_consensus.consensus
 import senselab.audio.tasks.redact.mask
+import senselab.audio.tasks.augment
+import senselab.audio.tasks.reverberate
 import senselab.audio.tasks.redact.mask_spans
 import senselab.audio.tasks.unwritten_speech
 import senselab.audio.tasks.turn_taking.backchannels
@@ -1098,6 +1105,8 @@ class audio:
               data.
             - A score identifies nobody by itself, but a table of scores can still link the recordings of
               one person.
+            - This is senselab 1.x's cosine similarity, for two vectors of one space: `metrics.cca` and
+              `metrics.cka` compare whole sets instead, and no second cosine task is needed.
 
         Args:
             left: The embedding of one voice.
@@ -2091,6 +2100,275 @@ class audio:
             mask_doubtful_times=mask_doubtful_times,
             backend_params=backend_params,
         )(audio, spans, transcript)
+
+    class Augment(ConfiguredTask):
+        """Change a recording one way, named by `transform`, keeping its channels, rate and clock.
+
+        The configured, immutable task audio.augment v1 (transform): audio -> audio, applied.
+        `help(senselab.audio.augment)` says what it takes and gives and where it fails.
+        """
+
+        name = "audio.augment"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            transform: Literal["add_noise", "gain", "polarity", "clip", "shift"],
+            color: Literal["white", "pink", "brown", "blue", "violet"] = "white",
+            snr_db: float | None = None,
+            seed: int = 0,
+            noise_low_hz: float = 20.0,
+            gain_db: float | None = None,
+            clip_share: float | None = None,
+            shift_s: float | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "transform": transform,
+                    "color": color,
+                    "snr_db": snr_db,
+                    "seed": seed,
+                    "noise_low_hz": noise_low_hz,
+                    "gain_db": gain_db,
+                    "clip_share": clip_share,
+                    "shift_s": shift_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            transform: Literal["add_noise", "gain", "polarity", "clip", "shift"] = UNSET,
+            color: Literal["white", "pink", "brown", "blue", "violet"] = UNSET,
+            snr_db: float | None = UNSET,
+            seed: int = UNSET,
+            noise_low_hz: float = UNSET,
+            gain_db: float | None = UNSET,
+            clip_share: float | None = UNSET,
+            shift_s: float | None = UNSET,
+        ) -> "audio.Augment":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "transform": transform,
+                    "color": color,
+                    "snr_db": snr_db,
+                    "seed": seed,
+                    "noise_low_hz": noise_low_hz,
+                    "gain_db": gain_db,
+                    "clip_share": clip_share,
+                    "shift_s": shift_s,
+                },
+            )
+
+        def call(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def __call__(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("audio.augment")
+    def augment(
+        audio: Audio | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        transform: Literal["add_noise", "gain", "polarity", "clip", "shift"],
+        color: Literal["white", "pink", "brown", "blue", "violet"] = "white",
+        snr_db: float | None = None,
+        seed: int = 0,
+        noise_low_hz: float = 20.0,
+        gain_db: float | None = None,
+        clip_share: float | None = None,
+        shift_s: float | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Change a recording one way, named by `transform`, keeping its channels, rate and clock.
+
+        Limits:
+            - `add_noise` refuses silence: a recording of all zeros has no signal-to-noise ratio.
+            - The noise of `add_noise` has nothing below `noise_low_hz`, 20 Hz by default, the lower limit
+              of hearing.
+            - The same `seed` gives every recording of the same length and channels the same noise; give
+              each recording its own seed where the noise must differ.
+            - A setting of another transform is refused, not ignored, and so is a call without the transform
+              or its setting.
+            - `seed` affects `add_noise` only.
+            - The result is float and is never scaled down or cut off, so sound above full scale stays above
+              full scale: `write_audio` refuses it until you say to scale it or to clip it.
+            - Time stretch, pitch shift and mixing two recordings at a stated ratio are not offered.
+            - `clip` holds the largest absolute values at one rail, a quantile of the whole recording, so
+              the rail is not full scale and the share in `applied` is the share measured, not the one asked
+              for. A rail of 0, which would silence the recording, is refused.
+            - `shift` by at least the recording's length gives only zeros.
+
+        Args:
+            audio: The recording to change, any number of channels.
+
+        Outputs:
+            audio: The recording with one change, named by `transform`, at its rate and length. Every
+                channel gets the same change; `add_noise` draws its noise independently per channel.
+            applied: One row over the whole result, labeled with the transform, with the values used:
+                `gain_db`, `snr_db` (the ratio achieved), `clip_share` (the share clipped), `shift_samples`
+                or `polarity`. NaN where a transform sets no such value.
+
+        `senselab.describe("audio.augment")` has every setting, with its default and range.
+
+        Run `audio.Augment` on the inputs: exactly `audio.Augment(model, **params)(...)`.
+        """
+        return _audio_Augment(
+            model,
+            transform=transform,
+            color=color,
+            snr_db=snr_db,
+            seed=seed,
+            noise_low_hz=noise_low_hz,
+            gain_db=gain_db,
+            clip_share=clip_share,
+            shift_s=shift_s,
+            backend_params=backend_params,
+        )(audio)
+
+    class Reverberate(ConfiguredTask):
+        """Convolve each channel of a recording with an impulse response at the same rate.
+
+        The configured, immutable task audio.reverberate v1 (transform): audio, impulse_response -> audio.
+        `help(senselab.audio.reverberate)` says what it takes and gives and where it fails.
+        """
+
+        name = "audio.reverberate"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {},
+                backend_params,
+            )
+
+        def with_params(
+            self,
+        ) -> "audio.Reverberate":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {},
+            )
+
+        def call(
+            self,
+            audio: Audio | str | PathLike[str],
+            impulse_response: Audio | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "audio": audio,
+                    "impulse_response": impulse_response,
+                },
+            )
+
+        def __call__(
+            self,
+            audio: Audio | str | PathLike[str],
+            impulse_response: Audio | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "audio": audio,
+                    "impulse_response": impulse_response,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("audio.reverberate")
+    def reverberate(
+        audio: Audio | str | PathLike[str],
+        impulse_response: Audio | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Convolve each channel of a recording with an impulse response at the same rate.
+
+        Limits:
+            - The impulse response is used as it is, not normalized, so it sets the level of the result.
+            - The result is float and is never scaled down or cut off: `write_audio` refuses sound above
+              full scale until you say to scale it or to clip it.
+            - An impulse response at another rate, or with another number of channels than one or the
+              recording's, is refused.
+
+        Args:
+            audio: The recording to reverberate, any number of channels.
+            impulse_response: The impulse response of a room or device, at the recording's rate: one channel
+                for every channel of the recording, or as many channels, each for its own.
+
+        Outputs:
+            audio: Each channel convolved with the impulse response, longer by the response's length less
+                one sample.
+
+        `senselab.describe("audio.reverberate")` has every setting, with its default and range.
+
+        Run `audio.Reverberate` on the inputs: exactly `audio.Reverberate(model, **params)(...)`.
+        """
+        return _audio_Reverberate(
+            model,
+            backend_params=backend_params,
+        )(audio, impulse_response)
 
     class MaskSpans(ConfiguredTask):
         """Mask the audio in every interval of `spans`, in all channels, and return where.
@@ -5265,11 +5543,282 @@ class metrics:
             backend_params=backend_params,
         )(reference, hypothesis)
 
+    class Cca(ConfiguredTask):
+        """Score two sets of embeddings of the same items: the mean of their squared canonical correlations, 0
+        to 1.
+
+        The configured, immutable task metrics.cca v1 (transform): first, second -> metric.
+        `help(senselab.metrics.cca)` says what it takes and gives and where it fails.
+        """
+
+        name = "metrics.cca"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            standardize: bool = True,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "standardize": standardize,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            standardize: bool = UNSET,
+        ) -> "metrics.Cca":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "standardize": standardize,
+                },
+            )
+
+        def call(
+            self,
+            first: object | Absent,
+            second: object | Absent,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "first": first,
+                    "second": second,
+                },
+            )
+
+        def __call__(
+            self,
+            first: object | Absent,
+            second: object | Absent,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "first": first,
+                    "second": second,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("metrics.cca")
+    def cca(
+        first: object | Absent,
+        second: object | Absent,
+        *,
+        model: ModelRef | str | None = None,
+        standardize: bool = True,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Score two sets of embeddings of the same items: the mean of their squared canonical correlations, 0
+        to 1.
+
+        Limits:
+            - A high value means the sets span alike places, not that the same recording has alike rows: an
+              invertible linear mixing of one set leaves the value unchanged, and the sets need not agree on
+              any single item.
+            - With `n` items, centered data span at most `n - 1` dimensions. If either set varies in all `n
+              - 1`, every correlation is 1 by construction, so the task refuses it: give more items. If the
+              two ranks sum to more than `n - 1`, at least the excess over `n - 1` correlations are 1 by
+              construction; the result carries a note, `correlations_that_are_1_by_construction`, counting
+              them, and the value is lifted by them.
+            - Unrelated sets do not give 0: they give about the larger of the two ranks divided by `n - 1`,
+              such as 0.48 for 400 items of 192 dimensions.
+            - A pair with an absent or missing member is left out and counted, `pairs_left_out`. A dimension
+              constant over the items, or a sum of others, up to float32 rounding, adds no correlation. A
+              set with no varying dimension is refused. The result counts only the pairs scored.
+            - The value grows with the ranks fitted, so compare sets with the same number of items and the
+              same ranks.
+            - The result's record, under `senselab:validation`, counts:
+              `correlations_that_are_1_by_construction`, canonical correlations that are 1 by construction,
+              because the two ranks sum to more than one less than the number of items; `pairs_left_out`,
+              pairs left out because a member is absent or missing.
+
+        Args:
+            first: A list of embeddings of the items, each one `Embedding` or many as `EmbeddingRows`, all
+                of one space; the rows are read in order, an absent value being one row.
+            second: A list of embeddings of the same items, in the same order, with the same number of rows;
+                a different space and number of dimensions than `first` are allowed.
+
+        Outputs:
+            metric: The mean of the squared canonical correlations of the two sets, over the smaller of the
+                two ranks after centering (the number of canonical correlations): the share of the linear
+                structure one set shares with the other.
+
+        `senselab.describe("metrics.cca")` has every setting, with its default and range.
+
+        Run `metrics.Cca` on the inputs: exactly `metrics.Cca(model, **params)(...)`.
+        """
+        return _metrics_Cca(
+            model,
+            standardize=standardize,
+            backend_params=backend_params,
+        )(first, second)
+
+    class Cka(ConfiguredTask):
+        """Score two sets of embeddings of the same items: their centered kernel alignment, 0 to 1.
+
+        The configured, immutable task metrics.cka v1 (transform): first, second -> metric.
+        `help(senselab.metrics.cka)` says what it takes and gives and where it fails.
+        """
+
+        name = "metrics.cka"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            kernel: Literal["linear", "rbf"] = "linear",
+            rbf_width: float = 1.0,
+            standardize: bool = False,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "kernel": kernel,
+                    "rbf_width": rbf_width,
+                    "standardize": standardize,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            kernel: Literal["linear", "rbf"] = UNSET,
+            rbf_width: float = UNSET,
+            standardize: bool = UNSET,
+        ) -> "metrics.Cka":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "kernel": kernel,
+                    "rbf_width": rbf_width,
+                    "standardize": standardize,
+                },
+            )
+
+        def call(
+            self,
+            first: object | Absent,
+            second: object | Absent,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "first": first,
+                    "second": second,
+                },
+            )
+
+        def __call__(
+            self,
+            first: object | Absent,
+            second: object | Absent,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "first": first,
+                    "second": second,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("metrics.cka")
+    def cka(
+        first: object | Absent,
+        second: object | Absent,
+        *,
+        model: ModelRef | str | None = None,
+        kernel: Literal["linear", "rbf"] = "linear",
+        rbf_width: float = 1.0,
+        standardize: bool = False,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Score two sets of embeddings of the same items: their centered kernel alignment, 0 to 1.
+
+        Limits:
+            - A high value means the items are alike or apart in the same pattern, not that the rows
+              themselves are alike: with `standardize` off, a rotation of one set leaves the value
+              unchanged, and the sets need not agree on any single item.
+            - The RBF value depends on `rbf_width` and on the spread of the rows; report both. With
+              `standardize` on, a rotation changes the value.
+            - A pair with an absent or missing member is left out and counted, `pairs_left_out`, and a
+              dimension constant over the items carries no value. A set with no varying dimension, and fewer
+              than three pairs, are refused. The result counts only the pairs scored.
+            - This is the plain, biased estimator, not the debiased one, so unrelated sets do not give 0:
+              with 32 dimensions, two independent normal sets give about 0.77 at 10 items (5th to 95th
+              percentile 0.69 to 0.84, over 2,000 draws) and about 0.14 at 200. Compare sets on the same
+              number of items and dimensions.
+            - The result's record, under `senselab:validation`, counts: `pairs_left_out`, pairs left out
+              because a member is absent or missing.
+
+        Args:
+            first: A list of embeddings of the items, each one `Embedding` or many as `EmbeddingRows`, all
+                of one space; the rows are read in order, an absent value being one row.
+            second: A list of embeddings of the same items, in the same order, with the same number of rows;
+                a different space and number of dimensions than `first` are allowed.
+
+        Outputs:
+            metric: Centered kernel alignment of the two sets: how alike their rows sit against each other,
+                by a linear dot product or an RBF kernel whose squared width is `rbf_width` squared times
+                the median squared distance between rows.
+
+        `senselab.describe("metrics.cka")` has every setting, with its default and range.
+
+        Run `metrics.Cka` on the inputs: exactly `metrics.Cka(model, **params)(...)`.
+        """
+        return _metrics_Cka(
+            model,
+            kernel=kernel,
+            rbf_width=rbf_width,
+            standardize=standardize,
+            backend_params=backend_params,
+        )(first, second)
+
     class AsrAgreement(ConfiguredTask):
         """Measure how far a `secondary` recognizer's transcript agrees with the `primary` one, without a
         reference.
 
-        The configured, immutable task metrics.asr_agreement v2 (transform): primary, secondary, spans -> recording, by_span.
+        The configured, immutable task metrics.asr_agreement v3 (transform): primary, secondary, spans -> recording, by_span.
         `help(senselab.metrics.asr_agreement)` says what it takes and gives and where it fails.
         """
 
@@ -5279,7 +5828,6 @@ class metrics:
             self,
             model: ModelRef | str | None = None,
             *,
-            resolution: Literal["recording", "spans"] = "recording",
             filler_words: tuple[str, ...] = UNSET,
             low_confidence_threshold: float = UNSET,
             backend_params: Mapping[str, Any] | None = None,
@@ -5288,7 +5836,6 @@ class metrics:
             super().__init__(
                 model,
                 {
-                    "resolution": resolution,
                     "filler_words": filler_words,
                     "low_confidence_threshold": low_confidence_threshold,
                 },
@@ -5298,14 +5845,12 @@ class metrics:
         def with_params(
             self,
             *,
-            resolution: Literal["recording", "spans"] = UNSET,
             filler_words: tuple[str, ...] = UNSET,
             low_confidence_threshold: float = UNSET,
         ) -> "metrics.AsrAgreement":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
                 {
-                    "resolution": resolution,
                     "filler_words": filler_words,
                     "low_confidence_threshold": low_confidence_threshold,
                 },
@@ -5315,7 +5860,7 @@ class metrics:
             self,
             primary: Transcript | str | PathLike[str],
             secondary: Transcript | str | PathLike[str],
-            spans: Intervals | Absent | str | PathLike[str],
+            spans: Intervals | str | PathLike[str] | None = None,
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
             return self._call(
@@ -5330,7 +5875,7 @@ class metrics:
             self,
             primary: Transcript | str | PathLike[str],
             secondary: Transcript | str | PathLike[str],
-            spans: Intervals | Absent | str | PathLike[str],
+            spans: Intervals | str | PathLike[str] | None = None,
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
             return self._run(
@@ -5360,10 +5905,9 @@ class metrics:
     def asr_agreement(
         primary: Transcript | str | PathLike[str],
         secondary: Transcript | str | PathLike[str],
-        spans: Intervals | Absent | str | PathLike[str],
+        spans: Intervals | str | PathLike[str] | None = None,
         *,
         model: ModelRef | str | None = None,
-        resolution: Literal["recording", "spans"] = "recording",
         filler_words: tuple[str, ...] = UNSET,
         low_confidence_threshold: float = UNSET,
         backend_params: Mapping[str, Any] | None = None,
@@ -5381,8 +5925,8 @@ class metrics:
         Args:
             primary: The transcript whose words are counted.
             secondary: The transcript of another recognizer of the same recording.
-            spans: The spans to measure one by one, such as speaker turns; read only when `resolution` is
-                `spans`.
+            spans: May be left out. Without it, the whole recording is measured (`recording`). The spans to
+                measure one by one (`by_span`), such as speaker turns.
 
         Outputs:
             recording: The word count of each transcript, the primary scored against the secondary
@@ -5399,7 +5943,6 @@ class metrics:
         """
         return _metrics_AsrAgreement(
             model,
-            resolution=resolution,
             filler_words=filler_words,
             low_confidence_threshold=low_confidence_threshold,
             backend_params=backend_params,
@@ -6746,6 +7289,150 @@ class signal:
             backend_params=backend_params,
         )(embeddings)
 
+    class Reduce(ConfiguredTask):
+        """Reduce `embeddings` of one space together to fewer dimensions, by principal components.
+
+        The configured, immutable task signal.reduce v1 (transform): embeddings -> reduced.
+        `help(senselab.signal.reduce)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.reduce"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            method: Literal["pca"] = "pca",
+            n_components: int = 2,
+            scale: bool = False,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "method": method,
+                    "n_components": n_components,
+                    "scale": scale,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            method: Literal["pca"] = UNSET,
+            n_components: int = UNSET,
+            scale: bool = UNSET,
+        ) -> "signal.Reduce":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "method": method,
+                    "n_components": n_components,
+                    "scale": scale,
+                },
+            )
+
+        def call(
+            self,
+            embeddings: object | Absent,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "embeddings": embeddings,
+                },
+            )
+
+        def __call__(
+            self,
+            embeddings: object | Absent,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "embeddings": embeddings,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.reduce")
+    def reduce(
+        embeddings: object | Absent,
+        *,
+        model: ModelRef | str | None = None,
+        method: Literal["pca"] = "pca",
+        n_components: int = 2,
+        scale: bool = False,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Reduce `embeddings` of one space together to fewer dimensions, by principal components.
+
+        Limits:
+            - The vectors are centred on their mean: PCA is about the variance around it.
+            - `scale` is off, so a dimension with a larger spread takes more of the result; set it to scale
+              each dimension to equal variance first.
+            - The sign of each component is fixed so its first largest loading is positive, so the same
+              input gives the same result on every computer.
+            - When two components explain the same share, any turn of those two axes fits equally well, so
+              their individual scores can differ between runs or computers, though the shares and the space
+              they span do not.
+            - `n_components` is at most the number of directions the centred vectors vary in, up to float32
+              rounding: no more than one less than the number of vectors, or than the number of dimensions.
+              More is refused, with the number that is possible.
+            - A row without an embedding stays in place as a NaN row and does not take part in the fit. An
+              empty list, or present values with no row that has a vector, is refused. With every value
+              absent, the result is an absence.
+            - A dimension that is constant up to rounding holds no variance, so it adds no direction. With
+              `scale` it is refused, because it has no spread to scale. Vectors that are all the same have
+              no variance to explain and are refused.
+            - Vectors of different models or of different lengths are refused: all of one space and one
+              size.
+            - The fit cannot be applied to new vectors: reduce everything you compare in one call. Vectors
+              from another fit have another `space`.
+            - Reduced vectors can still identify a person: treat them as embeddings, which are identifying
+              data.
+            - Only PCA is here. t-SNE and UMAP are not here.
+
+        Args:
+            embeddings: The embeddings to reduce together, all of one model: one per recording, or many rows
+                from one recording. Give one group at a time: the components are of the group given, and
+                vectors reduced apart are not comparable.
+
+        Outputs:
+            reduced: Each embedding in fewer dimensions, by principal components, in the order given:
+                `source` is the place of its value in the list, from 0, and `row` its row in that value,
+                always 0 for an `Embedding`. `explained_variance_ratio` holds, one per component, the share
+                of the variance of all dimensions of the vectors that were reduced that the component
+                explains. `space` names the fit, from the input space and the digest of the fit.
+
+        `senselab.describe("signal.reduce")` has every setting, with its default and range.
+
+        Run `signal.Reduce` on the inputs: exactly `signal.Reduce(model, **params)(...)`.
+        """
+        return _signal_Reduce(
+            model,
+            method=method,
+            n_components=n_components,
+            scale=scale,
+            backend_params=backend_params,
+        )(embeddings)
+
     class Rescale(ConfiguredTask):
         """Convert every channel of a regularly sampled series to `to_units`, keeping its rate and class.
 
@@ -7710,6 +8397,262 @@ class signal:
             backend_params=backend_params,
         )(series, spans)
 
+    class Spectrogram(ConfiguredTask):
+        """Power spectra of each centred frame of a regular series, as value columns of the frames.
+
+        The configured, immutable task signal.spectrogram v1 (transform): series -> spectrogram.
+        `help(senselab.signal.spectrogram)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.spectrogram"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            scale: Literal["linear", "mel", "mfcc"] = "linear",
+            frame_s: float | None = None,
+            win_s: float | None = None,
+            hop_s: float | None = None,
+            n_mels: int = 128,
+            n_mfcc: int = 40,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "scale": scale,
+                    "frame_s": frame_s,
+                    "win_s": win_s,
+                    "hop_s": hop_s,
+                    "n_mels": n_mels,
+                    "n_mfcc": n_mfcc,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            scale: Literal["linear", "mel", "mfcc"] = UNSET,
+            frame_s: float | None = UNSET,
+            win_s: float | None = UNSET,
+            hop_s: float | None = UNSET,
+            n_mels: int = UNSET,
+            n_mfcc: int = UNSET,
+        ) -> "signal.Spectrogram":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "scale": scale,
+                    "frame_s": frame_s,
+                    "win_s": win_s,
+                    "hop_s": hop_s,
+                    "n_mels": n_mels,
+                    "n_mfcc": n_mfcc,
+                },
+            )
+
+        def call(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                },
+            )
+
+        def __call__(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.spectrogram")
+    def spectrogram(
+        series: RegularSeries | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        scale: Literal["linear", "mel", "mfcc"] = "linear",
+        frame_s: float | None = None,
+        win_s: float | None = None,
+        hop_s: float | None = None,
+        n_mels: int = 128,
+        n_mfcc: int = 40,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Power spectra of each centred frame of a regular series, as value columns of the frames.
+
+        Limits:
+            - `linear` and `mel` power is in the samples' units, so it depends on recording gain.
+            - Frames at the ends are reflected, so they read the sound mirrored.
+            - A mel band holding no bin is zeros, as in torchaudio, and the result's notes count them; fewer
+              `n_mels` or a longer `frame_s` fills them.
+            - All frames of all channels are held in memory, about 3 to 4 GiB for an hour of one channel at
+              16 kHz.
+            - `mfcc` floors mel power at 1e-10, then at 80 dB below the highest value in each channel.
+            - A series too short to reflect a window is refused.
+            - The result's record, under `senselab:validation`, counts: `empty_mel_bands`, mel bands that
+              hold no FFT bin and are zero in every frame.
+
+        Args:
+            series: The sound or other evenly sampled series to transform.
+
+        Outputs:
+            spectrogram: Power per frame: bins (`linear`), mel bands (`mel`) or MFCC coefficients (`mfcc`).
+
+        `senselab.describe("signal.spectrogram")` has every setting, with its default and range.
+
+        Run `signal.Spectrogram` on the inputs: exactly `signal.Spectrogram(model, **params)(...)`.
+        """
+        return _signal_Spectrogram(
+            model,
+            scale=scale,
+            frame_s=frame_s,
+            win_s=win_s,
+            hop_s=hop_s,
+            n_mels=n_mels,
+            n_mfcc=n_mfcc,
+            backend_params=backend_params,
+        )(series)
+
+    class MelFilterBank(ConfiguredTask):
+        """Mel bands of a linear spectrogram, one column per band, on the spectrogram's own frame cells.
+
+        The configured, immutable task signal.mel_filter_bank v1 (transform): spectrogram -> mel_spectrogram.
+        `help(senselab.signal.mel_filter_bank)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.mel_filter_bank"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            n_mels: int = 128,
+            rate: float,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "n_mels": n_mels,
+                    "rate": rate,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            n_mels: int = UNSET,
+            rate: float = UNSET,
+        ) -> "signal.MelFilterBank":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "n_mels": n_mels,
+                    "rate": rate,
+                },
+            )
+
+        def call(
+            self,
+            spectrogram: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "spectrogram": spectrogram,
+                },
+            )
+
+        def __call__(
+            self,
+            spectrogram: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "spectrogram": spectrogram,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.mel_filter_bank")
+    def mel_filter_bank(
+        spectrogram: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        n_mels: int = 128,
+        rate: float,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Mel bands of a linear spectrogram, one column per band, on the spectrogram's own frame cells.
+
+        Limits:
+            - `rate` must be the sampling rate the spectrogram was made at: its rows do not carry one.
+            - A mel band holding no bin is zeros, and the result's notes count them.
+            - A table without `bin` columns is refused.
+            - Bins must run `0, 1, 2, ...` in order, the same count in every channel.
+            - The result's record, under `senselab:validation`, counts: `empty_mel_bands`, mel bands that
+              hold no FFT bin and are zero in every frame.
+
+        Args:
+            spectrogram: A `linear` spectrogram from `signal.spectrogram`, one `bin` column per frequency.
+
+        Outputs:
+            mel_spectrogram: The bins weighted into HTK mel bands, one column per band.
+
+        `senselab.describe("signal.mel_filter_bank")` has every setting, with its default and range.
+
+        Run `signal.MelFilterBank` on the inputs: exactly `signal.MelFilterBank(model, **params)(...)`.
+        """
+        return _signal_MelFilterBank(
+            model,
+            n_mels=n_mels,
+            rate=rate,
+            backend_params=backend_params,
+        )(spectrogram)
+
     class AboveBackground(ConfiguredTask):
         """A track less its own running background: at each sample, the `percentile` of the track in the window
         around it.
@@ -7855,7 +8798,7 @@ class signal:
     class Activity(ConfiguredTask):
         """The spans where a one-channel regularly sampled track is up, with hysteresis.
 
-        The configured, immutable task signal.activity v5 (transform): series -> spans.
+        The configured, immutable task signal.activity v5 (transform): series, floor -> spans.
         `help(senselab.signal.activity)` says what it takes and gives and where it fails.
         """
 
@@ -7912,22 +8855,26 @@ class signal:
         def call(
             self,
             series: RegularSeries | str | PathLike[str],
+            floor: RegularSeries | str | PathLike[str] | None = None,
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
             return self._call(
                 {
                     "series": series,
+                    "floor": floor,
                 },
             )
 
         def __call__(
             self,
             series: RegularSeries | str | PathLike[str],
+            floor: RegularSeries | str | PathLike[str] | None = None,
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
             return self._run(
                 {
                     "series": series,
+                    "floor": floor,
                 },
             )
 
@@ -7949,6 +8896,7 @@ class signal:
     @checked("signal.activity")
     def activity(
         series: RegularSeries | str | PathLike[str],
+        floor: RegularSeries | str | PathLike[str] | None = None,
         *,
         model: ModelRef | str | None = None,
         on_level: float,
@@ -7973,6 +8921,9 @@ class signal:
 
         Args:
             series: The track to search, one channel, such as a level.
+            floor: May be left out. Without it, the floor is that of the track itself. The track whose
+                `floor_percentile` is the floor, in the same units, for levels that are `relative`: the
+                level of the whole recording for one part of it, or a group of channels for each of them.
 
         Outputs:
             spans: Where a level track (such as an envelope in dB) is above a threshold, with hysteresis,
@@ -7992,13 +8943,13 @@ class signal:
             min_duration_s=min_duration_s,
             min_gap_s=min_gap_s,
             backend_params=backend_params,
-        )(series)
+        )(series, floor)
 
     class BackgroundLevel(ConfiguredTask):
         """How loud a recording is when nothing happens: the quietest stretch of `window_s` in each channel of
         its level.
 
-        The configured, immutable task signal.background_level v2 (transform): series -> background.
+        The configured, immutable task signal.background_level v2 (transform): series, leave_out -> background.
         `help(senselab.signal.background_level)` says what it takes and gives and where it fails.
         """
 
@@ -8035,22 +8986,26 @@ class signal:
         def call(
             self,
             series: RegularSeries | str | PathLike[str],
+            leave_out: Intervals | str | PathLike[str] | None = None,
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
             return self._call(
                 {
                     "series": series,
+                    "leave_out": leave_out,
                 },
             )
 
         def __call__(
             self,
             series: RegularSeries | str | PathLike[str],
+            leave_out: Intervals | str | PathLike[str] | None = None,
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
             return self._run(
                 {
                     "series": series,
+                    "leave_out": leave_out,
                 },
             )
 
@@ -8072,6 +9027,7 @@ class signal:
     @checked("signal.background_level")
     def background_level(
         series: RegularSeries | str | PathLike[str],
+        leave_out: Intervals | str | PathLike[str] | None = None,
         *,
         model: ModelRef | str | None = None,
         window_s: float,
@@ -8099,6 +9055,8 @@ class signal:
 
         Args:
             series: A level track, such as `signal.envelope` gives with `rms` and `dbfs`.
+            leave_out: May be left out. Without it, the whole track is searched. Spans to stay out of, such
+                as those of speech.
 
         Outputs:
             background: The quietest stretch of each channel of a level track: where it is, its mean level,
@@ -8112,7 +9070,7 @@ class signal:
             model,
             window_s=window_s,
             backend_params=backend_params,
-        )(series)
+        )(series, leave_out)
 
     class TrackMovement(ConfiguredTask):
         """How far one channel of a track moves up and down within each span, and between which values.
@@ -11323,7 +12281,7 @@ class video:
         def call(
             self,
             video: Video | str | PathLike[str],
-            audio: Audio | Absent | str | PathLike[str],
+            audio: Audio | Absent | str | PathLike[str] | None = None,
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
             return self._call(
@@ -11336,7 +12294,7 @@ class video:
         def __call__(
             self,
             video: Video | str | PathLike[str],
-            audio: Audio | Absent | str | PathLike[str],
+            audio: Audio | Absent | str | PathLike[str] | None = None,
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
             return self._run(
@@ -11364,7 +12322,7 @@ class video:
     @checked("video.localize_events")
     def localize_events(
         video: Video | str | PathLike[str],
-        audio: Audio | Absent | str | PathLike[str],
+        audio: Audio | Absent | str | PathLike[str] | None = None,
         *,
         model: ModelRef | str | None = None,
         instruction: str,
@@ -11452,8 +12410,8 @@ class video:
 
         Args:
             video: The clip to search: a video, or a part of one, short enough for the model.
-            audio: The sound of the whole video, from `multimodal.demux`, made one channel at the model's
-                rate. An `Absent` one sends the video alone. `glimmer` does not use it.
+            audio: May be left out. Without it, the video goes alone. The sound of the whole video, from
+                `multimodal.demux`, made one channel at the model's rate. `glimmer` does not use it.
 
         Outputs:
             segments: Experimental, not for event times: the events of a label set you give that a
@@ -12072,7 +13030,7 @@ class video:
         def call(
             self,
             video: Video | str | PathLike[str],
-            tiles: Intervals | str | PathLike[str],
+            tiles: Intervals | str | PathLike[str] | None = None,
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
             return self._call(
@@ -12085,7 +13043,7 @@ class video:
         def __call__(
             self,
             video: Video | str | PathLike[str],
-            tiles: Intervals | str | PathLike[str],
+            tiles: Intervals | str | PathLike[str] | None = None,
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
             return self._run(
@@ -12113,7 +13071,7 @@ class video:
     @checked("video.face_landmarks")
     def face_landmarks(
         video: Video | str | PathLike[str],
-        tiles: Intervals | str | PathLike[str],
+        tiles: Intervals | str | PathLike[str] | None = None,
         *,
         model: ModelRef | str | None = None,
         fps: int | float | str | None = None,
@@ -12153,8 +13111,9 @@ class video:
 
         Args:
             video: The video that shows the faces.
-            tiles: Where to look and when: the output of `video.tiles`, or any spans of the video to look at
-                the whole frame.
+            tiles: May be left out. Without it, the whole frame is one tile: right for one camera, wrong for
+                a recorded call. Where to look and when: the output of `video.tiles`, or any spans of the
+                video to look at the whole frame.
 
         Outputs:
             faces: Head pose and position, iris offset, mouth opening, movement and 52 expression scores of
@@ -13162,7 +14121,7 @@ class video:
         def call(
             self,
             video: Video | str | PathLike[str],
-            tiles: Intervals | str | PathLike[str],
+            tiles: Intervals | str | PathLike[str] | None = None,
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
             return self._call(
@@ -13175,7 +14134,7 @@ class video:
         def __call__(
             self,
             video: Video | str | PathLike[str],
-            tiles: Intervals | str | PathLike[str],
+            tiles: Intervals | str | PathLike[str] | None = None,
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
             return self._run(
@@ -13203,7 +14162,7 @@ class video:
     @checked("video.facial_affect")
     def facial_affect(
         video: Video | str | PathLike[str],
-        tiles: Intervals | str | PathLike[str],
+        tiles: Intervals | str | PathLike[str] | None = None,
         *,
         model: ModelRef | str | None = None,
         fps: int | float | str | None = None,
@@ -13243,8 +14202,9 @@ class video:
 
         Args:
             video: The video that shows the faces.
-            tiles: Where to look and when: the output of `video.tiles`, or any spans of the video to look at
-                the whole frame.
+            tiles: May be left out. Without it, the whole frame is one tile: right for one camera, wrong for
+                a recorded call. Where to look and when: the output of `video.tiles`, or any spans of the
+                video to look at the whole frame.
 
         Outputs:
             affect: Seven emotions, valence, arousal, 20 facial action units, head pose and gaze of each
@@ -13262,6 +14222,7 @@ class video:
 
 
 _audio_Align = audio.Align
+_audio_Augment = audio.Augment
 _audio_Backchannels = audio.Backchannels
 _audio_Classify = audio.Classify
 _audio_Diarize = audio.Diarize
@@ -13272,6 +14233,7 @@ _audio_Enhance = audio.Enhance
 _audio_MaskSpans = audio.MaskSpans
 _audio_NormalizeLoudness = audio.NormalizeLoudness
 _audio_Redact = audio.Redact
+_audio_Reverberate = audio.Reverberate
 _audio_SceneQuality = audio.SceneQuality
 _audio_SpeakerEnrollment = audio.SpeakerEnrollment
 _audio_SpeakerRoles = audio.SpeakerRoles
@@ -13289,7 +14251,9 @@ _labels_Membership = labels.Membership
 _labels_Overlaps = labels.Overlaps
 _metrics_AsrAgreement = metrics.AsrAgreement
 _metrics_BoxDetection = metrics.BoxDetection
+_metrics_Cca = metrics.Cca
 _metrics_Cer = metrics.Cer
+_metrics_Cka = metrics.Cka
 _metrics_Der = metrics.Der
 _metrics_Eer = metrics.Eer
 _metrics_EventDetection = metrics.EventDetection
@@ -13318,12 +14282,14 @@ _signal_GroupEmbeddings = signal.GroupEmbeddings
 _signal_Impute = signal.Impute
 _signal_Loudness = signal.Loudness
 _signal_MaskByLabel = signal.MaskByLabel
+_signal_MelFilterBank = signal.MelFilterBank
 _signal_MergeWindows = signal.MergeWindows
 _signal_Mix = signal.Mix
 _signal_NotRequested = signal.NotRequested
 _signal_Pad = signal.Pad
 _signal_Place = signal.Place
 _signal_Qc = signal.Qc
+_signal_Reduce = signal.Reduce
 _signal_Regularize = signal.Regularize
 _signal_Resample = signal.Resample
 _signal_Rescale = signal.Rescale
@@ -13331,6 +14297,7 @@ _signal_Segment = signal.Segment
 _signal_SelectEmbeddings = signal.SelectEmbeddings
 _signal_SelectRows = signal.SelectRows
 _signal_Spans = signal.Spans
+_signal_Spectrogram = signal.Spectrogram
 _signal_Spectrum = signal.Spectrum
 _signal_Stack = signal.Stack
 _signal_Summarize = signal.Summarize

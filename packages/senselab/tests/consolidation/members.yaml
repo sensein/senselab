@@ -3352,7 +3352,7 @@ groups:
     source: src/senselab/audio/tasks/features_extraction/torchaudio.py
     sha256: dee8f5450d68c971c3cff025c7c093712138595345374c9a4d6931899c54fb41
     owner: Phase 5
-    status: open
+    status: ported
     former_defaults:
       n_fft: '1024'
       win_length: None
@@ -3369,7 +3369,7 @@ groups:
     source: src/senselab/audio/tasks/features_extraction/torchaudio.py
     sha256: dee8f5450d68c971c3cff025c7c093712138595345374c9a4d6931899c54fb41
     owner: Phase 5
-    status: open
+    status: ported
     former_defaults:
       n_fft: '1024'
       win_length: None
@@ -3387,7 +3387,7 @@ groups:
     source: src/senselab/audio/tasks/features_extraction/torchaudio.py
     sha256: dee8f5450d68c971c3cff025c7c093712138595345374c9a4d6931899c54fb41
     owner: Phase 5
-    status: open
+    status: ported
     former_defaults:
       n_mfcc: '40'
       n_ftt: '400'
@@ -3406,12 +3406,26 @@ groups:
     source: src/senselab/audio/tasks/features_extraction/torchaudio.py
     sha256: dee8f5450d68c971c3cff025c7c093712138595345374c9a4d6931899c54fb41
     owner: Phase 5
-    status: open
+    status: ported
     former_defaults:
       n_mels: '128'
       n_fft: '1024'
       win_length: None
       hop_length: None
+  - name: torchaudio_mel_filter_bank_from_spectrograms
+    task: signal.mel_filter_bank
+    params: {}
+    backend:
+    model:
+    replaces: src/senselab/audio/tasks/features_extraction/torchaudio.py:extract_mel_filter_bank_from_spectrograms
+    line: 198
+    mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
+    source: src/senselab/audio/tasks/features_extraction/torchaudio.py
+    sha256: dee8f5450d68c971c3cff025c7c093712138595345374c9a4d6931899c54fb41
+    owner: Phase 5
+    status: ported
+    former_defaults:
+      n_mels: '128'
   - name: spectrogram_db
     task: signal.spectrogram
     params:

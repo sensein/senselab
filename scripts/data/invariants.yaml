@@ -3,6 +3,9 @@ format: invariants@1.0
 # invariants: declared `NAME: Final = ...  # invariant: <why>`; each entry's reason says why it cannot vary.
 # pending: fixed parameters still in code; each names the register entry that moves it to config. None is pending.
 invariants:
+- path: packages/senselab/src/senselab/metrics/tasks/cka.py
+  name: MIN_ITEMS
+  reason: The centered Gram matrices of two items are proportional, so two items always align at 1.
 - path: packages/senselab/src/senselab/signal/tasks/loudness.py
   name: BLOCK_S
   reason: ITU-R BS.1770-4 gates blocks of 400 ms; another length is another measure.

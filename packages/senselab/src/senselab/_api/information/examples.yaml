@@ -234,7 +234,11 @@ signal.background_level: |
   background = sl.signal.background_level(level, window_s=0.5).outputs["background"]
   print(background)
 
-  # Outside speech only: the background of each pause, and the lowest of them in each channel.
+  # Outside speech: with the spans of its turns left out.
+  turns = sl.audio.diarize("rec.wav").outputs["turns"]
+  print(sl.signal.background_level(level, turns, window_s=0.5).outputs["background"])
+
+  # The background of each pause, and the lowest of them in each channel.
   one = sl.Pipeline("background_of_pauses")
   audio = one.input("audio", "Audio")
   level = one.add(sl.signal.Envelope(method="rms", smooth_s=0.05, units="dbfs"), series=audio)
@@ -482,6 +486,20 @@ signal.group_embeddings: |
           task = sl.signal.GroupEmbeddings(band=choice.band)  # try it on recordings you kept back
   except ValueError as refused:
       print(refused)  # such as too few people
+signal.reduce: |
+  import numpy
+  import senselab as sl
+  from senselab_core.kernel.results import EmbeddingRows
+
+  # Made-up embeddings of one space: six vectors on two axes, mean zero.
+  rows = EmbeddingRows(
+      vectors=numpy.array([[3, 0, 0], [1, 0, 0], [-1, 0, 0], [-3, 0, 0], [0, 2, 0], [0, -2, 0]], dtype=numpy.float32),
+      missing=(None,) * 6,
+      space="mine",
+  )
+  reduced = sl.signal.reduce([rows], n_components=2).outputs["reduced"]
+  print(reduced)  # the rows, how many components, and how much of the variance they hold
+  print(reduced.explained_variance_ratio)  # the share of the total variance of each component
 labels.check_rules: |
   import senselab as sl
 
@@ -616,18 +634,10 @@ video.face_boxes: |
   n_faces = faces.values[:, faces.value_names.index("n_faces")]
   counts = {(str(tile), int(start)): int(n) for tile, start, n in zip(faces.label, faces.start_ns, n_faces)}
 video.face_landmarks: |
-  from senselab_core.kernel.results import Intervals
-  from senselab_core.runtime.video_io import open_video
-
   import senselab as sl
 
-  # One camera: the whole frame, from the start to past the end (a day, in nanoseconds).
-  video = open_video("interview.mp4")
-  day_ns = 24 * 3600 * 1_000_000_000
-  whole = Intervals(
-      start_ns=[0], end_ns=[day_ns], label=["camera"], clock_id=video.anchor.clock_id, time_step_ns=1
-  )
-  faces = sl.video.face_landmarks(video, whole).outputs["faces"]
+  # One camera: the whole frame, from start to end.
+  faces = sl.video.face_landmarks("interview.mp4").outputs["faces"]
 
   # A recorded call: a tile per participant. Look at the tiles before you use them.
   tiles = sl.video.tiles("call.mp4").outputs["tiles"]
@@ -794,23 +804,34 @@ video.face_embeddings: |
       spans = sl.signal.spans([seen], op="union").outputs["spans"]
       print(person, (spans.end_ns - spans.start_ns).sum() / 1e9, "s, in", len(spans.start_ns), "stretches")
 video.facial_affect: |
-  from senselab_core.kernel.results import Intervals
-  from senselab_core.runtime.video_io import open_video
-
   import senselab as sl
 
   # The two models are not for commercial use, or have unclear terms, so senselab asks you to allow them.
   allowed = {"py-feat/face_multitask_v2", "py-feat/retinaface_r34"}
   sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept=allowed)))
 
-  # One camera: the whole frame, from the start to past the end (a day, in nanoseconds).
-  video = open_video("interview.mp4")
-  day_ns = 24 * 3600 * 1_000_000_000
-  whole = Intervals(
-      start_ns=[0], end_ns=[day_ns], label=["camera"], clock_id=video.anchor.clock_id, time_step_ns=1
-  )
-  affect = sl.video.facial_affect(video, whole).outputs["affect"]
+  # One camera: the whole frame, from start to end.
+  affect = sl.video.facial_affect("interview.mp4").outputs["affect"]
 
   # A recorded call: a tile per participant. Look at the tiles before you use them.
   tiles = sl.video.tiles("call.mp4").outputs["tiles"]
   affect = sl.video.facial_affect("call.mp4", tiles).outputs["affect"]
+metrics.cca: |
+  from pathlib import Path
+
+  import senselab as sl
+
+  pipeline = sl.Pipeline("compare-embeddings")
+  audio = pipeline.map(pipeline.input("audio", "list[Audio]"))
+  speaker = pipeline.add(sl.audio.Embeddings(), id="speaker", audio=audio)
+  speech = pipeline.add(sl.audio.Embeddings("facebook/wav2vec2-base"), id="speech", audio=audio)
+  compared = pipeline.add(
+      sl.metrics.Cca(),
+      first=pipeline.gather(speaker.out.embedding),
+      second=pipeline.gather(speech.out.embedding),
+  )
+  pipeline.output(metric=compared.out.metric)
+  # More recordings than the dimensions of either model (768 here), or every correlation is 1 and it is refused.
+  paths = sorted(str(path) for path in Path("recordings").glob("*.wav"))
+  dataset = sl.Dataset.from_records([{"id": p, "inputs": {"audio": p}} for p in paths])
+  results = sl.run(pipeline, dataset)

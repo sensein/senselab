@@ -27,7 +27,12 @@ import senselab as sl
 
 pytestmark = pytest.mark.contract
 
-VALUES = {"Embedding": ["vector"], "EmbeddingRows": ["vectors"], "LayerEmbeddings": ["states"]}
+VALUES = {
+    "Embedding": ["vector"],
+    "EmbeddingRows": ["vectors"],
+    "LayerEmbeddings": ["states"],
+    "ReducedEmbeddings": ["vectors"],
+}
 VALUES["Trials"] = ["first", "second"]
 """The fields that hold the numbers of each type with embeddings."""
 ANY_EMBEDDINGS, NO_VECTORS = "Embedded", "EmbeddingGroups"

@@ -282,3 +282,17 @@ representations are registered, and the second amendment's supplied checksums an
 - **Alternative rejected:** `collect` edges only, with a pipeline around the step whose input is one record's value. The
   outermost pipeline would then refuse what an inner one takes.
 - **Still refused:** either edge from a graph input to a node with `over`.
+
+## Amendment 2026-12-29: an input that may be left out (#1142)
+
+- A task declares it by `T | None`, after the inputs every call gives (`TaskSpec.optional`). The worker reads None.
+- A graph declares its inputs that may be left out in `optional`, part of `graph@2.1` (amended before any release).
+  Validation refuses one that an output, a list, or a port that needs it reads (`optional_input_needed`). A port of a
+  nested graph may be left unbound when that graph declares its input optional. Only the one-node graph of a call or
+  `.map` of a tool takes this from the task.
+- A function pipeline declares it by `T | None`; its function is written once, so a test of the input for None is
+  refused at definition, found in the source.
+- A record without the input has no such port in its manifest row. `Plan.explain` says for how many records each such input
+  is given and names the first few without it, and a plan warns when some give it and others do not. A `bind` to a name no
+  record has is refused, as is a record's own input that the graph reads once for all records.
+- Left out is not `Absent`: an `Absent` keeps its mode, and an earlier step that gave nothing never becomes None.
