@@ -20,6 +20,7 @@ __all__ = [
     "Embeddings",
     "Enhance",
     "Redact",
+    "Reverberate",
     "SceneQuality",
     "SpeakerEnrollment",
     "SpeakerRoles",
@@ -39,6 +40,7 @@ __all__ = [
     "embeddings",
     "enhance",
     "redact",
+    "reverberate",
     "scene_quality",
     "speaker_enrollment",
     "speaker_roles",
@@ -63,6 +65,7 @@ if TYPE_CHECKING:
     Embeddings = _namespace.Embeddings
     Enhance = _namespace.Enhance
     Redact = _namespace.Redact
+    Reverberate = _namespace.Reverberate
     SceneQuality = _namespace.SceneQuality
     SpeakerEnrollment = _namespace.SpeakerEnrollment
     SpeakerRoles = _namespace.SpeakerRoles
@@ -82,6 +85,7 @@ if TYPE_CHECKING:
     embeddings = _namespace.embeddings
     enhance = _namespace.enhance
     redact = _namespace.redact
+    reverberate = _namespace.reverberate
     scene_quality = _namespace.scene_quality
     speaker_enrollment = _namespace.speaker_enrollment
     speaker_roles = _namespace.speaker_roles

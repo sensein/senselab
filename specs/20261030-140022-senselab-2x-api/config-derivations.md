@@ -5459,3 +5459,7 @@ The card also says: a newer model, `nvidia/nemotron-3-diarization`, tells eight 
 license CC-BY-4.0 and no sign-up; training data includes the AMI meeting corpus and VoxConverse v0.3; the repository holds a `.nemo` file and
 a `.gguf` file, and senselab fetches the first. The NeMo of the locked env (3.0.0) loads it. The cutoffs of a turn are
 those of version 1; the post-processing settings of the card's tables that are tuned to a dataset are not used.
+
+## packages/senselab/src/senselab/audio/tasks/augment.py
+
+`noise_low_hz` 20: the lower limit of hearing, about 20 Hz. Noise below it is not heard but counts in the signal-to-noise ratio, and most of the power of brown noise lies there, so without the limit the heard ratio is far above the one asked for.

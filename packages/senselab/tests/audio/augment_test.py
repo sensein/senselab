@@ -6,6 +6,7 @@ import numpy
 import pytest
 from pydantic import ValidationError
 from senselab.audio.tasks import augment as ag
+from senselab.audio.tasks import reverberate as rv
 from senselab_core.kernel._base import Frozen
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
@@ -100,20 +101,75 @@ def test_noise_refuses_silence_which_has_no_ratio() -> None:
 
 
 @pytest.mark.logic
+@pytest.mark.parametrize("seconds", [1, 60])
+@pytest.mark.parametrize("color", ["white", "brown"])
+def test_noise_has_nothing_below_noise_low_hz_and_the_stated_snr_above_it(color: str, seconds: int) -> None:
+    """The ratio counted from 20 Hz up is the one asked for, whatever the length; below, there is no noise."""
+    n = int(RATE) * seconds
+    tone = (0.1 * numpy.sin(2 * numpy.pi * 500 * numpy.arange(n) / RATE)).astype(numpy.float32)
+    out = _run({"transform": "add_noise", "color": color, "snr_db": 10.0, "seed": 1}, _audio(tone.tolist()))
+    added = out["audio"].read()[0].astype(numpy.float64) - tone
+    power = numpy.abs(numpy.fft.rfft(added)) ** 2
+    above = numpy.fft.rfftfreq(n, 1.0 / RATE) >= 20.0
+    assert power[~above].sum() < 1e-6 * power[above].sum()
+    spectrum = numpy.fft.rfft(added) * above
+    heard = numpy.mean(numpy.fft.irfft(spectrum, n) ** 2)
+    assert 10 * numpy.log10(numpy.mean(tone.astype(numpy.float64) ** 2) / heard) == pytest.approx(10.0, abs=0.05)
+
+
+@pytest.mark.logic
+def test_noise_low_hz_at_half_the_rate_is_refused() -> None:
+    """No noise can lie above half the rate."""
+    params = {"transform": "add_noise", "snr_db": 5.0, "noise_low_hz": RATE / 2}
+    error = _refused(params, _audio([0.5, -0.5] * 50))
+    assert isinstance(error, ContentFault) and "noise_low_hz" in str(error)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("share", [0.0, 0.5])
+def test_a_clip_whose_rail_is_zero_is_refused(share: float) -> None:
+    """A rail of 0 would silence the recording: many zeros and a large share, or silence."""
+    samples = [0.0, 0.0, 0.0, 0.5] if share else [0.0, 0.0]
+    error = _refused({"transform": "clip", "clip_share": share}, _audio(samples))
+    assert isinstance(error, ContentFault) and "clip_share" in str(error)
+
+
+def _reverberate(audio: Audio, impulse_response: Audio) -> dict[str, Any]:
+    wired = {p: wire_form(v, READER) for p, v in {"audio": audio, "impulse_response": impulse_response}.items()}
+    [result] = rv.handle(None, [{"id": "a", "inputs": wired}], {"backend_params": {}})
+    return result
+
+
+@pytest.mark.logic
 def test_one_sample_impulse_response_changes_nothing() -> None:
     """An impulse response of `[1.0]` leaves every sample and the length as they are."""
     signal = _audio([0.25, -0.5, 0.75, 0.0])
-    out = _run({"transform": "reverberate", "impulse_response": [1.0]}, signal)
-    assert out["audio"].read().tolist() == signal.read().tolist()
-    assert _applied(out)["impulse_length"] == 1.0
+    out = from_wire_form(_reverberate(signal, _audio([1.0]))["outputs"]["audio"])
+    assert isinstance(out, Audio) and out.read().tolist() == signal.read().tolist()
 
 
 @pytest.mark.logic
 def test_reverberation_delays_the_input_by_the_impulse_response() -> None:
-    """An impulse at sample 2 with `[0.5, 1.0]` lands at samples 2 and 3, and the length grows by one."""
-    out = _run({"transform": "reverberate", "impulse_response": [0.5, 1.0]}, _audio([0.0, 0.0, 1.0, 0.0]))
-    assert out["audio"].read().tolist() == [[0.0, 0.0, 0.5, 1.0, 0.0]]
-    assert _applied(out)["impulse_length"] == 2.0
+    """An impulse at sample 2 with `[0.5, 1.0]` lands at samples 2 and 3 of each channel, one sample longer."""
+    two = _audio([0.0, 0.0, 1.0, 0.0], [0.0, 1.0, 0.0, 0.0])
+    out = from_wire_form(_reverberate(two, _audio([0.5, 1.0]))["outputs"]["audio"])
+    assert isinstance(out, Audio)
+    numpy.testing.assert_allclose(out.read(), [[0.0, 0.0, 0.5, 1.0, 0.0], [0.0, 0.5, 1.0, 0.0, 0.0]], atol=1e-7)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("impulse_response", "said"),
+    [
+        (Audio.from_array(numpy.ones((1, 4), dtype=numpy.float32), 16000.0), "16000"),
+        (_audio([1.0], [1.0]), "one channel"),
+    ],
+    ids=["rate", "channels"],
+)
+def test_an_impulse_response_that_does_not_fit_is_refused(impulse_response: Audio, said: str) -> None:
+    """Another rate and more than one channel are content faults."""
+    error = _reverberate(_audio([0.5, -0.5]), impulse_response)["error"]
+    assert isinstance(error, ContentFault) and said in str(error)
 
 
 @pytest.mark.logic
@@ -175,19 +231,10 @@ def test_clip_share_zero_leaves_the_input_and_reports_zero() -> None:
 
 
 @pytest.mark.logic
-def test_one_sample_impulse_response_is_exactly_the_input() -> None:
-    """`augment_samples` with `[1.0]` returns the input sample for sample, in float64."""
-    x = numpy.array([[0.25, -0.5, 0.75, 0.0]], dtype=numpy.float64)
-    out, applied = ag.augment_samples(x, RATE, ag.AugmentParams(transform="reverberate", impulse_response=[1.0]))
-    assert numpy.array_equal(out, x)
-    assert applied == {"impulse_length": 1.0}
-
-
-@pytest.mark.logic
 def test_colored_noise_on_one_sample_is_refused() -> None:
-    """One sample has only DC, which colored noise sets to zero, so no noise power can be shaped."""
+    """One sample has only 0 Hz, below `noise_low_hz`, so no noise power can be made."""
     error = _refused({"transform": "add_noise", "color": "pink", "snr_db": 5.0}, _audio([0.5]))
-    assert isinstance(error, ContentFault) and "pink" in str(error) and "more than one" in str(error)
+    assert isinstance(error, ContentFault) and "pink" in str(error) and "longer" in str(error)
 
 
 @pytest.mark.logic
@@ -212,7 +259,10 @@ def test_gain_db_with_a_factor_out_of_range_is_refused(gain_db: float) -> None:
     [
         ({"transform": "add_noise", "color": "white"}, "snr_db"),
         ({"transform": "gain", "gain_db": 1.0, "snr_db": 5.0}, "snr_db"),
-        ({"transform": "reverberate", "impulse_response": [1.0, float("nan")]}, "impulse_response"),
+        ({"transform": "reverberate"}, "transform"),
+        ({"transform": "gain"}, "gain_db"),
+        ({}, "transform"),
+        ({"transform": "gain", "gain_db": 1.0, "noise_low_hz": 50.0}, "noise_low_hz"),
         ({"transform": "clip", "clip_share": 1.0}, "clip_share"),
         ({"transform": "shift", "shift_s": 0.1, "gain_db": 1.0}, "gain_db"),
         ({"transform": "gain", "seed": -1}, "seed"),
@@ -230,7 +280,9 @@ def test_settings_of_another_transform_are_refused_by_name(params: dict[str, Any
     [
         pytest.param(c, id=name)
         for name, c in contract_cases(REGISTRY, lock_records=LOCK_RECORDS)
-        if name.startswith(("audio.augment::", "audio.augment/numpy::"))
+        if name.startswith(
+            ("audio.augment::", "audio.augment/numpy::", "audio.reverberate::", "audio.reverberate/numpy::")
+        )
     ],
 )
 def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case

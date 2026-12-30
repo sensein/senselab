@@ -1,7 +1,7 @@
 """`audio.augment`: one named change to a recording, seeded, with the values applied said in `applied`.
 
 The backend `numpy` and its worker (`load`, `handle`) are this module; `augment_samples` is the change on samples.
-The transforms are `add_noise`, `reverberate`, `gain`, `polarity`, `clip` and `shift`. Each takes only its own
+The transforms are `add_noise`, `gain`, `polarity`, `clip` and `shift`. Each takes only its own
 settings. Time stretch and pitch shift are not offered: no correct method fits in a short numpy and scipy
 implementation, and resampling changes pitch and duration together.
 """
@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from typing import Any, Literal
 
 import numpy
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, model_validator
 from senselab_core.kernel.declare import TaskParams, task
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio
@@ -19,7 +19,7 @@ from senselab_worker.faults import ContentFault
 from senselab.signal.tasks import series
 
 WORKER_MODULE = "senselab.audio.tasks.augment"
-Transform = Literal["add_noise", "reverberate", "gain", "polarity", "clip", "shift"]
+Transform = Literal["add_noise", "gain", "polarity", "clip", "shift"]
 Color = Literal["white", "pink", "brown", "blue", "violet"]
 """The noise colors, by power spectrum proportional to `f` to the power: `white` 0, `pink` -1, `brown` -2, `blue` 1,
 `violet` 2."""
@@ -30,7 +30,6 @@ APPLIED_COLUMNS: tuple[tuple[str, str], ...] = (
     ("clip_share", "1"),
     ("shift_samples", "samples"),
     ("polarity", "1"),
-    ("impulse_length", "samples"),
 )
 """The columns of `applied`, one row over the whole output, NaN where a transform does not set one."""
 
@@ -39,9 +38,8 @@ class AugmentParams(TaskParams):
     """Params of `audio.augment`: the `transform` and only the settings it takes, plus the `seed` of its draws."""
 
     transform: Transform = Field(
-        default="gain",
-        description="The change to make: `add_noise`, `reverberate`, `gain`, `polarity`, `clip` or `shift`.",
-        examples=["add_noise"],
+        description="The change to make: `add_noise`, `gain`, `polarity`, `clip` or `shift`.",
+        examples=["polarity"],
         json_schema_extra={"contract_probe": "gain"},
     )
     color: Color = Field(
@@ -61,14 +59,16 @@ class AugmentParams(TaskParams):
         description="The seed of `add_noise`; the same seed gives the same noise on every computer.",
         examples=[42],
     )
-    impulse_response: tuple[float, ...] | None = Field(
-        default=None,
-        min_length=1,
-        description="The impulse response `reverberate` convolves with; None is `[1.0]`, no change.",
-        examples=[[0.5, 1.0]],
+    noise_low_hz: float = Field(
+        default=20.0,
+        ge=0.0,
+        allow_inf_nan=False,
+        description="The lowest frequency of the noise of `add_noise`, in Hz; it has nothing below. Must be below half "
+        "the rate.",
+        examples=[20.0],
     )
-    gain_db: float = Field(
-        default=0.0,
+    gain_db: float | None = Field(
+        default=None,
         allow_inf_nan=False,
         description="Gain of `gain` in dB; 0 leaves the samples as they are.",
         examples=[6.0],
@@ -89,34 +89,30 @@ class AugmentParams(TaskParams):
         examples=[0.01],
     )
 
-    @field_validator("impulse_response")
-    @classmethod
-    def _finite_response(cls, value: tuple[float, ...] | None) -> tuple[float, ...] | None:
-        if value is not None and not all(numpy.isfinite(value)):
-            raise ValueError("impulse_response must be finite")
-        return value
-
     @model_validator(mode="after")
     def _only_its_settings(self) -> "AugmentParams":
         """Require the transform's own settings and refuse the settings of another transform."""
         others = {
-            "add_noise": ("impulse_response", "clip_share", "shift_s"),
-            "reverberate": ("snr_db", "clip_share", "shift_s"),
-            "gain": ("snr_db", "impulse_response", "clip_share", "shift_s"),
-            "polarity": ("snr_db", "impulse_response", "clip_share", "shift_s"),
-            "clip": ("snr_db", "impulse_response", "shift_s"),
-            "shift": ("snr_db", "impulse_response", "clip_share"),
+            "add_noise": ("gain_db", "clip_share", "shift_s"),
+            "gain": ("snr_db", "clip_share", "shift_s"),
+            "polarity": ("snr_db", "gain_db", "clip_share", "shift_s"),
+            "clip": ("snr_db", "gain_db", "shift_s"),
+            "shift": ("snr_db", "gain_db", "clip_share"),
         }[self.transform]
         given = [name for name in others if getattr(self, name) is not None]
-        if self.transform != "gain" and self.gain_db != 0.0:
-            given.append("gain_db")
-        if self.transform != "add_noise" and self.color != "white":
-            given.append("color")
+        if self.transform != "add_noise":
+            given += [
+                name
+                for name in ("color", "noise_low_hz")
+                if getattr(self, name) != type(self).model_fields[name].default
+            ]
         if given:
             raise ValueError(
                 f"{', '.join(given)} {'are' if len(given) > 1 else 'is'} settings of another transform "
                 f"than {self.transform!r}"
             )
+        if self.transform == "gain" and self.gain_db is None:
+            raise ValueError("gain takes gain_db")
         if self.transform == "add_noise" and self.snr_db is None:
             raise ValueError("add_noise takes snr_db")
         if self.transform == "clip" and self.clip_share is None:
@@ -130,17 +126,15 @@ class AugmentParams(TaskParams):
 class Augment:
     """Change a recording one way, named by `transform`, keeping its channels, rate and clock.
 
-    `add_noise` adds independent noise of `color` to each channel, scaled so the signal-to-noise ratio over the
-    whole recording is `snr_db`; silence, which has no ratio, is refused. `reverberate` convolves each channel with
-    the given `impulse_response`, so the result is longer by `len(impulse_response) - 1` samples, and an impulse
-    response of `[1.0]` changes nothing. `gain` multiplies by `10 ** (gain_db / 20)`, `polarity` negates, `clip`
-    holds the samples above one rail at the rail, the rail a quantile of the whole recording, and `shift` moves the
-    content by `shift_s` seconds with zeros filling the gap, the length unchanged. The result is float and is never
-    scaled down or cut off: sound above full scale stays so, and `write_audio` refuses it until told to scale or
-    clip it. `applied` has one row
-    over the whole result, labeled with the transform, with the values used: the gain, the ratio achieved, the share
-    clipped, the shift in samples, the polarity, or the impulse response's length; NaN where a transform sets no
-    such value. `seed` draws `add_noise` and changes nothing else.
+    `add_noise` adds independent noise of `color` to each channel, with nothing below `noise_low_hz`, scaled so the
+    signal-to-noise ratio over the whole recording is `snr_db`; silence, which has no ratio, is refused. `gain`
+    multiplies by `10 ** (gain_db / 20)`, `polarity` negates, `clip` holds the samples above one rail at the rail,
+    the rail a quantile of the whole recording (a rail of 0 is refused), and `shift` moves the content by `shift_s`
+    seconds with zeros filling the gap, the length unchanged. The result is float and is never scaled down or cut
+    off: sound above full scale stays so, and `write_audio` refuses it until told to scale or clip it. `applied`
+    has one row over the whole result, labeled with the transform, with the values used: the gain, the ratio
+    achieved, the share clipped, the shift in samples or the polarity; NaN where a transform sets no such value.
+    `seed` draws `add_noise` and changes nothing else.
     """
 
     inputs = {"audio": Audio}
@@ -153,28 +147,37 @@ class Numpy:
     """The changes in numpy, in float64."""
 
 
-def _colored(rng: numpy.random.Generator, shape: tuple[int, int], color: Color) -> numpy.ndarray:
-    """Return noise of `shape` shaped to `color`'s spectrum: amplitude `f ** exponent`, zero at DC, except `white`."""
-    if color == "white":
-        return rng.standard_normal(shape)
-    exponent = {"pink": -0.5, "brown": -1.0, "blue": 0.5, "violet": 1.0}[color]
-    freqs = numpy.fft.rfftfreq(shape[1])
+def _colored(
+    rng: numpy.random.Generator, shape: tuple[int, int], color: Color, rate: float, low_hz: float
+) -> numpy.ndarray:
+    """Return noise of `shape` at `rate` Hz shaped to `color`'s spectrum: amplitude `f ** exponent` from `low_hz` up.
+
+    It is zero below `low_hz`, and at 0 Hz for every color but `white`.
+    """
+    exponent = {"white": 0.0, "pink": -0.5, "brown": -1.0, "blue": 0.5, "violet": 1.0}[color]
+    freqs = numpy.fft.rfftfreq(shape[1], 1.0 / rate)
     amplitude = numpy.zeros(freqs.size)
-    amplitude[1:] = freqs[1:] ** exponent
+    passed = (freqs >= low_hz) & ((freqs > 0.0) | (color == "white"))
+    amplitude[passed] = freqs[passed] ** exponent
     return numpy.fft.irfft(numpy.fft.rfft(rng.standard_normal(shape), axis=1) * amplitude, shape[1], axis=1)
 
 
-def _with_noise(x: numpy.ndarray, params: AugmentParams) -> tuple[numpy.ndarray, dict[str, float]]:
+def _with_noise(x: numpy.ndarray, rate: float, params: AugmentParams) -> tuple[numpy.ndarray, dict[str, float]]:
     """Return `x` plus seeded noise of `params.color` at `params.snr_db` over the whole recording."""
+    if params.noise_low_hz >= rate / 2.0:
+        raise ContentFault(f"noise_low_hz {params.noise_low_hz} is not below half the rate {rate} Hz; lower it")
     signal_power = float(numpy.mean(x**2))
     if not numpy.isfinite(signal_power):
         raise ContentFault("add_noise takes finite samples")
     if signal_power <= 0.0:
         raise ContentFault("silence has no signal-to-noise ratio; add_noise refuses a recording of all zeros")
-    noise = _colored(numpy.random.default_rng(params.seed), x.shape, params.color)
+    noise = _colored(numpy.random.default_rng(params.seed), x.shape, params.color, rate, params.noise_low_hz)
     noise_power = float(numpy.mean(noise**2))
     if not numpy.isfinite(noise_power) or noise_power <= 0.0:
-        raise ContentFault(f"{params.color} noise has no power in {x.shape[1]} samples; give more than one sample")
+        raise ContentFault(
+            f"{params.color} noise from {params.noise_low_hz} Hz has no power in {x.shape[1]} samples; give a longer "
+            "recording"
+        )
     assert params.snr_db is not None, "add_noise takes snr_db"
     try:
         scale = float(numpy.sqrt(signal_power / noise_power) * 10.0 ** (-params.snr_db / 20))
@@ -188,16 +191,6 @@ def _with_noise(x: numpy.ndarray, params: AugmentParams) -> tuple[numpy.ndarray,
         raise ContentFault(f"snr_db {params.snr_db} gives added noise with no power")
     achieved = 10 * numpy.log10(signal_power / added_power)
     return x + added, {"snr_db": float(achieved)}
-
-
-def _convolve(x: numpy.ndarray, impulse: numpy.ndarray) -> numpy.ndarray:
-    """Return each row of `x` convolved with `impulse`, full length, by FFT in float64; one sample scales."""
-    if impulse.size == 1:
-        return x * float(impulse[0])
-    size = 1 << (x.shape[1] + impulse.size - 2).bit_length()
-    return numpy.fft.irfft(numpy.fft.rfft(x, size, axis=1) * numpy.fft.rfft(impulse, size), size)[
-        :, : x.shape[1] + impulse.size - 1
-    ]
 
 
 def _shifted(x: numpy.ndarray, by: int) -> numpy.ndarray:
@@ -220,11 +213,9 @@ def augment_samples(x: numpy.ndarray, rate: float, params: AugmentParams) -> tup
     if x.shape[1] == 0:
         raise ContentFault("a recording without samples cannot be augmented")
     if params.transform == "add_noise":
-        out, applied = _with_noise(x, params)
-    elif params.transform == "reverberate":
-        impulse = numpy.array([1.0] if params.impulse_response is None else params.impulse_response)
-        out, applied = _convolve(x, impulse), {"impulse_length": float(impulse.size)}
+        out, applied = _with_noise(x, rate, params)
     elif params.transform == "gain":
+        assert params.gain_db is not None, "gain takes gain_db"
         try:
             factor = 10.0 ** (params.gain_db / 20)
         except OverflowError:
@@ -237,6 +228,11 @@ def augment_samples(x: numpy.ndarray, rate: float, params: AugmentParams) -> tup
     elif params.transform == "clip":
         assert params.clip_share is not None, "clip takes clip_share"
         rail = float(numpy.quantile(numpy.abs(x), 1.0 - params.clip_share))
+        if rail <= 0.0:
+            raise ContentFault(
+                f"clip_share {params.clip_share} puts the rail at 0, which would silence the recording: it has too "
+                "many zeros for this share; give a smaller one"
+            )
         out = numpy.clip(x, -rail, rail)
         applied = {"clip_share": float(numpy.mean(numpy.abs(x) > rail))}
     else:

@@ -13,9 +13,11 @@ unstated_licenses: [LicenseRef-none-stated]
 # kept from it when it, or one that makes an input of it, is of another task. Every task tried on sound is in one list, sorted, one to a line.
 for_children:
 - audio.align
+- audio.augment
 - audio.classify
 - audio.enhance
 - audio.redact
+- audio.reverberate
 - audio.scene_quality
 - audio.speech_to_text
 - audio.voice_features
