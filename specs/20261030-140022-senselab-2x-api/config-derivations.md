@@ -2751,13 +2751,20 @@ A phone's equivalent focal length f is by the diagonal of 36 x 24 mm (43.27 mm),
 2 atan(0.872 tan(d / 2)). Video with stabilization crops a phone's frame further. The median of the six is 68.5; 67 is
 the one figure stated for video.
 
-A wrong value, computed with the fit on a face turned to the camera 20 degrees off the middle, fitted with 67:
+A wrong value, computed with the fit on the canonical face turned to the camera 20 degrees to the side, fitted with 67:
 
-| The camera's true value | Head yaw off by | Gaze yaw off by | Distance |
-| --- | --- | --- | --- |
-| 49 | 8.7 | 5.8 | 74 % |
-| 82 | 2.4 | 1.6 | 130 % |
-| 95 | 3.2 | 2.1 | 160 % |
+| The camera's true value | Head yaw off by | Head pitch off by | Gaze yaw off by | Distance |
+| --- | --- | --- | --- | --- |
+| 49 | 2.1 | 1.2 | 1.4 | 73 % |
+| 55 | 1.2 | 0.7 | 0.8 | 81 % |
+| 75 | 0.5 | 0.4 | 0.4 | 114 % |
+| 82 | 0.9 | 0.7 | 0.6 | 128 % |
+| 95 | 1.4 | 1.1 | 0.9 | 159 % |
+| 121 | 1.9 | 1.7 | 1.2 | 252 % |
+
+On 432 faces of FairFace turned to places up to 35 degrees off the middle, the head angles changed, median and 90th
+percentile, by 2.2 and 7.3 degrees with each view's own value (79 to 121 degrees), and by 3.4 and 8.1 with 67 (before
+this setting, with 63 from top to bottom: 2.7 and 7.9). MPIIFaceGaze's cameras are of 62 to 66 degrees.
 
 MediaPipe's face geometry assumes 63 from top to bottom, and its release 0.10.33 spreads the mesh by its depth without
 turning it, so its own head angles held about half of the direction from the camera to the face. The angles are
@@ -2848,7 +2855,23 @@ shear: up to 1.7 degrees 20 degrees off the middle, and 3 to 5.5 at 35.
 On 1,792 pictures of 15 adults with known gazes (MPIIFaceGaze, fields of view as 63 degrees), the angle to the true gaze
 was 6.8 degrees in the median and 12.6 at the 90th percentile; with one radius each way (15.3 and 12.5), 6.7 and 12.6;
 with 1.x's constants on the same head angles 11.3 and 20.8; answering "at the camera" 14.8 and 23.1. Constants fitted
-to those pictures are not used: their license is non-commercial.
+to those pictures are not used: their license is non-commercial. Those figures are of research scripts.
+
+The built tools, before and after the eye's offsets were taken along and across the eye and the field of view along the
+longer side (degrees, median and 90th percentile):
+
+| Pictures | Before | After | At the camera |
+| --- | --- | --- | --- |
+| MPIIFaceGaze, 1,800, as they are | 6.8 / 12.8 | 6.9 / 13.3 | 14.8 / 23.1 |
+| the same, tilted 20 degrees | 8.1 / 14.5 | 6.9 / 13.5 | 14.8 / 23.1 |
+| the same, tilted 45 degrees | 13.6 / 21.5 | 6.9 / 13.4 | 14.8 / 23.1 |
+| Rendered heads, 2,382 views with a gaze before and after | 11.4 / 22.4 | 11.9 / 23.0 | 20.3 / 40.6 |
+
+"After" is with 67, but for the rendered heads with each view's own value (with 67: 12.4 / 23.9). Two figures are
+worse. On MPIIFaceGaze the 90th percentile rose by 0.5, and with each camera's own field of view too (6.9 / 13.4). On
+the rendered heads the gaze reads 9.8 degrees low, from 8.9, with the yaw unchanged. The change of the eye's measure
+does both; its part was not isolated further, and no constant was tuned. A gaze is now given to no head turned more than
+28 degrees: 0.4 % of the faces of MPIIFaceGaze, and 40 % of the found rendered ones, whose heads turn up to 45 degrees.
 
 ### eye_gain_deg
 
