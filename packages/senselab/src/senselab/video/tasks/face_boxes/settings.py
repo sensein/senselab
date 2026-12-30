@@ -1,22 +1,23 @@
-"""The packaged settings of the backend `mediapipe` of `video.face_boxes`."""
+"""The packaged settings of the backends of `video.face_boxes` that search a tile whole and in parts."""
 
-from functools import cache
-from importlib import resources
+from importlib.resources.abc import Traversable
+from typing import ClassVar, Self, TypeVar
 
-from pydantic import ConfigDict, Field
+from pydantic import Field, model_validator
+from senselab_core.kernel.declare import BackendParams
 
-from senselab.video.tasks.packaged import SampledSettings, packaged_defaults, video_settings
+from senselab.video.tasks.packaged import SampledSettings, video_settings
 
-_FILE = resources.files("senselab").joinpath("video", "data", "face_boxes_mediapipe.yaml")
-SETTINGS_FORMAT = "face-boxes-mediapipe-settings@1.0"
-SETTINGS_SOURCE = "video/data/face_boxes_mediapipe.yaml"
-"""The packaged file's path under `senselab`, as a declaration's `data_sources` names it."""
+Settings = TypeVar("Settings", bound="BoxesSettings")
 
 
-class MediapipeBoxesSettings(SampledSettings):
+class BoxesSettings(SampledSettings):
     """What shapes the faces found: `max_fps`, the tile width, the parts of a tile, and the detector's options."""
 
-    model_config = ConfigDict(json_schema_extra=packaged_defaults(_FILE))
+    file: ClassVar[Traversable]
+    """The packaged file of a backend that holds the values."""
+    tag: ClassVar[str]
+    """The format that the file states."""
 
     score_threshold: float = Field(ge=0, le=1, description="The score from which the detector takes a face for one.")
     parts: int = Field(
@@ -44,7 +45,20 @@ class MediapipeBoxesSettings(SampledSettings):
     )
 
 
-@cache
-def packaged_settings() -> MediapipeBoxesSettings:
-    """Return the packaged settings."""
-    return video_settings(_FILE, SETTINGS_FORMAT, MediapipeBoxesSettings)
+def packaged_settings(kind: type[Settings]) -> Settings:
+    """Return the packaged settings of the backend that declares `kind`."""
+    return video_settings(kind.file, kind.tag, kind)
+
+
+class BoxesParams(BackendParams):
+    """Backend params with the `settings` of a search in parts."""
+
+    settings: BoxesSettings
+
+    @model_validator(mode="after")
+    def _no_gap(self) -> Self:
+        """Refuse parts that leave a gap between them."""
+        parts, share = self.settings.parts, self.settings.part_share
+        if parts > 1 and parts * share < 1:
+            raise ValueError(f"{parts} parts of {share:g} of a tile leave gaps between them: give a larger part_share")
+        return self
