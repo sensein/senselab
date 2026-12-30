@@ -1,6 +1,6 @@
 """The windowed enrolment pipeline on real weights: the list each participant's enrolment reads is flat and in order."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Literal
 
@@ -95,10 +95,8 @@ def _enrolled(tmp_path: Path, profile: ExecutionProfile, aggregate: Aggregate) -
     assert not results.failures
     assert all(not isinstance(given, NotRun) for _, given in results.groups["sub"]), results.groups["sub"]
     found = {}
-    for participant, raw in results.outputs("speaker").items():
-        assert isinstance(raw, Mapping), (participant, raw)
-        got = from_wire_form(raw)
-        assert isinstance(got, Embedding)
+    for participant, got in results.outputs("speaker").items():
+        assert isinstance(got, Embedding), (participant, got)
         found[participant] = numpy.asarray(got.vector, dtype=numpy.float64)
     assert sorted(found) == [FIRST, SECOND]
     return found

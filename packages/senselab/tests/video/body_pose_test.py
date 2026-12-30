@@ -1,5 +1,8 @@
-"""`video.body_pose` and its backends `mediapipe` and `rtmw`: the named points of the person in each box."""
+"""`video.body_pose` and its backends `movenet`, `mediapipe`, and `rtmw`: the named points of the person in each box."""
 
+import hashlib
+import sys
+import types
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -7,17 +10,24 @@ from typing import Any
 import numpy
 import pytest
 import senselab.video.tasks.body_pose.mediapipe_backend
+import senselab.video.tasks.body_pose.movenet_backend
 import senselab.video.tasks.body_pose.rtmw_backend  # noqa: F401 - these declare the backends
+from huggingface_hub import constants
 from senselab._api.call import ApiError
+from senselab._api.describe import describe
+from senselab._api.packaged import CATALOGUE
 from senselab.multimodal.frames import StubFrames
-from senselab.video.tasks.body_pose import mediapipe, rtmw
+from senselab.reference._catalog import task_entry
+from senselab.video.tasks.body_pose import mediapipe, movenet, movenet_backend, rtmw
 from senselab.video.tasks.body_pose.boxes import LEFT_OUT, LONG_ROWS, NO_FRAME, NOT_SQUARE, crop_of, posed
-from senselab.video.tasks.body_pose.settings import packaged_mediapipe, packaged_rtmw
+from senselab.video.tasks.body_pose.settings import packaged_mediapipe, packaged_movenet, packaged_rtmw
 from senselab.video.tile_rows import BOX, rows_wire
 from senselab_core.kernel.declare import REGISTRY
+from senselab_core.kernel.identity import ModelRef
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.wire import from_wire_form, wire_form
-from senselab_core.runtime.licenses import packaged_lock_records
+from senselab_core.runtime.call import pin_model
+from senselab_core.runtime.licenses import license_class, packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
 from senselab_core.testing.synth_video import AVI_FPS, scratch_directory, synth_video
 from senselab_worker.faults import UnsupportedInput
@@ -128,10 +138,10 @@ def test_the_crop_holds_the_box_at_the_shape_of_the_network() -> None:
 
 
 @logic
-def test_points_of_one_name_are_the_same_in_both_backends() -> None:
-    """COCO's 17 and the heels are in both; a thumb of a hand's 21 is not `left_thumb`."""
+def test_points_of_one_name_are_the_same_in_all_backends() -> None:
+    """COCO's 17 are in all and the heels in two; a thumb of a hand's 21 is not `left_thumb`."""
     assert len(set(mediapipe.POINTS)) == 33 and len(set(rtmw.POINTS)) == 133
-    assert list(rtmw.POINTS[:17]) == COCO
+    assert list(rtmw.POINTS[:17]) == COCO == list(movenet.POINTS)
     assert set(mediapipe.POINTS) & set(rtmw.POINTS) == {*COCO, "left_heel", "right_heel"}
 
 
@@ -178,6 +188,103 @@ def test_a_place_is_refined_only_where_the_map_is_sure() -> None:
     numpy.testing.assert_allclose(mediapipe.refined(places, maps) * 64, [[11.5, 20], [10.2, 20.7]], atol=1e-6)
 
 
+class _Corner:
+    """A model whose points are a quarter down and halfway across the square around the box, and one past its edge."""
+
+    def look(self, pixels: numpy.ndarray, corners: numpy.ndarray) -> numpy.ndarray:
+        numpy.testing.assert_allclose(corners, [[2, 12], [98, 12], [2, 108]])
+        return numpy.array([[0.25, 0.5, 0.7]] * 16 + [[1.25, -0.5, 0.1]])
+
+
+@logic
+def test_a_share_of_the_square_is_a_place_in_the_picture() -> None:
+    """`movenet` gives how far down first; a place past the square is kept."""
+    box = numpy.array([26.0, 20, 48, 80])
+    values = movenet.pose_in(_Corner(), numpy.zeros((99, 99, 3), numpy.uint8), box, {"box_scale": 1.2})
+    held = numpy.array(values).reshape(17, 3)
+    numpy.testing.assert_allclose(held, [[50, 36, 0.7]] * 16 + [[-46, 132, 0.1]])
+
+
+@logic
+def test_the_model_of_a_call_that_names_none_is_movenet() -> None:
+    """Google's file, pinned by its digest; its license is not refused."""
+    entry = CATALOGUE.default("video.body_pose")
+    assert entry.backends == ("movenet",) and license_class(entry.license, entry.unclear) is None
+    assert entry.id == movenet_backend.MODEL_ID and entry.ref.source == "url" and len(entry.revision) == 64
+
+
+class _Interpreter:
+    """LiteRT's interpreter, holding what the network was given."""
+
+    paths: list[str] = []
+    given: list[numpy.ndarray] = []
+
+    def __init__(self, model_path: str, num_threads: int | None) -> None:
+        self.paths.append(model_path)
+
+    def allocate_tensors(self) -> None:
+        pass
+
+    def get_input_details(self) -> list[dict[str, Any]]:
+        return [{"index": 0, "dtype": numpy.uint8}]
+
+    def get_output_details(self) -> list[dict[str, Any]]:
+        return [{"index": 1, "dtype": numpy.float32}]
+
+    def set_tensor(self, index: int, value: numpy.ndarray) -> None:
+        self.given.append(value)
+
+    def invoke(self) -> None:
+        pass
+
+    def get_tensor(self, index: int) -> numpy.ndarray:
+        return numpy.full((1, 1, 17, 3), 0.5, numpy.float32)
+
+
+@logic
+def test_movenet_loads_the_kept_file_of_its_digest_and_gives_it_bytes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The network takes the picture as 8-bit pixels; a file that is kept is not fetched again."""
+    sha256 = hashlib.sha256(b"network").hexdigest()
+    kept = tmp_path / "senselab" / f"{sha256}.tflite"
+    kept.parent.mkdir()
+    kept.write_bytes(b"network")
+    monkeypatch.setattr(constants, "HF_HOME", str(tmp_path))
+    monkeypatch.setattr(constants, "HF_HUB_OFFLINE", True)
+    library = types.ModuleType("ai_edge_litert.interpreter")
+    library.Interpreter = _Interpreter  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "ai_edge_litert", types.ModuleType("ai_edge_litert"))
+    cv2 = types.ModuleType("cv2")
+    cv2.BORDER_CONSTANT = cv2.INTER_LINEAR = cv2.WARP_INVERSE_MAP = 0  # type: ignore[attr-defined]
+    cv2.warpAffine = lambda pixels, matrix, size, **_: numpy.zeros((size[1], size[0], 3), numpy.uint8)  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "cv2", cv2)
+    monkeypatch.setitem(sys.modules, "ai_edge_litert.interpreter", library)
+    model = {"source": "url", "id": movenet_backend.MODEL_ID, "identity": sha256}
+    state = movenet.load({"model": model, "device": "cpu", "dtype": "float32"})
+    corners = numpy.array([[0.0, 0.0], [9.0, 0.0], [0.0, 9.0]])
+    found = state.model.look(numpy.zeros((9, 9, 3), numpy.uint8), corners)
+    assert _Interpreter.paths == [str(kept)] and found.shape == (17, 3)
+    assert _Interpreter.given[-1].shape == (1, 256, 256, 3) and _Interpreter.given[-1].dtype == numpy.uint8
+
+
+@logic
+@pytest.mark.parametrize(
+    "init",
+    [
+        {"model": {"source": "hf", "id": "a/b", "identity": "a" * 40}, "dtype": "float32"},
+        {"model": {"source": "url", "id": "https://x/w.tflite", "identity": "main"}, "dtype": "float32"},
+        {"model": {"source": "url", "id": "https://x/w.tflite", "identity": "a" * 64}},
+        {"model": {"source": "url", "id": "https://x/w.tflite", "identity": "a" * 64}, "stub": True},
+        {"stub": True, "other": 1},
+    ],
+)
+def test_movenet_takes_only_a_file_pinned_by_its_digest(init: dict[str, Any]) -> None:
+    """Anything else is refused before it is fetched."""
+    with pytest.raises(ValueError, match="movenet"):
+        movenet.load(init)
+
+
 class _Peaks:
     """A model whose every point is in one cell of each axis."""
 
@@ -205,7 +312,9 @@ def test_the_model_gets_a_thread_for_each_cpu_the_process_may_use() -> None:
 
 
 @logic
-@pytest.mark.parametrize(("worker", "settings"), [(mediapipe, packaged_mediapipe), (rtmw, packaged_rtmw)])
+@pytest.mark.parametrize(
+    ("worker", "settings"), [(mediapipe, packaged_mediapipe), (movenet, packaged_movenet), (rtmw, packaged_rtmw)]
+)
 def test_a_worker_answers_with_the_rows_and_a_note(video: dict[str, Any], worker: Any, settings: Any) -> None:  # noqa: ANN401
     """Each backend adds its own columns, with the packaged settings."""
     rows = _rows(video, [(0, 2)], [[1, 2, 5, 6]])
@@ -243,3 +352,16 @@ def test_rtmw_is_refused_until_its_terms_are_accepted(tmp_path: Path) -> None:
 def test_contract(case: Any) -> None:  # noqa: ANN401 - a no-argument contract case
     """The task and its backends satisfy the generated contract."""
     case()
+
+
+@logic
+def test_the_default_keeps_its_license_and_is_described_by_a_reference_that_reads_back() -> None:
+    """A model at a URL, as a call that names none pins it and as `describe` names it."""
+    model, entry = pin_model("video.body_pose", None, CATALOGUE)
+    assert model is not None and entry is not None
+    assert (model.identity, model.license) == (entry.revision, entry.license)
+    described = describe("video.body_pose")
+    assert ModelRef.parse(described["default_model"]) == entry.ref
+    allowed = described["call"]["model"]["allowed"]
+    assert described["default_model"] in allowed and [ModelRef.parse(one).id for one in allowed][0] == entry.id
+    assert [m["id"] for m in task_entry("video.body_pose")["models"] if m["default"]] == [entry.id]

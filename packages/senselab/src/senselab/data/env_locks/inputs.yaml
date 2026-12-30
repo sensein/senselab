@@ -31,6 +31,36 @@ envs:
     - torch>=2.8,<2.9
     - accelerate>=1.0
     - compressed-tensors>=0.15
+  clairic:
+    python: '3.12'
+    max_cuda: [13, 0]
+    exclude_newer: '2026-12-28T00:00:00Z'
+    requirements:
+    - torch==2.13.0
+    - torchvision==0.28.0
+    - transformers==5.10.2
+    - kernels==0.13.0
+    - tomlkit==0.13.3
+    - sgl-deep-gemm==0.1.5.post3
+    - apache-tvm-ffi==0.1.11
+    - flashinfer-python==0.6.17; sys_platform == "linux" and platform_machine == "x86_64"
+    - flashinfer-cubin @ https://github.com/flashinfer-ai/flashinfer/releases/download/v0.6.17/flashinfer_cubin-0.6.17-py3-none-any.whl ; sys_platform == "linux" and platform_machine == "x86_64"
+    - flashinfer-jit-cache @ https://github.com/flashinfer-ai/flashinfer/releases/download/v0.6.17/flashinfer_jit_cache-0.6.17+cu130-cp39-abi3-manylinux_2_28_x86_64.whl ; sys_platform == "linux" and platform_machine == "x86_64"
+    - nvidia-cutlass-dsl[cu13]==4.6.2; sys_platform == "linux" and platform_machine == "x86_64"
+    - triton==3.7.1; sys_platform == "linux" and platform_machine == "x86_64"
+    - flash-linear-attention==0.6.0
+    - fla-core==0.6.0
+    - einops==0.8.1
+    - xgrammar==0.2.1
+    - accelerate>=1.13.0
+    - huggingface_hub>=1.18.0
+    - safetensors>=0.8.0
+    - Pillow>=12.2.0
+    - pydantic>=2.13.4,<3
+    - jsonschema>=4.26.0,<5
+    - numpy>=2.2.6
+    - opencv-python-headless>=4.13.0.92
+    - pypdfium2>=5.14.0
   pyannote:
     python: '3.12'
     exclude_newer: '2026-10-02T00:00:00Z'

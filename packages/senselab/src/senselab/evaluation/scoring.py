@@ -225,7 +225,7 @@ def _metric(given: Output | FaultRecord | NotRun, port: str) -> Metric | FaultRe
         return given.because or FaultRecord.gap_of("NotRun", f"the metric's job is {given.kind}")
     if isinstance(given, FaultRecord):
         return given
-    value = kernel_value(given.outputs[port])
+    value = given.outputs[port]
     if isinstance(value, Metric):
         return value
     return FaultRecord.gap_of("NoMetric", f"the metric gave a {type(value).__name__}")

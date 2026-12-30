@@ -26,6 +26,7 @@ from senselab.evaluation.plausibility import implausible, never_measured, same_a
 from senselab.evaluation.robustness import CheckRow
 from senselab.signal.tasks import summarize
 from senselab_core.kernel.declare import kernel_types, member_type
+from senselab_core.kernel.option_probabilities import OptionProbabilities
 from senselab_core.kernel.results import Embedding, EmbeddingRows, Intervals, TextSpans, Transcript, TranscriptNode
 from senselab_core.kernel.signals import ChannelInfo, IrregularGroup, PlainText, Recording, RegularGroup
 from senselab_core.kernel.time import Span
@@ -147,6 +148,7 @@ NO_GROUP = RegularGroup(channels=HR, sampling_rate=1.0, data=NO_SAMPLE)
 NO_WORD = consensus([Transcript(segments=())], WordConsensusParams())[1]
 NOTHING = [
     NO_WORD,
+    OptionProbabilities(question=(), option=(), probability=[]),
     WordComparison(status=(), expected=(), said=(), span=()),
     Transcript(segments=()),
     PlainText(content=""),
