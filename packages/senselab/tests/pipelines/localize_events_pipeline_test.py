@@ -16,6 +16,7 @@ from senselab.video.tasks.localize_events.api import packaged_settings
 from senselab.video.tasks.localize_events.vllm_backend import VllmParams
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.graph import TaskNode
+from senselab_core.kernel.leaves import given_types, leaf_graph
 from senselab_core.kernel.pipeline import PipelineError
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.wire import wire_form
@@ -53,7 +54,6 @@ CANNED: dict[str, dict[str, Any]] = {
     },
 }
 """The steps a canned worker does, with what their backends declare."""
-PYAV = {"signal.windows": ["pyav"], "signal.crop": ["pyav"]}
 """The stack preferences under which windows and crop cut a video."""
 
 
@@ -234,16 +234,19 @@ def test_no_config_and_another_profile_kind_are_refused() -> None:
 
 
 @pytest.mark.logic
+@pytest.mark.parametrize("pipeline", [localize_events, sweep_events])
 def test_the_pipeline_plans_on_a_gpu_node_with_windows_and_crop_on_pyav(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pipeline: ModuleType
 ) -> None:
-    """Over records of videos, the pipeline places: the localization on cuda, windows and crop on `pyav`."""
+    """With no preference in the profile, the localization is on cuda, and windows and crop on what reads a video."""
     monkeypatch.setenv("SENSELAB_CACHE", str(tmp_path / "cache"))
     video = synth_video(scratch_directory() / "plan.avi", frames=50)
+    asked = {"instruction": "List the events.", "labels": {"red": "a red square"}}
+    built = pipeline.build(sl.RunConfig(settings={"pipelines": {pipeline.NAME: asked}}))
     outer = sl.Pipeline("localized_records")
-    found = outer.add(localize_events.build(_config()), video=outer.map(outer.input("video", "list[Video]")))
+    found = outer.add(built, video=outer.map(outer.input("video", "list[Video]")))
     outer.output(segments=found.out.segments)
-    execution = ExecutionProfile.load("laptop", {"devices": ["cuda", "cpu"], "stack_preferences": PYAV})
+    execution = ExecutionProfile.load("laptop", {"devices": ["cuda", "cpu"]})
     dataset = sl.Dataset.from_records([{"id": "r0", "inputs": {"video": str(video.source)}}])
     placed = sl.plan(outer, dataset, execution=execution, hardware=GPU_HOST)
     stacks = {n.rsplit("/", 1)[-1]: p for n, p in placed.placement.nodes.items()}
@@ -388,3 +391,12 @@ def test_a_run_whose_answers_were_all_read_says_nothing(
     assert not results.failures and localize_events.unread_windows(results) == []
     assert results.reply_notes == []
     assert not any("could not be read" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.logic
+def test_each_step_is_known_to_be_given_what_its_edges_carry() -> None:
+    """A clip is a video, one at a time from a list of them, and the answers of all clips come as one list."""
+    built = localize_events.build(_config())
+    given = given_types(leaf_graph(built.graph()), built.registry)
+    assert given["windows"] == {"series": "Video"} and given["clips"]["series"] == "Video"
+    assert given["localize_events"]["video"] == "Video" and given["segments"]["elements"] == "list[Intervals]"

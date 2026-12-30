@@ -75,8 +75,6 @@ CONDITIONS = {
 """The labels asked of each clip kind, one condition each."""
 FPS = {25: "5/2", 30: "2"}
 """The sampling rate of each clip rate: 2 fps, the model card's evaluation rate, where it divides, else 2.5."""
-PYAV = {"signal.windows": ["pyav"], "signal.crop": ["pyav"]}
-"""The stack preferences under which windows and crop cut a video."""
 
 
 def _reference(clock: str, rows: list[list[float]], label: str) -> Intervals:
@@ -167,7 +165,7 @@ def test_localize_events_pipeline_on_the_synthetic_clips(
     for entry in manifest:
         for asked in CONDITIONS[entry["kind"]]:
             groups[(asked, entry["rate"])].append(entry)
-    execution = site_profile({"devices": ["cuda", "cpu"], "stack_preferences": PYAV})
+    execution = site_profile({"devices": ["cuda", "cpu"]})
     with sl.use(execution=execution, store=tmp_path / "store"):
         for (asked, rate), entries in sorted(groups.items()):
             rows = [{"id": e["file"], "inputs": {"video": str(Path(where) / e["file"])}} for e in entries]
