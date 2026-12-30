@@ -48,17 +48,19 @@ class ActivityParams(TaskParams):
     )
     relative: bool = Field(
         default=False,
-        description="Both levels are offsets above the track's floor (`floor_percentile`) and the span's `peak` is "
-        "above it.",
+        description="Both levels are offsets above the floor (`floor_percentile`) and the span's `peak` is above it.",
         examples=[True],
+        json_schema_extra={"contract_probe": True},
     )
     floor_percentile: float | None = Field(
         default=None,
         ge=0,
         le=100,
         allow_inf_nan=False,
-        description="The percentile of the track that is its floor; required with `relative`, refused without.",
+        description="The percentile of the track, or of the input `floor`, that is the floor; required with "
+        "`relative`, refused without.",
         examples=[10.0],
+        json_schema_extra={"contract_probe": 10.0},
     )
     min_duration_s: float = Field(
         default=0.0,
@@ -89,18 +91,20 @@ class Activity:
     """The spans where a one-channel regularly sampled track is up, with hysteresis.
 
     A span is a maximal run of samples at or above `off_level` that holds one at or above `on_level`; spans apart by at
-    most `min_gap_s` merge, and spans shorter than `min_duration_s` are dropped. With `relative` the levels are
-    offsets above the track's `floor_percentile`. Times are integer nanoseconds from the series' first sample, a span
-    ending at the first sample after its run. The result is one `Intervals` with two value columns: `peak`, the
-    track's largest value in the span (dB above the floor for a `dBFS` track read `relative`), and `rise_s`, the
-    seconds from the span's start to its first sample within `RISE_BELOW_PEAK_DB` of the peak on a `dB` or `dBFS`
+    most `min_gap_s` merge, and spans shorter than `min_duration_s` are dropped. With `relative` the levels are offsets
+    above the `floor_percentile` of the track, or of `floor` when it is given: a track in the same units, such as the
+    level of the whole recording for a part of it, or a group of channels for each of them, whose channels give one
+    floor together. A `floor` without `relative` is refused. Times are integer nanoseconds from the series' first
+    sample, a span ending at the first sample after its run. The result is one `Intervals` with two value columns:
+    `peak`, the track's largest value in the span (dB above the floor for a `dBFS` track read `relative`), and `rise_s`,
+    the seconds from the span's start to its first sample within `RISE_BELOW_PEAK_DB` of the peak on a `dB` or `dBFS`
     track, and at the peak on any other. It is NaN for a span that begins with the track, whose start is not known. A
-    `dB` or `dBFS` sample at `FLOOR_DBFS` is unmeasured: it is outside every span and out of the floor, and a track with
-    none measurable is refused. A track of several channels is refused; take their mean with `signal.channels` first.
-    The sound itself (`Audio`) is refused: `signal.envelope` gives its level.
+    `dB` or `dBFS` sample at `FLOOR_DBFS` is unmeasured: it is outside every span and out of the floor, and a floor from
+    a track with none measurable is refused. A track of several channels is refused; take their mean with
+    `signal.channels` first. The sound itself (`Audio`) is refused: `signal.envelope` gives its level.
     """
 
-    inputs = {"series": RegularSeries}
+    inputs = {"series": RegularSeries, "floor": RegularSeries | None}
     outputs = {"spans": Intervals}
     Params = ActivityParams
 
@@ -152,20 +156,43 @@ def load(init: dict[str, Any]) -> None:
     series.check_init("numpy", init)
 
 
-def _levels(x: numpy.ndarray, units: str, params: ActivityParams) -> numpy.ndarray:
-    """Return `x` as float64 levels, offsets above the floor when `relative`, `-inf` where it is unmeasured.
+def _silent(x: numpy.ndarray, units: str) -> numpy.ndarray:
+    """Return which samples of `x`, a track in `units`, are unmeasured."""
+    return unmeasured(x) if units in LEVEL_UNITS else numpy.zeros(x.shape, dtype=bool)
+
+
+def _floor_samples(source: Any, samples: numpy.ndarray, given: object, params: ActivityParams) -> numpy.ndarray:  # noqa: ANN401
+    """Return the samples the floor of `source` is taken from: its own `samples`, or those of every channel of `given`.
 
     Raises:
-        ContentFault: if `relative` and no sample is measurable.
+        UnsupportedInput: `given` is not in the units of `source`, or `params` are not relative to a floor.
     """
-    level = x.astype(numpy.float64)
-    silent = unmeasured(x) if units in LEVEL_UNITS else numpy.zeros(x.shape, dtype=bool)
+    if given is None:
+        return samples
+    if not params.relative:
+        raise UnsupportedInput("a floor is given and the levels are not relative to one: set relative, or leave it out")
+    floor = series.track_of(given)
+    units, wanted = sorted({channel.units for channel in floor.channels}), source.channels[0].units
+    if units != [wanted]:
+        raise UnsupportedInput(f"the floor is in {units} and the series in {wanted!r}: give both in one unit")
+    return series.samples_of(floor)
+
+
+def _levels(x: numpy.ndarray, units: str, params: ActivityParams, floor: numpy.ndarray) -> numpy.ndarray:
+    """Return `x` as float64 levels, offsets above that of `floor` when `relative`, `-inf` where it is unmeasured.
+
+    Raises:
+        ContentFault: if `relative` and no sample of `floor` is measurable.
+    """
+    level, silent = x.astype(numpy.float64), _silent(x, units)
     if params.relative:
-        if silent.all():
+        measured = floor[~_silent(floor, units)].astype(numpy.float64)
+        if not measured.size:
             raise ContentFault(
-                f"no sample of the track is measurable (all read FLOOR_DBFS {FLOOR_DBFS:.2f}); it has no floor"
+                "no sample of the track the floor is taken from is measurable "
+                f"(all read FLOOR_DBFS {FLOOR_DBFS:.2f}); it has no floor"
             )
-        level -= float(numpy.percentile(level[~silent], float(params.floor_percentile or 0.0)))
+        level -= float(numpy.percentile(measured, float(params.floor_percentile or 0.0)))
     level[silent] = -numpy.inf
     return level
 
@@ -178,7 +205,8 @@ def _work(inputs: Mapping[str, Any], params: ActivityParams) -> dict[str, Any]:
             "take their mean with signal.channels"
         )
     unit = source.channels[0].units
-    level = _levels(series.samples_of(source)[0], unit, params)
+    samples = series.samples_of(source)[0]
+    level = _levels(samples, unit, params, _floor_samples(source, samples, inputs["floor"], params))
     firsts, stops, peaks = active_runs(level, source.sampling_rate, params)
     peak_unit = RELATIVE_UNITS if params.relative and unit == DBFS_UNITS else unit
     rises = _rises(level, firsts, stops, peaks, RISE_BELOW_PEAK_DB if unit in LEVEL_UNITS else 0.0)

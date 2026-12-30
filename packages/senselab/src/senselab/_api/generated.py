@@ -7848,7 +7848,7 @@ class signal:
     class Activity(ConfiguredTask):
         """The spans where a one-channel regularly sampled track is up, with hysteresis.
 
-        The configured, immutable task signal.activity v5 (transform): series -> spans.
+        The configured, immutable task signal.activity v5 (transform): series, floor -> spans.
         `help(senselab.signal.activity)` says what it takes and gives and where it fails.
         """
 
@@ -7905,22 +7905,26 @@ class signal:
         def call(
             self,
             series: RegularSeries | str | PathLike[str],
+            floor: RegularSeries | str | PathLike[str] | None = None,
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
             return self._call(
                 {
                     "series": series,
+                    "floor": floor,
                 },
             )
 
         def __call__(
             self,
             series: RegularSeries | str | PathLike[str],
+            floor: RegularSeries | str | PathLike[str] | None = None,
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
             return self._run(
                 {
                     "series": series,
+                    "floor": floor,
                 },
             )
 
@@ -7942,6 +7946,7 @@ class signal:
     @checked("signal.activity")
     def activity(
         series: RegularSeries | str | PathLike[str],
+        floor: RegularSeries | str | PathLike[str] | None = None,
         *,
         model: ModelRef | str | None = None,
         on_level: float,
@@ -7966,6 +7971,9 @@ class signal:
 
         Args:
             series: The track to search, one channel, such as a level.
+            floor: May be left out. Without it, the floor is that of the track itself. The track whose
+                `floor_percentile` is the floor, in the same units, for levels that are `relative`: the
+                level of the whole recording for one part of it, or a group of channels for each of them.
 
         Outputs:
             spans: Where a level track (such as an envelope in dB) is above a threshold, with hysteresis,
@@ -7985,13 +7993,13 @@ class signal:
             min_duration_s=min_duration_s,
             min_gap_s=min_gap_s,
             backend_params=backend_params,
-        )(series)
+        )(series, floor)
 
     class BackgroundLevel(ConfiguredTask):
         """How loud a recording is when nothing happens: the quietest stretch of `window_s` in each channel of
         its level.
 
-        The configured, immutable task signal.background_level v2 (transform): series -> background.
+        The configured, immutable task signal.background_level v2 (transform): series, leave_out -> background.
         `help(senselab.signal.background_level)` says what it takes and gives and where it fails.
         """
 
@@ -8028,22 +8036,26 @@ class signal:
         def call(
             self,
             series: RegularSeries | str | PathLike[str],
+            leave_out: Intervals | str | PathLike[str] | None = None,
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
             return self._call(
                 {
                     "series": series,
+                    "leave_out": leave_out,
                 },
             )
 
         def __call__(
             self,
             series: RegularSeries | str | PathLike[str],
+            leave_out: Intervals | str | PathLike[str] | None = None,
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
             return self._run(
                 {
                     "series": series,
+                    "leave_out": leave_out,
                 },
             )
 
@@ -8065,6 +8077,7 @@ class signal:
     @checked("signal.background_level")
     def background_level(
         series: RegularSeries | str | PathLike[str],
+        leave_out: Intervals | str | PathLike[str] | None = None,
         *,
         model: ModelRef | str | None = None,
         window_s: float,
@@ -8092,6 +8105,8 @@ class signal:
 
         Args:
             series: A level track, such as `signal.envelope` gives with `rms` and `dbfs`.
+            leave_out: May be left out. Without it, the whole track is searched. Spans to stay out of, such
+                as those of speech.
 
         Outputs:
             background: The quietest stretch of each channel of a level track: where it is, its mean level,
@@ -8105,7 +8120,7 @@ class signal:
             model,
             window_s=window_s,
             backend_params=backend_params,
-        )(series)
+        )(series, leave_out)
 
     class TrackMovement(ConfiguredTask):
         """How far one channel of a track moves up and down within each span, and between which values.
@@ -11302,7 +11317,7 @@ class video:
         def call(
             self,
             video: Video | str | PathLike[str],
-            audio: Audio | Absent | str | PathLike[str],
+            audio: Audio | Absent | str | PathLike[str] | None = None,
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
             return self._call(
@@ -11315,7 +11330,7 @@ class video:
         def __call__(
             self,
             video: Video | str | PathLike[str],
-            audio: Audio | Absent | str | PathLike[str],
+            audio: Audio | Absent | str | PathLike[str] | None = None,
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
             return self._run(
@@ -11343,7 +11358,7 @@ class video:
     @checked("video.localize_events")
     def localize_events(
         video: Video | str | PathLike[str],
-        audio: Audio | Absent | str | PathLike[str],
+        audio: Audio | Absent | str | PathLike[str] | None = None,
         *,
         model: ModelRef | str | None = None,
         instruction: str,
@@ -11431,8 +11446,8 @@ class video:
 
         Args:
             video: The clip to search: a video, or a part of one, short enough for the model.
-            audio: The sound of the whole video, from `multimodal.demux`, made one channel at the model's
-                rate. An `Absent` one sends the video alone. `glimmer` does not use it.
+            audio: May be left out. Without it, the video goes alone. The sound of the whole video, from
+                `multimodal.demux`, made one channel at the model's rate. `glimmer` does not use it.
 
         Outputs:
             segments: Experimental, not for event times: the events of a label set you give that a
@@ -12051,7 +12066,7 @@ class video:
         def call(
             self,
             video: Video | str | PathLike[str],
-            tiles: Intervals | str | PathLike[str],
+            tiles: Intervals | str | PathLike[str] | None = None,
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
             return self._call(
@@ -12064,7 +12079,7 @@ class video:
         def __call__(
             self,
             video: Video | str | PathLike[str],
-            tiles: Intervals | str | PathLike[str],
+            tiles: Intervals | str | PathLike[str] | None = None,
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
             return self._run(
@@ -12092,7 +12107,7 @@ class video:
     @checked("video.face_landmarks")
     def face_landmarks(
         video: Video | str | PathLike[str],
-        tiles: Intervals | str | PathLike[str],
+        tiles: Intervals | str | PathLike[str] | None = None,
         *,
         model: ModelRef | str | None = None,
         fps: int | float | str | None = None,
@@ -12132,8 +12147,9 @@ class video:
 
         Args:
             video: The video that shows the faces.
-            tiles: Where to look and when: the output of `video.tiles`, or any spans of the video to look at
-                the whole frame.
+            tiles: May be left out. Without it, the whole frame is one tile: right for one camera, wrong for
+                a recorded call. Where to look and when: the output of `video.tiles`, or any spans of the
+                video to look at the whole frame.
 
         Outputs:
             faces: Head pose and position, iris offset, mouth opening, movement and 52 expression scores of
@@ -13141,7 +13157,7 @@ class video:
         def call(
             self,
             video: Video | str | PathLike[str],
-            tiles: Intervals | str | PathLike[str],
+            tiles: Intervals | str | PathLike[str] | None = None,
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
             return self._call(
@@ -13154,7 +13170,7 @@ class video:
         def __call__(
             self,
             video: Video | str | PathLike[str],
-            tiles: Intervals | str | PathLike[str],
+            tiles: Intervals | str | PathLike[str] | None = None,
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
             return self._run(
@@ -13182,7 +13198,7 @@ class video:
     @checked("video.facial_affect")
     def facial_affect(
         video: Video | str | PathLike[str],
-        tiles: Intervals | str | PathLike[str],
+        tiles: Intervals | str | PathLike[str] | None = None,
         *,
         model: ModelRef | str | None = None,
         fps: int | float | str | None = None,
@@ -13222,8 +13238,9 @@ class video:
 
         Args:
             video: The video that shows the faces.
-            tiles: Where to look and when: the output of `video.tiles`, or any spans of the video to look at
-                the whole frame.
+            tiles: May be left out. Without it, the whole frame is one tile: right for one camera, wrong for
+                a recorded call. Where to look and when: the output of `video.tiles`, or any spans of the
+                video to look at the whole frame.
 
         Outputs:
             affect: Seven emotions, valence, arousal, 20 facial action units, head pose and gaze of each

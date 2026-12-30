@@ -347,6 +347,9 @@ ABOUT: dict[str, About] = {
         questions=("speech-rate-and-pauses", "recording-quality"),
         inputs={
             "series": "The track to search, one channel, such as a level.",
+            "floor": "Without it, the floor is that of the track itself. The track whose `floor_percentile` is the "
+            "floor, in the same units, for levels that are `relative`: the level of the whole recording for one part "
+            "of it, or a group of channels for each of them.",
         },
         outputs={
             "spans": _spans(
@@ -371,6 +374,7 @@ ABOUT: dict[str, About] = {
         questions=("recording-quality", "speech-rate-and-pauses"),
         inputs={
             "series": "A level track, such as `signal.envelope` gives with `rms` and `dbfs`.",
+            "leave_out": "Without it, the whole track is searched. Spans to stay out of, such as those of speech.",
         },
         outputs={
             "background": Output(
