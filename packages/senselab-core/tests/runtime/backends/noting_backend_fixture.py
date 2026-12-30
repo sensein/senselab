@@ -1,4 +1,8 @@
-"""A host backend with notes: `note` unplaced, `counted` and `odd` counts, `spoken` language, `badnote` malformed."""
+"""A host backend with notes.
+
+`note` is unplaced, `counted` and `odd` are counts, `spoken` and `heard` are language notes, and `badnote` is
+malformed.
+"""
 
 from typing import Any
 
@@ -25,6 +29,8 @@ def handle(state: object, items: list[dict[str, Any]], params: dict[str, Any]) -
             entry["notes"] = [validation("noting", {"my name is\nJane Doe": 1, "new_count": 3})]
         elif value == "spoken":
             entry["notes"] = [language("noting", "assumed", ["en"])]
+        elif value == "heard":
+            entry["notes"] = [language("noting", "detected", ["fr"])]
         elif value == "badnote":
             entry["notes"] = [{"segment": "one"}]
         elif value == "_notes":

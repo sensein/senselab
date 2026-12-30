@@ -73,6 +73,9 @@ ABOUT: dict[str, About] = {
             "tokens a word, such as Hindi and Telugu, and when the model repeats a phrase. The backend param "
             "`accept_cut_off` returns the transcript as it is, and `results.reply_notes` counts the windows that were "
             "cut off.",
+            "With `transformers` at `word` and `segment`, and with `crisperwhisper` at `word`, a start or end the "
+            "model did not report is filled in by senselab. `results.reply_notes` counts how many starts and ends "
+            "were filled in, as `filled_in_starts` and `filled_in_ends`; the times themselves do not change.",
             "With no `language` the model detects it and the transcript holds it; `und` means it could not be told, or "
             "more than one was heard. Give `language` for recordings of a few words, for children and for disordered "
             "speech, and when a recording is cut into short pieces: one piece heard in another language makes the "
