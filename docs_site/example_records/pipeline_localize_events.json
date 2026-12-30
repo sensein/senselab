@@ -96,10 +96,125 @@
             "reused": null
         }
     ],
-    "started": "2026-12-30T20:50:53+00:00",
-    "seconds": 106.4,
-    "senselab_commit": "29438bac10f188cf7ea867c20737ba0151fb1e77",
-    "source_commit": "29438bac10f188cf7ea867c20737ba0151fb1e77",
+    "provenance": {
+        "steps": {
+            "segments": {
+                "task": "signal.merge_windows",
+                "model": null,
+                "runs": 1
+            },
+            "localize_events": {
+                "task": "video.localize_events",
+                "model": "Qwen/Qwen3-Omni-30B-A3B-Instruct",
+                "runs": 3
+            },
+            "rate": {
+                "task": "signal.resample",
+                "model": null,
+                "runs": 1
+            },
+            "mono": {
+                "task": "signal.channels",
+                "model": null,
+                "runs": 1
+            },
+            "demux": {
+                "task": "multimodal.demux",
+                "model": null,
+                "runs": 1
+            },
+            "standardize": {
+                "task": "video.standardize",
+                "model": null,
+                "runs": 1
+            },
+            "clips": {
+                "task": "signal.crop",
+                "model": null,
+                "runs": 1
+            },
+            "windows": {
+                "task": "signal.windows",
+                "model": null,
+                "runs": 1
+            },
+            "points": {
+                "task": "signal.merge_windows",
+                "model": null,
+                "runs": 1
+            }
+        },
+        "arrows": [
+            [
+                "localize_events",
+                "segments"
+            ],
+            [
+                "clips",
+                "segments"
+            ],
+            [
+                "rate",
+                "localize_events"
+            ],
+            [
+                "clips",
+                "localize_events"
+            ],
+            [
+                "mono",
+                "rate"
+            ],
+            [
+                "demux",
+                "mono"
+            ],
+            [
+                "standardize",
+                "demux"
+            ],
+            [
+                "input.video",
+                "standardize"
+            ],
+            [
+                "standardize",
+                "clips"
+            ],
+            [
+                "windows",
+                "clips"
+            ],
+            [
+                "standardize",
+                "windows"
+            ],
+            [
+                "segments",
+                "output.failed"
+            ],
+            [
+                "localize_events",
+                "points"
+            ],
+            [
+                "clips",
+                "points"
+            ],
+            [
+                "points",
+                "output.points"
+            ],
+            [
+                "segments",
+                "output.segments"
+            ]
+        ]
+    },
+    "started": "2026-12-30T22:32:33+00:00",
+    "seconds": 8.7,
+    "senselab_commit": "598fcbb4372d376bfcb2daca5679948c9a3b8f5d",
+    "source_commit": "598fcbb4372d376bfcb2daca5679948c9a3b8f5d",
     "dirty": false,
     "dataset": {
         "repo": "sensein/senselab-examples",
