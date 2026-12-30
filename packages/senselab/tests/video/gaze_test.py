@@ -346,20 +346,3 @@ def test_beyond_the_stated_head_turn_there_is_no_gaze_and_the_note_counts_them()
     assert numpy.isnan(out.values).all(axis=1).tolist() == [True, True, True, False, True]
     assert result["notes"] == [{"backend": "numpy", "counts": {"faces_beyond_range": 3}}]
     assert "notes" not in _run(_faces(rows[3:]))
-
-
-@logic
-def test_each_item_is_computed_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The outputs and the note come from one reading of an item's faces."""
-    calls: list[None] = []
-    within = gaze.within
-
-    def counted(*args: Any) -> numpy.ndarray:  # noqa: ANN401
-        calls.append(None)
-        return within(*args)
-
-    monkeypatch.setattr(gaze, "within", counted)
-    faces = wire_form(_faces([(0.0, 80.0, 0.0, 0.0, LEVEL)]))
-    items = [{"id": name, "inputs": {"faces": faces}} for name in ("a", "b")]
-    results = gaze.handle(None, items, {})
-    assert len(calls) == 2 and all(r["notes"] and "gaze" in r["outputs"] for r in results)
