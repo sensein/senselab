@@ -5,6 +5,9 @@ permissions:
   actions: read
 
 on:
+  # The site of the development branch, under 2x/dev/, after each merge.
+  push:
+    branches: [2x/phase-4]
   # Previews of the 2.x line under 2x/pr-<N>/. 1.x PRs run docs-preview.yaml (root pr-<N>/).
   pull_request:
     branches: [2.x, senselab-2x-api, 2x/**]
@@ -15,8 +18,10 @@ jobs:
     if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     concurrency:
-      group: docs-preview-2x-${{ github.event.pull_request.number }}
+      group: docs-preview-2x-${{ github.event.pull_request.number || 'dev' }}
       cancel-in-progress: true
+    env:
+      PLACE: ${{ github.event_name == 'push' && 'dev' || format('pr-{0}', github.event.pull_request.number) }}
     environment:
       name: docs-preview
       url: ${{ steps.deploy.outputs.url }}
@@ -47,16 +52,19 @@ jobs:
       env:
         GH_TOKEN: ${{ github.token }}
         HEAD_REF: ${{ github.head_ref }}
+        BASE_REF: ${{ github.base_ref || github.ref_name }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
       run: |
-        commits=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json commits --jq '.commits[].oid')
         run_id=""
-        while read -r id sha; do
-          if [ -n "$sha" ] && grep -qx "$sha" <<<"$commits"; then run_id=$id; break; fi
-        done < <(gh run list --repo "$GITHUB_REPOSITORY" --workflow 2x-docs-examples.yaml --branch "$HEAD_REF" \
-          --event pull_request --status success --limit 50 --json databaseId,headSha --jq '.[] | "\(.databaseId) \(.headSha)"')
+        if [ -n "$PR_NUMBER" ]; then
+          commits=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json commits --jq '.commits[].oid')
+          while read -r id sha; do
+            if [ -n "$sha" ] && grep -qx "$sha" <<<"$commits"; then run_id=$id; break; fi
+          done < <(gh run list --repo "$GITHUB_REPOSITORY" --workflow 2x-docs-examples.yaml --branch "$HEAD_REF" \
+            --event pull_request --status success --limit 50 --json databaseId,headSha --jq '.[] | "\(.databaseId) \(.headSha)"')
+        fi
         if [ -z "$run_id" ]; then
-          run_id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow 2x-docs-examples.yaml --branch "$GITHUB_BASE_REF" \
+          run_id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow 2x-docs-examples.yaml --branch "$BASE_REF" \
             --event push --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
         fi
         if [ -n "$run_id" ]; then
@@ -67,16 +75,19 @@ jobs:
         fi
     - name: Build docs
       env:
-        PR_NUMBER: ${{ github.event.pull_request.number }}
-        SOURCE_COMMIT: ${{ github.event.pull_request.head.sha }}
-      run: .docs/bin/python scripts/build_docs.py docs --base-url "https://sensein.group/senselab/2x/pr-$PR_NUMBER/"
-    - name: Deploy preview
+        SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+      run: .docs/bin/python scripts/build_docs.py docs --base-url "https://sensein.group/senselab/2x/$PLACE/"
+    - name: Deploy
       id: deploy
       env:
         PR_NUMBER: ${{ github.event.pull_request.number }}
       run: |
-        bash .github/scripts/docs-deploy.sh --namespace 2x preview docs "$PR_NUMBER"
-        echo "url=https://sensein.group/senselab/2x/pr-$PR_NUMBER/" >> "$GITHUB_OUTPUT"
+        if [ -n "$PR_NUMBER" ]; then
+          bash .github/scripts/docs-deploy.sh --namespace 2x preview docs "$PR_NUMBER"
+        else
+          bash .github/scripts/docs-deploy.sh --namespace 2x dev docs
+        fi
+        echo "url=https://sensein.group/senselab/2x/$PLACE/" >> "$GITHUB_OUTPUT"
 
   cleanup:
     if: github.event.action == 'closed'

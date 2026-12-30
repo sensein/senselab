@@ -186,6 +186,7 @@ Lint with `uv run lint-imports` and `uv run pre-commit run --all-files`.
 - Working state: [`specs/20261030-140022-senselab-2x-api/STATE.md`](specs/20261030-140022-senselab-2x-api/STATE.md)
 - Principles: [`principles.md`](specs/20261030-140022-senselab-2x-api/principles.md)
 - Decisions: [the ADR index](specs/20261030-140022-senselab-2x-api/adr/ADR-000-index.md)
+- Docs of 2.x, a draft that follows each merge: <https://sensein.group/senselab/2x/dev/>
 - Docs of a pull request: `https://sensein.group/senselab/2x/pr-<N>/`
 
 ## License

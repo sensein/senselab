@@ -3,11 +3,12 @@
 #
 # Usage (run inside a clone whose remote can push to `docs`):
 #   docs-deploy.sh [--namespace <ns>] preview <site-dir> <pr-number>   replace <ns>/pr-<N>/ with <site-dir>
+#   docs-deploy.sh --namespace <ns> dev <site-dir>  replace <ns>/dev/, the site of the development branch
 #   docs-deploy.sh release <site-dir>               replace everything except pr-*/ and the namespace dirs
 #   docs-deploy.sh [--namespace <ns>] cleanup <open-pr-number>...   remove every <ns>/pr-<N>/ whose N is not listed
 #
 # Without --namespace, previews live at the root as pr-<N>/ (1.x). A namespace is a top-level directory
-# holding its own pr-<N>/ previews (`2x` for the 2.x line). A cleanup touches only its own namespace's
+# holding its own pr-<N>/ previews and dev/ site (`2x` for the 2.x line). A cleanup touches only its own namespace's
 # previews, and a release keeps every namespace directory as it is. Namespaces are listed in
 # `namespaces` below; a namespace not listed there is refused.
 #
@@ -41,7 +42,7 @@ die() {
   exit 1
 }
 
-usage="usage: $0 [--namespace <ns>] preview <site-dir> <pr-number> | release <site-dir> | [--namespace <ns>] cleanup <open-pr-number>..."
+usage="usage: $0 [--namespace <ns>] preview <site-dir> <pr-number> | --namespace <ns> dev <site-dir> | release <site-dir> | [--namespace <ns>] cleanup <open-pr-number>..."
 
 ns=""
 if [ "${1:-}" = --namespace ]; then
@@ -69,6 +70,14 @@ case "$mode" in
     pr=$2
     [[ "$pr" =~ ^[0-9]+$ ]] || die "pr number must be numeric, got '$pr'"
     message="Docs site: ${ns:+$ns }preview of PR #$pr"
+    part="${prefix}pr-$pr"
+    ;;
+  dev)
+    [ -n "$ns" ] || die "dev takes a namespace"
+    [ $# -eq 1 ] || die "dev takes <site-dir>"
+    site_dir=$1
+    message="Docs site: $ns development branch"
+    part="${prefix}dev"
     ;;
   release)
     [ -z "$ns" ] || die "release takes no namespace"
@@ -130,14 +139,14 @@ build_tree() {
   local tip=$1 name num
   rm -f "$GIT_INDEX_FILE"
   case "$mode" in
-    preview)
+    preview | dev)
       if [ -n "$tip" ]; then
         git read-tree "$tip"
-        git rm -r --cached --quiet --ignore-unmatch -- "${prefix}pr-$pr" >/dev/null
+        git rm -r --cached --quiet --ignore-unmatch -- "$part" >/dev/null
       else
         git read-tree --empty
       fi
-      git read-tree --prefix="${prefix}pr-$pr/" "$site_tree"
+      git read-tree --prefix="$part/" "$site_tree"
       ;;
     release)
       git read-tree "$site_tree"

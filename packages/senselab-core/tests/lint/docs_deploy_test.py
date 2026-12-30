@@ -232,6 +232,25 @@ def test_release_keeps_namespace_previews(origin: Path, tmp_path: Path) -> None:
     assert _show(origin, "index.html") == "release"
 
 
+def test_the_development_site_is_replaced_whole_and_is_kept_by_cleanups(origin: Path, tmp_path: Path) -> None:
+    """`dev` replaces only `2x/dev/`; no preview, cleanup, or release of the root touches it. It needs a namespace."""
+    clone = _clone(origin, tmp_path / "clone")
+    assert _deploy(clone, "--namespace", "2x", "preview", str(_site(tmp_path / "ns", "2x")), "4").returncode == 0
+    first = _site(tmp_path / "first", "first")
+    (first / "old.html").write_text("old")
+    for site in (first, _site(tmp_path / "second", "second")):
+        result = _deploy(clone, "--namespace", "2x", "dev", str(site))
+        assert result.returncode == 0, result.stderr
+    assert _show(origin, "2x/dev/index.html") == "second" and _show(origin, "2x/pr-4/index.html") == "2x"
+    assert "2x/dev/old.html" not in _tree(origin)
+
+    assert _deploy(clone, "--namespace", "2x", "cleanup").returncode == 0
+    assert _deploy(clone, "release", str(_site(tmp_path / "rel", "release"))).returncode == 0
+    names = _tree(origin)
+    assert "2x/dev/index.html" in names and "2x/pr-4/index.html" not in names
+    assert _deploy(clone, "dev", str(first)).returncode != 0
+
+
 def test_unknown_namespace_and_namespaced_release_are_refused(origin: Path, tmp_path: Path) -> None:
     """Only listed namespaces are accepted, and a release takes none."""
     clone = _clone(origin, tmp_path / "clone")
