@@ -6,24 +6,27 @@ from typing import Any
 
 import numpy
 import pytest
-from senselab.plotting import MOST_LINES, _reduced, play, plot_aligned
+from senselab.plotting import MOST_LINES, _reduced, play
 from senselab_core.kernel.results import Events, Intervals, Transcript, TranscriptNode
 from senselab_core.kernel.signals import Audio, ChannelInfo, IrregularGroup, Recording
 from senselab_core.kernel.time import Span, TimeAnchor
+
+from senselab import plotting
 
 pytestmark = pytest.mark.logic
 
 NS = 1_000_000_000
 CLOCK = "content:made-up"
 NAN = numpy.nan
+plot_aligned: Any = plotting.plot_aligned
+"""Untyped here: what a figure holds is typed too widely to read back."""
 
 
 @pytest.fixture(autouse=True)
 def pyplot() -> Iterator[Any]:
     """Give pyplot without a screen, and close every figure afterwards."""
-    matplotlib = pytest.importorskip("matplotlib")
-    matplotlib.use("Agg")
-    from matplotlib import pyplot  # noqa: PLC0415 - only where matplotlib is
+    pytest.importorskip("matplotlib").use("Agg")
+    pyplot = pytest.importorskip("matplotlib.pyplot")
 
     yield pyplot
     pyplot.close("all")
@@ -200,4 +203,4 @@ def test_play_shows_a_player_at_the_rate_of_the_sound(capsys: pytest.CaptureFixt
     with pytest.raises(ValueError, match="not 3"):
         play(sound(numpy.zeros((3, 4))))
     with pytest.raises(TypeError, match="not a list"):
-        play([0.0])  # type: ignore[arg-type]
+        play([0.0])
