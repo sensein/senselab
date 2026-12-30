@@ -1,6 +1,7 @@
 """Evaluate tools on your own data: compare and check them, check a split, score classifiers, choose a band."""
 
 from senselab.evaluation.bands import BandChoice, KnownPerson, ToCheck, choose_band
+from senselab.evaluation.boxes import BoxReport, box_report
 from senselab.evaluation.classification import (
     ClassificationReport,
     ClassifierComparison,
@@ -31,6 +32,7 @@ from senselab.evaluation.tools import Tool
 __all__ = [
     "ONE_RECORDING_EACH",
     "BandChoice",
+    "BoxReport",
     "CheckSettings",
     "ClassificationReport",
     "ClassifierComparison",
@@ -58,6 +60,7 @@ __all__ = [
     "Table",
     "ToCheck",
     "Tool",
+    "box_report",
     "check_robustness",
     "choose_band",
     "classification_report",

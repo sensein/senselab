@@ -44,6 +44,7 @@ EXCEPTIONS = {
     "audio.enhance": (REFUSED,),
     "audio.scene_quality": (SIGN_UP, REFUSED),
     "audio.turn_taking": (REFUSED,),
+    "audio.vocal_affect": (REFUSED,),
     "text.decide": (GPU,),
     "text.judge_masking": (GPU,),
     "text.pii_spans": (GPU,),

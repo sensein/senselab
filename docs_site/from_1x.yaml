@@ -347,8 +347,9 @@ rows:
   note: The emotion model through the transformers backend.
 - area: Classification and emotion
   1x: emotion models with SpeechBrain, custom or regression heads
-  tasks: []
-  status: planned
+  tasks: [audio.vocal_affect]
+  status: partial
+  note: A regression model of valence, arousal, and dominance. No SpeechBrain emotion model is ported.
 - area: Classification and emotion
   1x: emotion2vec
   tasks: []

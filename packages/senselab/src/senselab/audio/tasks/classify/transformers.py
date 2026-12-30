@@ -171,6 +171,19 @@ def windows_of_item(frames: int, task: ClassifyParams, max_samples: int | None) 
     return windows_of(frames, EXPECTED_RATE, WindowsParams(length_s=task.win_length_s, hop_s=hop))
 
 
+def refuse_long(samples: int, max_samples: int | None) -> None:
+    """Refuse a window of `samples` samples longer than the `max_samples` a model takes.
+
+    Raises:
+        ContentFault: it is longer.
+    """
+    if max_samples is not None and samples > max_samples:
+        raise ContentFault(
+            f"a window of {samples} samples is longer than the {max_samples} the model takes; "
+            "set win_length_s to cut the audio"
+        )
+
+
 def _score(  # noqa: PLR0913 - the model, the audio and its clock, and the two sets of params
     model: Any,  # noqa: ANN401 - a StubModel or a Classifier
     samples: numpy.ndarray,
@@ -184,11 +197,7 @@ def _score(  # noqa: PLR0913 - the model, the audio and its clock, and the two s
         window = samples[frame_at(start, EXPECTED_RATE) : frame_at(end, EXPECTED_RATE)]
         if window.size < FRAME_SAMPLES:
             raise ContentFault(f"a window of {window.size} samples is shorter than the {FRAME_SAMPLES} the model needs")
-        if model.max_samples is not None and window.size > model.max_samples:
-            raise ContentFault(
-                f"a window of {window.size} samples is longer than the {model.max_samples} the model takes; "
-                "set win_length_s to cut the audio"
-            )
+        refuse_long(window.size, model.max_samples)
         rows.append(apply_function(model.logits(window), function))
     return scores_wire(starts, ends, numpy.stack(rows), model.names, clock_id, series.step_ns(EXPECTED_RATE))
 

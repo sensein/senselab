@@ -74,6 +74,7 @@ not_for_children:
 - audio.turn_taking
 - audio.turn_taking_events
 - audio.unwritten_speech
+- audio.vocal_affect
 - labels.floor_transfers
 - labels.overlaps
 - metrics.asr_agreement

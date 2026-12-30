@@ -44,6 +44,7 @@ READ_BY = {
     "facebook/vjepa2-vitg-fpc64-256": ("config.json", "model.safetensors", "video_preprocessor_config.json"),
     rtmw.MODEL_ID: (rtmw.MODEL_FILE,),
     "AlexXu811/whisper-child-adult": (CHECKPOINT,),
+    "3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes": ("config.json", "model.safetensors"),
 }
 """What the worker of each model with files left out reads of it."""
 
