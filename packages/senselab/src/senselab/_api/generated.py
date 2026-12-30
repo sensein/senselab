@@ -29,6 +29,7 @@ import senselab.signal.tasks.activity
 import senselab.signal.tasks.background_level
 import senselab.signal.tasks.track_movement
 import senselab.signal.tasks.select_rows
+import senselab.signal.tasks.not_requested
 import senselab.signal.tasks.spans
 import senselab.signal.tasks.qc
 import senselab.signal.tasks.summarize
@@ -76,6 +77,8 @@ import senselab.audio.tasks.enhancement.speechbrain_backend
 import senselab.audio.tasks.scene_quality.brouhaha_backend
 import senselab.audio.tasks.word_consensus.consensus
 import senselab.audio.tasks.redact.mask
+import senselab.audio.tasks.redact.mask_spans
+import senselab.audio.tasks.unwritten_speech
 import senselab.audio.tasks.turn_taking.backchannels
 import senselab.audio.tasks.turn_taking.maai_backend
 import senselab.audio.tasks.turn_taking.events
@@ -105,7 +108,9 @@ import senselab.video.tasks.match_boxes
 import senselab.video.tasks.face_embeddings.api
 import senselab.video.tasks.face_embeddings.sface_backend
 import senselab.video.tasks.face_boxes.api
+import senselab.video.tasks.face_boxes.metrika_backend
 import senselab.video.tasks.face_boxes.mediapipe_backend
+import senselab.video.tasks.face_boxes.retinaface_backend
 import senselab.video.tasks.face_boxes.yunet_backend
 import senselab.video.tasks.body_pose.api
 import senselab.video.tasks.body_pose.mediapipe_backend
@@ -2074,6 +2079,262 @@ class audio:
             mask_doubtful_times=mask_doubtful_times,
             backend_params=backend_params,
         )(audio, spans, transcript)
+
+    class MaskSpans(ConfiguredTask):
+        """Mask the audio in every interval of `spans`, in all channels, and return where.
+
+        The configured, immutable task audio.mask_spans v1 (transform): audio, spans -> audio, masked.
+        `help(senselab.audio.mask_spans)` says what it takes and gives and where it fails.
+        """
+
+        name = "audio.mask_spans"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            pad_s: float,
+            fill: Literal["silence", "bleep"],
+            bleep_hz: float | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "pad_s": pad_s,
+                    "fill": fill,
+                    "bleep_hz": bleep_hz,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            pad_s: float = UNSET,
+            fill: Literal["silence", "bleep"] = UNSET,
+            bleep_hz: float | None = UNSET,
+        ) -> "audio.MaskSpans":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "pad_s": pad_s,
+                    "fill": fill,
+                    "bleep_hz": bleep_hz,
+                },
+            )
+
+        def call(
+            self,
+            audio: Audio | str | PathLike[str],
+            spans: object,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "audio": audio,
+                    "spans": spans,
+                },
+            )
+
+        def __call__(
+            self,
+            audio: Audio | str | PathLike[str],
+            spans: object,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "audio": audio,
+                    "spans": spans,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("audio.mask_spans")
+    def mask_spans(
+        audio: Audio | str | PathLike[str],
+        spans: object,
+        *,
+        model: ModelRef | str | None = None,
+        pad_s: float,
+        fill: Literal["silence", "bleep"],
+        bleep_hz: float | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Mask the audio in every interval of `spans`, in all channels, and return where.
+
+        Limits:
+            - It masks what it is given and looks for nothing. To mask words that text spans mark, use
+              `audio.redact`.
+            - Everything in a stretch is silenced, whoever speaks. What is said outside the stretches stays
+              audible.
+
+        Args:
+            audio: The recording to mask.
+            spans: One or more lists of stretches to mask, on the recording's clock.
+
+        Outputs:
+            audio: The recording with the stretches silenced or replaced by a tone.
+            masked: Where the audio was masked, with the labels of the stretches that met joined by `+`.
+
+        `senselab.describe("audio.mask_spans")` has every setting, with its default and range.
+
+        Run `audio.MaskSpans` on the inputs: exactly `audio.MaskSpans(model, **params)(...)`.
+        """
+        return _audio_MaskSpans(
+            model,
+            pad_s=pad_s,
+            fill=fill,
+            bleep_hz=bleep_hz,
+            backend_params=backend_params,
+        )(audio, spans)
+
+    class UnwrittenSpeech(ConfiguredTask):
+        """List where someone speaks and the transcript has no word, and where two or more people speak at
+        once.
+
+        The configured, immutable task audio.unwritten_speech v1 (transform): turns, transcript -> gaps, overlaps.
+        `help(senselab.audio.unwritten_speech)` says what it takes and gives and where it fails.
+        """
+
+        name = "audio.unwritten_speech"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            margin_s: float,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "margin_s": margin_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            margin_s: float = UNSET,
+        ) -> "audio.UnwrittenSpeech":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "margin_s": margin_s,
+                },
+            )
+
+        def call(
+            self,
+            turns: Intervals | str | PathLike[str],
+            transcript: Transcript | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "turns": turns,
+                    "transcript": transcript,
+                },
+            )
+
+        def __call__(
+            self,
+            turns: Intervals | str | PathLike[str],
+            transcript: Transcript | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "turns": turns,
+                    "transcript": transcript,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("audio.unwritten_speech")
+    def unwritten_speech(
+        turns: Intervals | str | PathLike[str],
+        transcript: Transcript | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        margin_s: float,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """List where someone speaks and the transcript has no word, and where two or more people speak at
+        once.
+
+        Limits:
+            - It finds a minority of the words that are missing. In three meetings, each recorded in two
+              ways, 2,959 of 14,236 words were not written. With `margin_s` at 0.3, at least half of a
+              missing word was in a gap for 14 %, in an overlap for 28 %, and in either for 40 %. Most of
+              the others are at the time of a word that was written.
+            - A smaller margin finds more and takes in more written words: at 0.1 s 24 % of the missing
+              words were in gaps, with 6 % of the written ones; at 0.3 s 14 and 1.6 %; at 0.5 s 10 and 0.8
+              %.
+            - It is as good as the turns. In those meetings `audio.diarize` found half of the time in which
+              people spoke at once, and 78 % of what it gave as such was right.
+            - Two empty lists do not say that nothing is missing: speech that neither the recognizer nor the
+              diarizer heard is in neither. With words and no turns at all, a run warns that nothing was
+              compared.
+            - Do not add the seconds of the two lists: people who speak at once where no word is written are
+              in both.
+            - An overlap says that words may be missing, not that they are. A sound that the diarizer takes
+              for speech counts as unwritten too.
+            - The result's record, under `senselab:validation`, counts: `words_without_speech`, words of a
+              transcript whose turns have nobody speaking: none was compared.
+
+        Args:
+            turns: Who speaks when, labeled by speaker, as `audio.diarize` gives it. Keep the overlaps:
+                `backend_params={"pyannote": {"exclusive": False}}`.
+            transcript: The transcript of the recording, with the times of its words.
+
+        Outputs:
+            gaps: Where someone speaks and no word is written near (`UNRECOGNIZED_SPEECH`).
+            overlaps: Where two or more people speak at once (`OVERLAPPED_SPEECH`), whether or not words are
+                written there.
+
+        `senselab.describe("audio.unwritten_speech")` has every setting, with its default and range.
+
+        Run `audio.UnwrittenSpeech` on the inputs: exactly `audio.UnwrittenSpeech(model, **params)(...)`.
+        """
+        return _audio_UnwrittenSpeech(
+            model,
+            margin_s=margin_s,
+            backend_params=backend_params,
+        )(turns, transcript)
 
     class Backchannels(ConfiguredTask):
         """Pick the interpausal units of at most `max_s` whose midpoint is in a turn of another speaker,
@@ -8154,6 +8415,102 @@ class signal:
             backend_params=backend_params,
         )(rows, embeddings)
 
+    class NotRequested(ConfiguredTask):
+        """Give rows that are absent, with the cause `not-requested`, for a recording nobody looked for them
+        in.
+
+        The configured, immutable task signal.not_requested v1 (transform): recording -> rows.
+        `help(senselab.signal.not_requested)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.not_requested"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {},
+                backend_params,
+            )
+
+        def with_params(
+            self,
+        ) -> "signal.NotRequested":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {},
+            )
+
+        def call(
+            self,
+            recording: Recording | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "recording": recording,
+                },
+            )
+
+        def __call__(
+            self,
+            recording: Recording | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "recording": recording,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.not_requested")
+    def not_requested(
+        recording: Recording | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Give rows that are absent, with the cause `not-requested`, for a recording nobody looked for them
+        in.
+
+        Limits:
+            - It looks at nothing in the recording.
+
+        Args:
+            recording: The recording that nobody looked in.
+
+        Outputs:
+            rows: Nothing: the value is absent, with the cause `not-requested`.
+
+        `senselab.describe("signal.not_requested")` has every setting, with its default and range.
+
+        Run `signal.NotRequested` on the inputs: exactly `signal.NotRequested(model, **params)(...)`.
+        """
+        return _signal_NotRequested(
+            model,
+            backend_params=backend_params,
+        )(recording)
+
     class Spans(ConfiguredTask):
         """Combine, join or filter intervals on one clock, in integer nanoseconds.
 
@@ -12217,26 +12574,46 @@ class video:
 
         Limits:
             - `n_faces` is the number of faces the detector found: people who turn away or stand far off are
-              not in it. Of one portrait, `yunet` found faces from 30 pixels high in a picture 960 wide,
-              from 22 in an upright one, none at 10 or 20.
-            - Found in 4,469 labeled pictures of Open Images V7 (4,812 faces, 1,347 of them of children), by
-              the height of the face in pixels, below 32, to 64, to 128, to 256, and above: `mediapipe` 6,
-              48, 76, 84, and 81 %, with 447 boxes where no face is labeled; `yunet` at its
-              `score_threshold` of 0.6 51, 76, 86, 88, and 90 %, with 1,072; `yunet` at 0.8 29, 65, 77, 82,
-              and 85 %, with 352. Some of these boxes are faces that nobody labeled. Children's faces were
-              found as often as adults'. Of faces cut by the border of the picture, from 64 pixels high,
-              `mediapipe` found 36 %, `yunet` 63 % at 0.6 and 52 % at 0.8.
-            - For small, distant, or turned-away faces take YuNet: give its line of the table of models as
-              `model=`. In 25 videos of dancers, whose faces are small and often turned away, `mediapipe`
-              gave the least usable tracks in `video.track`: 8,471 new tracks in 40,488 boxes, where `yunet`
-              gave 3,874 in 50,127 at 0.8, and 8,059 in 91,633 at 0.6.
+              not in it.
+            - The default is the most widely usable detector, not the most accurate: Metrika's has the
+              Apache 2.0 license, asks for no sign-up or permission, and runs on an ordinary computer. For
+              more small and turned faces with fewer wrong boxes, take `retinaface` (RetinaFace with a
+              ResNet-50): give its line of the table of models as `model=`.
+            - COCO val2017, 5,000 pictures, faces found by height in pixels (below 32, 32 to 64, from 32),
+              and wrong boxes per 100 pictures: Metrika 82, 95, and 96 %, with 10; RetinaFace 91, 99, and 99
+              %, with 2; `mediapipe` 60, 94, and 94 %, with 11; `yunet` at 0.8 72, 93, and 93 %, with 1.
+              From 32 pixels at 10 wrong boxes per 100 pictures, WIDER FACE (12,662 faces): Metrika 73,
+              RetinaFace 90, `yunet` 82, `mediapipe` 57 %; Open Images (4,627 faces): Metrika 80, RetinaFace
+              87, `yunet` 81, `mediapipe` 75 %.
+            - Read those figures with their training pictures in mind: Metrika was trained on Open Images,
+              on a part it does not name, so its Open Images figure may be too good; RetinaFace and YuNet
+              were trained on the training part of WIDER FACE. COCO was not used by either Metrika or
+              RetinaFace as far as is known. The figures are of single pictures, not of video, and were made
+              with our own scripts, which search and merge boxes a little differently from senselab;
+              senselab reads a tile at 960 pixels wide at most.
+            - `metrika` shrinks each tile to 640 pixels on its longer side before it searches it: a face 32
+              pixels high in a 1920 x 1080 video reaches the network at about 11 pixels. The COCO pictures
+              are at most 640 wide, so its 82 % below 32 pixels does not carry over to larger video.
+              `face_height_read`, in pixels of the tile, does not show this, and with `parts: 1` a larger
+              `tile_width` does not help. For small faces set `backend_params={"settings": {"parts": 2}}`:
+              on COCO it found 97 % of the faces below 32 pixels instead of 82 %, with 37.7 wrong boxes per
+              100 pictures instead of 10.4.
+            - Time for one picture, on 8 CPU cores and on an H100: `metrika` 8 and 4 ms, `retinaface` 193
+              and 12 ms. `metrika` and `retinaface` install torch, several GB on Linux, and have no build
+              for Macs with an Intel processor.
+            - `yunet` finds more small faces than `metrika` too: at 0.6, its packaged threshold, 93 % of the
+              COCO faces below 32 pixels, with 8.5 wrong boxes per 100 pictures. In 25 videos of dancers,
+              whose faces are small and often turned away, `mediapipe` gave the least usable tracks in
+              `video.track`: 8,471 new tracks in 40,488 boxes, where `yunet` gave 3,874 in 50,127 at 0.8,
+              and 8,059 in 91,633 at 0.6. `metrika` and `retinaface` were not compared on tracks.
             - A low `score_threshold` keeps more true faces and more wrong boxes. `signal.select_rows` drops
               rows by `face_score` later; a face that was not found cannot be brought back.
-            - In both backends two boxes that share more than 0.3 of the area they cover together
-              (`face_overlap`) are taken for one face, and in `mediapipe` a box of which more than 0.6 lies
-              in another (`face_share`) too: a face in front of a much larger one can be left out. `n_faces`
-              does not say so. With `yunet`, a face close to the camera, higher than 480 pixels, can also
-              hide one in front of it: a row whose `face_height_read` is well above 480 is worth a look.
+            - In every backend two boxes that share more than 0.3 of the area they cover together
+              (`face_overlap`) are taken for one face, and in `metrika`, `retinaface`, and `mediapipe` a box
+              of which more than 0.6 lies in another (`face_share`) too: a face in front of a much larger
+              one can be left out. `n_faces` does not say so. With `yunet`, a face close to the camera,
+              higher than 480 pixels, can also hide one in front of it: a row whose `face_height_read` is
+              well above 480 is worth a look.
             - A face on a poster, a screen or a photograph in the room is a face, and a box need not be a
               face: look at `face_score`.
             - Nothing says who a face is, and the order of the rows says nothing about it.
@@ -12244,9 +12621,9 @@ class video:
               positions or sizes between tiles, and do not conclude that two people look at each other. The
               tiles share the recording's clock, but each picture came with a delay of its own, which is not
               known. A tile is not a person: several can be in it.
-            - `yunet` is refused until you allow it. Its file has the MIT license, but it was trained on
-              WIDER FACE, pictures with non-commercial terms. `mediapipe` has the Apache 2.0 license, was
-              trained on pictures whose people agreed, and runs without a permission.
+            - `retinaface` and `yunet` are refused until you allow them. Nobody states terms for the weights
+              of `retinaface`; YuNet's file has the MIT license; both were trained on WIDER FACE, pictures
+              with non-commercial terms.
             - The result's record, under `senselab:validation`, counts: `held_frames`, instants of the rate
               at which no new frame was there and the one before was still on screen; `late_frames`,
               instants whose frame may be one too late, by the rounding of the frame times; `passed_over`,
@@ -12259,9 +12636,10 @@ class video:
                 the whole frame.
 
         Outputs:
-            faces: Each face found in each tile: its box, the detector's score, and the places of the eyes
-                and the nose, with the number of faces found (`n_faces`). `yunet` also gives the corners of
-                the mouth, `mediapipe` its middle and the ears.
+            faces: Each face found in each tile: its box and the detector's score, with the number of faces
+                found (`n_faces`). `retinaface` also gives the eyes, the nose, and the corners of the mouth;
+                `yunet` the same; `mediapipe` the eyes, the nose, the middle of the mouth, and the ears;
+                `metrika`, the default, gives no points.
 
         `senselab.describe("video.face_boxes")` has every setting, with its default and range.
 
@@ -12574,6 +12952,7 @@ _audio_EmbeddingCentre = audio.EmbeddingCentre
 _audio_EmbeddingMean = audio.EmbeddingMean
 _audio_Embeddings = audio.Embeddings
 _audio_Enhance = audio.Enhance
+_audio_MaskSpans = audio.MaskSpans
 _audio_NormalizeLoudness = audio.NormalizeLoudness
 _audio_Redact = audio.Redact
 _audio_SceneQuality = audio.SceneQuality
@@ -12583,6 +12962,7 @@ _audio_SpeakerSimilarity = audio.SpeakerSimilarity
 _audio_SpeechToText = audio.SpeechToText
 _audio_TurnTaking = audio.TurnTaking
 _audio_TurnTakingEvents = audio.TurnTakingEvents
+_audio_UnwrittenSpeech = audio.UnwrittenSpeech
 _audio_VoiceFeatures = audio.VoiceFeatures
 _audio_WordConsensus = audio.WordConsensus
 _labels_CheckRules = labels.CheckRules
@@ -12623,6 +13003,7 @@ _signal_Loudness = signal.Loudness
 _signal_MaskByLabel = signal.MaskByLabel
 _signal_MergeWindows = signal.MergeWindows
 _signal_Mix = signal.Mix
+_signal_NotRequested = signal.NotRequested
 _signal_Pad = signal.Pad
 _signal_Place = signal.Place
 _signal_Qc = signal.Qc

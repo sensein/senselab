@@ -38,7 +38,12 @@ def warn_of_call(task: str, result: Result) -> None:
 
 def recordings(found: Sequence[DoubtfulTime]) -> str:
     """Return how many recordings `found` is of, and the first of them by name."""
-    names = list(dict.fromkeys(f"step {d.step}" if d.record is None else d.record for d in found))
+    return named([f"step {d.step}" if d.record is None else d.record for d in found])
+
+
+def named(recordings: Sequence[str]) -> str:
+    """Return how many recordings there are in `recordings`, each counted once, and the first of them."""
+    names = list(dict.fromkeys(recordings))
     more = [f"and {len(names) - NAMED} more"] if len(names) > NAMED else []
     return f"{len(names)} recording{'s' if len(names) > 1 else ''}: {', '.join([*names[:NAMED], *more])}"
 

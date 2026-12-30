@@ -478,6 +478,45 @@ ABOUT: dict[str, About] = {
         ),
         backends={"brouhaha": "Brouhaha, in its own environment; the model is gated on the Hub."},
     ),
+    "audio.unwritten_speech": About(
+        questions=("private-information", "what-was-said"),
+        inputs={
+            "turns": "Who speaks when, labeled by speaker, as `audio.diarize` gives it. Keep the overlaps: "
+            '`backend_params={"pyannote": {"exclusive": False}}`.',
+            "transcript": "The transcript of the recording, with the times of its words.",
+        },
+        outputs={
+            "gaps": Output(
+                measures="Where someone speaks and no word is written near (`UNRECOGNIZED_SPEECH`).",
+                units="`start_ns`/`end_ns`, integer nanoseconds; `duration_s` in s.",
+                resolution="The coarser grid of the two inputs.",
+            ),
+            "overlaps": Output(
+                measures="Where two or more people speak at once (`OVERLAPPED_SPEECH`), whether or not words are "
+                "written there.",
+                units="`start_ns`/`end_ns`, integer nanoseconds; `duration_s` in s.",
+                resolution="The coarser grid of the two inputs.",
+            ),
+        },
+        use="Finding what a transcript lacks before you rely on it: which parts to listen to, or to silence before "
+        "sharing.",
+        limits=(
+            "It finds a minority of the words that are missing. In three meetings, each recorded in two ways, 2,959 of "
+            "14,236 words were not written. With `margin_s` at 0.3, at least half of a missing word was in a gap for "
+            "14 %, in an overlap for 28 %, and in either for 40 %. Most of the others are at the time of a word that "
+            "was written.",
+            "A smaller margin finds more and takes in more written words: at 0.1 s 24 % of the missing words were in "
+            "gaps, with 6 % of the written ones; at 0.3 s 14 and 1.6 %; at 0.5 s 10 and 0.8 %.",
+            "It is as good as the turns. In those meetings `audio.diarize` found half of the time in which people "
+            "spoke at once, and 78 % of what it gave as such was right.",
+            "Two empty lists do not say that nothing is missing: speech that neither the recognizer nor the diarizer "
+            "heard is in neither. With words and no turns at all, a run warns that nothing was compared.",
+            "Do not add the seconds of the two lists: people who speak at once where no word is written are in both.",
+            "An overlap says that words may be missing, not that they are. A sound that the diarizer takes for "
+            "speech counts as unwritten too.",
+        ),
+        backends={"numpy": "The only backend: no model."},
+    ),
     "audio.voice_features": About(
         questions=("how-the-voice-sounds", "speech-rate-and-pauses"),
         inputs={
@@ -581,6 +620,31 @@ ABOUT: dict[str, About] = {
             "It also masks the silence beside a word, however long, and speech there that has no word times. A "
             "transcript without word times is masked whole, so align it first.",
             "The voice itself still identifies the speaker.",
+        ),
+        backends={"numpy": "The only backend: no model."},
+    ),
+    "audio.mask_spans": About(
+        questions=("private-information",),
+        inputs={
+            "audio": "The recording to mask.",
+            "spans": "One or more lists of stretches to mask, on the recording's clock.",
+        },
+        outputs={
+            "audio": Output(
+                measures="The recording with the stretches silenced or replaced by a tone.",
+                units="Audio samples, at the input's sampling rate.",
+                resolution="Sample by sample.",
+            ),
+            "masked": Output(
+                measures="Where the audio was masked, with the labels of the stretches that met joined by `+`.",
+                units="`start_ns`/`end_ns`, integer nanoseconds on the audio's clock.",
+                resolution="Sample-exact edges.",
+            ),
+        },
+        use="Silencing stretches that another tool or a person marked, such as speech that nobody wrote down.",
+        limits=(
+            "It masks what it is given and looks for nothing. To mask words that text spans mark, use `audio.redact`.",
+            "Everything in a stretch is silenced, whoever speaks. What is said outside the stretches stays audible.",
         ),
         backends={"numpy": "The only backend: no model."},
     ),

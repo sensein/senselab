@@ -8,7 +8,7 @@ from senselab_core.kernel.identity import IdentityPolicy
 from senselab_core.kernel.time import ClockFrame
 from senselab_core.runtime.execution.absence import absent_read, from_pydra
 from senselab_core.runtime.execution.absent_origins import Origin, absents_read
-from senselab_core.runtime.execution.compiler import feeds
+from senselab_core.runtime.execution.compiler import feeds, passes
 from senselab_core.runtime.execution.executor import (
     ElementRef,
     EntryAddress,
@@ -70,8 +70,11 @@ def upstream_reads(  # noqa: PLR0913 - the plan and node, the runner, the jobs a
             field = port_input(port)
             resolved = getattr(job.task, field)
             held = resolved if isinstance(resolved, list) else [resolved]
-            givers = [None if other is None else refs.get(other) for other in named.get(field, ())]
-            if len(givers) != len(held):
+            members = named.get(field, ())
+            if len(members) == len(held):
+                held = [r if own is None else own for r, (_, own) in zip(held, members, strict=True)]
+                givers = [None if other is None else refs.get(other) for other, _ in members]
+            else:
                 givers = [None] * len(held)
             absent = iter(_absents(graph, job, field, refs, [r.cause for r in held if isinstance(r, PydraAbsent)]))
             read[port] = [
@@ -86,20 +89,31 @@ def upstream_reads(  # noqa: PLR0913 - the plan and node, the runner, the jobs a
     return found
 
 
-def _named(graph: GraphRunner, job: Job, joined: Collection[str]) -> dict[str, list[Job | None]]:
+def _named(graph: GraphRunner, job: Job, joined: Collection[str]) -> dict[str, list[tuple[Job | None, object]]]:
     """Return, by input field, the jobs whose results `job` reads, as `GraphRunner.upstream` names them.
+
+    With each is the reference read of it when another job gives that on (`_passed_on`), else None.
 
     A port of `joined` (`joined_ports`) reads one merge per record, which stands for the jobs its list is of; for a
     record's `Absent`, one member that no result is given for, it stands for None.
     """
-    found: dict[str, list[Job | None]] = {}
+    found: dict[str, list[tuple[Job | None, object]]] = {}
     fields = {port_input(port) for port in joined}
     for name, reads in graph.upstream(job).items():
-        jobs: list[Job | None] = [other for other, _ in reads]
+        jobs = [other for other, _ in reads]
         if name in fields:
-            jobs = [other for merge in jobs if merge is not None for other in _merged(graph, merge)]
-        found[name] = jobs
+            found[name] = [(other, None) for merge in jobs for other in _merged(graph, merge)]
+        else:
+            found[name] = [_passed_on(graph, other) if passes(other.name) else (other, None) for other in jobs]
     return found
+
+
+def _passed_on(graph: GraphRunner, job: Job) -> tuple[Job | None, object]:
+    """Return the job whose value `job` gives on (`compiler.passes`), None when no job gave it, and that value.
+
+    pydra serves equal values from one job, so what a reader of `job` is given may be another job's equal value.
+    """
+    return next((other for other, _ in graph.upstream(job).get("value_0", ())), None), job.task.value_0
 
 
 def _merged(graph: GraphRunner, merge: Job) -> list[Job | None]:
@@ -166,7 +180,7 @@ def failed_read(
     if not any(f.source != "input" for f in feeds(placed, node)):
         return None
     named = _named(graph, job, joined_ports(placed.graph, node))
-    read = (refs.get(j) for jobs in named.values() for j in jobs if j is not None)
+    read = (refs.get(j) for jobs in named.values() for j, _ in jobs if j is not None)
     return next((r.failure for r in read if r is not None and r.failure is not None), None)
 
 

@@ -21,10 +21,11 @@ def _on(clock: str, value: Any) -> Any:  # noqa: ANN401 - a wire form
 
 
 def handle(state: object, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return the stand-in's outputs, on the clock of the item's `audio` when it has one."""
+    """Return the stand-in's outputs, on the clock of the item's `audio`, else of its `turns`, when it has one."""
     given = every.handle(state, items, params)
     for item, made in zip(items, given, strict=True):
-        anchor = getattr(item["inputs"].get("audio"), "anchor", None)
-        if anchor is not None:
-            made["outputs"] = _on(anchor.clock_id, made["outputs"])
+        held = item["inputs"].get("audio") or item["inputs"].get("turns")
+        clock = getattr(getattr(held, "anchor", held), "clock_id", None)
+        if clock is not None:
+            made["outputs"] = _on(clock, made["outputs"])
     return given

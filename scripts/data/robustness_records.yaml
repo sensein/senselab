@@ -15,6 +15,7 @@ for_children:
 - audio.align
 - audio.classify
 - audio.enhance
+- audio.mask_spans
 - audio.normalize_loudness
 - audio.redact
 - audio.scene_quality
@@ -65,6 +66,7 @@ not_for_children:
 - audio.speaker_similarity
 - audio.turn_taking
 - audio.turn_taking_events
+- audio.unwritten_speech
 - labels.floor_transfers
 - labels.overlaps
 - metrics.asr_agreement

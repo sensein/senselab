@@ -1941,6 +1941,70 @@ otherwise or missing; most of those in the room were silenced all the same, as t
 them was.
 Silent in all: 1,185 s of 6,788 before, 153 s after.
 
+### mask_unwritten
+
+`both`: a word that the recognizer did not write is never searched, so the speech it may be in is silenced instead
+(#1256). Measured on the six recordings above (6,788 s, 4,741 s of them speech), with the turns of `audio.diarize`, overlaps kept
+(jobs 35154003 and 35155295). A word counts as silenced when at least half of it is.
+
+| silenced | unwritten words, of 2,959 | spoken alone, of 1,447 | overlapped, of 1,512 | sound lost | written words lost, of 11,277 |
+|---|---|---|---|---|---|
+| gaps, margin 0.1 s | 724 (24 %) | 430 | 294 | 923 s | 674 (6.0 %) |
+| gaps, 0.3 s | 414 (14 %) | 251 | 163 | 477 s | 185 (1.6 %) |
+| gaps, 0.5 s | 283 (10 %) | 189 | 94 | 267 s | 85 (0.8 %) |
+| overlaps | 837 (28 %) | 24 | 813 | 314 s | 837 (7.4 %) |
+| **gaps, 0.3 s, and overlap** | 1,181 (40 %) | 273 | 908 | 765 s | 1,014 (9.0 %) |
+
+So 60 % of the unwritten words stay audible, and the result is not free of names. No margin reaches 1,825 of them (62 %): they lie under
+the time of a written word, 1,036 of them overlapped. The diarizer found 244 s of the 502 s in which people spoke at once, and
+78 % of the 314 s it gave were right; with all 502 s found, overlap alone would silence 46 %. The cost is about 15 % of the speech.
+
+The pipeline itself, run on four of the six (jobs 35180122, 35180128, and 35181425), silenced at least half of 757 of 1,872 unwritten
+words (40 %) with `both` and of 57 (3 %) with `none`, and 605 s and 147 s of 4,689 s; its rows of gaps and overlaps gave the numbers above.
+
+The rows above are with pyannote, which is behind a sign-up. Version 1 of Sortformer (`nvidia/diar_sortformer_4spk-v1`), which is not,
+found less on the same four recordings, with the same transcripts and words (job 35187378). Words are silenced when at least half of them is:
+
+| diarizer | gaps, 0.3 s | overlaps | both, of 1,872 | sound lost | written words lost | overlap found, of 254 s |
+|---|---|---|---|---|---|---|
+| pyannote community-1 | 260 (13.9 %) | 498 (26.6 %) | 723 (38.6 %) | 477 s | 8.2 % | 131 s of 177 s given |
+| Sortformer | 172 (9.2 %) | 428 (22.9 %) | 591 (31.6 %) | 287 s | 7.5 % | 113 s of 171 s given |
+
+Sortformer's license excludes commercial use, it tells at most four people apart, and a recording of 25 minutes did not fit a GPU of
+80 GB (job 35186747); that one was given in halves. So it is not the default (`diarize_model`). A run without access to the diarizer it
+names is refused before any work.
+
+With `none` no diarizer runs, and `gaps` and `overlaps` are absent (`not-requested`): empty lists would say that no such speech was found.
+
+A mask narrower than the segment around a word with no time was measured too: from the n-th word with a time before it to the
+n-th after it. 3 was chosen on the three meetings above, where it hid as much as the segment. These recordings were chosen before
+their numbers were seen (job 35151709): AMI ES2002a, IS1000a, and TS3004a, and four Map Task dialogues. Words with no time,
+audible in part / wholly:
+
+| recording | segments | words | n = 1 | n = 3 | the segment |
+|---|---|---|---|---|---|
+| TS3004a, table microphone | 30 s, several speakers | 973 | 13.8 / 11.5 % | 7.0 / 5.9 % | 0 / 0 |
+| TS3004a, headsets | 30 s, several speakers | 750 | 12.7 / 9.3 % | 5.2 / 3.9 % | 0 / 0 |
+| ES2002a, headsets | 30 s, several speakers | 541 | 4.4 / 2.8 % | 1.8 / 1.3 % | 0 / 0 |
+| IS1000a, table microphone | 30 s, several speakers | 906 | 5.0 / 2.9 % | 1.2 / 0.7 % | 0 / 0 |
+| TS3004a, table microphone | one speaker each | 852 | 2.2 / 1.1 % | 0.2 / 0 % | 0 / 0 |
+| Map Task, the four dialogues | one speaker each | 51 to 243 | at most 1.2 / 0.8 % | 0 / 0 | 0 / 0 |
+
+It leaves words audible in long segments with several speakers, so there is no setting for it (#1261).
+
+### unwritten_margin_s
+
+0.3, of the three in the table above: at 0.1 s the gaps take in 6.0 % of the written words, and at 0.5 s they reach 10 % of the unwritten
+ones. It was chosen on these meetings and not tried on others.
+
+### diarize_model
+
+`nvidia/diar_streaming_sortformer_4spk-v2`: the owner's choice (2026-12-30): the pipeline masks unwritten speech without a sign-up. The two diarizers
+compared are under `sortformer.py: STREAMING`: of the unwritten words of four recordings of two meetings,
+`nvidia/diar_streaming_sortformer_4spk-v2` silences 40.7 % and `pyannote/speaker-diarization-community-1` 40.4 %, and with the
+names 11.6 and 10.2 % of the written words. Two meetings do not rank them. The tables here that name no diarizer are with
+pyannote.
+
 ### align_model
 
 `Qwen/Qwen3-ForcedAligner-0.6B`: no catalogue model is the default of `audio.align`, and of the three that serve it this is the one with a permissive license (Apache-2.0; `facebook/mms-1b-all` is CC-BY-NC-4.0, `drivendata/pasketti-phonetic` bigcode-openrail-m) and which takes the default ASR model's 16 kHz and 180 s per segment.
@@ -2857,8 +2921,8 @@ The seven of YuNet in the video's first frame at 1920 are the seven faces. Media
 the Face Landmarker: `n_faces` of `video.face_landmarks` has its count. YuNet's own license is MIT, but its training data
 has non-commercial terms, so it is refused until allowed: a refusal is seen, a count of 0 for three people is not.
 
-The default since #866 is MediaPipe's full-range model, see `face_boxes_mediapipe.yaml`. At its defaults it counts 1, 3,
-0, and in the video, read twice a second, 2 to 5; the Haar cascade counts 1 to 6 there in every 15th frame.
+The default since #866 is Metrika's detector, see `face_boxes_metrika.yaml`. MediaPipe's full-range model, the default
+before it (`face_boxes_mediapipe.yaml`), counts at its packaged settings 1, 3, 0, and in the video, read twice a second, 2 to 5; the Haar cascade counts 1 to 6 there in every 15th frame.
 
 ## packages/senselab/src/senselab/video/data/match_boxes.yaml
 
@@ -3057,8 +3121,7 @@ is between 6 and 4.
 
 ## packages/senselab/src/senselab/video/data/face_boxes_mediapipe.yaml
 
-The owner chose this model as the default on 2026-12-29: it needs no permission, and from 64 pixels on it finds about
-as many faces as YuNet does for the same number of wrong boxes. YuNet stays for small and distant faces.
+The default from 2026-12-29 until `metrika` took its place; an option since. It needs no permission.
 
 Compared with YuNet on 2026-12-29 by `benchmarks/compare_face_detectors.py`, on the CPU, on pictures of Open Images V7
 (validation and test; the annotations are CC BY 4.0, the pictures listed as CC BY 2.0): 1,490 with faces of children,
@@ -3126,6 +3189,71 @@ found in the whole tile.
 
 0.6. A part can show a piece of a face, whose box lies in that of the whole face and overlaps it by little. It was not
 varied.
+
+## packages/senselab/src/senselab/video/data/face_boxes_metrika.yaml
+
+The owner chose this model as the default on 2026-12-29: of the detectors compared (discussion #1278), it is the one that
+needs no permission and no sign-up, runs on an ordinary computer, and finds more faces than MediaPipe.
+
+### max_fps
+
+2, as `face_embeddings.yaml`.
+
+### tile_width
+
+960, as `face_embeddings.yaml`.
+
+### score_threshold
+
+0.5, the publisher's and the threshold the comparison of #1278 used.
+
+### parts
+
+1: the tile whole. The model finds small faces without parts; see the discussion #1278.
+
+### part_share
+
+0.6, as `face_boxes_mediapipe.yaml`; used when `parts` is more than 1.
+
+### face_overlap
+
+0.3, as `face_boxes_mediapipe.yaml`.
+
+### face_share
+
+0.6, as `face_boxes_mediapipe.yaml`.
+
+## packages/senselab/src/senselab/video/data/face_boxes_retinaface.yaml
+
+The option for small and turned faces (discussion #1278), refused until allowed.
+
+### max_fps
+
+2, as `face_embeddings.yaml`.
+
+### tile_width
+
+960, as `face_embeddings.yaml`.
+
+### score_threshold
+
+0.8, the threshold the comparison of #1278 used: 2.2 wrong boxes per 100 pictures of COCO val2017.
+
+### parts
+
+1: the tile whole. The model finds small faces without parts; see the discussion #1278.
+
+### part_share
+
+0.6, as `face_boxes_mediapipe.yaml`; used when `parts` is more than 1.
+
+### face_overlap
+
+0.3, as `face_boxes_mediapipe.yaml`.
+
+### face_share
+
+0.6, as `face_boxes_mediapipe.yaml`.
 
 ## packages/senselab/src/senselab/video/data/face_embeddings.yaml
 
@@ -5312,6 +5440,22 @@ slower line sets `UV_LOCK_TIMEOUT`. The wait for a build of the same env covers 
 
 Thirty seconds. Not measured. A wait for a small package ends before it and is not worth a line; a user who sees nothing
 for longer thinks that the program hangs.
+
+## packages/senselab/src/senselab/data/device_memory/face_boxes_metrika.yaml
+
+### device_memory_bytes
+
+771817472, the card's used memory on an H100 (ORCD job 35200430) after three random tiles each of 540 x 960, 960 x 960, and
+1707 x 960 pixels (height x width; the last an upright 1080 x 1920 tile at `tile_width` 960), one backend to a process.
+It did not grow with the tile.
+
+## packages/senselab/src/senselab/data/device_memory/face_boxes_retinaface.yaml
+
+### device_memory_bytes
+
+1776353280, the card's used memory on an H100 (ORCD job 35200430) after three random tiles each of 540 x 960, 960 x 960, and
+1707 x 960 pixels (height x width; the last an upright 1080 x 1920 tile at `tile_width` 960), one backend to a process.
+At 960 x 960 it was 1,277,231,104, at 540 x 960 992,018,432. A taller tile needs more.
 
 ## packages/senselab/src/senselab/audio/data/speaker_roles.yaml
 

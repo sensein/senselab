@@ -144,6 +144,8 @@ def test_every_backend_with_a_model_on_a_gpu_is_listed_with_what_it_declares_of_
         },
         "video.describe_scene/vllm": {"cuda": MAY},
         "video.embeddings/transformers": STEADY,
+        "video.face_boxes/metrika": STEADY,
+        "video.face_boxes/retinaface": STEADY,
         "video.facial_affect/pyfeat": STEADY,
         "video.localize_events/glimmer": {"cuda": MAY},
         "video.localize_events/vllm": {"cuda": MAY},

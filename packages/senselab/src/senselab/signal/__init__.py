@@ -26,6 +26,7 @@ __all__ = [
     "MaskByLabel",
     "MergeWindows",
     "Mix",
+    "NotRequested",
     "Pad",
     "Place",
     "Qc",
@@ -57,6 +58,7 @@ __all__ = [
     "mask_by_label",
     "merge_windows",
     "mix",
+    "not_requested",
     "pad",
     "place",
     "qc",
@@ -93,6 +95,7 @@ if TYPE_CHECKING:
     MaskByLabel = _namespace.MaskByLabel
     MergeWindows = _namespace.MergeWindows
     Mix = _namespace.Mix
+    NotRequested = _namespace.NotRequested
     Pad = _namespace.Pad
     Place = _namespace.Place
     Qc = _namespace.Qc
@@ -124,6 +127,7 @@ if TYPE_CHECKING:
     mask_by_label = _namespace.mask_by_label
     merge_windows = _namespace.merge_windows
     mix = _namespace.mix
+    not_requested = _namespace.not_requested
     pad = _namespace.pad
     place = _namespace.place
     qc = _namespace.qc

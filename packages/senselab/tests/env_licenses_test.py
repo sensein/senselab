@@ -80,6 +80,7 @@ def test_every_pixi_lock_has_its_manifest_beside_it() -> None:
         ("opencv", ["av", "opencv-python-headless"]),
         ("body-pose", ["ai-edge-litert", "av", "onnxruntime", "opencv-python-headless"]),
         ("opencv-face", ["av", "opencv-python-headless"]),
+        ("torch-face", ["av", "pillow"]),
         ("mediapipe-face", ["av", "mediapipe", "opencv-contrib-python"]),
         ("pyfeat", ["av", "h5py", "nvidia-nccl-cu13", "pillow", "scikit-learn", "xgboost"]),
     ],

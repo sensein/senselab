@@ -18,6 +18,7 @@ __all__ = [
     "EmbeddingMean",
     "Embeddings",
     "Enhance",
+    "MaskSpans",
     "NormalizeLoudness",
     "Redact",
     "SceneQuality",
@@ -27,6 +28,7 @@ __all__ = [
     "SpeechToText",
     "TurnTaking",
     "TurnTakingEvents",
+    "UnwrittenSpeech",
     "VoiceFeatures",
     "WordConsensus",
     "align",
@@ -37,6 +39,7 @@ __all__ = [
     "embedding_mean",
     "embeddings",
     "enhance",
+    "mask_spans",
     "normalize_loudness",
     "redact",
     "scene_quality",
@@ -46,6 +49,7 @@ __all__ = [
     "speech_to_text",
     "turn_taking",
     "turn_taking_events",
+    "unwritten_speech",
     "voice_features",
     "word_consensus",
 ]
@@ -61,6 +65,7 @@ if TYPE_CHECKING:
     EmbeddingMean = _namespace.EmbeddingMean
     Embeddings = _namespace.Embeddings
     Enhance = _namespace.Enhance
+    MaskSpans = _namespace.MaskSpans
     NormalizeLoudness = _namespace.NormalizeLoudness
     Redact = _namespace.Redact
     SceneQuality = _namespace.SceneQuality
@@ -70,6 +75,7 @@ if TYPE_CHECKING:
     SpeechToText = _namespace.SpeechToText
     TurnTaking = _namespace.TurnTaking
     TurnTakingEvents = _namespace.TurnTakingEvents
+    UnwrittenSpeech = _namespace.UnwrittenSpeech
     VoiceFeatures = _namespace.VoiceFeatures
     WordConsensus = _namespace.WordConsensus
     align = _namespace.align
@@ -80,6 +86,7 @@ if TYPE_CHECKING:
     embedding_mean = _namespace.embedding_mean
     embeddings = _namespace.embeddings
     enhance = _namespace.enhance
+    mask_spans = _namespace.mask_spans
     normalize_loudness = _namespace.normalize_loudness
     redact = _namespace.redact
     scene_quality = _namespace.scene_quality
@@ -89,6 +96,7 @@ if TYPE_CHECKING:
     speech_to_text = _namespace.speech_to_text
     turn_taking = _namespace.turn_taking
     turn_taking_events = _namespace.turn_taking_events
+    unwritten_speech = _namespace.unwritten_speech
     voice_features = _namespace.voice_features
     word_consensus = _namespace.word_consensus
 

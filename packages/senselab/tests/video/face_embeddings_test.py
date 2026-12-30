@@ -241,9 +241,9 @@ def test_a_box_too_low_for_a_close_face_is_not_a_second_face(copy: int, width: i
     close, low = _face(0, 0, 0.8 * copy / 3, copy / 3), _face(20, 60, width, tile)
     small = _face(200, 300, 100, 125)
     tripled = found_faces.Face(close.placed * 3, close.score, 3)
-    assert found_faces.overlap(low, tripled) == pytest.approx(overlap, abs=0.03)
+    assert found_faces.overlap(low.placed, tripled.placed) == pytest.approx(overlap, abs=0.03)
     if copy == 1385:
-        assert found_faces.overlap(low, tripled) < SETTINGS["face_overlap"]
+        assert found_faces.overlap(low.placed, tripled.placed) < SETTINGS["face_overlap"]
     assert [reduction for *_, reduction in _joined([low], [close])] == [3]
     in_copy = _face(200 / 3, 100, 100 / 3, 125 / 3)
     assert [round(height) for _, height, _ in _joined([low, small], [close, in_copy])] == [copy, 125]
@@ -286,7 +286,7 @@ def test_two_faces_of_the_copy_that_overlap_a_little_stay() -> None:
 def test_a_wrong_box_of_the_tile_is_not_a_second_face_of_the_copys() -> None:
     """The face of the copy, 470 high, has a box in the tile that is too low, and overlaps it by less than the limit."""
     face, low = _face(30, 20, 125, 470 / 3), _face(110, 80, 260, 140)
-    assert found_faces.overlap(low, found_faces.Face(face.placed * 3, face.score, 3)) < SETTINGS["face_overlap"]
+    assert found_faces.overlap(low.placed, face.placed * 3) < SETTINGS["face_overlap"]
     assert _joined([low], [face]) == [(110, 140, 1)]
 
 
