@@ -1,4 +1,5 @@
 # Unreleased
+- A pipeline step that is given a video runs on the backend that reads videos, with nothing to set (2.x). Before, `localize_events` and `sweep_events` failed on every video unless `stack_preferences` named `pyav` for `signal.windows` and `signal.crop`; a stated preference still wins.
 - The page of `labels.membership` (2.x) shows how to take the top label of a text from `text.classify`, alone or as a step of a pipeline ([#837](https://github.com/sensein/senselab/issues/837)).
 - The page of `signal.spans` (2.x) shows how to give each speaker of `audio.diarize` their seconds, their share of the speech and their turns, and the overlapped time by itself, from one union per speaker ([#755](https://github.com/sensein/senselab/issues/755)).
 - `signal.event_rhythm` (2.x) gives the intervals between the starts of events, such as coughs or syllables: their count and rate over the time looked at, their median and IQR, and the share within a tolerance you state of the median ([#819](https://github.com/sensein/senselab/issues/819)).
