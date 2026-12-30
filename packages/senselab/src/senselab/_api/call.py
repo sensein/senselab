@@ -23,6 +23,7 @@ from senselab_core.kernel.declare import (
     TaskSpec,
     UnknownTask,
     UnsupportedParams,
+    WrongInputs,
     kernel_types,
 )
 from senselab_core.kernel.identity import ModelRef
@@ -414,6 +415,7 @@ class ConfiguredTask:
     def _run(self, inputs: Mapping[str, Any]) -> Result:
         """Run this task on `inputs`; in a pipeline being written, add it as a step, whose outputs read as a result."""
         if BUILD.get() is not None:
+            inputs = self._present(inputs)
             check_inputs(self.name, self.spec.inputs, inputs, self.spec.accepting)
             return cast("Result", add(self, inputs, self._step_name))
         try:
@@ -443,15 +445,16 @@ class ConfiguredTask:
             backend_params=self._backend_params,
         )
 
+    def _present(self, inputs: Mapping[str, Any]) -> dict[str, Any]:
+        """Return `inputs` without those the call leaves out (`TaskSpec.given`)."""
+        try:
+            return self.spec.given(inputs)
+        except WrongInputs as error:
+            fix = f"see `describe({self.spec.name!r})` for each input"
+            raise ApiError("wrong_inputs", str(error), fix, field=", ".join(error.ports)) from None
+
     def _call(self, inputs: Mapping[str, Any]) -> TaskCall:
-        spec = self.spec
-        if set(inputs) != set(spec.inputs):
-            raise ApiError(
-                "wrong_inputs",
-                f"task {spec.name!r} takes inputs {sorted(spec.inputs)}, got {sorted(inputs)}",
-                f"give exactly the inputs {sorted(spec.inputs)}",
-                field=", ".join(sorted(set(inputs) ^ set(spec.inputs))),
-            )
+        spec, inputs = self.spec, self._present(inputs)
         check_inputs(spec.name, spec.inputs, inputs, spec.accepting)
         return TaskCall(
             task=spec.name,

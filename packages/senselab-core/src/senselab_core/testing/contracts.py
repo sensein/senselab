@@ -221,6 +221,10 @@ def contract_cases(
                 (f"{label}::block_{name}_given", functools.partial(_block_given, key_builder, name, task, backend))
                 for name in (*blocks(task.params), *blocks(backend.params))
             ]
+            cases += [
+                (f"{label}::runs_without_{port}", functools.partial(_runs_without, port, task, backend))
+                for port in task.optional
+            ]
     return cases
 
 
@@ -873,6 +877,20 @@ def _reads_the_values_of_a_call(task: TaskSpec, backend: BackendSpec) -> None:
         f"{backend.name!r} cannot read the values a call gives it, objects of {dict(backend.inputs_for(task))}: "
         f"{failed[0]['type']}: {failed[0]['message']}"
     )
+
+
+def _runs_without(port: str, task: TaskSpec, backend: BackendSpec) -> None:
+    """Run the backend's worker on its load stub: an item is served with its optional input `port` None, as with it.
+
+    One request holds an item with every input, one with all but `port`, and one with no optional input.
+    """
+    given, some, none = (item["inputs"] for item in contract_items(task, backend=backend))
+    requests = [given, {**some, port: None}, {**none, **dict.fromkeys(task.optional)}]
+    items = [{"id": f"i{i}", "inputs": inputs} for i, inputs in enumerate(requests)]
+    with tempfile.TemporaryDirectory(prefix="senselab-contract-") as scratch, stub_worker(backend, Path(scratch)) as w:
+        results = w.run(items, probe_request(task, backend))
+    failed = [f"{r['error']['type']}: {r['error']['message']}" for r in results if "error" in r]
+    assert not failed, f"{backend.name!r} does not serve a call of {task.name!r} without input {port!r}: {failed[0]}"
 
 
 def _retargeted(value: object, clock: str) -> object:

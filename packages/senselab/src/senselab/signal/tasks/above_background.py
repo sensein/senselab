@@ -20,6 +20,7 @@ from senselab.signal.tasks import series
 from senselab.signal.tasks.columns import LEVEL_UNITS, RELATIVE_UNITS
 from senselab.signal.tasks.envelope import DBFS_UNITS
 from senselab.signal.tasks.floor import FLOOR_DBFS, unmeasured
+from senselab.signal.tasks.inside import inside
 
 WORKER_MODULE = "senselab.signal.tasks.above_background"
 _SETTINGS_FILE = "signal/data/above_background.yaml"
@@ -139,24 +140,16 @@ def load(init: dict[str, Any]) -> None:
     series.check_init("numpy", init)
 
 
-def _inside(times: numpy.ndarray, spans: Intervals) -> numpy.ndarray:
-    """Return which of the ascending `times` are in one of `spans`."""
-    edges = numpy.zeros(times.size + 1, dtype=numpy.int64)
-    numpy.add.at(edges, numpy.searchsorted(times, spans.start_ns), 1)
-    numpy.add.at(edges, numpy.searchsorted(times, spans.end_ns), -1)
-    return numpy.asarray(numpy.cumsum(edges[:-1]) > 0)
-
-
 def _work(inputs: Mapping[str, Any], params: AboveBackgroundParams) -> dict[str, Any]:
     source, within = series.track_of(inputs["series"]), series.series_of(inputs["within"])
     rate = source.sampling_rate
     read, middles, half = grid(source.frames, float(series.samples_in(params.window_s, rate)))
-    inside = _inside(numpy.array([series.ns_at(i, rate) for i in read.tolist()], dtype=numpy.int64), within)
+    covered = inside(numpy.array([series.ns_at(i, rate) for i in read.tolist()], dtype=numpy.int64), within)
     above = numpy.array(series.samples_of(source), dtype=AUDIO_DTYPE)
     channels = []
     for channel, row in zip(source.channels, above, strict=True):
         silent = unmeasured(row) if channel.units in LEVEL_UNITS else numpy.zeros(row.size, dtype=bool)
-        points = numpy.where(inside & ~silent[read], row[read].astype(numpy.float64), numpy.nan)
+        points = numpy.where(covered & ~silent[read], row[read].astype(numpy.float64), numpy.nan)
         background = running_background(points, half, params.percentile)
         has = ~numpy.isnan(background)
         if has.any():

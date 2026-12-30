@@ -34,6 +34,7 @@ __all__ = [
     "Regularize",
     "Resample",
     "Rescale",
+    "Segment",
     "SelectEmbeddings",
     "SelectRows",
     "Spans",
@@ -68,6 +69,7 @@ __all__ = [
     "regularize",
     "resample",
     "rescale",
+    "segment",
     "select_embeddings",
     "select_rows",
     "spans",
@@ -107,6 +109,7 @@ if TYPE_CHECKING:
     Regularize = _namespace.Regularize
     Resample = _namespace.Resample
     Rescale = _namespace.Rescale
+    Segment = _namespace.Segment
     SelectEmbeddings = _namespace.SelectEmbeddings
     SelectRows = _namespace.SelectRows
     Spans = _namespace.Spans
@@ -141,6 +144,7 @@ if TYPE_CHECKING:
     regularize = _namespace.regularize
     resample = _namespace.resample
     rescale = _namespace.rescale
+    segment = _namespace.segment
     select_embeddings = _namespace.select_embeddings
     select_rows = _namespace.select_rows
     spans = _namespace.spans

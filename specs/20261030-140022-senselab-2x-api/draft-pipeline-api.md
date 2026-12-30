@@ -63,6 +63,9 @@ def mask_all(audio: Audio, *, recognizers: tuple[str, ...] = (WHISPER, QWEN)):  
     return {"masked": sl.signal.spans(masks, op="union").spans}
 ```
 
+A step may leave out an input that a tool can do without. An input of a pipeline typed `T | None`, which may default to
+None, can be given None or be missing from a record; a step that needs it is refused. Every other input is required.
+
 ## What is awkward, and why
 
 - **A step's output has no value while the function runs**, since the function runs once, before any recording is read. `if`, `len`, and a loop over an output are refused; the message names `sl.route(gate, then=...)` and `sl.each(x)`. A loop over a setting, as in `mask_all`, works.

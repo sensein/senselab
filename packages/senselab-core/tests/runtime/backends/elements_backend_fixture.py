@@ -13,8 +13,9 @@ absence on `ok`. On `value`: `title` gives `t:<title>` and fails for
 `+`-joined, after `<label>:` when a `label` is given, and fails when one is `t:veto`; `flags` gives each flag, or
 `absent:<cause>`, `+`-joined; `maybe` gives `m:<maybe>`, or for `content` and `environment` an absence of that class;
 `kept` gives `k:<kept>` or `absent:<cause>`; `items` gives them `+`-joined. `some` gives on `values` `s:<some>` and a
-content absence, or for classes (`content,environment`) an absence of each in that order. `step` (`<n>|<rule>`) gives
-a loop round's next `<n>|<rule>` on `value` and whether it is the last on `done` (`_step`).
+content absence, or for classes (`content,environment`) an absence of each in that order. `noted` and `heard` give
+`<noted>/<note>` and `<sum>/<note>`, the note `None` when it is left out. `step` (`<n>|<rule>`) gives a loop round's
+next `<n>|<rule>` on `value` and whether it is the last on `done` (`_step`).
 """
 
 from pathlib import Path
@@ -127,6 +128,15 @@ def _outputs(inputs: dict[str, Any]) -> dict[str, object]:  # noqa: PLR0911 - on
     return _gate(inputs["answer"])
 
 
+def _noted_outputs(inputs: dict[str, Any]) -> dict[str, object] | None:
+    """Return the outputs of the input sets with a note that may be left out (`noted`, `heard`), None for another."""
+    if "noted" in inputs:
+        return {"value": f"{inputs['noted']}/{inputs.get('note')}"}
+    if "heard" in inputs:
+        return {"value": f"{_sum(inputs['heard'])}/{inputs.get('note')}"}
+    return None
+
+
 def _audio_outputs(inputs: dict[str, Any]) -> dict[str, object] | None:
     """Return the outputs of the input sets that give recordings (`quiet`, `echo`, `first`), None for another."""
     if "quiet" in inputs:
@@ -204,7 +214,8 @@ def _entry(inputs: dict[str, Any]) -> dict[str, Any]:
     if VETO in inputs.get("values", ()):
         return {"error": Vetoed(f"values holding {VETO} are refused")}
     held = {"audio": inputs["fragile"]} if "fragile" in inputs else inputs
-    return {"outputs": _absence_outputs(held) or _audio_outputs(held) or _list_outputs(held) or _outputs(held)}
+    readers = (_absence_outputs, _noted_outputs, _audio_outputs, _list_outputs, _outputs)
+    return {"outputs": next(given for read in readers if (given := read(held)) is not None)}
 
 
 def handle(state: object, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
