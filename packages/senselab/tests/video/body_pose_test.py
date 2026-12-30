@@ -17,6 +17,7 @@ from senselab._api.call import ApiError
 from senselab._api.describe import describe
 from senselab._api.packaged import CATALOGUE
 from senselab.multimodal.frames import StubFrames
+from senselab.reference._catalog import task_entry
 from senselab.video.tasks.body_pose import mediapipe, movenet, movenet_backend, rtmw
 from senselab.video.tasks.body_pose.boxes import LEFT_OUT, LONG_ROWS, NO_FRAME, NOT_SQUARE, crop_of, posed
 from senselab.video.tasks.body_pose.settings import packaged_mediapipe, packaged_movenet, packaged_rtmw
@@ -359,4 +360,8 @@ def test_the_default_keeps_its_license_and_is_described_by_a_reference_that_read
     model, entry = pin_model("video.body_pose", None, CATALOGUE)
     assert model is not None and entry is not None
     assert (model.identity, model.license) == (entry.revision, entry.license)
-    assert ModelRef.parse(describe("video.body_pose")["default_model"]) == entry.ref
+    described = describe("video.body_pose")
+    assert ModelRef.parse(described["default_model"]) == entry.ref
+    allowed = described["call"]["model"]["allowed"]
+    assert described["default_model"] in allowed and [ModelRef.parse(one).id for one in allowed][0] == entry.id
+    assert [m["id"] for m in task_entry("video.body_pose")["models"] if m["default"]] == [entry.id]

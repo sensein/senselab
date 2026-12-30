@@ -309,7 +309,7 @@ def describe(
     when no records are packaged; `companions` the models it loads that a call does not name, each with its license),
     the sorted `stacks` and `devices` they cover, `callable`, the generated `{class, function}` names, `models` (as
     `models(name)` gives them, licenses included) and `constraints` (the relations between inputs or between params that
-    a call must satisfy, as data) and `default_model`, the catalogue default as `id@revision` (None for a task with
+    a call must satisfy, as data) and `default_model`, the catalogue default as a call names it (None for a task with
     none). `catalogue` is the packaged one when None.
 
     The function and the class run the task on the inputs, given as positional data in the form each port's
@@ -341,7 +341,7 @@ def describe(
         "kind": spec.kind,
         "description": task_text(name, registry),
         "limits": [] if about is None else limits_of(about, spec, backends),
-        "call": _envelope(spec, schema, backends, [f"{m['id']}@{m['revision']}" for m in model_list], default),
+        "call": _envelope(spec, schema, backends, _refs(name, found), default),
         **schema,
         "params": _with_defaults(schema["params"], spec.params),
         "backend_params": {
@@ -406,6 +406,11 @@ def _pipeline(target: FunctionPipeline, registry: Registry) -> dict[str, Any]:
             n.id: {"task": n.task, "model": None if n.model is None else str(n.model)} for n in leaf_graph(graph).nodes
         },
     }
+
+
+def _refs(task: str, catalogue: Catalogue) -> list[str]:
+    """Return how a call names each model of `task`, in catalogue order."""
+    return [str(e.ref) for e in catalogue.entries if task in e.tasks]
 
 
 def _default_model(task: str, catalogue: Catalogue) -> str | None:

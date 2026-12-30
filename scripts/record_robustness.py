@@ -104,7 +104,7 @@ def _refuse_late(settings: CheckSettings) -> None:
 def configured(tool: ToolId, params: Mapping[str, Any]) -> ConfiguredTask:
     """Return the task of `tool` with its model and `params`."""
     found, held = operator.attrgetter(callable_names(tools.spec(tool.task))[0])(senselab), tools.entry(tool)
-    model = None if held is None else f"{held.id}@{held.revision}"
+    model = None if held is None else str(held.ref)
     return cast(ConfiguredTask, found.from_mapping(model=model, params=params))
 
 
