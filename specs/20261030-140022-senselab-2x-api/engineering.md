@@ -139,14 +139,13 @@ without trading away P-31..P-39.
   does sonnet's work. Glimmer never reviews. Until fresh reviewers are available, the coordinating session may be that
   reviewer; the PR then says that the context was not fresh and which corrections no one else has read. Work that
   the session wrote or rewrote itself, and privacy or identity work, waits for a fresh reviewer.
-- **Fix, detect, or park, added 2026-12-30 (owner).** Every fault or finding gets one label, and implementers act on it
-  the same way:
-  - *fix now*: common faults, and serious ones: security, privacy, safety, wrong data that others will use, a public
-    shape that would have to change after a release, or a blocker for the next goal;
-  - *detect and park*: rare and silent. Add the smallest check that reports the fault, and file one issue labeled
-    `parked`;
-  - *park*: rare and visible to the user. File one issue labeled `parked`, and add no code;
-  - *nit*: goes on the nit list, not to the author. All nits are judged together at the end of the phase.
+- **Fix, detect, or park, added 2026-12-30 (owner).** Every fault or finding gets one of the four labels of the lab's
+  [reviewer rules](https://github.com/sensein/agent_skills/blob/main/agents/reviewer.md): fix now, detect and
+  park, park, or nit. Implementers act on them the same way. senselab adds:
+  - *fix now* includes a public shape that would have to change after a release;
+  - *detect and park* adds the smallest check that reports the fault, and files one issue labeled `parked`; *park*
+    files the issue and adds no code;
+  - a *nit* goes on the nit list, not to the author. All nits are judged together at the end of the phase.
 - **Every brief is a file with three headings**, implementer and reviewer briefs alike:
   - `## Principles`: P-31..P-40 by id, one line each; the other P-ids and ADRs the task touches; the test tier
     expected (`testing.md`); P-28 (no identifiers) and P-29 (serial, scoped tests; cluster limits); the
