@@ -51,7 +51,8 @@ def _says(**changed: object) -> dict[str, object]:
 
 def _compare(tools: Mapping[str, Any], **given: Any) -> Comparison:  # noqa: ANN401 - arguments of `compare`
     held = {"metric": _errors, "references": TEXTS, "group": "speaker", "settings": FEW, **given}
-    return compare(tools, RECORDINGS, **held)
+    made: Comparison = compare(tools, RECORDINGS, **held)
+    return made
 
 
 def test_scores_pool_as_the_ratio_of_sums_with_an_interval_over_groups() -> None:

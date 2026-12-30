@@ -22,7 +22,7 @@ from senselab.evaluation.detection import (
 )
 from senselab.evaluation.holm import HolmAdjustment, holm
 from senselab.evaluation.resampling import Resampling
-from senselab.evaluation.results import Comparison
+from senselab.evaluation.results import Comparison, Comparisons
 from senselab.evaluation.robustness import CheckSettings, RobustnessCheck, check_robustness
 from senselab.evaluation.splits import Splits, SplitViolation
 from senselab.evaluation.table import Table
@@ -36,6 +36,7 @@ __all__ = [
     "ClassifierComparison",
     "CompareSettings",
     "Comparison",
+    "Comparisons",
     "Condition",
     "DeLong",
     "DeLongSettings",

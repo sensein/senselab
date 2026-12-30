@@ -117,7 +117,7 @@
         "senselab.metrics.tasks.mer": "0393aae46b3f123e5e65f7561d1507e553c2e81b791eabe9fcbb4c5dd348d9c1",
         "senselab.metrics.tasks.pose_similarity": "46dc426996abc68144a635c66dd576f55cc6e4a292c235efa1c4603b6899197b",
         "senselab.metrics.tasks.resample_error": "3679d5dc6dd90a55d2cf28e81e3c47d8b98bda8bc793a45d71420463aa762fd0",
-        "senselab.metrics.tasks.span_f1": "86f98e7d6c78a5ea11a0d7069ae7d30951ffcda2b4d3c8ed3d0e17a79c6317f5",
+        "senselab.metrics.tasks.span_f1": "470a91fffc7ee42c659c336539394587f9af75eeb9da308c5d4adc021a7ded44",
         "senselab.metrics.tasks.tracking": "d865244bc2c0f3026bd11e8917e93cb96bf45e6311b4a43806bbda878928e1c0",
         "senselab.metrics.tasks.wer": "efbe7ba583ca5c1481f265da9789b818f53d6c88f15ddbcd0824a07c6a6a74cb",
         "senselab.metrics.tasks.wil": "744c4b722a8282c5ce718c0d6d460612ce490169602429566ed9fd3a0593182d",
@@ -201,12 +201,14 @@
         "senselab.text.tasks.decide.questions": "6b410bfc633c3d79615cf618b702aabe945ac66262c65604142dbd53186267ee",
         "senselab.text.tasks.loaded": "48e18c279302c6b9c19639b365ffb4f51547e16c58c1980a438c5a15f6491879",
         "senselab.text.tasks.model_code": "34282ac439a723dbbf2ca2c9c876e4a3879b16091e1370812352538811420afc",
-        "senselab.text.tasks.pii_spans.engine": "7cf5ed647d7d3fd29d5c81f3c6a3ff16347cee5c3b2bf5599c6e88c31a7adaf4",
+        "senselab.text.tasks.pii_spans.clairic": "5df231fc23d10a1c5dc30b29f9dc2eef0eb910bd96a47c5336ac9461c09b8bf8",
+        "senselab.text.tasks.pii_spans.clairic_backend": "26f0941d3d4cf101369f635f143b9545ae4fa3c464e5ea77dc1215fb77a24e51",
+        "senselab.text.tasks.pii_spans.engine": "3f469cf757afba8aec1d3e013e9dbafbe459b8c84337c64b3c3f164eac8e70ef",
         "senselab.text.tasks.pii_spans.profile": "c84fdf0482d7930b30cd311c0baad8b4c4c96c1723960214a5f7d2ab505b4d89",
         "senselab.text.tasks.pii_spans.transformers": "14c29d9d1caebfbea4f8ba8f29f1aff7bc23058245d1d7ae5cbe6aad2090b7e6",
         "senselab.text.tasks.pii_spans.transformers_backend": "3049980adccadf3ec05939ce167fc415508456b599dd3704fa22a8ad95e553a4",
-        "senselab.text.tasks.pii_spans.vllm": "8d35fbb162b30a143019b19a18ea680d7c353c19119a4089dd1e38bbc6e9fb89",
-        "senselab.text.tasks.pii_spans.vllm_backend": "3b1197fdc4466ea2a3dda0d9e670265f078de04d52ed17577263c5c6b7ec4e84",
+        "senselab.text.tasks.pii_spans.vllm": "9f4c3d398cee7edfb1ae0efc079cfcb00ae4637c4c760f5916d227cd48a99a52",
+        "senselab.text.tasks.pii_spans.vllm_backend": "8f7d7ae9ed3fc4f9f3cb14420ee0e5f7004dc6e361a22f09efef120ec3e7cd45",
         "senselab.text.tasks.valence": "6622dd14f78fb7471c256e784c9362a0a4c51b3c736a82a88da510577b3e7a70",
         "senselab.transformers_classifier": "c3e16af2ae267f49717da44d1b7968a823bf8da1656b1cd8f2a88f878affd93c",
         "senselab.transformers_host": "1e8759874b926880d00e44d341a1a8f44ad1f12348fa3343afb0a47b9ba3c76a",
@@ -300,7 +302,7 @@
         "senselab/audio/data/speech_to_text.yaml": "a7135c1d29e58890d08b7601151977356dc820335680c286701145f149024cf2",
         "senselab/audio/data/speech_to_text_pieces.yaml": "b911f756e1573f34f6555de3e3d76fcf8a355ca5eb2e774a08db02c838dbfbba",
         "senselab/audio/data/turn_taking.yaml": "f83117534f7c7cdfff7603659eef7b8d4845397168dfeb046c6df43cab8a16fc",
-        "senselab/data/catalogue.yaml": "9072d0f73f14766242cd8b4c974cc664c4870fa1ffd41d567ca1cd85346a7992",
+        "senselab/data/catalogue.yaml": "9fd23ca51356e8aa5912da821f1c68b160ddd180f19c0fe3689a919da8c8f624",
         "senselab/data/device_memory/decide_clef.yaml": "2c9f7e400b17b3097863eb36e5bcc45646ae9fbe24a92500d9fdfcd7f8a1fdf7",
         "senselab/data/device_memory/decide_clef_flash.yaml": "e8492c9634e3309d27a55f83e9563c636fd62e282af658c13f552268694dc359",
         "senselab/data/device_memory/describe_scene_transformers.yaml": "c1adeb1753e82faae4fe71d9b4da5c4bf5226342f710dd8a6d696c23fff1ae2e",
@@ -309,6 +311,8 @@
         "senselab/data/device_memory/face_boxes_retinaface.yaml": "36c6e64f9bece54ee71b8616e4ff63dfd1a3c0a23ab31e52729a3bf45d5e5a94",
         "senselab/data/device_memory/facial_affect_pyfeat.yaml": "450ef45e8a0d19ad4b2354b91de0b28c894665cef62aafe56ea094e697153b93",
         "senselab/data/device_memory/localize_events_glimmer.yaml": "47da8484bec6125ba589e9dcaf53a866296fb9cb6c3f0dc412576eeb62dfeaac",
+        "senselab/data/device_memory/pii_spans_clairic.yaml": "8c56e3a608c4bf26ce6b5786dc5ca89949e7267082ea195cabd3eb55ed3b769c",
+        "senselab/data/device_memory/pii_spans_clairic_flash.yaml": "161aa61cf4442ba9870eb5be7c7ed4e56b2ff0fe5b7bd3e8303032aa359d51d0",
         "senselab/data/device_memory/pii_spans_transformers.yaml": "904eeeb4b115d740dcfd90bdd5e80bf80a472f8c2429792191b24913bc033c20",
         "senselab/data/device_memory/track_people_transformers.yaml": "d5da0446b5d98ef5f5a599edbded10a84ef0d880941ea0790df1714c51205dae",
         "senselab/data/embedding_gap_significance.yaml": "459e5bcef571a78d01181a01642da955f32d34b93f53a61fb36c050252ea7f81",
@@ -319,6 +323,7 @@
         "senselab/data/server_settings/localize_events_vllm.yaml": "5b0d08e7dd425de45d97b72fe05a1b1eb6e7f1f897b6fb7d832771edc7a8fd10",
         "senselab/data/server_settings/pii_spans_vllm.yaml": "ba6579a5fed2264b1804bb633e806190308498c50a4aeb320d92454d92ae08cd",
         "senselab/data/task_settings/decide_clef.yaml": "5ac5417255a740524e79dd7eeb78a5ab85546042f661b761938e2f191636fb8d",
+        "senselab/data/task_settings/pii_spans_clairic.yaml": "c47da74b22dad07ee831ad9b28156e5913070d950c60bc83a0e2c20791600872",
         "senselab/labels/data/entrainment.yaml": "bf14e7f9307a22ee58846e8e7e6d5c76f5d9883fe8cec4574df9e82a1f662288",
         "senselab/labels/data/floor_and_overlaps.yaml": "e683fb65e81aa8cbe072fa45974db853aa359902347d78e971313cfc0b830698",
         "senselab/metrics/data/asr_agreement.yaml": "8d58b09d93025b86099eb7a64685b48907be90013487d449ce62dcb16e6d7ebe",
@@ -2765,8 +2770,10 @@
             "version": "1",
             "sources": [
                 "senselab.item_faults",
+                "senselab.metrics.tasks._detection",
                 "senselab.metrics.tasks._worker",
                 "senselab.metrics.tasks.span_f1",
+                "senselab/metrics/data/detection.yaml",
                 "senselab_core.kernel.embedding_groups",
                 "senselab_core.kernel.embedding_space",
                 "senselab_core.kernel.media",
@@ -2776,6 +2783,7 @@
                 "senselab_core.kernel.wire",
                 "senselab_core.kernel.word_agreement",
                 "senselab_core.kernel.word_comparison",
+                "senselab_core.runtime.config",
                 "senselab_worker._raw_digest",
                 "senselab_worker.codec",
                 "senselab_worker.container",
@@ -2789,8 +2797,10 @@
             "version": "1",
             "sources": [
                 "senselab.item_faults",
+                "senselab.metrics.tasks._detection",
                 "senselab.metrics.tasks._worker",
                 "senselab.metrics.tasks.span_f1",
+                "senselab/metrics/data/detection.yaml",
                 "senselab_core.kernel.embedding_groups",
                 "senselab_core.kernel.embedding_space",
                 "senselab_core.kernel.media",
@@ -2800,6 +2810,7 @@
                 "senselab_core.kernel.wire",
                 "senselab_core.kernel.word_agreement",
                 "senselab_core.kernel.word_comparison",
+                "senselab_core.runtime.config",
                 "senselab_worker._raw_digest",
                 "senselab_worker.codec",
                 "senselab_worker.container",
@@ -5511,8 +5522,52 @@
                 "senselab_core.runtime.config"
             ]
         },
-        "text.pii_spans/transformers": {
+        "text.pii_spans/clairic": {
             "version": "2",
+            "sources": [
+                "senselab.device_memory",
+                "senselab.item_faults",
+                "senselab.text.tasks.loaded",
+                "senselab.text.tasks.model_code",
+                "senselab.text.tasks.pii_spans.clairic",
+                "senselab.text.tasks.pii_spans.clairic_backend",
+                "senselab.text.tasks.pii_spans.engine",
+                "senselab/data/device_memory/pii_spans_clairic.yaml",
+                "senselab/data/device_memory/pii_spans_clairic_flash.yaml",
+                "senselab/data/task_settings/pii_spans_clairic.yaml",
+                "senselab_core.runtime.config",
+                "senselab_worker._raw_digest",
+                "senselab_worker.codec",
+                "senselab_worker.container",
+                "senselab_worker.fake",
+                "senselab_worker.notes",
+                "senselab_worker.ownership"
+            ]
+        },
+        "text.pii_spans/clairic-flash": {
+            "version": "2",
+            "sources": [
+                "senselab.device_memory",
+                "senselab.item_faults",
+                "senselab.text.tasks.loaded",
+                "senselab.text.tasks.model_code",
+                "senselab.text.tasks.pii_spans.clairic",
+                "senselab.text.tasks.pii_spans.clairic_backend",
+                "senselab.text.tasks.pii_spans.engine",
+                "senselab/data/device_memory/pii_spans_clairic.yaml",
+                "senselab/data/device_memory/pii_spans_clairic_flash.yaml",
+                "senselab/data/task_settings/pii_spans_clairic.yaml",
+                "senselab_core.runtime.config",
+                "senselab_worker._raw_digest",
+                "senselab_worker.codec",
+                "senselab_worker.container",
+                "senselab_worker.fake",
+                "senselab_worker.notes",
+                "senselab_worker.ownership"
+            ]
+        },
+        "text.pii_spans/transformers": {
+            "version": "3",
             "sources": [
                 "senselab.device_memory",
                 "senselab.item_faults",
@@ -5527,11 +5582,12 @@
                 "senselab_worker.codec",
                 "senselab_worker.container",
                 "senselab_worker.fake",
+                "senselab_worker.notes",
                 "senselab_worker.ownership"
             ]
         },
         "text.pii_spans/vllm": {
-            "version": "2",
+            "version": "3",
             "sources": [
                 "senselab.item_faults",
                 "senselab.text.tasks.pii_spans.engine",
@@ -5543,6 +5599,7 @@
                 "senselab_worker.codec",
                 "senselab_worker.container",
                 "senselab_worker.fake",
+                "senselab_worker.notes",
                 "senselab_worker.ownership"
             ]
         },

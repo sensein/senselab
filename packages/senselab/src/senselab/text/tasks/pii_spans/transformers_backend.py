@@ -12,7 +12,7 @@ MEMORY_FILE = "data/device_memory/pii_spans_transformers.yaml"
 @loaded_backend(
     task="text.pii_spans",
     name="transformers",
-    version="2",
+    version="3",
     env="pii-spans",
     model=MODEL_ID,
     worker=WORKER_MODULE,

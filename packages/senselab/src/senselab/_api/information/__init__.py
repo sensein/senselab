@@ -5,7 +5,7 @@
 the generated functions are made from them; a contract test checks that they cover each declared task, port and backend.
 """
 
-from senselab._api.information import audio, conversation, metrics, other, people, signal
+from senselab._api.information import audio, conversation, metrics, other, people, signal, text
 from senselab._api.information.types import CODE_EXAMPLES, About, Output, PipelineAbout, Question
 
 QUESTIONS = (
@@ -103,6 +103,7 @@ ABOUT: dict[str, About] = {
     **metrics.ABOUT,
     **other.ABOUT,
     **people.ABOUT,
+    **text.ABOUT,
 }
 """Each declared task's `About`, by task name."""
 

@@ -33,8 +33,9 @@ FRAME_BACKENDS = [
     ("video.describe_scene", "transformers"),
     ("video.describe_scene", "vllm"),
     ("video.tiles", "opencv"),
+    ("video.track_people", "transformers"),
 ]
-"""The backends of tasks over single frames, which read a clip as they read a whole video."""
+"""The backends that read a clip as they read a whole video, each run on its stub model."""
 AVI_LEVEL_STEP = 7
 """How much brighter each frame of `synth_video` is than the one before, as its `seed` adds to every frame."""
 
@@ -153,6 +154,7 @@ def test_only_the_backends_that_honour_a_span_declare_that_they_read_clips() -> 
     import senselab.video.tasks.localize_events.vllm_backend  # noqa: F401, PLC0415 - as above
     import senselab.video.tasks.standardize.ffmpeg_backend  # noqa: F401, PLC0415 - as above
     import senselab.video.tasks.tiles.opencv_backend  # noqa: F401, PLC0415 - as above
+    import senselab.video.tasks.track_people.transformers_backend  # noqa: F401, PLC0415 - as above
 
     declared = {(b.task, b.name): b.reads_clips for t in REGISTRY.tasks() for b in REGISTRY.backends(t.name)}
     assert {k for k, v in declared.items() if v} == {
@@ -184,7 +186,7 @@ def test_a_backend_that_reads_clips_gives_a_clip_what_it_gives_its_frames_alone(
     A clip that carries the root of another span is refused.
     """
     [backend] = [b for b in REGISTRY.backends(task) if b.name == name]
-    worker = importlib.import_module(backend.worker)
+    spec, worker = REGISTRY.spec(task), importlib.import_module(backend.worker)
     source = synth_video(scratch_directory() / "clipped.avi", frames=20)
     alone = synth_video(scratch_directory() / "clipped-alone.avi", frames=12, seed=4 * AVI_LEVEL_STEP)
     span = (4 * STEP, 16 * STEP)
@@ -192,8 +194,8 @@ def test_a_backend_that_reads_clips_gives_a_clip_what_it_gives_its_frames_alone(
     given = [wire_form(alone), *(_stamped(clip_wire(wire_form(source), span, str(r), None)) for r in (root, other))]
     [whole, clip, forged] = worker.handle(
         worker.load({"stub": True, "device": "cpu"}),
-        [{"id": str(i), "inputs": {"video": video}} for i, video in enumerate(given)],
-        probe_request(REGISTRY.spec(task), backend),
+        [{"id": str(i), "inputs": {**dict.fromkeys(spec.inputs), "video": video}} for i, video in enumerate(given)],
+        probe_request(spec, backend),
     )
     ports = [{port: from_wire_form(v) for port, v in found["outputs"].items()} for found in (whole, clip)]
     for port, expected in ports[0].items():

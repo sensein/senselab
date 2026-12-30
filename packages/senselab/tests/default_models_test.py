@@ -49,6 +49,7 @@ EXCEPTIONS = {
     "video.face_embeddings": (REFUSED,),
     "video.facial_affect": (REFUSED,),
     "video.localize_events": (GPU,),
+    "video.track_people": (SIGN_UP, REFUSED, GPU),
 }
 """The defaults that many people cannot use, and why; a change of this list is a decision of its own."""
 

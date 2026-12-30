@@ -45,6 +45,7 @@ def served_backend(  # noqa: PLR0913 - what differs between the tasks the model 
     task: str,
     worker: str,
     *,
+    version: str = "2",
     params: type[BackendParams] = BackendParams,
     data_sources: tuple[str, ...] = (),
     batch_invariant: bool = True,
@@ -57,7 +58,7 @@ def served_backend(  # noqa: PLR0913 - what differs between the tasks the model 
     return backend(
         task=task,
         name="vllm",
-        version="2",
+        version=version,
         stack="vllm",
         env=Env.server("vllm-server"),
         models=(MODEL_ID,),
@@ -76,6 +77,6 @@ def served_backend(  # noqa: PLR0913 - what differs between the tasks the model 
     )
 
 
-@served_backend("text.pii_spans", WORKER_MODULE)
+@served_backend("text.pii_spans", WORKER_MODULE, version="3")
 class Vllm:
     """The catalogue's language model answering the profile's prompt with greedy decoding; each item alone."""

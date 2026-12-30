@@ -141,6 +141,7 @@ import senselab.audio.tasks.embedding_centring.mean
 import senselab.audio.tasks.embedding_centring.centre
 import senselab.text.tasks.pii_spans.vllm_backend
 import senselab.text.tasks.pii_spans.transformers_backend
+import senselab.text.tasks.pii_spans.clairic_backend
 import senselab.text.tasks.conversation.turns
 import senselab.text.tasks.conversation.dialogue_acts
 import senselab.text.tasks.conversation.dialogue_acts_rules
@@ -4560,7 +4561,7 @@ class metrics:
         )(trials)
 
     class SpanF1(ConfiguredTask):
-        """Score hypothesis text spans against reference spans: exact-match micro F1.
+        """Score hypothesis text spans against reference spans: exact-match micro F1, precision or recall.
 
         The configured, immutable task metrics.span_f1 v1 (transform): reference, hypothesis -> metric.
         `help(senselab.metrics.span_f1)` says what it takes and gives and where it fails.
@@ -4572,21 +4573,32 @@ class metrics:
             self,
             model: ModelRef | str | None = None,
             *,
+            measure: Literal["f1", "precision", "recall"] = "f1",
+            label: str | None = None,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
             super().__init__(
                 model,
-                {},
+                {
+                    "measure": measure,
+                    "label": label,
+                },
                 backend_params,
             )
 
         def with_params(
             self,
+            *,
+            measure: Literal["f1", "precision", "recall"] = UNSET,
+            label: str | None = UNSET,
         ) -> "metrics.SpanF1":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
-                {},
+                {
+                    "measure": measure,
+                    "label": label,
+                },
             )
 
         def call(
@@ -4636,9 +4648,11 @@ class metrics:
         hypothesis: TextSpans | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
+        measure: Literal["f1", "precision", "recall"] = "f1",
+        label: str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Score hypothesis text spans against reference spans: exact-match micro F1.
+        """Score hypothesis text spans against reference spans: exact-match micro F1, precision or recall.
 
         Limits:
             - Only exact matches count; a span off by one character is a miss.
@@ -4648,7 +4662,8 @@ class metrics:
             hypothesis: The labeled text spans to score, of the same text.
 
         Outputs:
-            metric: Exact-match F1 of found text spans against reference spans.
+            metric: Exact-match F1, precision or recall of found text spans against reference spans, over
+                all labels or one.
 
         `senselab.describe("metrics.span_f1")` has every setting, with its default and range.
 
@@ -4656,6 +4671,8 @@ class metrics:
         """
         return _metrics_SpanF1(
             model,
+            measure=measure,
+            label=label,
             backend_params=backend_params,
         )(reference, hypothesis)
 
@@ -10978,8 +10995,28 @@ class text:
 
         Limits:
             - A language model finds most but not all identifiers; review before releasing data.
+            - On 1,690 public texts (pieces of 38 meetings and made-up documents), Gemma 4 marked 88 to 93 %
+              of the names, Clairic 79 to 82 %, and Clairic Flash 50 to 81 %; of the other details, such as
+              dates and places, 20 to 48, 20 to 37, and 12 to 30 %. Of what they marked in the meetings, 31
+              to 38, 5 to 6, and 23 to 26 % was no labeled detail. Marking every capitalized word and number
+              finds 97 to 100 % of the names in written text, with 82 to 97 % marked wrongly, and none in
+              lower case.
             - The packaged guidance is written for English and for the speech tasks it names.
             - Needs a GPU with about 43 GB (vLLM) or 77 GB (transformers) of memory.
+            - The clairic backends need about 71 GB (`clairic`) or 28 GB (`clairic-flash`) of GPU memory,
+              and `nvcc` of a CUDA 13 toolkit named by `CUDA_HOME`; they were run on an H100.
+            - Only text written the same way is marked again: "MARIA" is not marked where only "Maria" is
+              found. Names that are not English are untested, and text that holds instructions to the model
+              can change what it finds.
+            - The clairic backends take up to 32 values of a category from a text, repeats included; more
+              than 32 names, or other values of one category, fail it. Raise the limit with
+              `backend_params={"clairic": {"max_items": 100}}` (`"clairic-flash"` for the other). Every
+              query holds the whole text, so time and memory grow with its length and with `max_items`; long
+              texts are not measured.
+            - On cuda, `clairic` and `clairic-flash` may not be reproducible: another run may answer the
+              same input differently, by how much is not known.
+            - The result's record, under `senselab:validation`, counts: `two_categories`, spans joined to an
+              overlapping span of another category, which names both.
 
         Args:
             text: The text to search, such as the text of a transcript.

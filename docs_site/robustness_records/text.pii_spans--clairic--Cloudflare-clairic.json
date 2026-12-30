@@ -1,0 +1,84 @@
+{
+    "format": "robustness-record@2.0",
+    "task": "text.pii_spans",
+    "backend": "clairic",
+    "model": "Cloudflare/clairic",
+    "versions": {
+        "task_version": "1",
+        "backend_version": "1",
+        "env_lock": "3cf887fb8c485ace72e233c9a237fab7326b7a661fc1070c99eece939afe4384",
+        "model_revision": "2c161be5cc71bacd6605b99a8c07547e58cfa434",
+        "recordings": "b5f181b97fc8cad0a2eed24f5d56a0fd0620e0093ff59819c2a5b8c260278a0a",
+        "setting": "ace92d3da68e428f13fd92feb5209dda4228f91da3e161794ab34e0ee08189c5"
+    },
+    "commit": "1e0306ef67dcd62f983a5160b32a208180a0d657",
+    "date": "2026-12-29",
+    "kind": "text",
+    "device": "NVIDIA H100 80GB HBM3",
+    "inputs": {},
+    "seconds": 465.8,
+    "tried": [
+        {
+            "recording": "blank",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "chinese",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "emoji",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "empty",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "icelandic",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "invented_person",
+            "status": "ran",
+            "generated": true,
+            "repeat": "differs"
+        },
+        {
+            "recording": "long",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "one_word",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        },
+        {
+            "recording": "sentence",
+            "status": "empty",
+            "generated": true,
+            "reason": "its output is empty",
+            "repeat": "same"
+        }
+    ]
+}
