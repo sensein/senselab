@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from senselab_worker.faults import ContentFault
+from senselab_worker.faults import ContentFault, FaultClass, InfrastructureFault, ResourceFault, classify
 from senselab_worker.precision import check_module
 
 from senselab.item_faults import init_model
@@ -241,6 +241,11 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
             raise ContentFault(
                 f"the model's code failed on the text ({type(exc).__name__}); if the text is long, give a shorter one"
             ) from None
+        except Exception as exc:  # noqa: BLE001 - every other message may quote them too
+            name = type(exc).__name__
+            if classify(exc) is FaultClass.RESOURCE:
+                raise ResourceFault(f"the model ran out of memory or time on the text ({name})") from None
+            raise InfrastructureFault(f"the model's code failed ({name})") from None
         return _spans(response, text, names, most, counts)
 
     return each_text(items, {**params, "backend_params": {}}, spans_of, "clairic")

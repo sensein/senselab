@@ -10977,6 +10977,12 @@ class text:
 
         Limits:
             - A language model finds most but not all identifiers; review before releasing data.
+            - On 1,690 public texts (pieces of 38 meetings and made-up documents), Gemma 4 marked 88 to 93 %
+              of the names, Clairic 79 to 82 %, and Clairic Flash 50 to 81 %; of the other details, such as
+              dates and places, 20 to 48, 20 to 37, and 12 to 30 %. Of what they marked in the meetings, 31
+              to 38, 5 to 6, and 23 to 26 % was no labeled detail. Marking every capitalized word and number
+              finds 97 to 100 % of the names in written text, with 82 to 97 % marked wrongly, and none in
+              lower case.
             - The packaged guidance is written for English and for the speech tasks it names.
             - Needs a GPU with about 43 GB (vLLM) or 77 GB (transformers) of memory.
             - The clairic backends need about 71 GB (`clairic`) or 28 GB (`clairic-flash`) of GPU memory,

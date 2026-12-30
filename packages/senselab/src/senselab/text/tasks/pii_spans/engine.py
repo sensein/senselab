@@ -108,7 +108,7 @@ def located(
             raise ContentFault(f"span {place} ({category}, {len(quote)} characters) does not occur in the text")
         while at >= 0:
             found.append((at, at + len(quote), category, min(1.0, max(0.0, float(score)))))
-            at = text.find(quote, at + len(quote))
+            at = text.find(quote, at + 1)
     return sorted(found)
 
 

@@ -18,6 +18,7 @@ from senselab.text.tasks.pii_spans import (
 from senselab.text.tasks.pii_spans import (
     clairic_backend,  # declares the backends
 )
+from senselab.text.tasks.pii_spans.engine import joined, located
 from senselab.text.tasks.pii_spans.profile import packaged_profile
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import TextSpans
@@ -25,7 +26,7 @@ from senselab_core.kernel.signals import PlainText
 from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.testing.workers import RealWorkers
-from senselab_worker.faults import ContentFault
+from senselab_worker.faults import ContentFault, InfrastructureFault, ResourceFault
 
 PROFILE = packaged_profile().model_dump(mode="json")
 NAMES = [c["name"] for c in PROFILE["categories"]]
@@ -382,3 +383,37 @@ def test_a_fault_holds_no_text_of_the_input_or_the_answer(model: Any, reason: st
     assert isinstance(error, ContentFault) and reason in str(error)
     said = "".join(traceback.format_exception(error))
     assert "Zelvira" not in said and "Quonsett" not in said
+
+
+class OutOfMemoryError(RuntimeError):
+    """Named as the framework's own."""
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "raised, fault",
+    [
+        (RuntimeError, InfrastructureFault),
+        (IndexError, InfrastructureFault),
+        (AssertionError, InfrastructureFault),
+        (AttributeError, InfrastructureFault),
+        (OutOfMemoryError, ResourceFault),
+    ],
+)
+def test_any_other_error_of_the_model_code_is_told_by_its_type_alone(
+    raised: type[Exception], fault: type[Exception]
+) -> None:
+    """It keeps its class, so that a run that is out of memory is tried again in smaller parts."""
+    item = {"id": "a", "inputs": {"text": PlainText(content=f"Ann saw {MADE_UP}.").model_dump()}}
+    params = {"profile": PROFILE, "family": None, "backend_params": {"max_items": 3}}
+    error = worker.handle(worker.State(_Raising(raised(MADE_UP))), [item], params)[0]["error"]
+    assert isinstance(error, fault) and raised.__name__ in str(error)
+    said = "".join(traceback.format_exception(error))
+    assert "Zelvira" not in said and "Quonsett" not in said
+
+
+@pytest.mark.logic
+def test_every_letter_of_a_quote_that_overlaps_itself_is_marked() -> None:
+    """The third of three equal words is part of the second place where two of them stand."""
+    found = located([("John John", "PERSON", 0.9)], "John John John said", ["PERSON"])
+    assert [span[:2] for span in joined(found, ["PERSON"])] == [(0, 14)]
