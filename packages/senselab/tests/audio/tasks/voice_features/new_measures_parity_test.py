@@ -39,7 +39,10 @@ def test_cpp_and_speech_rate_equal_1x_on_the_voiced_signal(real_worker: RealWork
     """With the default settings, the CPP and speech-rate summaries equal 1.x's on the same samples."""
     reference = _reference(tmp_path)
     audio = _audio(voice_signals.voiced())
-    _agrees_with_summary(real_worker, reference["speech_rate"], audio, SPEECH_RATE)
+    rates = reference["speech_rate"]
+    if rates["pause_rate"] == 0.0:
+        rates["mean_pause_dur"] = float("nan")  # 1.x gives 0 for a mean over no pauses; 2.x has no value
+    _agrees_with_summary(real_worker, rates, audio, SPEECH_RATE)
     _agrees_with_summary(real_worker, reference["cpp"], audio, ["mean_cpp", "std_dev_cpp", "cpp_frames"])
 
 

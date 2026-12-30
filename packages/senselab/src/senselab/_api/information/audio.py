@@ -641,8 +641,9 @@ ABOUT: dict[str, About] = {
             "A higher `mean_cpp` means a stronger cepstral peak over the trend line in each frame, read as a more "
             "periodic voice. CPP depends on the `cpp_*` settings, so values from two settings must not be compared.",
             "The speech-rate features are an estimate from the sound alone, with no transcript: `nuclei` are intensity "
-            "peaks Praat counts as syllables. For a rate from words, use `audio.speech_to_text` for the word times "
-            "and count the words over the time they span.",
+            "peaks Praat counts as syllables. `mean_pause_dur` is missing for a recording without a pause; 1.x "
+            "gave 0. For a rate from words, use `audio.speech_to_text` for the word times and count the words over "
+            "the time they span.",
             "Measure on the raw recording, not on enhanced audio, and at a consistent microphone distance.",
             "`praat` takes mono 16 kHz audio and `opensmile` mono audio; convert other recordings first with "
             "`signal.channels` and `signal.resample`.",
