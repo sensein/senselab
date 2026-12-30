@@ -26,29 +26,20 @@ MEASURED = gaze.READS
 def fitted(measured: numpy.ndarray, known: numpy.ndarray) -> dict[str, float]:
     """Return the constants that bring the gaze of `measured`, `(n, 5)` as `MEASURED`, nearest to `known`, `(n, 2)`.
 
-    `known` is pitch and yaw in degrees. Rows with a missing value, or a head turned further than `video.gaze` reads,
-    are left out; least squares over both angles.
+    `known` is pitch and yaw in degrees. Rows with a missing value, or a head turned further than `video.gaze` reads
+    by default, are left out; least squares over the gaze's parts to the picture's right and up.
 
     Raises:
         ValueError: fewer than two faces were measured.
     """
     held = numpy.isfinite(measured).all(axis=1) & numpy.isfinite(known).all(axis=1)
-    held &= gaze.within(measured[:, 0], measured[:, 1])
+    held &= gaze.within(measured[:, 0], measured[:, 1], gaze.SETTINGS["max_head_turn_deg"])
     if held.sum() * 2 < len(("head_gain", "eye_gain_deg", "eye_vertical_neutral")):
         raise ValueError(f"a face was measured in {held.sum()} rows: give pictures of at least two")
-    head_pitch, head_yaw, roll, across, down = measured[held].T
-    right, below = gaze.level(across, down, roll)
-    # a level gaze's offset, `down` of `neutral`, turned by the roll: `neutral` times these
-    neutral_right, neutral_below = gaze.level(numpy.zeros(held.sum()), numpy.ones(held.sum()), roll)
-    # pitch = head * head_pitch - gain * below + gain * neutral * neutral_below, and yaw likewise to the right
-    matrix = numpy.concatenate(
-        [
-            numpy.column_stack([head_pitch, -below, neutral_below]),
-            numpy.column_stack([head_yaw, -right, neutral_right]),
-        ]
-    )
-    head, gain, shift = numpy.linalg.lstsq(matrix, known[held].T.ravel(), rcond=None)[0]
-    return {"eye_gain_deg": float(gain), "eye_vertical_neutral": float(shift / gain), "head_gain": float(head)}
+    matrix = gaze.terms(*measured[held].T).reshape(-1, 3)
+    parts = _angles(*known[held].T)[:, :2] * (-1, 1)
+    k, level, head = numpy.linalg.lstsq(matrix, parts.ravel(), rcond=None)[0]
+    return {"eye_gain_deg": float(numpy.degrees(k)), "eye_vertical_neutral": float(level / k), "head_gain": float(head)}
 
 
 def _angles(pitch: numpy.ndarray, yaw: numpy.ndarray) -> numpy.ndarray:

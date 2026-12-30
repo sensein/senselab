@@ -259,7 +259,7 @@
         "senselab.video.tasks.frame_metrics.api": "6cd53cec6a4f7be0ca7e46443e0d26d7f6a4dfac88ae12c9aee40897cf4a6cee",
         "senselab.video.tasks.frame_metrics.pyav": "e5e208ed559c48749498bd680d4257a1b05af99bcbf29a9a05f63c13852e903a",
         "senselab.video.tasks.frame_metrics.pyav_backend": "e72ce52034f31157bc6f95cbddbf2868b9a22362a4bc5f356de8f6f187817d3b",
-        "senselab.video.tasks.gaze": "a16ded3914cb669afb6c077ee9cf9f27dd6915adc0c64072c56c46e028b29f99",
+        "senselab.video.tasks.gaze": "31a0038068a205662e2ab2b06624419573bbeb17f20dba161c7452b5852c15e2",
         "senselab.video.tasks.localize_events.api": "dac972e7dd92d600b44000c6dbdadbbdbba058004ec637605e11eefec1ba04ed",
         "senselab.video.tasks.localize_events.glimmer": "320cb49513740eaf9ecb1ed113937394eb7e891be014416705e83b8c4b6d4840",
         "senselab.video.tasks.localize_events.glimmer_backend": "2c550d7e7f93f4749ec1cf4877f5d0c579ab090da2187909f72c3d45305dff41",
@@ -345,7 +345,7 @@
         "senselab/video/data/face_landmarks.yaml": "f07e969f6e91b3cb3c6e1ead6ad08cbef160e12eff7ccdeaa1951e53427d850a",
         "senselab/video/data/facial_affect.yaml": "66160e9cf31be8502f8893d9e26126274954c64713ab86bb8a8bc7f7cac64db1",
         "senselab/video/data/frame_metrics.yaml": "d8e1317765e5950273b4520a5fbc50bc35c072137add78f2e5c6864a3ba03576",
-        "senselab/video/data/gaze.yaml": "830da778586a71aa59bc5e7e47d7bc617a4c0b82f7064f886411a917883fda98",
+        "senselab/video/data/gaze.yaml": "654d09d9e0fb568ff33b17ebcabf7ffe9a29518d7bd8a4fb2e3fa5f84458b080",
         "senselab/video/data/localize_events.yaml": "5e698349bc0210d29114794b916f81e6c0e13ba5a8b93cf7f35bc202b77b6ea6",
         "senselab/video/data/localize_events_glimmer.yaml": "aacb120c97d6fcec8cba526ae0e1a74ee11023674b006fb53ea7e779c957a93b",
         "senselab/video/data/match_boxes.yaml": "d7ca08578f14b890d89a894073079e77cfe0198ee8fe48f6bb9ac2fb218927d6",
@@ -5912,7 +5912,7 @@
             ]
         },
         "video.gaze": {
-            "version": "5",
+            "version": "6",
             "sources": [
                 "senselab.signal.tasks.series",
                 "senselab.signal.tasks.windowing",
@@ -5940,7 +5940,7 @@
             ]
         },
         "video.gaze/numpy": {
-            "version": "5",
+            "version": "6",
             "sources": [
                 "senselab.signal.tasks.series",
                 "senselab.signal.tasks.windowing",

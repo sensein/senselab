@@ -2815,10 +2815,13 @@ A phone's equivalent focal length f is by the diagonal of 36 x 24 mm (43.27 mm),
 2 atan(0.872 tan(d / 2)). Video with stabilization crops a phone's frame further. The median of the six is 68.5; 67 is
 the one figure stated for video.
 
-A wrong value, computed with the fit on the canonical face turned to the camera 20 degrees to the side, fitted with 67:
+A cropped picture spans less than its camera: a square crop of a 16:9 picture from a camera of 70 degrees spans
+2 atan(tan(35) 9 / 16) = 43. A wrong value, computed with the fit on the canonical face turned to the camera 20 degrees
+to the side, fitted with 67:
 
 | The camera's true value | Head yaw off by | Head pitch off by | Gaze yaw off by | Distance |
 | --- | --- | --- | --- | --- |
+| 43 | 3.3 | 1.8 | 2.2 | 65 % |
 | 49 | 2.1 | 1.2 | 1.4 | 73 % |
 | 55 | 1.2 | 0.7 | 0.8 | 81 % |
 | 75 | 0.5 | 0.4 | 0.4 | 114 % |
@@ -2910,32 +2913,60 @@ How far each constant moves the angle, over a plausible spread of its measure:
 | Eye width | 23 to 28 mm | `eye_gain_deg` 128 to 156, `eye_vertical_neutral` -0.118 to -0.097 | the eye's part by -10 to +10 % |
 | Corners' depth | 7.08 +- 1 mm | `head_gain` 0.76 to 0.57 | 2 degrees at a head turned 20 degrees |
 
-A tilted head was measured along the picture's axes before: the offsets are now taken along and across the line between
-the corners, over its length in the picture, summed over both eyes and divided by the summed lengths, and turned by
-`head_roll`. On a made eye with these measures the error of each angle is then at most 0.1 degrees at any roll at the
-middle of the picture, and 0.5 degrees 10 degrees off it. Further out, the eye is seen at an angle and its offsets
-shear: up to 1.7 degrees 20 degrees off the middle, and 3 to 5.5 at 35.
+The gaze is a unit vector with x to the picture's right, y up, and z toward the camera. With `k` the gain in radians
+(`W / r`), `n` the neutral height, `h` the head gain, `a` and `c` the iris's offset along and across the line of the eye
+corners (`eye_horizontal`, `eye_vertical`), and `e`, `u`, `f` the picture's parts of the head's line of the corners, its
+up, and its forward direction:
 
-On 1,792 pictures of 15 adults with known gazes (MPIIFaceGaze, fields of view as 63 degrees), the angle to the true gaze
-was 6.8 degrees in the median and 12.6 at the 90th percentile; with one radius each way (15.3 and 12.5), 6.7 and 12.6;
-with 1.x's constants on the same head angles 11.3 and 20.8; answering "at the camera" 14.8 and 23.1. Constants fitted
-to those pictures are not used: their license is non-commercial. Those figures are of research scripts.
+    g_xy = k (a e + c p) + k n u + h f,   p = (e_y, -e_x)
+    pitch = asin(g_y),   yaw = atan2(-g_x, sqrt(1 - |g_xy|^2))
 
-The built tools, before and after the eye's offsets were taken along and across the eye and the field of view along the
-longer side (degrees, median and 90th percentile):
+A look with `|g_xy| >= 1` gives no value. It follows from the made eye: the iris sits at `r g` from the eye's center of
+rotation, which is `P` up and `R - c` behind the middle of the corners, so its offset in the picture is
+`P u - (R - c) f + r g`; the corners are `W e` apart. `e`, `u`, and `f` are those of the head angles of
+`video.face_landmarks`, so the eye's narrowing with the turn is taken from the pose.
 
-| Pictures | Before | After | At the camera |
+A tilted head is read as an upright one. On a made eye with these measures, at the middle of the picture, the largest
+error of pitch or yaw over gazes on the camera and 10 degrees off it each way, rolls of 0, 45 degrees either way, and 85,
+and 48 directions of the head's turn is:
+
+| Head turn, degrees | 0.5 | 20 | 28 | 35 | 45 | 55 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Error, degrees | 0.2 | 0.6 | 1.0 | 1.4 | 2.6 | 4.5 |
+
+Adding the head's angle to the eye's gives 0.1, 2.5, 5.2, 8.7, 16.2, and 29.2. Away from the middle of the picture the
+eye is seen at an angle and its offsets shear: up to 0.6 degrees 10 degrees off the middle, 1.9 at 20, and 6 at 35.
+
+On 1,792 pictures of 15 adults with known gazes (MPIIFaceGaze, fields of view as 63 degrees), a research script of the
+same anatomy gave 6.8 degrees in the median and 12.6 at the 90th percentile; with one radius each way (15.3 and 12.5),
+6.7 and 12.6; with 1.x's constants on the same head angles 11.3 and 20.8. Constants fitted to those pictures are not
+used: their license is non-commercial.
+
+The built tools (degrees, median and 90th percentile; MediaPipe on CPU), 67 unless said:
+
+| Pictures | Faces with a gaze | Error | At the camera, same faces |
 | --- | --- | --- | --- |
-| MPIIFaceGaze, 1,800, as they are | 6.8 / 12.8 | 6.9 / 13.3 | 14.8 / 23.1 |
-| the same, tilted 20 degrees | 8.1 / 14.5 | 6.9 / 13.5 | 14.8 / 23.1 |
-| the same, tilted 45 degrees | 13.6 / 21.5 | 6.9 / 13.4 | 14.8 / 23.1 |
-| Rendered heads, 2,382 views with a gaze before and after | 11.4 / 22.4 | 11.9 / 23.0 | 20.3 / 40.6 |
+| MPIIFaceGaze, as they are | 1,797 of 1,797 found | 6.8 / 13.2 | 14.9 / 23.1 |
+| the same, tilted 20 degrees | 1,796 | 6.8 / 13.4 | 14.8 / 23.1 |
+| the same, tilted 45 degrees | 1,792 | 6.9 / 13.4 | 14.8 / 23.1 |
+| the same, each camera's own field of view | 1,797 | 6.8 / 13.2 | 14.9 / 23.1 |
+| Rendered heads, each view's own field of view | 4,009 of 4,124 found | 12.6 / 24.5 | 28.0 / 49.4 |
+| Rendered heads | 4,015 | 13.1 / 25.0 | 28.0 / 49.4 |
 
-"After" is with 67, but for the rendered heads with each view's own value (with 67: 12.4 / 23.9). Two figures are
-worse. On MPIIFaceGaze the 90th percentile rose by 0.5, and with each camera's own field of view too (6.9 / 13.4). On
-the rendered heads the gaze reads 9.8 degrees low, from 8.9, with the yaw unchanged. The change of the eye's measure
-does both; its part was not isolated further, and no constant was tuned. A gaze is now given to no head turned more than
-28 degrees: 0.4 % of the faces of MPIIFaceGaze, and 40 % of the found rendered ones, whose heads turn up to 45 degrees.
+31,104 views were rendered; faces were found in 13.3 %, 159 px wide in the median of 1280. The faces of MPIIFaceGaze are
+285 px wide in the median. The pitch is off by +0.8 degrees in the median on the adults' pictures and -9.2 (own field of
+view) and -9.7 (67) on the rendered heads, whose head pitch reads 6.1 and 7.0 degrees low. The gaze changes by 0.28 of
+the true change up and down, and 0.62 to the sides, on the adults' pictures.
+
+By the head's turn as estimated, rendered heads with their own field of view, limit 90:
+
+| Head turn | Faces | Error | At the camera | Without gaze |
+| --- | --- | --- | --- | --- |
+| 0 to 28 | 2,466 | 12.1 / 23.3 | 20.7 / 40.7 | 0.5 % |
+| 28 to 45 | 1,593 | 13.7 / 26.6 | 37.5 / 57.4 | 2.4 % |
+| over 45 | 65 | 21.4 / 42.4 | 45.9 / 65.3 | 21.5 % |
+
+The 30 pictures of `fit_gaze_constants.py` give 7.1 / 12.8 with the packaged constants.
 
 ### eye_gain_deg
 
@@ -2948,16 +2979,17 @@ W / r in degrees: 141.571.
 ### head_gain
 
 (R - c) / r: 0.662. As the head turns, the iris, behind the corners, moves against them, so the eye's offset holds a
-share of the head's angle.
+share of the head's forward direction.
 
 ### max_head_turn_deg
 
-28 degrees of the head's turn from the line to the camera, yaw and pitch together. On a made eye with the measures
-above, at the middle of the picture, gazes on the camera and 10 degrees off it each way, rolls of 0 and 45 degrees either way,
-and 48 directions of the head's turn, the largest error of pitch or yaw is 4.6 degrees up to a turn of 28, 5.4 up to 30,
-8.0 up to 35, and 11.3 up to 40. The bound is 5 degrees. The error is that of the made eye's geometry alone (the eye
-seen at an angle, and its width narrowing with the turn), without the model's error. With the eyes on the camera only,
-5 degrees would hold up to 32.
+45 degrees of the head's turn from the line to the camera, yaw and pitch together. The widest limit at which, on the
+rendered heads with either field of view, every 5-degree band of estimated turn up to it has a 90th percentile below that
+of "at the camera", and no wider than the 45 degrees to which those heads are turned. In the bands the 90th percentile is
+0.44 to 0.81 of that of "at the camera" (31.0 against 68.1 at 40 to 45). Over 45 the estimates are misfits of the head's
+pose, 40 of them in 45 to 50 with a ratio of 0.61 to 0.68. A made eye is within 5 degrees up to 55. Few real pictures
+turn past 28: 8 to 21 of each set of MPIIFaceGaze, 90th percentile 17.4 to 23.0 against 24.9 to 29.3. At this limit 2.6 %
+(67) and 2.8 % (own) of the faces found on the rendered heads have no gaze, and none of MPIIFaceGaze.
 
 ## The detector of video.face_boxes
 

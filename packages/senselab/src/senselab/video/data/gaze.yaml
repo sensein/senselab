@@ -5,8 +5,8 @@ format: gaze-settings@2.0
 eye_gain_deg: 141.571
 # The iris height of a level gaze, in eye widths, up negative: -P / W.
 eye_vertical_neutral: -0.107
-# The share of the head's angle in the gaze, the iris moving against the eye's corners as the head turns.
+# The share of the head's forward direction in the gaze, the iris moving against the eye's corners as the head turns.
 head_gain: 0.662
-# The head's turn from the camera, of yaw and pitch together, up to which the angles of a made eye are within 5
-# degrees; a head turned further gets no gaze.
-max_head_turn_deg: 28
+# The head's turn from the camera, of yaw and pitch together, past which a head gets no gaze: the turn up to which
+# the rendered heads go, where the error stays below that of "at the camera".
+max_head_turn_deg: 45

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy
 import pytest
+from senselab.video.tasks import gaze
 
 SCRIPT = Path(__file__).resolve().parents[4] / "benchmarks" / "fit_gaze_constants.py"
 logic = pytest.mark.logic
@@ -23,10 +24,9 @@ def test_the_fit_finds_the_constants_of_made_gazes() -> None:
     """Gazes made with three constants give them back, leaving out a face not measured and one turned too far."""
     rng = numpy.random.default_rng(0)
     measured = rng.uniform((-15, -20, -60, -0.1, -0.2), (15, 20, 60, 0.1, 0.0), (20, 5))
-    head_pitch, head_yaw, roll, along, across = measured.T
-    r, below = numpy.radians(roll), across + 0.1
-    pitch = 0.5 * head_pitch - 100 * (below * numpy.cos(r) - along * numpy.sin(r))
-    yaw = 0.5 * head_yaw - 100 * (along * numpy.cos(r) + below * numpy.sin(r))
+    gain, neutral, head = numpy.radians(100), -0.1, 0.5
+    right, up = (gaze.terms(*measured.T) @ (gain, gain * neutral, head)).T
+    pitch, yaw = numpy.degrees(numpy.arcsin(up)), numpy.degrees(numpy.arcsin(-right / numpy.sqrt(1 - up**2)))
     measured = numpy.vstack([measured, numpy.full(5, numpy.nan), (0, 80, 0, 0, -0.1)])
     known = numpy.vstack([numpy.column_stack([pitch, yaw]), (0, 0), (0, 0)])
     found = _script().fitted(measured, known)  # type: ignore[attr-defined]

@@ -12678,7 +12678,7 @@ class video:
               atan(0.872 * tan(d / 2))`.
             - `eye_horizontal` and `eye_vertical` are along and across the line between the eye's corners,
               so a tilted head reads as an upright one. Far off the middle of the picture the eye is seen at
-              an angle: on a made eye they shift the gaze by up to 1.7 degrees 20 degrees off and 5.5 at 35.
+              an angle: on a made eye they shift the gaze by up to 1.9 degrees 20 degrees off and 6 at 35.
             - Do not give boxes of faces as tiles: each would be taken for a camera's whole picture.
             - The smallest size was found on one photograph of one adult; dark scenes and side views were
               not tested.
@@ -12714,7 +12714,7 @@ class video:
         """Estimate where each face looks, from head pose and iris offset, against the line from the face to
         the camera.
 
-        The configured, immutable task video.gaze v5 (transform): faces -> gaze.
+        The configured, immutable task video.gaze v6 (transform): faces -> gaze.
         `help(senselab.video.gaze)` says what it takes and gives and where it fails.
         """
 
@@ -12727,6 +12727,7 @@ class video:
             eye_gain_deg: float | None = None,
             eye_vertical_neutral: float | None = None,
             head_gain: float | None = None,
+            max_head_turn_deg: float | None = None,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -12736,6 +12737,7 @@ class video:
                     "eye_gain_deg": eye_gain_deg,
                     "eye_vertical_neutral": eye_vertical_neutral,
                     "head_gain": head_gain,
+                    "max_head_turn_deg": max_head_turn_deg,
                 },
                 backend_params,
             )
@@ -12746,6 +12748,7 @@ class video:
             eye_gain_deg: float | None = UNSET,
             eye_vertical_neutral: float | None = UNSET,
             head_gain: float | None = UNSET,
+            max_head_turn_deg: float | None = UNSET,
         ) -> "video.Gaze":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
@@ -12753,6 +12756,7 @@ class video:
                     "eye_gain_deg": eye_gain_deg,
                     "eye_vertical_neutral": eye_vertical_neutral,
                     "head_gain": head_gain,
+                    "max_head_turn_deg": max_head_turn_deg,
                 },
             )
 
@@ -12801,28 +12805,32 @@ class video:
         eye_gain_deg: float | None = None,
         eye_vertical_neutral: float | None = None,
         head_gain: float | None = None,
+        max_head_turn_deg: float | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Estimate where each face looks, from head pose and iris offset, against the line from the face to
         the camera.
 
         Limits:
-            - On 1,792 pictures of 15 adults at their laptops (MPIIFaceGaze; faces 285 pixels wide of 1280
-              in the median), whose gaze was known, off by 6.9 degrees in the median and 13.3 at the 90th
-              percentile; answering that everyone looks at the camera was off by 14.8 and 23.1. The same
-              pictures tilted by 20 and 45 degrees: 6.9 and 13.5, and 6.9 and 13.4.
-            - On rendered heads of 3 to 75 years, whole views of 1280 x 720 (faces found: 159 pixels wide in
-              the median), each with its camera's field of view, off by 11.9 and 22.9, against 20.7 and 40.7
-              for always at the camera on the same faces. Only 13 % of the views had a face found, and 40 %
-              of those had a head turned too far for a gaze. No real children with known gazes were
-              available.
-            - Gaze is read low on the rendered heads, by about 10 degrees, and not on the adults' pictures
+            - On 1,797 pictures of 15 adults at their laptops (MPIIFaceGaze; faces 285 pixels wide of 1280
+              in the median), whose gaze was known, off by 6.8 degrees in the median and 13.2 at the 90th
+              percentile; answering that everyone looks at the camera was off by 14.9 and 23.1. The same
+              pictures tilted by 20 and 45 degrees: 6.8 and 13.4, and 6.9 and 13.4.
+            - On rendered heads of 3 to 75 years, turned up to 45 degrees, whole views of 1280 x 720 (faces
+              found: 159 pixels wide in the median), each with its camera's field of view, off by 12.6 and
+              24.5, against 28.0 and 49.4 for always at the camera on the same faces; with the default 67
+              for their cameras of 79 to 121 degrees, 13.1 and 25.0. Only 13 % of the views had a face
+              found. No real children with known gazes were available.
+            - Gaze is read low on the rendered heads, by about 9 degrees, and not on the adults' pictures
               (0.8 degrees high). Head pitch reads low by 6 to 7 degrees on the rendered heads. Both matter
               for a limit such as `gaze_off_camera < 10`.
             - Gaze up and down is weak: it changed by about a quarter of the true change on the adults'
               pictures, gaze to the sides by about 0.6.
-            - A head turned more than 28 degrees from the camera has no gaze (NaN), counted as
-              `faces_beyond_range`: further, a made eye's angles are more than 5 degrees off.
+            - A head turned more than `max_head_turn_deg` (45 unless set) from the camera has no gaze (NaN),
+              counted as `faces_beyond_range`; on the rendered heads that was 3 % of the faces found. A row
+              with a finite `face_x` and a NaN gaze is such a face: a share of time taken over the other
+              rows leaves out turned heads.
+            - The two eyes are read as one: eyes that point apart average toward the middle.
             - With closed eyes the model still places the irises, so a number appears. Leave out rows with
               closed eyes, by the columns `eyeBlinkLeft` and `eyeBlinkRight`.
             - Not calibrated to a person or a camera: the constants are of adults' anatomy. The eye grows
@@ -12830,10 +12838,12 @@ class video:
             - Far faces are not found, so any share of time is one of near faces only.
             - The field of view is `video.face_landmarks`' `long_side_fov_deg` (67 unless set). For a face
               20 degrees to the side, a camera of 49 degrees taken as 67 moves the gaze by 1.4 degrees, one
-              of 95 by 0.9. Find yours from the focal length f in 35 mm terms, for a phone's full-width
-              video: `2 * atan(17.3 / f)`.
-            - Faces far off the middle are seen at an angle: on a made eye the gaze shifts by up to 1.7
-              degrees 20 degrees off and 5.5 at 35.
+              of 95 by 0.9. A cropped picture or a tile of a call spans less than its camera and needs its
+              own value: a square crop of a 70-degree camera spans 43, and taken as 67 moves the gaze by 2.2
+              degrees. Find yours from the focal length f in 35 mm terms, for a phone's full-width video: `2
+              * atan(17.3 / f)`.
+            - Faces far off the middle are seen at an angle: on a made eye the gaze shifts by up to 1.9
+              degrees 20 degrees off and 6 at 35.
             - How near counts as a look is a pipeline's rule: state the limit in degrees, such as
               `gaze_off_camera < 10`, or measure from the person's own median over known looks, as in the
               example.
@@ -12844,7 +12854,7 @@ class video:
             - A tile can show several faces: keep one person's rows by the face's box. It runs no model.
             - With a camera above the screen, looking at the screen reads as looking down.
             - The result's record, under `senselab:validation`, counts: `faces_beyond_range`, faces given no
-              gaze, their head turned too far or an angle past 90 degrees.
+              gaze, their head turned too far or their eyes read as past sideways.
 
         Args:
             faces: The faces of `video.face_landmarks`, with head pose and iris offset.
@@ -12862,6 +12872,7 @@ class video:
             eye_gain_deg=eye_gain_deg,
             eye_vertical_neutral=eye_vertical_neutral,
             head_gain=head_gain,
+            max_head_turn_deg=max_head_turn_deg,
             backend_params=backend_params,
         )(faces)
 
@@ -13773,7 +13784,7 @@ class video:
             - `gaze_pitch` (up) and `gaze_yaw` (to the person's right) are the model's own estimate from the
               face crop, and not those of `video.gaze`. On 1,792 pictures of 15 adults at their laptops,
               whose gaze was known, they were off by 22.9 degrees in the median. To suppose that everyone
-              looks straight at the camera was off by 14.8, and `video.gaze` by 6.9. For most of these
+              looks straight at the camera was off by 14.8, and `video.gaze` by 6.8. For most of these
               people they also turned the wrong way.
             - Tested on one photograph of one adult, not on children, dark scenes or side views.
             - The default model is licensed for noncommercial research only.

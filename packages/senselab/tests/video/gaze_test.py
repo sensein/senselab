@@ -25,7 +25,9 @@ LEVEL = -0.107
 TURN = 141.571
 """The degrees the eye turns per eye width of iris, in the packaged settings."""
 HEAD = 0.662
-"""The share of the head's angle in the gaze, in the packaged settings."""
+"""The share of the head's forward direction in the gaze, in the packaged settings."""
+K = numpy.radians(TURN)
+"""The gaze's sine per eye width of iris."""
 
 
 def _faces(rows: Sequence[tuple[float, ...]], names: tuple[str, ...] = gaze.READS) -> Intervals:
@@ -56,18 +58,37 @@ def _looks(rows: Sequence[tuple[float, ...]], **params: Any) -> numpy.ndarray:  
     return out.values
 
 
+def _angles(x: float, y: float) -> list[float]:
+    """Return pitch and yaw of a unit gaze whose parts to the picture's right and up are `x` and `y`."""
+    return [numpy.degrees(numpy.arcsin(y)), numpy.degrees(numpy.arctan2(-x, numpy.sqrt(1 - x * x - y * y)))]
+
+
 @logic
 def test_a_level_head_with_level_eyes_looks_at_the_camera() -> None:
-    """Head and eye add up: eyes turned back undo a turned head."""
-    looks = _looks([(0.0, 0.0, 0.0, 0.0, LEVEL), (0.0, 12.0, 0.0, HEAD * 12.0 / TURN, LEVEL)])
+    """Eyes turned back undo a turned head, whose narrower eye reads a level iris lower."""
+    back = HEAD * numpy.sin(numpy.radians(12)) / (K * numpy.cos(numpy.radians(12)))
+    looks = _looks([(0.0, 0.0, 0.0, 0.0, LEVEL), (0.0, 12.0, 0.0, back, LEVEL / numpy.cos(numpy.radians(12)))])
     assert looks == pytest.approx(numpy.zeros((2, 3)), abs=0.01)
 
 
 @logic
 def test_the_packaged_constants_are_those_of_the_eye() -> None:
-    """A share of the head's angle, less the iris off its level place by the degrees an eye width stands for."""
+    """With the head on the camera, the iris off its level place gives the sine of the gaze."""
+    looks = _looks([(0.0, 0.0, 0.0, 0.1, LEVEL + 0.05)])
+    assert looks[0, :2] == pytest.approx(_angles(K * 0.1, -K * 0.05), abs=0.01)
+
+
+@logic
+def test_a_turned_head_adds_a_share_of_its_forward_direction() -> None:
+    """The eye's parts are along and across the turned corner line, not an angle added to the head's."""
+    p, y = numpy.radians(10), numpy.radians(20)
     looks = _looks([(10.0, 20.0, 0.0, 0.1, LEVEL + 0.05)])
-    assert looks[0, :2] == pytest.approx([HEAD * 10 - TURN * 0.05, HEAD * 20 - TURN * 0.1], abs=0.01)
+    corners = numpy.array([numpy.cos(y), 0.0])
+    up = numpy.array([numpy.sin(y) * numpy.sin(p), numpy.cos(p)])
+    front = numpy.array([-numpy.sin(y) * numpy.cos(p), numpy.sin(p)])
+    across = numpy.array([corners[1], -corners[0]])
+    x, z = K * (0.1 * corners + (LEVEL + 0.05) * across) + K * LEVEL * up + HEAD * front
+    assert looks[0, :2] == pytest.approx(_angles(x, z), abs=0.01)
 
 
 @logic
@@ -82,7 +103,25 @@ def test_the_angle_off_the_camera_is_that_between_the_gaze_and_the_camera() -> N
 def test_the_params_replace_the_packaged_constants() -> None:
     """Pitch falls as the iris goes down, by the gain, from the neutral height given."""
     looks = _looks([(10.0, 0.0, 0.0, 0.1, 0.1)], eye_gain_deg=30.0, eye_vertical_neutral=0.0, head_gain=0.5)
-    assert looks[0, :2] == pytest.approx([2.0, -3.0])
+    k, p = numpy.radians(30), numpy.radians(10)
+    assert looks[0, :2] == pytest.approx(_angles(k * 0.1, -k * 0.1 + 0.5 * numpy.sin(p)))
+
+
+@logic
+def test_the_head_turn_limit_is_a_param() -> None:
+    """A wider limit than the packaged one gives the gaze of a head turned further."""
+    row = (0.0, gaze.SETTINGS["max_head_turn_deg"] + 5.0, 0.0, 0.0, LEVEL)
+    assert numpy.isnan(_looks([row])).all()
+    assert numpy.isfinite(_looks([row], max_head_turn_deg=gaze.SETTINGS["max_head_turn_deg"] + 6.0)).all()
+    assert numpy.isnan(_looks([(0.0, 5.0, 0.0, 0.0, LEVEL)], max_head_turn_deg=4.0)).all()
+
+
+@logic
+@pytest.mark.parametrize("value", [0.0, -1.0, 91.0, float("nan")])
+def test_a_head_turn_limit_out_of_range_is_refused(value: float) -> None:
+    """A head turned past 90 degrees shows no eye."""
+    with pytest.raises(ValueError, match="max_head_turn_deg"):
+        gaze.GazeParams(max_head_turn_deg=value)
 
 
 @logic
@@ -279,24 +318,25 @@ def _heads(turn: float, roll: float) -> list[tuple[float, float, float]]:
 
 
 @logic
-@pytest.mark.parametrize("roll", [0.0, 45.0, -45.0])
-def test_up_to_the_stated_head_turn_the_error_is_within_the_bound(roll: float) -> None:
-    """Over the whole stated range of head turn, a gaze up to 10 degrees off the camera: within 5 degrees."""
+@pytest.mark.parametrize(("turn", "bound"), [(0.5, 0.2), (20, 0.7), (28, 1.2), (35, 1.6), (45, 2.8), (55, 4.8)])
+@pytest.mark.parametrize("roll", [0.0, 45.0, -45.0, 85.0])
+def test_a_turned_head_keeps_the_gaze_of_a_made_eye(turn: float, bound: float, roll: float) -> None:
+    """Gazes up to 10 degrees off the camera, over heads turned up to `turn` degrees in 24 directions."""
     looks = [(0.0, 0.0), (10.0, 0.0), (-10.0, 0.0), (0.0, 10.0), (0.0, -10.0)]
-    heads = _heads(gaze.SETTINGS["max_head_turn_deg"] - 0.01, roll)
+    heads = _heads(turn, roll)
     rows = [_made(head, look, (0.0, 0.0)) for head in heads for look in looks]
     truth = [look for _ in heads for look in looks]
-    assert _looks(rows)[:, :2] == pytest.approx(numpy.array(truth), abs=5.0)
+    assert _looks(rows, max_head_turn_deg=60.0)[:, :2] == pytest.approx(numpy.array(truth), abs=bound)
 
 
 @logic
 def test_beyond_the_stated_head_turn_there_is_no_gaze_and_the_note_counts_them() -> None:
-    """A head turned further, or an angle past 90 degrees, is no value; a row with no face is not counted."""
+    """A head turned further, or an iris read past sideways, is no value; a row with no face is not counted."""
     turn = gaze.SETTINGS["max_head_turn_deg"]
     rows = [
         (0.0, turn + 1, 0.0, 0.0, LEVEL),
         (-turn * 0.8, turn * 0.8, 0.0, 0.0, LEVEL),
-        (0.0, 0.0, 0.0, 3.0, LEVEL),
+        (0.0, 0.0, 0.0, 1.01 / K, LEVEL),
         (0.0, 0.0, 0.0, 0.0, LEVEL),
         (numpy.nan,) * 5,
     ]
@@ -306,3 +346,20 @@ def test_beyond_the_stated_head_turn_there_is_no_gaze_and_the_note_counts_them()
     assert numpy.isnan(out.values).all(axis=1).tolist() == [True, True, True, False, True]
     assert result["notes"] == [{"backend": "numpy", "counts": {"faces_beyond_range": 3}}]
     assert "notes" not in _run(_faces(rows[3:]))
+
+
+@logic
+def test_each_item_is_computed_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The outputs and the note come from one reading of an item's faces."""
+    calls: list[None] = []
+    within = gaze.within
+
+    def counted(*args: Any) -> numpy.ndarray:  # noqa: ANN401
+        calls.append(None)
+        return within(*args)
+
+    monkeypatch.setattr(gaze, "within", counted)
+    faces = wire_form(_faces([(0.0, 80.0, 0.0, 0.0, LEVEL)]))
+    items = [{"id": name, "inputs": {"faces": faces}} for name in ("a", "b")]
+    results = gaze.handle(None, items, {})
+    assert len(calls) == 2 and all(r["notes"] and "gaze" in r["outputs"] for r in results)
