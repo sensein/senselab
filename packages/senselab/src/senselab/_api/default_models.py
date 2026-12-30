@@ -9,7 +9,7 @@ from senselab_core.runtime.license_gate import noncommercial_tools
 from senselab_core.runtime.licenses import license_class
 
 RULE = "A default model is chosen because most people can use it, not for best performance."
-NOT_COMPARED = "No comparison made yet."
+NOT_COMPARED = "No more accurate model is recorded here."
 
 
 @dataclass(frozen=True)

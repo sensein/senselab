@@ -40,8 +40,8 @@ with sl.use(execution=execution):
 ## Default models
 
 A default model is chosen because most people can use it, not for best performance. Most people can use a model when its
-terms are clear and allow general use, it needs no sign-up, and it runs on an ordinary computer. Some defaults are
-exceptions today, and the page of the tool says so.
+terms are clear and allow general use, it needs no sign-up, and it does not require an NVIDIA GPU. Without one, some are
+slow. Some defaults are exceptions today, and the page of the tool says so.
 
 To choose another model:
 
