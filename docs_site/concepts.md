@@ -47,7 +47,7 @@ To choose another model:
 
 - **What it finds**: the [comparisons](comparisons.html) have tools side by side on the same public data. For your own
   recordings, use [`senselab.evaluation.compare`](api/senselab/reference/evaluation.html).
-- **Its terms**: the [model reference](senselab/reference/models.html#default-models) lists each default with its reason,
+- **Its terms**: the [model reference](api/senselab/reference/models.html#default-models) lists each default with its reason,
   each model with its license, and what is [refused until you accept the terms](#licenses).
 - **What it runs on**: the tool's page has the devices and the GPU memory, and [Runs on](runs_on.html) the recordings it
   was tried on.
@@ -220,7 +220,7 @@ the tool:
   non-commercial terms. A model of your own that senselab has no record of is unknown too.
 
 The models and tools refused today, with the reason and the line that allows each, are listed in the
-[model reference](senselab/reference/models.html#refused-by-default). This shows you the terms; whether your use meets
+[model reference](api/senselab/reference/models.html#refused-by-default). This shows you the terms; whether your use meets
 them is for you to decide.
 
 `sl.plan` warns of what will be refused, and `plan.explain()` lists it. Running the plan stops before any environment is

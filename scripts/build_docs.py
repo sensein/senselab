@@ -16,6 +16,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import posixpath
+import re
 import shutil
 import subprocess
 import sys
@@ -67,6 +69,10 @@ def _source_url(commit: str, doc: pdoc.doc.Doc[object]) -> str:
     return f"{REPOSITORY}/blob/{commit}/{doc.source_file.relative_to(ROOT).as_posix()}#L{first}-L{last}"
 
 
+def _module_path(module: str) -> str:
+    return f"{module.replace('.', '/')}.html"
+
+
 def _title(module: str) -> str:
     """Return the title of a module's page: for a page of text what it is about, else the module's name."""
     if module.startswith(f"{GUIDES}."):
@@ -74,18 +80,35 @@ def _title(module: str) -> str:
     return f"`{module}`"
 
 
+_ANCHOR = re.compile(r"^#+ .* \{ #(\S+) \}$", re.MULTILINE)
+_LINK = re.compile(r'<a href="(?P<page>[^"#]*)#(?P<name>[^"]+)">(?P<text>.*?)</a>')
+
+
 def _reference(modules: tuple[str, ...], out: Path, meta: Mapping[str, object]) -> list[str]:
-    """Write a markdown page for each module of `modules` and return the modules' names."""
+    """Write a markdown page for each module of `modules` and return the modules' names.
+
+    A link to an object that no page shows, such as a private base class, is written as its text.
+    """
     held = {name: pdoc.doc.Module.from_name(name) for name in pdoc.extract.walk_specs(modules)}
-    for name, module in held.items():
-        text = f"# {_title(name)}\n\n{pdoc.render.html_module(module, held).strip()}\n"
-        _write(out / f"{name.replace('.', '/')}.md", _front(text, meta))
+    texts = {_module_path(name): pdoc.render.html_module(module, held).strip() for name, module in held.items()}
+    shown = {path: set(_ANCHOR.findall(text)) for path, text in texts.items()}
+    for name in held:
+        path = _module_path(name)
+
+        def linked(found: re.Match[str], page: str = path) -> str:
+            target = (
+                posixpath.normpath(posixpath.join(posixpath.dirname(page), found["page"])) if found["page"] else page
+            )
+            return found[0] if found["name"] in shown.get(target, ()) else found["text"]
+
+        text = f"# {_title(name)}\n\n{_LINK.sub(linked, texts[path])}\n"
+        _write(out / f"{path.removesuffix('.html')}.md", _front(text, meta))
     return list(held)
 
 
 def _menu_of_modules(modules: list[str]) -> _site.Nav:
     """Return the menu entries of the API reference: the package, its text pages, then its other modules."""
-    entries = [(_title(m).strip("`"), f"api/{m.replace('.', '/')}.html") for m in modules]
+    entries = [(_title(m).strip("`"), f"api/{_module_path(m)}") for m in modules]
     texts = [e for e, m in zip(entries, modules, strict=True) if m.startswith(f"{GUIDES}.")]
     code = [e for e, m in zip(entries, modules, strict=True) if not m.startswith(f"{GUIDES}.")]
     return [*texts, ("Python modules", code)]
@@ -100,7 +123,7 @@ def _toml(value: object) -> str:
 
 
 def _dev_index(modules: list[str]) -> str:
-    listed = "\n".join(f"- [`{m}`]({m.replace('.', '/')}.html)" for m in modules)
+    listed = "\n".join(f"- [`{m}`]({_module_path(m)})" for m in modules)
     return (
         "# Developer reference\n\nThe modules of `senselab_core` and `senselab_worker`, for work on senselab itself. "
         f"To use senselab, read the [API reference](../api/senselab.html).\n\n{listed}\n"
