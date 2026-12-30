@@ -229,6 +229,8 @@ ABOUT: dict[str, About] = {
             "The streaming model of Sortformer reads a long recording in chunks of about 27 seconds and remembers the "
             "voices between them, so it takes longer recordings than version 1, which reads a recording whole and "
             "runs out of memory on long ones.",
+            "On a CPU (8 cores of a Xeon Platinum 8462Y+), the streaming model took 94 seconds per hour of sound, "
+            "after loading, and 1.9 GiB of memory on one recording of 3 minutes, and gave the turns it gave on a GPU.",
             "How many speakers there are depends on settings of the backends, such as `speaker_penalty` of "
             "pyannote and `onset` of Sortformer. Their effect on children, disordered voices, recordings at home, and "
             "languages other than English was not measured.",

@@ -265,7 +265,7 @@ def test_the_thresholds_reach_the_model_and_four_speakers_are_noted(speakers: in
     seen: list[Any] = []
 
     class Model:
-        time_step_ns = FRAME_NS
+        time_step_ns, streaming_mode = FRAME_NS, False
 
         def diarize(self, samples: Any, thresholds: Any, streaming: Any) -> Any:  # noqa: ANN401, ARG002
             seen.append(thresholds)
@@ -297,7 +297,7 @@ def test_the_streaming_settings_are_the_cards_and_reach_the_model() -> None:
     seen: list[Any] = []
 
     class Model:
-        time_step_ns = FRAME_NS
+        time_step_ns, streaming_mode = FRAME_NS, False
 
         def diarize(self, samples: Any, thresholds: Any, streaming: Any) -> Any:  # noqa: ANN401, ARG002
             seen.append(streaming)
@@ -374,6 +374,64 @@ def test_a_streaming_model_without_its_settings_is_refused() -> None:
             sf.THRESHOLDS,
             {name: value for name, value in CARD_SETTINGS.items() if name != "fifo_len"},
         )
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("streaming_mode", "given", "counts"),
+    [
+        (False, {}, {}),
+        (True, {}, {}),
+        (False, {"chunk_len": 124, "fifo_len": 124}, {sf.SETTINGS_NOT_USED: 2}),
+        (True, {"chunk_len": 124, "fifo_len": 124}, {sf.PERIOD_NOT_USED: 1}),
+        (True, {"spkcache_update_period": 299}, {sf.PERIOD_NOT_USED: 1}),
+        (True, {"spkcache_update_period": 340}, {}),
+        (True, {"spkcache_update_period": 341}, {sf.PERIOD_NOT_USED: 1}),
+    ],
+)
+def test_a_streaming_setting_that_the_model_does_not_use_is_noted(
+    streaming_mode: bool, given: dict[str, int], counts: dict[str, int]
+) -> None:
+    """Version 1 uses none; a streaming model uses no update period outside the range that has an effect."""
+
+    class Model:
+        time_step_ns = FRAME_NS
+
+        def __init__(self) -> None:
+            self.streaming_mode = streaming_mode
+
+        def diarize(self, samples: Any, thresholds: Any, streaming: Any) -> Any:  # noqa: ANN401, ARG002
+            return []
+
+    params = {**PARAMS, "backend_params": sortformer_backend.SortformerParams(**given).model_dump()}
+    [result] = sf.handle(sf.State(Model()), [_item("a", _tone())], params)
+    assert result.get("notes", []) == ([{"backend": "sortformer", "counts": counts}] if counts else [])
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("chunk_len", "fifo_len", "expected"),
+    [(340, 40, (300, 340)), (124, 124, (124, 248)), (6, 188, (4, 192)), (340, 0, (340, 340))],
+)
+def test_the_update_periods_that_differ_in_effect_are_those_nemo_keeps(
+    chunk_len: int, fifo_len: int, expected: tuple[int, int]
+) -> None:
+    """At each end the frames NeMo moves from its queue are those of every period beyond that end."""
+
+    def moved(period: int) -> list[int]:
+        queued, out = 0, []
+        for _ in range(100):  # more chunks than the longest queue here holds
+            total = queued + chunk_len
+            pop = min(max(period, total - fifo_len), total) if total > fifo_len else 0
+            queued = total - pop
+            out.append(pop)
+        return out
+
+    least, greatest = sf.update_periods(chunk_len, fifo_len)
+    assert (least, greatest) == expected
+    assert moved(1) == moved(least) and moved(greatest) == moved(greatest + 1000)
+    if least < greatest:
+        assert moved(least) != moved(least + 1) and moved(greatest - 1) != moved(greatest)
 
 
 @pytest.mark.logic

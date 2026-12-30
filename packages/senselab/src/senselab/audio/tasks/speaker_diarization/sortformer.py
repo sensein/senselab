@@ -39,6 +39,18 @@ THRESHOLDS = {"onset": 0.5, "offset": 0.5}
 """The settings of a turn's start and end, and NeMo's own values for them."""
 STREAMING_SETTINGS = ("chunk_len", "chunk_right_context", "fifo_len", "spkcache_update_period", "spkcache_len")
 """The settings of a model that reads a recording chunk by chunk, in model frames."""
+STREAMING = {
+    "chunk_len": 340,
+    "chunk_right_context": 40,
+    "fifo_len": 40,
+    "spkcache_update_period": 300,
+    "spkcache_len": 188,
+}
+"""Their defaults: the model card's "very high latency" configuration, for recorded files."""
+SETTINGS_NOT_USED = "streaming_settings_not_used"
+"""The count of streaming settings changed from their defaults for a model that reads a recording whole."""
+PERIOD_NOT_USED = "update_period_not_used"
+"""The count, 1, of a `spkcache_update_period` outside `update_periods`, which acts as the nearer end."""
 MAX_SPEAKERS = 4
 """The most speakers the model can tell apart."""
 AT_SPEAKER_LIMIT = "at_speaker_limit"
@@ -49,6 +61,22 @@ _STUB_SPEAKERS = 2
 def model_step_ns(subsampling: int, window_stride_s: float) -> int:
     """Return the model frame, `subsampling` mel hops of `window_stride_s` seconds, in ns."""
     return round(Fraction(subsampling) * Fraction(str(window_stride_s)) * NS_PER_S)
+
+
+def update_periods(chunk_len: int, fifo_len: int) -> tuple[int, int]:
+    """Return the least and greatest `spkcache_update_period` that differ in effect."""
+    greatest = (fifo_len // chunk_len + 1) * chunk_len
+    return greatest - fifo_len, greatest
+
+
+def _unused(streaming_mode: bool, streaming: Mapping[str, int]) -> dict[str, int]:
+    """Return the counts of the given `streaming` settings that the model does not use."""
+    if not streaming_mode:
+        changed = sum(value != STREAMING[name] for name, value in streaming.items())
+        return {SETTINGS_NOT_USED: changed} if changed else {}
+    given = {**STREAMING, **streaming}
+    least, greatest = update_periods(given["chunk_len"], given["fifo_len"])
+    return {} if least <= given["spkcache_update_period"] <= greatest else {PERIOD_NOT_USED: 1}
 
 
 def nemo_file(model_id: str) -> str:
@@ -77,6 +105,7 @@ class StubModel:
     """The fake stack's model: `_STUB_SPEAKERS` consecutive turns over the audio, from its samples."""
 
     time_step_ns = FRAME_STEP_NS
+    streaming_mode = False
 
     def diarize(
         self,
@@ -121,6 +150,11 @@ class Model:
         self.model = loaded
         self.time_step_ns = step
 
+    @property
+    def streaming_mode(self) -> bool:
+        """Whether the restored model reads a recording chunk by chunk."""
+        return bool(self.model.streaming_mode)
+
     def diarize(self, samples: numpy.ndarray, thresholds: Mapping[str, float], streaming: Mapping[str, int]) -> Turns:
         """Return the turns of `samples`: each speaker's activity, overlapping where speakers do.
 
@@ -129,7 +163,7 @@ class Model:
         Raises:
             ValueError: a streaming model, and a setting is missing or one NeMo refuses.
         """
-        if self.model.streaming_mode:
+        if self.streaming_mode:
             missing = [name for name in STREAMING_SETTINGS if name not in streaming]
             if missing:
                 raise ValueError(f"the streaming model needs `backend_params` {missing}")
@@ -174,8 +208,8 @@ def load(init: dict[str, Any]) -> State:
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"turns": <intervals@3.0 wire form>}}` per item, or its typed fault.
 
-    `params` holds `backend_params`, those of `THRESHOLDS` and `STREAMING_SETTINGS`. A result with `MAX_SPEAKERS` has a
-    note with the count `AT_SPEAKER_LIMIT`.
+    `params` holds `backend_params`, those of `THRESHOLDS` and `STREAMING_SETTINGS`. A result's note counts
+    `AT_SPEAKER_LIMIT` when it has `MAX_SPEAKERS`, and `SETTINGS_NOT_USED` or `PERIOD_NOT_USED`.
 
     Raises:
         ValueError: on an unknown backend param, or a speaker hint: the model takes none.
@@ -200,8 +234,11 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
             result: dict[str, Any] = {
                 "outputs": {"turns": intervals(turns, clock_id, duration_ns, state.model.time_step_ns)}
             }
+            counts = _unused(state.model.streaming_mode, streaming)
             if len({label for label, _, _ in turns}) >= MAX_SPEAKERS:
-                result["notes"] = [validation("sortformer", {AT_SPEAKER_LIMIT: 1})]
+                counts[AT_SPEAKER_LIMIT] = 1
+            if counts:
+                result["notes"] = [validation("sortformer", counts)]
             results.append(result)
         except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's typed fault
             results.append({"error": exc})

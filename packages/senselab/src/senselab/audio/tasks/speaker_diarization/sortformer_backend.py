@@ -1,26 +1,25 @@
 """Backend `sortformer` of `audio.diarize`: NVIDIA Sortformer in the locked `nemo` env."""
 
-from importlib import resources
 from pathlib import Path
-from typing import Any, Self
+from typing import Self
 
 from pydantic import Field, model_validator
 from senselab_core.kernel.declare import BackendParams, Env, backend
-from senselab_core.runtime.config import load_yaml
 
 from senselab.audio.tasks.isolated_host import ISOLATED_CUDA_CPU
 from senselab.audio.tasks.speaker_diarization.sortformer import (
     EXPECTED_RATE,
     MIN_INPUT_NS,
     MODEL_ID,
+    STREAMING,
     STREAMING_MODEL_ID,
     THRESHOLDS,
     WORKER_MODULE,
 )
 
-SETTINGS_FILE = "audio/data/diarize_sortformer.yaml"
-STREAMING: dict[str, Any] = load_yaml(resources.files("senselab").joinpath(SETTINGS_FILE), "diarize_sortformer.yaml")
-_STREAMING_ONLY = f" Of `{STREAMING_MODEL_ID}` only; version 1 reads a recording whole and takes no notice of it."
+_STREAMING_ONLY = (
+    f" Of `{STREAMING_MODEL_ID}` only; version 1 reads a recording whole, and a changed value is only counted in notes."
+)
 _HERE = Path(__file__).parent
 _WORKER_SOURCES = {
     WORKER_MODULE: str(_HERE / "sortformer.py"),
@@ -67,7 +66,9 @@ class SortformerParams(BackendParams):
     spkcache_update_period: int = Field(
         default=STREAMING["spkcache_update_period"],
         ge=1,
-        description="The frames moved from the queue into the speaker cache at a time." + _STREAMING_ONLY,
+        description="The frames moved from the queue into the speaker cache at a time. Values from `m - fifo_len` to "
+        "`m` differ in effect, `m` being the first multiple of `chunk_len` above `fifo_len` (300 to 340 at the "
+        "defaults); one outside acts as the nearer end, and notes count it." + _STREAMING_ONLY,
     )
     spkcache_len: int = Field(
         default=STREAMING["spkcache_len"],
@@ -89,14 +90,13 @@ class SortformerParams(BackendParams):
 @backend(
     task="audio.diarize",
     name="sortformer",
-    version="1",
+    version="2",
     audio_channels=1,
     audio_rate=EXPECTED_RATE,
     stack="nemo",
     env=Env.isolated("nemo"),
     models=(MODEL_ID, STREAMING_MODEL_ID),
     params=SortformerParams,
-    data_sources=(SETTINGS_FILE,),
     worker=WORKER_MODULE,
     worker_sources=_WORKER_SOURCES,
     min_input_ns=MIN_INPUT_NS,
