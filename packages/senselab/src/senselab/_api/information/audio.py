@@ -401,6 +401,8 @@ ABOUT: dict[str, About] = {
         limits=(
             "The score is not a decision; what counts as the same speaker depends on the model and the data.",
             "A score identifies nobody by itself, but a table of scores can still link the recordings of one person.",
+            "This is senselab 1.x's cosine similarity, for two vectors of one space: `metrics.cca` and `metrics.cka` "
+            "compare whole sets instead, and no second cosine task is needed.",
         ),
         backends={"numpy": "The only backend: plain arithmetic, no model."},
     ),

@@ -96,10 +96,13 @@
         "senselab.metrics.tasks._detection": "dc1a6a8be5c40e7734cc1aafb2320416ac50d5fac3a358b9170bcc83554f58f8",
         "senselab.metrics.tasks._edits": "ca3d952017013bc29c7539f68e13f9784110e073336ea5b0ba144a24cd6e4e1f",
         "senselab.metrics.tasks._error_rates": "25f75dc9f0c63c00f39b2fd015f3d418bd154b2ffa9cd6e2d430ef704316c850",
+        "senselab.metrics.tasks._paired": "bf54eebd963c93d50bc8f3847ca22d9f5932e4fe4a627a3874818e0c1065f721",
         "senselab.metrics.tasks._worker": "597af84225aee34303536efd1967d0b4ea904ed6d5b4a59f4fedbd0900cb51aa",
         "senselab.metrics.tasks.asr_agreement": "52c60a4ccc84982fcdcecc6e367451b86a21232a7095910db5a7ffc957e85011",
         "senselab.metrics.tasks.box_detection": "dcd1b8c5b4a7a05ba9051a771b73b7388bb208d7a6eec132882b2f5fdf70040f",
+        "senselab.metrics.tasks.cca": "1f5403b284656ddb695cf5e64779e2680c97e2d9efc1a1814f23f6cd77112da9",
         "senselab.metrics.tasks.cer": "b1fa045c43ea5f452861d53c4f09f0474b97bc3e33c73759435629db409168a6",
+        "senselab.metrics.tasks.cka": "8d364bc56d7f4f643ca728a611719607afebf3045fd6da37741f5d4c9b35f227",
         "senselab.metrics.tasks.der": "2f5cd45027632a14eeefba388465ed26c5de95185c1ffb653ecacba1cac096aa",
         "senselab.metrics.tasks.eer": "65ed279c54ffec14487693c54db430c1f413bc1cfd16ce2904ae3dee8da4f822",
         "senselab.metrics.tasks.event_detection": "8ec8f74dced0d5324b6040ff93e88f3a41b29bc3a812bb7112d3a470259440ec",
@@ -1758,6 +1761,56 @@
                 "senselab_worker.ownership"
             ]
         },
+        "metrics.cca": {
+            "version": "1",
+            "sources": [
+                "senselab.item_faults",
+                "senselab.metrics.tasks._paired",
+                "senselab.metrics.tasks._worker",
+                "senselab.metrics.tasks.cca",
+                "senselab_core.kernel.embedding_groups",
+                "senselab_core.kernel.embedding_space",
+                "senselab_core.kernel.media",
+                "senselab_core.kernel.option_probabilities",
+                "senselab_core.kernel.places",
+                "senselab_core.kernel.wire",
+                "senselab_core.kernel.word_agreement",
+                "senselab_core.kernel.word_comparison",
+                "senselab_worker._raw_digest",
+                "senselab_worker.codec",
+                "senselab_worker.container",
+                "senselab_worker.fake",
+                "senselab_worker.files",
+                "senselab_worker.hashing",
+                "senselab_worker.notes",
+                "senselab_worker.ownership"
+            ]
+        },
+        "metrics.cca/numpy-cca": {
+            "version": "1",
+            "sources": [
+                "senselab.item_faults",
+                "senselab.metrics.tasks._paired",
+                "senselab.metrics.tasks._worker",
+                "senselab.metrics.tasks.cca",
+                "senselab_core.kernel.embedding_groups",
+                "senselab_core.kernel.embedding_space",
+                "senselab_core.kernel.media",
+                "senselab_core.kernel.option_probabilities",
+                "senselab_core.kernel.places",
+                "senselab_core.kernel.wire",
+                "senselab_core.kernel.word_agreement",
+                "senselab_core.kernel.word_comparison",
+                "senselab_worker._raw_digest",
+                "senselab_worker.codec",
+                "senselab_worker.container",
+                "senselab_worker.fake",
+                "senselab_worker.files",
+                "senselab_worker.hashing",
+                "senselab_worker.notes",
+                "senselab_worker.ownership"
+            ]
+        },
         "metrics.cer": {
             "version": "1",
             "sources": [
@@ -1813,6 +1866,54 @@
                 "senselab_worker.files",
                 "senselab_worker.hashing",
                 "senselab_worker.notes",
+                "senselab_worker.ownership"
+            ]
+        },
+        "metrics.cka": {
+            "version": "1",
+            "sources": [
+                "senselab.item_faults",
+                "senselab.metrics.tasks._paired",
+                "senselab.metrics.tasks._worker",
+                "senselab.metrics.tasks.cka",
+                "senselab_core.kernel.embedding_groups",
+                "senselab_core.kernel.embedding_space",
+                "senselab_core.kernel.media",
+                "senselab_core.kernel.option_probabilities",
+                "senselab_core.kernel.places",
+                "senselab_core.kernel.wire",
+                "senselab_core.kernel.word_agreement",
+                "senselab_core.kernel.word_comparison",
+                "senselab_worker._raw_digest",
+                "senselab_worker.codec",
+                "senselab_worker.container",
+                "senselab_worker.fake",
+                "senselab_worker.files",
+                "senselab_worker.hashing",
+                "senselab_worker.ownership"
+            ]
+        },
+        "metrics.cka/numpy-cka": {
+            "version": "1",
+            "sources": [
+                "senselab.item_faults",
+                "senselab.metrics.tasks._paired",
+                "senselab.metrics.tasks._worker",
+                "senselab.metrics.tasks.cka",
+                "senselab_core.kernel.embedding_groups",
+                "senselab_core.kernel.embedding_space",
+                "senselab_core.kernel.media",
+                "senselab_core.kernel.option_probabilities",
+                "senselab_core.kernel.places",
+                "senselab_core.kernel.wire",
+                "senselab_core.kernel.word_agreement",
+                "senselab_core.kernel.word_comparison",
+                "senselab_worker._raw_digest",
+                "senselab_worker.codec",
+                "senselab_worker.container",
+                "senselab_worker.fake",
+                "senselab_worker.files",
+                "senselab_worker.hashing",
                 "senselab_worker.ownership"
             ]
         },

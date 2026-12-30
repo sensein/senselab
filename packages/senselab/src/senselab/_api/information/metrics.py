@@ -327,6 +327,66 @@ ABOUT: dict[str, About] = {
         limits=("Needs both same-speaker and different-speaker trials.",),
         backends={"numpy-eer": _METRIC_ONLY},
     ),
+    "metrics.cca": About(
+        questions=("evaluating-models",),
+        inputs={
+            "first": "Embeddings of the same items, one row for each, in the order given.",
+            "second": "Embeddings of the same items, in the same order, and the same number of rows; a different "
+            "space and number of dimensions than `first` are allowed.",
+        },
+        outputs=_metric(
+            "The mean of the squared canonical correlations of the two sets, over the smaller of the two ranks "
+            "after centering (the number of canonical correlations): the share of the linear structure one set "
+            "shares with the other.",
+            "A fraction from 0 to 1; 1 is the same linear structure.",
+        ),
+        use="Comparing two ways of representing the same recordings, such as two embedding models.",
+        limits=(
+            "A high value means the sets span alike places, not that the same recording has alike rows: an "
+            "invertible linear mixing of one set leaves the value unchanged, and the sets need not agree on any "
+            "single item.",
+            "With `n` items, centered data span at most `n - 1` dimensions. If either set varies in all `n - 1`, "
+            "every correlation is 1 by construction, so the task refuses it: give more items. If the two ranks sum "
+            "to more than `n - 1`, at least the excess over `n - 1` correlations are 1 by construction; the result "
+            "carries a note, `correlations_that_are_1_by_construction`, counting them, and the value is lifted by "
+            "them.",
+            "A row missing or with a NaN in either set is left out, and a dimension constant over the items, or a "
+            "sum of others, adds no correlation. A set with no varying dimension is refused. The result counts only "
+            "the items scored in both sets.",
+            "The value grows with the ranks fitted, so compare sets with the same number of items and the same ranks.",
+        ),
+        backends={"numpy-cca": _METRIC_ONLY},
+    ),
+    "metrics.cka": About(
+        questions=("evaluating-models",),
+        inputs={
+            "first": "Embeddings of the same items, one row for each, in the order given.",
+            "second": "Embeddings of the same items, in the same order, and the same number of rows; a different "
+            "space and number of dimensions than `first` are allowed.",
+        },
+        outputs=_metric(
+            "Centered kernel alignment of the two sets: how alike their rows sit against each other, by a linear "
+            "dot product or an RBF kernel whose squared width is `threshold` squared times the median squared "
+            "distance between rows.",
+            "A fraction from 0 to 1; 1 is the same pattern of rows against each other.",
+        ),
+        use="Comparing two ways of representing the same recordings, such as two embedding models.",
+        limits=(
+            "A high value means the items are alike or apart in the same pattern, not that the rows themselves are "
+            "alike: with `standardize` off, a rotation of one set leaves the value unchanged, and the sets need not "
+            "agree on any single item.",
+            "The RBF value depends on `threshold` and on the spread of the rows; report both. With "
+            "`standardize` on, a rotation changes the value.",
+            "A row missing or with a NaN in either set is left out, and a dimension constant over the items "
+            "carries no value. A set with no varying dimension is refused. The result counts only the items scored "
+            "in both sets.",
+            "The estimate is biased upward with few items and many dimensions: with 10 items and 32 dimensions, "
+            "two independent random sets give about 0.80, and with 200 items and 32 dimensions about 0.14. It is "
+            "not refused there, since the value is not 1 by construction, but compare sets on the same number of "
+            "items and dimensions.",
+        ),
+        backends={"numpy-cka": _METRIC_ONLY},
+    ),
     "metrics.span_f1": About(
         questions=("evaluating-models", "private-information"),
         inputs={

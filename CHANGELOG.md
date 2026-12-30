@@ -1,4 +1,5 @@
 # Unreleased
+- `metrics.cca` and `metrics.cka` (2.x) compare two sets of embeddings of the same items, by canonical correlation and by centered kernel alignment ([#895](https://github.com/sensein/senselab/issues/895)).
 - The page of `video.facial_affect` (2.x) says how far off its `gaze_pitch` and `gaze_yaw` are: 22.9 degrees in the median for 15 people with known gazes, more than the 14.8 of supposing that everyone looks at the camera ([#957](https://github.com/sensein/senselab/issues/957)).
 
 #### Known Limits
