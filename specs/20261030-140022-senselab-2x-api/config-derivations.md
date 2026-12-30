@@ -4605,7 +4605,7 @@ for fewer requests at once; no smaller card was tried.
 
 ### device_memory_bytes
 
-That of `localize_events_glimmer.yaml`: the same model in the same engine with the same share of the card.
+That of `localize_events_glimmer.yaml`: the same model in the same engine with the same share of the card. On an H100 of 81,559 MiB the task used at most 71,851 MiB, under the stated 75,139 MiB.
 
 ## packages/senselab/src/senselab/data/server_settings/judge_masking_glimmer.yaml
 
@@ -5377,7 +5377,7 @@ The whole hour takes as long and as much memory as before.
 
 ### clef
 
-`least_probability` 0.5 and `piece_words` 100. On the 432 short texts of `benchmarks/left_identifiers.py` every identifier left gave at least 0.130 and no clean text more than 0.073, so a cut of 0.1 was tried. It was kept only if texts it was not chosen on confirmed it, by the rule below. They did not: (b) failed, with 20 of 216 clean texts flagged (9.3 %) in `short` and in `short-plain`. (a) and (c) held: over the sets with something left 0.1 found 1030 of 1036 and 0.5 found 954, and `long` had 0.42 false rows per 1,000 words. So the cut is the even chance. `piece_words` 100: a piece of 100 words is not much longer than those short texts, and a row says where to look. `stand_ins`: the neutral words of the comparison, for the names of placeholders that a masking may use.
+`least_probability` 0.5 and `piece_words` 100. On the 432 short texts of `benchmarks/left_identifiers.py` every identifier left gave at least 0.130 and no clean text more than 0.073, so a cut of 0.1 was tried. It was kept only if texts it was not chosen on confirmed it, by the rule below. They did not: (b) failed, with 20 of 216 clean texts flagged (9.3 %) in `short` and in `short-plain`. (a) and (c) held: over the sets with something left 0.1 found 1030 of 1036 and 0.5 found 954, and `long` had 0.42 false rows per 1,000 words. So the cut is the even chance, at which Clef found 204 of 216 in the written short texts and 177 of 216 in those without capitals, and flagged none. `piece_words` 100: a piece of 100 words is not much longer than those short texts, and a row says where to look. `stand_ins`: the neutral words of the comparison, for the names of placeholders that a masking may use.
 
 Rule for `least_probability`, written down before any score on the texts of `benchmarks/judge_masking.py` was seen. 0.1 stays if all three hold on those texts, and it is 0.5 otherwise. (a) Over the sets with something left (`short`, `short-plain`, `several`, `several-plain`, `long`), taken together, 0.1 finds at least 1 percentage point more of what is left than 0.5. (b) At 0.1, at most 5 % of the clean texts of `short`, and of `short-plain`, are flagged. (c) At 0.1, `long` has at most 1 false row per 1,000 words.
 
