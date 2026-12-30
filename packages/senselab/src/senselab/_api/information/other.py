@@ -824,7 +824,9 @@ ABOUT: dict[str, About] = {
             _CAMERAS,
             "By the model's card, AU20 does not work (F1 0.057), and AU06 and AU15 are weak.",
             "`gaze_pitch` (up) and `gaze_yaw` (to the person's right) are the model's own estimate from the face crop, "
-            "not checked here against a known gaze, and not those of `video.gaze`.",
+            "and not those of `video.gaze`. On 1,792 pictures of 15 adults at their laptops, whose gaze was known, "
+            "they were off by 22.9 degrees in the median. To suppose that everyone looks straight at the camera was "
+            "off by 14.8, and `video.gaze` by 13.2. For most of these people they also turned the wrong way.",
             _UNTESTED,
             "The default model is licensed for noncommercial research only.",
             "On another device an action unit can differ by a few hundredths in rare frames.",
