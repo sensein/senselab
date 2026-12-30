@@ -109,8 +109,8 @@ def merge_confidence_blocks(blocks: Sequence[dict[str, Any]]) -> dict[str, Any]:
     """Fold the blocks of one transcript's windows into one block.
 
     Token ids, token log-probabilities and token entropies concatenate in window order and `avg_logprob`
-    averages; `no_speech_prob` is the greatest of the windows, and the merged entropy is None where a
-    window with tokens has none, so it always lines up with the merged tokens.
+    averages; `no_speech_prob` is the least of the windows, as speech in one is speech in the recording. The
+    merged entropy is None where a window with tokens has none, so it always lines up with the merged tokens.
 
     Args:
         blocks: Blocks as returned by `token_confidence_from_logits`.
@@ -139,7 +139,7 @@ def merge_confidence_blocks(blocks: Sequence[dict[str, Any]]) -> dict[str, Any]:
         "tokens": tokens or None,
         "token_logprob": token_logprob or None,
         "token_entropy": entropies or None,
-        "no_speech_prob": max(no_speech) if no_speech else None,
+        "no_speech_prob": min(no_speech) if no_speech else None,
     }
 
 
@@ -581,26 +581,26 @@ def _harvest(
 
 
 def _apply_no_speech(blocks: list[dict[str, Any]], seen: Sequence[Shares], result: Any) -> None:  # noqa: ANN401 - a ModelOutput
-    """Give each block its `no_speech_prob`, the greatest over its item's windows, from the forward calls `seen`.
+    """Give each block its `no_speech_prob`, the least over its item's windows, from the forward calls `seen`.
 
     Where the model names the items of a call's rows, those calls alone count. Otherwise the rows of the first call
     are the blocks, and several items decoded in windows get none.
     """
-    greatest: dict[int, float] = {}
+    least: dict[int, float] = {}
     for items, shares in seen:
         # Beam search repeats an item's row for each beam, next to each other and alike at the start token.
         if items and len(shares) % len(items) == 0:
             for item, share in zip(items, shares[:: len(shares) // len(items)], strict=True):
-                greatest[item] = max(share, greatest.get(item, 0.0))
-    if not greatest and seen and len(seen[0][1]) == len(blocks):
+                least[item] = min(share, least.get(item, 1.0))
+    if not least and seen and len(seen[0][1]) == len(blocks):
         if _get(result, "logits") is not None and _get(result, "sequences") is not None:
-            greatest = dict(enumerate(seen[0][1]))
+            least = dict(enumerate(seen[0][1]))
         elif len(blocks) == 1 and all(len(shares) == 1 for _, shares in seen):
-            greatest = {0: max(shares[0] for _, shares in seen)}
-    if set(greatest) != set(range(len(blocks))):
+            least = {0: min(shares[0] for _, shares in seen)}
+    if set(least) != set(range(len(blocks))):
         return
     for item, block in enumerate(blocks):
-        block["no_speech_prob"] = greatest[item]
+        block["no_speech_prob"] = least[item]
 
 
 def _used(

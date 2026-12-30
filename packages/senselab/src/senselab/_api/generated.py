@@ -362,7 +362,7 @@ class audio:
                 it; with `transformers` the result counts those. With `transformers`, a transcript of one
                 segment also carries `no_speech_prob` and `token_entropy` on that segment. `no_speech_prob`
                 is the model's probability that the segment holds no speech: the share of the no-speech
-                token right after the start token, before the first word, the greatest over the pieces of a
+                token right after the start token, before the first word, the least over the pieces of a
                 longer recording. `openai/whisper-large-v3-turbo` gave 0 for silence and for noise too, so
                 with it the number says nothing; `openai/whisper-tiny` gave 0.94 for silence, 0.68 for
                 noise, and 0.06 for speech. `token_entropy` is the mean, over the non-special tokens of

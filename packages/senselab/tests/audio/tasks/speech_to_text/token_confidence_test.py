@@ -113,8 +113,8 @@ def test_logprob_block_holds_entropy_and_no_speech_when_given() -> None:
 
 
 @pytest.mark.logic
-def test_merge_concatenates_entropy_and_takes_the_greatest_no_speech() -> None:
-    """Entropy concatenates in window order; `no_speech_prob` is the greatest of the windows."""
+def test_merge_concatenates_entropy_and_takes_the_least_no_speech() -> None:
+    """Entropy concatenates in window order; `no_speech_prob` is the least of the windows."""
     merged = merge_confidence_blocks(
         [
             {
@@ -134,7 +134,7 @@ def test_merge_concatenates_entropy_and_takes_the_greatest_no_speech() -> None:
         ]
     )
     assert merged["token_entropy"] == [0.5, 1.5]
-    assert merged["no_speech_prob"] == pytest.approx(0.7)
+    assert merged["no_speech_prob"] == pytest.approx(0.1)
     assert merged["avg_logprob"] == pytest.approx(-2.0)
 
 
@@ -397,12 +397,12 @@ def test_the_hook_is_removed_when_generate_raises() -> None:
 
 
 @pytest.mark.env
-@pytest.mark.parametrize(("rows", "want"), [(1, 0.75), (2, None)])
-def test_a_recording_decoded_in_windows_gets_the_greatest_of_them(rows: int, want: float | None) -> None:
-    """One recording has the greatest share of its windows; which window is whose is not known of several."""
+@pytest.mark.parametrize(("rows", "want"), [(1, 0.25), (2, None)])
+def test_a_recording_decoded_in_windows_gets_the_least_of_them(rows: int, want: float | None) -> None:
+    """One recording has the least share of its windows; which window is whose is not known of several."""
     torch = pytest.importorskip("torch")
     model = _prompt_model(torch)
-    shares = iter([0.25, 0.75, 0.5])
+    shares = iter([0.5, 0.25, 0.75])
 
     def forward(*, decoder_input_ids: Any) -> Any:  # noqa: ANN401 - tensors
         share = next(shares)
