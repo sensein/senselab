@@ -318,7 +318,9 @@ def _glance(entry: Mapping[str, Any], compared: str) -> str:
         used = f"`{model['id']}`, {model['license']['expression']}, {sign_up}"
         used += f"; commercial use: {model['license']['commercial_use']}"
     else:
-        used = "none, so name one" if entry["models"] else "this task loads no model"
+        alone = any(b["companions"] for b in entry["backends"])
+        no_choice = "none to choose; a backend loads its own, listed below" if alone else "this task loads no model"
+        used = "none, so name one" if entry["models"] else no_choice
     facts = {
         "Runs on": ", ".join(name for device, name in DEVICES.items() if device in devices),
         "Default model": used,
