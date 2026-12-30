@@ -22,6 +22,7 @@ __all__ = [
     "Redact",
     "SceneQuality",
     "SpeakerEnrollment",
+    "SpeakerRoles",
     "SpeakerSimilarity",
     "SpeechToText",
     "TurnTaking",
@@ -41,6 +42,7 @@ __all__ = [
     "redact",
     "scene_quality",
     "speaker_enrollment",
+    "speaker_roles",
     "speaker_similarity",
     "speech_to_text",
     "turn_taking",
@@ -65,6 +67,7 @@ if TYPE_CHECKING:
     Redact = _namespace.Redact
     SceneQuality = _namespace.SceneQuality
     SpeakerEnrollment = _namespace.SpeakerEnrollment
+    SpeakerRoles = _namespace.SpeakerRoles
     SpeakerSimilarity = _namespace.SpeakerSimilarity
     SpeechToText = _namespace.SpeechToText
     TurnTaking = _namespace.TurnTaking
@@ -84,6 +87,7 @@ if TYPE_CHECKING:
     redact = _namespace.redact
     scene_quality = _namespace.scene_quality
     speaker_enrollment = _namespace.speaker_enrollment
+    speaker_roles = _namespace.speaker_roles
     speaker_similarity = _namespace.speaker_similarity
     speech_to_text = _namespace.speech_to_text
     turn_taking = _namespace.turn_taking

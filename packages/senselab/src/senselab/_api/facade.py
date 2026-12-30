@@ -38,7 +38,7 @@ from senselab_core.runtime.planner import resume as resume_runtime
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.site_placement import PlacementHook
 
-from senselab._api import doubtful_times, silenced, slow_tiles
+from senselab._api import doubtful_times, silenced, slow_tiles, voices_in_silence
 from senselab._api.call import ApiError, ConfiguredTask, reraise
 from senselab._api.languages import warn_of_run
 from senselab._api.pipeline import Pipeline as FunctionPipeline
@@ -464,11 +464,12 @@ def _ended(started: Run) -> ResultSet:
         slow_tiles.warn_of_run(started)
         doubtful_times.warn_of_run(results)
         silenced.say_of_run(results)
+        voices_in_silence.warn_of_run(started)
         unread = len(unread_windows(results))
     except (OSError, ValueError, LookupError) as err:
         logger.warning(
-            "what was assumed or silenced, doubtful times, tiles with few boxes, and answers not read were not "
-            "counted: %s",
+            "what was assumed or silenced, doubtful times, voices in silence, tiles with few boxes, and answers not "
+            "read were not counted: %s",
             err,
         )
         return results

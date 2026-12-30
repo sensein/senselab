@@ -236,6 +236,65 @@ ABOUT: dict[str, About] = {
             "the model is not for commercial use.",
         },
     ),
+    "audio.speaker_roles": About(
+        questions=("who-is-speaking-and-when",),
+        inputs={
+            "audio": "A recording in which children and adults may be heard, one channel.",
+        },
+        outputs={
+            "spans": Output(
+                measures="When each voice type of the model is heard, in the model's own labels: `child`, `adult` and "
+                "`both` with `whisper-child-adult`; `KCHI` (the child who wears the recorder), `OCH` (another child), "
+                "`MAL` (a man) and `FEM` (a woman) with `vtc`. A voice type is no person: two women are both `FEM`.",
+                units="Spans as `start_ns`/`end_ns`, integer nanoseconds from the start of the recording. `score` is "
+                "the mean of the model's score for the label over the span, from 0 to 1, and is not calibrated.",
+                resolution="The models' frames of 20 ms.",
+            ),
+            "roles": Output(
+                measures="The same speech as `child` and `adult`: `both` is one of each, `KCHI` and `OCH` are `child`, "
+                "and `MAL` and `FEM` are `adult`. Rows of the two overlap where both are heard.",
+                units="As `spans`. In a frame, the score of a role is the sum of `both` and its own label with "
+                "`whisper-child-adult`, and the higher score of its two labels with `vtc`.",
+                resolution="The models' frames of 20 ms.",
+            ),
+        },
+        use="How long, and when, a child and an adult speak in recordings of the two together, and whether an adult is "
+        "heard in a recording of a child, as when a parent helps.",
+        limits=(
+            "Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and `signal.resample`.",
+            "`child` and `adult` are types of voice, never speakers. Do not use them as names of people, to compare "
+            "people between recordings, or to count them: `audio.diarize` tells the speakers of a recording apart.",
+            "Older children are heard as adults. In conversations put together from read English of 122 children and "
+            "128 adults, native speakers of Mandarin, `whisper-child-adult` found the child in 74 % of the time a "
+            "child of 5 to 6 years spoke alone, in 41 % at 7 to 9, 23 % at 10 to 12, and 5 % at 13 to 17. `vtc` "
+            "found 55, 23, 8, and 1 %. Most of the rest was given as an adult.",
+            "In those recordings the adult was found in 91 to 98 % of the time an adult spoke alone. An adult was "
+            "also heard as a child, in conversations of two adults for 12 % of the time with `whisper-child-adult` "
+            "and 1 % with `vtc`. In audiobooks read by 40 adults it was under 0.1 % with both.",
+            "Short pauses are partly filled: in those of 0.2 to 1.5 seconds someone was heard for about 25 % of the "
+            "time with `whisper-child-adult` and 44 % with `vtc`. When a child and an adult spoke at once, "
+            "`whisper-child-adult` gave both for 59 to 73 % of the time. `vtc` did for 43 % with the youngest "
+            "children and 6 % with the oldest.",
+            "`whisper-child-adult` was trained on conversations that its authors put together from AudioSet, short "
+            "pieces of YouTube videos labeled as the speech of a man, a woman, or a child. The children in them are "
+            "mostly young, and its authors presume that this is why it finds older children less well. It saw no real "
+            "conversation of a child and an adult in training.",
+            "Not tried here: natural conversations of children and adults, children under 5, children who speak "
+            "their first language, a far microphone, and rooms with noise. The authors of `whisper-child-adult` "
+            "report results in English only, worse from 8 years on, and false finds in noise. Those of `vtc` made it "
+            "for children up to about 5 years in many languages, and `OCH` is its weakest label.",
+            "`vtc` gives digital silence, samples of exactly 0 as in a muted part, as a woman (`FEM`) when it lasts "
+            "longer than about 10 seconds. The run warns of it and says in which recording and when: leave those "
+            "times out.",
+        ),
+        backends={
+            "whisper-child-adult": "The default. For a child and an adult who talk to each other, best with a child of "
+            "about 6 years or younger, as its authors say.",
+            "vtc": "VTC 2.1 (`coml/VTC-2`), for long recordings of a small child at home, made by a recorder the "
+            "child wears. It states no license, and its base, BabyHuBERT, forbids commercial use and surveillance "
+            "and was not designed or validated for clinical use: it does not run until you accept these terms.",
+        },
+    ),
     "audio.embeddings": About(
         questions=("who-is-speaking-and-when", "how-the-voice-sounds"),
         inputs={
