@@ -1,7 +1,9 @@
 """CrisperWhisper confidence: each window's final ids, scored from the decode's own logits or encoder output."""
 
 import importlib
+import sys
 import zlib
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -9,8 +11,10 @@ import numpy
 import pytest
 from senselab.audio.tasks.speech_to_text import crisperwhisper as cw
 from senselab.audio.tasks.speech_to_text.token_confidence import word_prefix
+from senselab.audio.tasks.speech_to_text.transcript_wire import DECODED_AGAIN, REPEATS_REMOVED
 from senselab.audio.tasks.speech_to_text.window_confidence import (
     Decode,
+    RepeatCut,
     Window,
     _decode_of,
     capture_decodes,
@@ -32,10 +36,11 @@ DECODED = {
     "clean": [GEN],
     "fallback": [[3, 3, 3, 3, EOT]],
     "recovery": [[1, 2, EOT]],
-    "repair": [[1, 2, 2, 2, 2, EOT], [3, EOT]],
+    "repair": [[1, 2, 2, 2, 2, 2, 2, 2], [3, EOT]],
 }
 """Each case's decode segments; `repair` rewinds to `[1, 2]` and re-decodes; `fallback` and `recovery` are then
 replaced by the library with `GEN`, from a sampled decode and from a decode past the early stop."""
+CUTS = cw.Edits(copies=4)
 KEEP = 2
 """Where `repair` rewinds."""
 
@@ -82,11 +87,11 @@ class Result:
 
 
 class Chunk:
-    """One window's share of a long-form result: the text of the words that survive the merge."""
+    """One window's share of a long-form result: the text of the words that survive the merge, and where it is."""
 
-    def __init__(self, text: str) -> None:
-        """Hold the surviving `text`."""
-        self.text = text
+    def __init__(self, text: str, start_sec: float = 0.0, end_sec: float = 1.0) -> None:
+        """Hold the surviving `text` from `start_sec` to `end_sec`."""
+        self.text, self.start_sec, self.end_sec = text, start_sec, end_sec
 
 
 class MergedResult(Result):
@@ -228,12 +233,19 @@ class Engine:
             self._planned = [list(s) for s in segments]
             ids = self.generate_greedy_with_attention(encoded, prompt, max_new_tokens=8)[1]
             if len(segments) > 1:
+                self._finds(ids)
                 ids = ids[:KEEP] + self.generate_greedy_with_attention(encoded, prompt + ids[:KEEP])[1]
             return ids
         ids = self._generate(features, prompt, segments[0], as_dict=True)
         if len(segments) > 1:
+            self._finds(ids)
             ids = ids[:KEEP] + self._generate(features, prompt + ids[:KEEP], segments[1], as_dict=True)
         return ids
+
+    @staticmethod
+    def _finds(ids: list[int]) -> None:
+        """Look for the repeat to cut, as the library does before it rewinds."""
+        assert sys.modules[cw.LOOPS].find_token_loop(ids) == (KEEP - 1, (2,))
 
     def generate_with_repair(self, features: object, prompt_tokens: list[int], **kwargs: Any) -> list[int]:  # noqa: ANN401
         """Return the window's decode."""
@@ -271,6 +283,7 @@ class CrisperWhisper:
 
     def transcribe(self, path: str, **kwargs: Any) -> Result:  # noqa: ANN401
         """Decode one window, replacing its ids where the library would, and return its words."""
+        self.asked = kwargs
         engine, features = self._engine, object()
         ids, _ = engine.generate_with_repair_and_attention(features, PROMPT, max_length=8)
         if engine.case == "fallback":
@@ -283,6 +296,20 @@ class CrisperWhisper:
         return self._result()
 
 
+def _find_loop(ids: list[int], reps: int = 8, **_: int) -> tuple[int, tuple[int, ...]] | None:
+    """Return the first token that stands `reps` times on end and its place, as the library's function does."""
+    return next(((i, (t,)) for i, t in enumerate(ids) if ids[i : i + reps] == [t] * reps), None)
+
+
+@pytest.fixture(autouse=True)
+def loops(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    """Return the library module whose function finds the repeats a decode cuts."""
+    module = SimpleNamespace(find_token_loop=_find_loop)
+    monkeypatch.setitem(sys.modules, "crisperwhisper", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, cw.LOOPS, module)
+    return module
+
+
 def _library(kind: str, model: CrisperWhisper) -> cw.Library:
     library = cw.Library.__new__(cw.Library)
     library.engine, library.model = kind, model
@@ -291,7 +318,7 @@ def _library(kind: str, model: CrisperWhisper) -> cw.Library:
 
 def _transcribe(kind: str, case: str, merged: bool = False, confidence: bool = True) -> tuple[cw.Decoded, Any]:
     library = _library(kind, CrisperWhisper(kind, case, MergedResult if merged else Result))
-    return library.transcribe(numpy.zeros(160), "en", 8, confidence), library.model._engine.model
+    return library.transcribe(numpy.zeros(160), "en", 8, confidence, CUTS), library.model._engine.model
 
 
 @pytest.mark.env
@@ -324,17 +351,17 @@ def test_a_window_that_stops_at_the_limit_without_the_end_token_is_cut_off(kind:
     """The clean window has three ids and its end: at a limit of four it ended by itself; without its end it did not."""
     pytest.importorskip("torch")
     whole = _library(kind, CrisperWhisper(kind, "clean"))
-    assert whole.transcribe(numpy.zeros(160), "en", 4, confidence).cut_off == ()
+    assert whole.transcribe(numpy.zeros(160), "en", 4, confidence, CUTS).cut_off == ()
     cut = _library(kind, CrisperWhisper(kind, "clean"))
     cut.model._engine.plan = [GEN[:-1]]
-    assert cut.transcribe(numpy.zeros(160), "en", 3, confidence).cut_off == ((0, 10_000_000),)
+    assert cut.transcribe(numpy.zeros(160), "en", 3, confidence, CUTS).cut_off == ((0, 10_000_000),)
 
 
 @pytest.mark.logic
 def test_a_transcript_of_which_no_window_was_seen_is_not_taken_as_complete() -> None:
     """The check has nothing to read, which is a fault of the capture and not of the recording."""
     with pytest.raises(InfrastructureFault, match="not known"):
-        cw._cut_off([], EOT, 8, [], 160)
+        cw._window_spans(0, [], 160)
 
 
 @pytest.mark.logic
@@ -342,8 +369,119 @@ def test_a_cut_off_window_is_where_its_chunk_is() -> None:
     """Of two windows the second is cut off; with chunks that are not the windows, its place is not known."""
     chunks = [SimpleNamespace(start_sec=0.0, end_sec=30.0), SimpleNamespace(start_sec=26.0, end_sec=40.5)]
     windows = [[*GEN[:2], EOT], GEN[:3]]
-    assert cw._cut_off(windows, EOT, 3, chunks, 648_000) == ((26 * 10**9, 40_500_000_000),)
-    assert cw._cut_off(windows, EOT, 3, chunks[:1], 648_000) == (None,)
+    spans = cw._window_spans(2, chunks, 648_000)
+    assert cw._cut_off(windows, EOT, 3, spans) == ((26 * 10**9, 40_500_000_000),)
+    assert cw._cut_off(windows, EOT, 3, cw._window_spans(2, chunks[:1], 648_000)) == (None,)
+
+
+CHANGED = {"clean": (0, 0), "fallback": (0, 1), "recovery": (0, 1), "repair": (6, 0)}
+"""The copies removed and the windows decoded again of each case: `repair` has one token seven times and keeps one."""
+
+
+@pytest.mark.env
+@pytest.mark.parametrize("confidence", [True, False])
+@pytest.mark.parametrize("case", list(DECODED))
+@pytest.mark.parametrize("kind", ["ct2", "transformers"])
+def test_a_decode_counts_the_repeats_it_cut_and_the_windows_decoded_again(
+    kind: str, case: str, confidence: bool
+) -> None:
+    """Each count has the window it is in, and the library's own function is put back."""
+    pytest.importorskip("torch")
+    decoded = _transcribe(kind, case, confidence=confidence)[0]
+    where = [(0, 10_000_000)]
+    counted = {name: (n, where if n else []) for name, n in zip((REPEATS_REMOVED, DECODED_AGAIN), CHANGED[case])}
+    assert decoded.changes == counted
+    assert sys.modules[cw.LOOPS].find_token_loop is _find_loop
+
+
+@pytest.mark.logic
+def test_each_change_is_at_the_window_it_is_in_and_a_text_decoded_again_has_no_repeat_removed() -> None:
+    """The first window's repeats are cut and its text then replaced; the second keeps its cut text."""
+    engine, library = Engine("ct2", "repair"), sys.modules[cw.LOOPS]
+    first, second = object(), object()
+    with capture_windows(engine, cut=RepeatCut(library, 4, 8, EOT)) as windows:
+        engine.generate_with_repair(first, PROMPT)
+        assert library.find_token_loop([3] * 9) == (0, (3,))
+        engine.cross_attention_for_tokens(first, PROMPT, GEN)
+        engine.generate_with_repair(second, PROMPT)
+    assert [(w.repeats_removed, w.decoded_again) for w in windows] == [(0, True), (6, False)]
+    changes = cw._changes(windows, [(0, 30), (26, 40)])
+    assert changes == {REPEATS_REMOVED: (6, [(26, 40)]), DECODED_AGAIN: (1, [(0, 30)])}
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("written", "removed"),
+    [
+        ([[7, 3, 3, 3, 3, 3, 3, 3], [7, 3, 9, 3, 3, 3, 3, 3], [7, 3, 9, 3, EOT]], 5),
+        ([[8, 8, 8, 8, 3, 3, 3, 3], [8, 3, 8, 8, 8, 3, 3, EOT]], 0),
+        ([[3, 3, 3, 3, 3, 3, 3, 3], [3, 9, 9, 9, 9, 9, 9, 9], [3, 9, EOT]], 7),
+    ],
+    ids=["written-again-and-cut", "all-written-again", "another-piece"],
+)
+def test_only_the_copies_the_text_lost_are_counted(written: list[list[int]], removed: int) -> None:
+    """The count is of the copies the model wrote first and the text no longer has, whatever was cut in between."""
+    library = sys.modules[cw.LOOPS]
+
+    class _Repairing(Engine):
+        def generate_with_repair(self, features: Any, prompt_tokens: Any, **_: Any) -> Any:  # noqa: ANN401, ARG002
+            for ids in written:
+                library.find_token_loop(ids)
+            return written[-1], len(written) - 1
+
+    engine = _Repairing("ct2", "repair")
+    with capture_windows(engine, cut=RepeatCut(library, 4, 8, EOT)) as windows:
+        engine.generate_with_repair(object(), PROMPT)
+    assert [w.repeats_removed for w in windows] == [removed]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("ids", "found"),
+    [
+        ([3] * 8, (0, (3,))),
+        ([1, 2, 1, 2, 3, 3, 3, 3], (4, (3,))),
+        ([1, 2, 1, 2, 1, 3, 3, 3], None),
+        ([3] * 7 + [EOT], None),
+        ([3] * 7, None),
+    ],
+    ids=["at-the-limit", "from-the-number-of-copies", "fewer-copies", "ended-at-the-limit", "ended-before"],
+)
+def test_only_a_text_that_ran_into_the_limit_is_cut(ids: list[int], found: tuple[int, tuple[int]] | None) -> None:
+    """A text that ends by itself keeps its repeats, however many; one at the limit is cut from `copies` on."""
+    library, seen = sys.modules[cw.LOOPS], []
+
+    class _Asking(Engine):
+        def generate_with_repair(self, features: Any, prompt_tokens: Any, **_: Any) -> Any:  # noqa: ANN401, ARG002
+            seen.append(library.find_token_loop(ids, min_ngram=1, max_ngram=5, reps={1: 2}))
+            return ids, 0
+
+    engine = _Asking("ct2", "repair")
+    with capture_windows(engine, cut=RepeatCut(library, 4, 8, EOT)):
+        engine.generate_with_repair(object(), PROMPT)
+    assert seen == [found]
+
+
+@pytest.mark.env
+@pytest.mark.parametrize("given", [CUTS, cw.Edits(cut_repeats=False), replace(CUTS, decode_again=False)])
+def test_the_library_is_told_which_changes_it_may_make(given: cw.Edits, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Both are on unless turned off; its module of repeats is not needed when none are cut."""
+    pytest.importorskip("torch")
+    if not given.cut_repeats:
+        monkeypatch.setitem(sys.modules, cw.LOOPS, None)
+    library = _library("ct2", CrisperWhisper("ct2", "clean"))
+    library.transcribe(numpy.zeros(160), "en", 8, True, given)
+    names = ("hallucination_mitigation", "temperature_fallback", "early_eot_recovery")
+    asked = tuple(library.model.asked[name] for name in names)
+    assert asked == (given.cut_repeats, given.decode_again, given.decode_again)
+
+
+@pytest.mark.env
+def test_the_number_of_copies_that_are_cut_has_to_be_given() -> None:
+    """The backend always sends its setting; a caller of the worker that leaves it out is told."""
+    pytest.importorskip("torch")
+    with pytest.raises(ValueError, match="copies_to_cut"):
+        _library("ct2", CrisperWhisper("ct2", "clean")).transcribe(numpy.zeros(160), "en", 8, True)
 
 
 @pytest.mark.env
@@ -352,7 +490,7 @@ def test_the_decodes_logits_equal_teacher_forcing_where_both_are_computable() ->
     torch = pytest.importorskip("torch")
     library = _library("transformers", CrisperWhisper("transformers", "repair"))
     model = library.model._engine.model
-    decoded = library.transcribe(numpy.zeros(160), "en", 8, True)
+    decoded = library.transcribe(numpy.zeros(160), "en", 8, True, CUTS)
     out = model(input_features=None, decoder_input_ids=torch.tensor([PROMPT + GEN[:-1]]), use_cache=False)
     forced = torch.log_softmax(out.logits[0, -len(GEN) :].double(), dim=-1)[range(len(GEN)), GEN].tolist()
     assert decoded.mean == pytest.approx(float(numpy.exp(numpy.mean(forced[:3]))), rel=1e-5)
@@ -413,7 +551,7 @@ def test_chunks_that_do_not_match_the_windows_leave_the_decode_unscored(kind: st
     class Lost(MergedResult):
         chunks: list[Chunk] = [Chunk("hello"), Chunk("there")]
 
-    decoded = _library(kind, CrisperWhisper(kind, "clean", Lost)).transcribe(numpy.zeros(160), "en", 8, True)
+    decoded = _library(kind, CrisperWhisper(kind, "clean", Lost)).transcribe(numpy.zeros(160), "en", 8, True, CUTS)
     assert decoded.mean is None and decoded.confidences == [None] and decoded.encode_reused == 0
 
 
@@ -433,7 +571,7 @@ def test_a_multi_window_result_without_matching_chunks_is_unscored(kind: str) ->
     """Two windows and no chunk text cannot say which ids survive the merge, so the decode is not scored."""
     pytest.importorskip("torch")
     library = _library(kind, TwoWindows(kind, "clean"))
-    decoded = library.transcribe(numpy.zeros(160), "en", 8, True)
+    decoded = library.transcribe(numpy.zeros(160), "en", 8, True, CUTS)
     assert decoded.mean is None and decoded.confidences == [None, None] and decoded.encode_reused == 0
 
 
@@ -445,7 +583,9 @@ def test_a_word_count_that_disagrees_with_the_kept_words_leaves_the_mean_unscore
     class Miscounted(Result):
         chunks: list[Chunk] = [Chunk("hello")]
 
-    decoded = _library("ct2", CrisperWhisper("ct2", "clean", Miscounted)).transcribe(numpy.zeros(160), "en", 8, True)
+    decoded = _library("ct2", CrisperWhisper("ct2", "clean", Miscounted)).transcribe(
+        numpy.zeros(160), "en", 8, True, CUTS
+    )
     assert decoded.mean is None and decoded.confidences == [None, None]
 
 
@@ -474,7 +614,7 @@ class LongFormLibrary(CrisperWhisper):
 def test_a_non_final_window_is_cut_at_the_merge_and_each_window_is_grouped_alone(kind: str) -> None:
     """Words past the merge's cut are not scored, and a window's first piece without a space starts its own word."""
     pytest.importorskip("torch")
-    decoded = _library(kind, LongFormLibrary(kind)).transcribe(numpy.zeros(160), "en", 8, True)
+    decoded = _library(kind, LongFormLibrary(kind)).transcribe(numpy.zeros(160), "en", 8, True, CUTS)
     first, second = teacher_logprob(PROMPT, [1, 2]), teacher_logprob(PROMPT, [2, 3])
     assert decoded.confidences == pytest.approx(
         [float(numpy.exp(sum(first))), float(numpy.exp(second[0])), float(numpy.exp(second[1]))], rel=1e-5
@@ -629,7 +769,7 @@ def test_ct2_holds_at_most_two_encoder_outputs_however_many_windows() -> None:
     model = ManyWindows("ct2", "clean")
     model._engine.model = CountingCT2Model()
     CountedEncoded.live = CountedEncoded.peak = 0
-    decoded = _library("ct2", model).transcribe(numpy.zeros(160), "en", 8, True)
+    decoded = _library("ct2", model).transcribe(numpy.zeros(160), "en", 8, True, CUTS)
     _, words = _expected()
     assert decoded.confidences == pytest.approx(words * ManyWindows.WINDOWS, rel=1e-5)
     assert decoded.encode_reused == ManyWindows.WINDOWS and model._engine.model.encodes == ManyWindows.WINDOWS
@@ -663,7 +803,7 @@ def test_ct2_with_confidence_off_wraps_no_segment_and_holds_no_encoder_output() 
     model = ManyWindows("ct2", "clean")
     model._engine.model = CountingCT2Model()
     CountedEncoded.live = CountedEncoded.peak = 0
-    decoded = _library("ct2", model).transcribe(numpy.zeros(160), "en", 8, False)
+    decoded = _library("ct2", model).transcribe(numpy.zeros(160), "en", 8, False, CUTS)
     assert CountedEncoded.peak <= 1 and CountedEncoded.live == 0 and model._engine.model.fed == []
     assert decoded.windows == ManyWindows.WINDOWS and decoded.encode_reused == 0
     engine = Engine("ct2", "clean")
