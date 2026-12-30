@@ -12999,7 +12999,7 @@ class video:
     class FaceLandmarks(ConfiguredTask):
         """Measure each face in each tile of a video: head pose, eyes, mouth and expression, frame by frame.
 
-        The configured, immutable task video.face_landmarks v4 (transform): video, tiles -> faces.
+        The configured, immutable task video.face_landmarks v6 (transform): video, tiles -> faces.
         `help(senselab.video.face_landmarks)` says what it takes and gives and where it fails.
         """
 
@@ -13086,9 +13086,10 @@ class video:
         """Measure each face in each tile of a video: head pose, eyes, mouth and expression, frame by frame.
 
         Limits:
-            - Small faces are neither counted nor measured: one photograph, at five places in tiles of 640
-              and 320 pixels, was always found when the face was 12 % of the tile's longer side wide (37 of
-              320 pixels; 62 of 640 was enough), and never below 8 %.
+            - Small faces are neither counted nor measured (13 % of the rendered ones in whole pictures of
+              1280 x 720 were found at a `tile_width` of 640): one photograph, at five places in tiles of
+              640 and 320 pixels, was always found when the face was 12 % of the tile's longer side wide (37
+              of 320 pixels; 62 of 640 was enough), and never below 8 %.
             - `n_faces` is the number of faces the model could find: 1 does not mean that one person is in
               view.
             - With a limit, the backend's `num_faces`, the model follows the faces it has and looks for no
@@ -13102,11 +13103,26 @@ class video:
               positions or sizes between tiles, and do not conclude that two people look at each other. The
               tiles share the recording's clock, but each picture came with a delay of its own, which is not
               known. A tile is not a person: several can be in it.
-            - The head's position, in cm from the camera (right in the image, up, and negative in front),
-              and its angles are estimates for an assumed camera and a face of standard size. A head that
-              keeps facing the camera reads as turned about 5 degrees for each 10 degrees it is off the
-              middle of the picture: compare them within one tile, for a face that stays about where it is.
-            - Tested on one photograph of one adult, not on children, dark scenes or side views.
+            - The head's angles are against the line from the face to the camera, fitted for a camera that
+              spans `long_side_fov_deg` (67 unless set) along the tile's longer side. On 432 faces of
+              FairFace turned to places up to 35 degrees off the middle, with each view's own value, they
+              changed by 2.2 degrees in the median and 7.3 at the 90th percentile (with 67 for views of 79
+              to 121 degrees: 3.4 and 8.1; MediaPipe's own angles: 10.8 and 18.0).
+            - On rendered heads, whole views of 1280 x 720, yaw was off by 1.9 and 5.9 degrees, and pitch by
+              3.7 and 8.5 after a fixed offset is removed: pitch reads low by 6 to 7 degrees on them. No
+              pictures of real children with known angles were available.
+            - A wrong field of view, for a face 20 degrees to the side: a camera of 49 degrees taken as 67
+              is 2.1 degrees off in yaw and gives 73 % of the distance; one of 95 is 1.4 degrees off and
+              gives 159 %. The distance also assumes a face of standard size.
+            - To find your camera's value, from the focal length f in 35 mm terms of its specification, for
+              a phone's full-width video: `2 * atan(17.3 / f)`; from a 16:9 webcam's diagonal d: `2 *
+              atan(0.872 * tan(d / 2))`.
+            - `eye_horizontal` and `eye_vertical` are along and across the line between the eye's corners,
+              so a tilted head reads as an upright one. Far off the middle of the picture the eye is seen at
+              an angle: on a made eye they shift the gaze by up to 1.9 degrees 20 degrees off and 6 at 35.
+            - Do not give boxes of faces as tiles: each would be taken for a camera's whole picture.
+            - The smallest size was found on one photograph of one adult; dark scenes and side views were
+              not tested.
             - No build for Linux on ARM or for Macs with an Intel processor.
             - The result's record, under `senselab:validation`, counts: `held_frames`, instants of the rate
               at which no new frame was there and the one before was still on screen; `late_frames`,
@@ -13136,10 +13152,10 @@ class video:
         )(video, tiles)
 
     class Gaze(ConfiguredTask):
-        """Estimate where each face looks, from head pose and iris offset, and score how near that is to the
-        camera.
+        """Estimate where each face looks, from head pose and iris offset, against the line from the face to
+        the camera.
 
-        The configured, immutable task video.gaze v3 (transform): faces -> gaze.
+        The configured, immutable task video.gaze v6 (transform): faces -> gaze.
         `help(senselab.video.gaze)` says what it takes and gives and where it fails.
         """
 
@@ -13151,9 +13167,8 @@ class video:
             *,
             eye_gain_deg: float | None = None,
             eye_vertical_neutral: float | None = None,
-            sigma_deg: float | None = None,
-            target_pitch_deg: float | None = None,
-            target_yaw_deg: float | None = None,
+            head_gain: float | None = None,
+            max_head_turn_deg: float | None = None,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -13162,9 +13177,8 @@ class video:
                 {
                     "eye_gain_deg": eye_gain_deg,
                     "eye_vertical_neutral": eye_vertical_neutral,
-                    "sigma_deg": sigma_deg,
-                    "target_pitch_deg": target_pitch_deg,
-                    "target_yaw_deg": target_yaw_deg,
+                    "head_gain": head_gain,
+                    "max_head_turn_deg": max_head_turn_deg,
                 },
                 backend_params,
             )
@@ -13174,18 +13188,16 @@ class video:
             *,
             eye_gain_deg: float | None = UNSET,
             eye_vertical_neutral: float | None = UNSET,
-            sigma_deg: float | None = UNSET,
-            target_pitch_deg: float | None = UNSET,
-            target_yaw_deg: float | None = UNSET,
+            head_gain: float | None = UNSET,
+            max_head_turn_deg: float | None = UNSET,
         ) -> "video.Gaze":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
                 {
                     "eye_gain_deg": eye_gain_deg,
                     "eye_vertical_neutral": eye_vertical_neutral,
-                    "sigma_deg": sigma_deg,
-                    "target_pitch_deg": target_pitch_deg,
-                    "target_yaw_deg": target_yaw_deg,
+                    "head_gain": head_gain,
+                    "max_head_turn_deg": max_head_turn_deg,
                 },
             )
 
@@ -13233,44 +13245,64 @@ class video:
         model: ModelRef | str | None = None,
         eye_gain_deg: float | None = None,
         eye_vertical_neutral: float | None = None,
-        sigma_deg: float | None = None,
-        target_pitch_deg: float | None = None,
-        target_yaw_deg: float | None = None,
+        head_gain: float | None = None,
+        max_head_turn_deg: float | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Estimate where each face looks, from head pose and iris offset, and score how near that is to the
-        camera.
+        """Estimate where each face looks, from head pose and iris offset, against the line from the face to
+        the camera.
 
         Limits:
-            - Not calibrated to a person or a camera, and no constant is fitted: compare `toward_camera`
-              within one tile only.
+            - On 1,797 pictures of 15 adults at their laptops (MPIIFaceGaze; faces 285 pixels wide of 1280
+              in the median), whose gaze was known, off by 6.8 degrees in the median and 13.2 at the 90th
+              percentile; answering that everyone looks at the camera was off by 14.9 and 23.1. The same
+              pictures tilted by 20 and 45 degrees: 6.8 and 13.4, and 6.9 and 13.4.
+            - On rendered heads of 3 to 75 years, turned up to 45 degrees, whole views of 1280 x 720 (faces
+              found: 159 pixels wide in the median), each with its camera's field of view, off by 12.6 and
+              24.5, against 28.0 and 49.4 for always at the camera on the same faces; with the default 67
+              for their cameras of 79 to 121 degrees, 13.1 and 25.0. Only 13 % of the views had a face
+              found. No real children with known gazes were available.
+            - Gaze is read low on the rendered heads, by about 9 degrees, and not on the adults' pictures
+              (0.8 degrees high). Head pitch reads low by 6 to 7 degrees on the rendered heads. Both matter
+              for a limit such as `gaze_off_camera < 10`.
+            - Gaze up and down is weak: it changed by about a quarter of the true change on the adults'
+              pictures, gaze to the sides by about 0.6.
+            - A head turned more than `max_head_turn_deg` (45 unless set) from the camera has no gaze (NaN),
+              counted as `faces_beyond_range`; on the rendered heads that was 3 % of the faces found. A row
+              with a finite `face_x` and a NaN gaze is such a face: a share of time taken over the other
+              rows leaves out turned heads.
+            - The two eyes are read as one: eyes that point apart average toward the middle.
+            - With closed eyes the model still places the irises, so a number appears. Leave out rows with
+              closed eyes, by the columns `eyeBlinkLeft` and `eyeBlinkRight`.
+            - Not calibrated to a person or a camera: the constants are of adults' anatomy. The eye grows
+              until about 25, so expect a bias in children; it was not measured.
+            - Far faces are not found, so any share of time is one of near faces only.
+            - The field of view is `video.face_landmarks`' `long_side_fov_deg` (67 unless set). For a face
+              20 degrees to the side, a camera of 49 degrees taken as 67 moves the gaze by 1.4 degrees, one
+              of 95 by 0.9. A cropped picture or a tile of a call spans less than its camera and needs its
+              own value: a square crop of a 70-degree camera spans 43, and taken as 67 moves the gaze by 2.2
+              degrees. Find yours from the focal length f in 35 mm terms, for a phone's full-width video: `2
+              * atan(17.3 / f)`.
+            - Faces far off the middle are seen at an angle: on a made eye the gaze shifts by up to 1.9
+              degrees 20 degrees off and 6 at 35.
+            - How near counts as a look is a pipeline's rule: state the limit in degrees, such as
+              `gaze_off_camera < 10`, or measure from the person's own median over known looks, as in the
+              example.
             - Each tile is one camera's picture, from its own place and with its own lens: do not compare
               positions or sizes between tiles, and do not conclude that two people look at each other. The
               tiles share the recording's clock, but each picture came with a delay of its own, which is not
               known. A tile is not a person: several can be in it.
-            - Each tile is another camera. With a target, faces of more than one tile are refused; without
-              one, the result's record says how many tiles had a face (`tiles_with_a_face`).
-            - The target applies to every row: run the task once per person, and keep the rows of that
-              person's face, chosen by its tile and its box, as in the example. A tile can show several
-              faces. It runs no model.
-            - Do not compare people in different places by `toward_camera`: it depends on where the person
-              sits. To correct for one place, set `target_pitch_deg` and `target_yaw_deg` to the median
-              angles of that face over a stretch in which the person is known to look at the camera, as in
-              the example. The angles do not change, and a person who moves to another place needs new
-              values.
-            - With a camera above the screen, looking at the screen reads as looking down; set
-              `target_pitch_deg` for looks at the screen.
-            - The result's record, under `senselab:validation`, counts: `tiles_with_a_face`, tiles that had
-              a face: more than one is more than one camera.
+            - A tile can show several faces: keep one person's rows by the face's box. It runs no model.
+            - With a camera above the screen, looking at the screen reads as looking down.
+            - The result's record, under `senselab:validation`, counts: `faces_beyond_range`, faces given no
+              gaze, their head turned too far or their eyes read as past sideways.
 
         Args:
             faces: The faces of `video.face_landmarks`, with head pose and iris offset.
 
         Outputs:
-            gaze: An estimate of where each face looks, from its head pose and iris offset, and a score of
-                how near that is to the camera. The score, `toward_camera`, depends on where the person
-                sits: someone 20 degrees off the middle of the picture who looks at the camera scores about
-                0.6 at best.
+            gaze: An estimate of where each face looks against the line from the face to the camera, and the
+                angle between the gaze and the camera (`gaze_off_camera`).
 
         `senselab.describe("video.gaze")` has every setting, with its default and range.
 
@@ -13280,9 +13312,8 @@ class video:
             model,
             eye_gain_deg=eye_gain_deg,
             eye_vertical_neutral=eye_vertical_neutral,
-            sigma_deg=sigma_deg,
-            target_pitch_deg=target_pitch_deg,
-            target_yaw_deg=target_yaw_deg,
+            head_gain=head_gain,
+            max_head_turn_deg=max_head_turn_deg,
             backend_params=backend_params,
         )(faces)
 
@@ -14194,7 +14225,7 @@ class video:
             - `gaze_pitch` (up) and `gaze_yaw` (to the person's right) are the model's own estimate from the
               face crop, and not those of `video.gaze`. On 1,792 pictures of 15 adults at their laptops,
               whose gaze was known, they were off by 22.9 degrees in the median. To suppose that everyone
-              looks straight at the camera was off by 14.8, and `video.gaze` by 13.2. For most of these
+              looks straight at the camera was off by 14.8, and `video.gaze` by 6.8. For most of these
               people they also turned the wrong way.
             - Tested on one photograph of one adult, not on children, dark scenes or side views.
             - The default model is licensed for noncommercial research only.

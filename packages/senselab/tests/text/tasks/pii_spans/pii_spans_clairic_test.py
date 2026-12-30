@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from senselab._api.information.other import ABOUT
+from senselab._api.information import ABOUT
 from senselab.text.tasks.pii_spans import (
     clairic as worker,
 )
