@@ -1962,8 +1962,8 @@ the time of a written word, 1,036 of them overlapped. The diarizer found 244 s o
 The pipeline itself, run on four of the six (jobs 35180122, 35180128, and 35181425), silenced at least half of 757 of 1,872 unwritten
 words (40 %) with `both` and of 57 (3 %) with `none`, and 605 s and 147 s of 4,689 s; its rows of gaps and overlaps gave the numbers above.
 
-The default diarizer is behind a sign-up. Sortformer (`nvidia/diar_sortformer_4spk-v1`), which is not, found less on the same four
-recordings, with the same transcripts and words (job 35187378). Words are silenced when at least half of them is:
+The rows above are with pyannote, which is behind a sign-up. Version 1 of Sortformer (`nvidia/diar_sortformer_4spk-v1`), which is not,
+found less on the same four recordings, with the same transcripts and words (job 35187378). Words are silenced when at least half of them is:
 
 | diarizer | gaps, 0.3 s | overlaps | both, of 1,872 | sound lost | written words lost | overlap found, of 254 s |
 |---|---|---|---|---|---|---|
@@ -1971,8 +1971,8 @@ recordings, with the same transcripts and words (job 35187378). Words are silenc
 | Sortformer | 172 (9.2 %) | 428 (22.9 %) | 591 (31.6 %) | 287 s | 7.5 % | 113 s of 171 s given |
 
 Sortformer's license excludes commercial use, it tells at most four people apart, and a recording of 25 minutes did not fit a GPU of
-80 GB (job 35186747); that one was given in halves. So it is not used in place of the default, and a run without access to the default
-is refused before any work.
+80 GB (job 35186747); that one was given in halves. So it is not the default (`diarize_model`). A run without access to the diarizer it
+names is refused before any work.
 
 With `none` no diarizer runs, and `gaps` and `overlaps` are absent (`not-requested`): empty lists would say that no such speech was found.
 

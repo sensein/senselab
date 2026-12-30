@@ -105,7 +105,8 @@ def _masked(mask_unwritten: object, of: str = "") -> tuple[str, ...]:
 
 def _diarizer(model: str | None) -> Any:  # noqa: ANN401 - a configured tool
     """Return `audio.diarize` with `model`, keeping the speech of several people at once."""
-    return sl.audio.Diarize(model, backend_params={"pyannote": {"exclusive": False}})
+    pyannote = model is None or "pyannote" in CATALOGUE.entry(model.split("@", 1)[0]).backends
+    return sl.audio.Diarize(model, backend_params={"pyannote": {"exclusive": False}} if pyannote else {})
 
 
 def _model(model: str | None, key: str, pipeline: str = NAME) -> tuple[str | None, str]:
