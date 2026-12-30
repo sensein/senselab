@@ -35,6 +35,24 @@ def timed(turns: Intervals) -> Intervals:
     return turns.model_copy(update={"value_names": (), "value_units": (), "values": None})
 
 
+def pointed(turns: Intervals) -> Intervals:
+    """Return the rows of `turns` with a nose at the place that the first column of `turns` says, and an area.
+
+    Raises:
+        ValueError: `turns` has no column.
+    """
+    if turns.values is None:
+        raise ValueError("the rows have no column to place a point by")
+    place = turns.values[:, 0]
+    return turns.model_copy(
+        update={
+            "value_names": ("nose_x", "nose_y", "area"),
+            "value_units": ("px", "px", "px^2"),
+            "values": numpy.column_stack([place, place, numpy.full(len(place), 1e4)]),
+        }
+    )
+
+
 def boxed(turns: Intervals) -> Intervals:
     """Return the rows of `turns` with a box of 100 by 100 at the place that the first column of `turns` says.
 
@@ -49,5 +67,21 @@ def boxed(turns: Intervals) -> Intervals:
             "value_names": BOX,
             "value_units": ("px",) * len(BOX),
             "values": numpy.column_stack([place, place, numpy.full((len(place), 2), 100.0)]),
+        }
+    )
+
+
+def numbered(turns: Intervals) -> Intervals:
+    """Return `boxed` rows of `turns` that are of person 1 and of track 1.
+
+    Raises:
+        ValueError: as `boxed`.
+    """
+    rows = boxed(turns)
+    return rows.model_copy(
+        update={
+            "value_names": (*BOX, "person", "track"),
+            "value_units": (*rows.value_units, "1", "1"),
+            "values": numpy.pad(numpy.asarray(rows.values), ((0, 0), (0, 2)), constant_values=1),
         }
     )
