@@ -79,7 +79,8 @@ class Loaded:
     loads and answers (`computing`). The first request that runs a forward has its forwards read (`forwards`), and on
     CUDA the flags every request leaves are compared. A model found not to run in that precision, by `load` or a
     request, is refused: that request and every later one answer each item with the `PrecisionMismatch`; the state is
-    dropped and neither is called again.
+    dropped and neither is called again. A state whose `reads_forwards` is False runs a model that refuses hooks on its
+    modules: its forwards are not read.
     """
 
     def __init__(self, load: Load, handle: Handle, init: dict[str, Any]) -> None:
@@ -101,7 +102,8 @@ class Loaded:
         """Return one entry per item: `call_handle`'s, or the refusal."""
         entries: list[dict[str, Any]] = []
         if self.refused is None:
-            with computing(self.precision) as left, forwards(None if self._read else self.precision) as ran:
+            watch = None if self._read or not getattr(self.state, "reads_forwards", True) else self.precision
+            with computing(self.precision) as left, forwards(watch) as ran:
                 entries = call_handle(self._handle, self.state, items, params)
             self._read = self._read or bool(ran)
             other = sorted((ran | left if self._cuda else ran) - {self.precision})

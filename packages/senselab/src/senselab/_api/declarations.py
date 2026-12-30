@@ -357,7 +357,14 @@ class PiiSpansParams(TaskParams):
     family: str | None = Field(default=None, description="The task family selecting guidance from the profile.")
 
 
-@task(name="text.pii_spans", version="1", kind="transform", replaces=("pii_spans",), data_sources=_PROFILE)
+@task(
+    name="text.pii_spans",
+    version="1",
+    kind="transform",
+    replaces=("pii_spans",),
+    data_sources=_PROFILE,
+    other_counts={"two_categories": "spans joined to an overlapping span of another category, which names both"},
+)
 class PiiSpans:
     """Find the spans of a text that identify a person: `TextSpans` labeled by category, each with a score."""
 
