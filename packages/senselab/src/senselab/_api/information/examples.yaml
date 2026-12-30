@@ -486,6 +486,20 @@ signal.group_embeddings: |
           task = sl.signal.GroupEmbeddings(band=choice.band)  # try it on recordings you kept back
   except ValueError as refused:
       print(refused)  # such as too few people
+signal.reduce: |
+  import numpy
+  import senselab as sl
+  from senselab_core.kernel.results import EmbeddingRows
+
+  # Made-up embeddings of one space: six vectors on two axes, mean zero.
+  rows = EmbeddingRows(
+      vectors=numpy.array([[3, 0, 0], [1, 0, 0], [-1, 0, 0], [-3, 0, 0], [0, 2, 0], [0, -2, 0]], dtype=numpy.float32),
+      missing=(None,) * 6,
+      space="mine",
+  )
+  reduced = sl.signal.reduce([rows], n_components=2).outputs["reduced"]
+  print(reduced)  # the rows, how many components, and how much of the variance they hold
+  print(reduced.explained_variance_ratio)  # the share of the total variance of each component
 labels.check_rules: |
   import senselab as sl
 

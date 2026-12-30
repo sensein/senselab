@@ -31,6 +31,7 @@ __all__ = [
     "Pad",
     "Place",
     "Qc",
+    "Reduce",
     "Regularize",
     "Resample",
     "Rescale",
@@ -67,6 +68,7 @@ __all__ = [
     "pad",
     "place",
     "qc",
+    "reduce",
     "regularize",
     "resample",
     "rescale",
@@ -108,6 +110,7 @@ if TYPE_CHECKING:
     Pad = _namespace.Pad
     Place = _namespace.Place
     Qc = _namespace.Qc
+    Reduce = _namespace.Reduce
     Regularize = _namespace.Regularize
     Resample = _namespace.Resample
     Rescale = _namespace.Rescale
@@ -144,6 +147,7 @@ if TYPE_CHECKING:
     pad = _namespace.pad
     place = _namespace.place
     qc = _namespace.qc
+    reduce = _namespace.reduce
     regularize = _namespace.regularize
     resample = _namespace.resample
     rescale = _namespace.rescale

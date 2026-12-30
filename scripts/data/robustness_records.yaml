@@ -82,6 +82,7 @@ not_for_children:
 - metrics.interval_detection
 - signal.group_embeddings
 - signal.mask_by_label
+- signal.reduce
 - signal.select_rows
 - text.dialogue_acts
 - text.disfluencies

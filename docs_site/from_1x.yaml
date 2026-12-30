@@ -128,6 +128,11 @@ rows:
   1x: S3PRL embeddings
   tasks: []
   status: planned
+- area: Dimensionality reduction
+  1x: compute_dimensionality_reduction
+  tasks: [signal.reduce]
+  status: partial
+  note: PCA only, in pure numpy, of embeddings of one model reduced together; scaling to equal variance is a setting, off as in 1.x. t-SNE and UMAP are not here yet. It takes a list of embeddings of one space and returns a `ReducedEmbeddings`, not a tensor, with one row per row of a present value, its `source` and `row`, NaN rows for rows without an embedding, and `explained_variance_ratio` for the kept components. `n_components` is at most the number of directions the centered vectors vary in, and the sign of each component is fixed. The fit cannot be applied to new vectors, and the reduced vectors are still identifying data.
 - area: Voice activity
   1x: detect_human_voice_activity_in_audios
   tasks: [audio.diarize, signal.spans]
