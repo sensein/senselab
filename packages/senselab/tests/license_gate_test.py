@@ -34,6 +34,10 @@ NON_COMMERCIAL = {
     "coml/VTC-2",
 }
 ENCODER = "https://dl.fbaipublicfiles.com/librilight/CPC_checkpoints/60k_epoch4-d0f474de.pt"
+EMOTIEFF = (
+    "https://raw.githubusercontent.com/sb-ai-lab/EmotiEffLib/8de2d590c5d6174cd6c381848db64da54daff46f/"
+    "models/affectnet_emotions/onnx/enet_b0_8_va_mtl.onnx"
+)
 UNKNOWN = {
     "3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes",
     "Tau-J/RTMPose",
@@ -41,6 +45,7 @@ UNKNOWN = {
     "j-hartmann/emotion-english-distilroberta-base",
     "pyannote/brouhaha",
     ENCODER,
+    EMOTIEFF,
     "drivendata/pasketti-word",
     "drivendata/pasketti-phonetic",
     "facebook/sam3",

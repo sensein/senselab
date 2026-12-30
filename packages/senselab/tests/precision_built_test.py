@@ -77,6 +77,7 @@ def libraries(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Libraries:
             "Qwen3ASRModel": SimpleNamespace(from_pretrained=made.qwen),
             "Qwen3ForcedAligner": SimpleNamespace(from_pretrained=made.qwen),
         },
+        "qwen_asr.inference.utils": {"detect_and_fix_repetitions": str},
         "crisperwhisper": {"CrisperWhisperModel": made.crisper},
         "crisperwhisper.converter": {"ensure_ct2_model": None},
     }

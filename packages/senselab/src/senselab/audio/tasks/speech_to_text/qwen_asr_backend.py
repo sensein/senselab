@@ -36,12 +36,20 @@ class QwenAsrParams(BackendParams):
     max_new_tokens: int = Field(
         default=MAX_NEW_TOKENS, ge=1, description="The most tokens generated. A recording that needs more is refused."
     )
+    cut_repeats: bool = Field(
+        default=False,
+        description=(
+            "Whether text the model writes 20 times or more on end, a piece of up to 20 characters, is cut to one "
+            "copy. False keeps every repeat, those a speaker said and those the model made up. With True, the run "
+            "counts the copies removed, and where."
+        ),
+    )
 
 
 @backend(
     task="audio.speech_to_text",
     name="qwen-asr",
-    version="6",
+    version="7",
     audio_channels=1,
     audio_rate=EXPECTED_RATE,
     models=(MODEL_ID, PASKETTI_WORD),

@@ -12,6 +12,7 @@ import senselab.video.tasks.face_boxes.retinaface_backend
 import senselab.video.tasks.face_boxes.yunet_backend
 import senselab.video.tasks.face_embeddings.sface_backend
 import senselab.video.tasks.face_landmarks.mediapipe_backend
+import senselab.video.tasks.facial_affect.emotieff_backend
 import senselab.video.tasks.facial_affect.pyfeat_backend
 import senselab.video.tasks.tiles.opencv_backend
 import senselab.video.tasks.track_people.transformers_backend  # noqa: F401 - these declare the backends

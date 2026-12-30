@@ -130,6 +130,7 @@ import senselab.video.tasks.body_pose.mediapipe_backend
 import senselab.video.tasks.body_pose.movenet_backend
 import senselab.video.tasks.body_pose.rtmw_backend
 import senselab.video.tasks.facial_affect.api
+import senselab.video.tasks.facial_affect.emotieff_backend
 import senselab.video.tasks.facial_affect.pyfeat_backend
 import senselab.labels.tasks.membership
 import senselab.labels.tasks.floor_transfers
@@ -294,6 +295,16 @@ class audio:
         `word`.
 
         Limits:
+            - `qwen-asr` keeps what it writes, repeats that the model made up too. Its backend param
+              `cut_repeats=True` cuts 20 or more copies on end to one, which also shortens real repeats, as
+              in stuttering and syllable tasks. `crisperwhisper` cuts only where its text would otherwise
+              run into `max_new_tokens`, from 40 copies on (`copies_to_cut`); a text that ends by itself
+              keeps all of them. Its `cut_repeats=False` turns the cut off: a recording on which it writes
+              one syllable on and on until the limit is then refused, unless `accept_cut_off=True`.
+              `crisperwhisper` also decodes slow speech a second time, unless `decode_again=False`. The run
+              counts the repeats removed and the windows decoded again, and says where, in the provenance
+              (`senselab:validation`). A model can also leave out repeats by itself, which nothing counts.
+              Children and people who stutter were not tested.
             - Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and
               `signal.resample`.
             - Accuracy falls with noise, overlapping talkers, distant microphones and accents or ages unlike
@@ -14476,7 +14487,8 @@ class video:
         )(video, boxes)
 
     class FacialAffect(ConfiguredTask):
-        """Score the expression of each face in each tile of a video: emotions, valence, arousal, action units.
+        """Score the expression of each face in each tile of a video: emotions, valence, arousal, and, by
+        backend, more.
 
         The configured, immutable task video.facial_affect v4 (transform): video, tiles -> affect.
         `help(senselab.video.facial_affect)` says what it takes and gives and where it fails.
@@ -14562,13 +14574,40 @@ class video:
         fps: int | float | str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Score the expression of each face in each tile of a video: emotions, valence, arousal, action units.
+        """Score the expression of each face in each tile of a video: emotions, valence, arousal, and, by
+        backend, more.
 
         Limits:
-            - Scores what a face shows, as raters labeled other faces; it does not measure what a person
-              feels.
-            - Small faces are missed: one photograph, at five places in a tile of 480 pixels, was always
-              found when the face was 17 pixels wide (3.5 % of the tile's width), and never at 13.
+            - Scores a face's expression as raters would label it, not what a person feels. It is no
+              diagnosis.
+            - `emotieff` differs from `pyfeat` in giving an eighth emotion, `contempt`, and no action units,
+              head pose, or gaze, on faces found by another detector.
+            - `emotieff`, on AffectNet's validation photos from the web, mostly of adults, as published by
+              others and not measured by senselab: its authors give 61.9 % of 8 emotions right
+              (https://github.com/sb-ai-lab/EmotiEffLib), and an independent audit 67.5 % on 4,000 of them,
+              with a concordance correlation of 0.58 for `valence` and 0.59 for `arousal`
+              (https://arxiv.org/abs/2610.08279). Each emotion has the same number of photos there, so
+              always answering one is right 12.5 % of the time. These are on that set's own face crops, not
+              on the boxes found here; accuracy with them was not measured.
+            - `emotieff` and children: the same audit gives 63.7 % of 7 emotions on posed photos of children
+              aged 2 to 8 (CAFE). On spontaneous video of children (LIRIS-CSE), five such models, this one
+              among them, reached 0.30 to 0.46, where always giving the most frequent answer reaches 0.34.
+              For infants and toddlers, one study of home video used a related EfficientNet-B0 with a
+              changed output layer and reports an F1 of 0.54 over children and adults together, not split by
+              age, with wrongly found faces removed by hand
+              (https://eprints.whiterose.ac.uk/id/eprint/240736/).
+            - `emotieff` is refused until you allow it: its repository states Apache-2.0, but it was trained
+              on AffectNet, whose agreement allows non-commercial research only, and on VGGFace2. To allow
+              it: put
+              `https://raw.githubusercontent.com/sb-ai-lab/EmotiEffLib/8de2d590c5d6174cd6c381848db64da54daff46f/models/affectnet_emotions/onnx/enet_b0_8_va_mtl.onnx`
+              in `sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={...})))`.
+            - `emotieff` gives the numbers of EmotiEffLib's own code: on 30 public portraits of adults,
+              probabilities, `valence`, and `arousal` differed from it by less than 0.000001 on a CPU and
+              0.001 on a GPU.
+            - `pyfeat` is licensed for noncommercial research only. It is the default.
+            - Small faces are missed by `pyfeat`: one photograph, at five places in a tile of 480 pixels,
+              was always found when the face was 17 pixels wide (3.5 % of the tile's width), and never at
+              13.
             - `n_faces` is the number of faces the model could find: 1 does not mean that one person is in
               view.
             - Several faces in a tile are several rows, in no order that says who is who; to take one,
@@ -14578,16 +14617,15 @@ class video:
               positions or sizes between tiles, and do not conclude that two people look at each other. The
               tiles share the recording's clock, but each picture came with a delay of its own, which is not
               known. A tile is not a person: several can be in it.
-            - By the model's card, AU20 does not work (F1 0.057), and AU06 and AU15 are weak.
-            - `gaze_pitch` (up) and `gaze_yaw` (to the person's right) are the model's own estimate from the
-              face crop, and not those of `video.gaze`. On 1,792 pictures of 15 adults at their laptops,
-              whose gaze was known, they were off by 22.9 degrees in the median. To suppose that everyone
-              looks straight at the camera was off by 14.8, and `video.gaze` by 6.8. For most of these
-              people they also turned the wrong way.
+            - `pyfeat`: by the model's card, AU20 does not work (F1 0.057), and AU06 and AU15 are weak.
+            - `pyfeat`: `gaze_pitch` (up) and `gaze_yaw` (to the person's right) are the model's own
+              estimate from the face crop, and not those of `video.gaze`. On 1,792 pictures of 15 adults at
+              their laptops, whose gaze was known, they were off by 22.9 degrees in the median. To suppose
+              that everyone looks straight at the camera was off by 14.8, and `video.gaze` by 6.8. For most
+              of these people they also turned the wrong way.
             - Tested on one photograph of one adult, not on children, dark scenes or side views.
-            - The default model is licensed for noncommercial research only.
-            - On another device an action unit can differ by a few hundredths in rare frames.
-            - The license of the face detector, RetinaFace, is unclear. A plan lists it.
+            - `pyfeat`: on another device an action unit can differ by a few hundredths in rare frames.
+            - `pyfeat`: the license of its face detector, RetinaFace, is unclear. A plan lists it.
             - The result's record, under `senselab:validation`, counts: `held_frames`, instants of the rate
               at which no new frame was there and the one before was still on screen; `late_frames`,
               instants whose frame may be one too late, by the rounding of the frame times; `passed_over`,
@@ -14601,8 +14639,8 @@ class video:
                 video to look at the whole frame.
 
         Outputs:
-            affect: Seven emotions, valence, arousal, 20 facial action units, head pose and gaze of each
-                face in each tile, with the number of faces found (`n_faces`).
+            affect: Emotions, valence, and arousal of each face in each tile, with the number of faces found
+                (`n_faces`). `pyfeat` also gives 20 facial action units, head pose, and gaze.
 
         `senselab.describe("video.facial_affect")` has every setting, with its default and range.
 

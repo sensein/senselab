@@ -1,5 +1,6 @@
 """The `qwen-asr` backend of `audio.speech_to_text`: timed and untimed text, limits, loading, faults and contract."""
 
+import re
 import subprocess
 import sys
 import types
@@ -17,16 +18,19 @@ from senselab.audio.tasks.speech_to_text import (
     qwen_asr_backend,  # noqa: F401 - declares the backend
 )
 from senselab.audio.tasks.speech_to_text.qwen_asr_backend import PASKETTI_WORD, QwenAsrParams
+from senselab.audio.tasks.speech_to_text.transcript_wire import REPEATS_REMOVED
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Transcript
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.call import packaged
 from senselab_core.runtime.execution.workers import companions_init
+from senselab_core.runtime.fetch import DataManifest, default_cache_root, fetch
 from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.runtime.profiles import ExecutionProfile, resolve_execution
 from senselab_core.testing.contracts import contract_cases
+from senselab_core.testing.librispeech import long_form
 from senselab_core.testing.workers import RealWorkers, fake_parameters, run_alone
 from senselab_worker.fake import FAULT_KEY
 from senselab_worker.faults import ContentFault, FaultClass, ResourceFault
@@ -39,6 +43,7 @@ QWEN = next(b for b in REGISTRY.backends("audio.speech_to_text") if b.name == "q
 COMMIT = "ab" * 20
 ALIGNER = next(c for c in QWEN.companions if c.role == qa.ALIGNER)
 STEP = 80_000_000
+MANIFEST = Path(__file__).parents[6] / "benchmarks" / "manifests" / "librispeech-test-clean.yaml"
 
 
 def _init(model: str = qa.MODEL_ID) -> dict[str, Any]:
@@ -184,7 +189,14 @@ def test_the_language_reaches_the_model_by_the_name_the_library_uses() -> None:
     seen: list[Any] = []
 
     class Recording(qa.StubModel):
-        def transcribe(self, samples: numpy.ndarray, language: str | None, timed: bool, max_new_tokens: int) -> Any:  # noqa: ANN401
+        def transcribe(  # noqa: PLR0913 - the model's arguments
+            self,
+            samples: numpy.ndarray,
+            language: str | None,
+            timed: bool,
+            max_new_tokens: int,
+            cut_repeats: bool = True,
+        ) -> Any:  # noqa: ANN401
             seen.append((language, timed, max_new_tokens))
             return super().transcribe(samples, language, timed, max_new_tokens)
 
@@ -220,6 +232,11 @@ def test_load_refuses_a_ref_an_unknown_key_and_both_stub_and_model() -> None:
     for init in ({"model": model}, {"stub": True, "bogus": 1}, {"stub": True, "model": model}, {}):
         with pytest.raises(ValueError):
             qa.load(init)
+
+
+def _cut(text: str) -> str:
+    """Return `text` with one copy of each piece that stands 20 times or more on end, as the library's function."""
+    return re.sub(r"(.{1,20}?)\1{19,}", r"\1", text)
 
 
 class _Fakes:
@@ -267,9 +284,13 @@ class _Fakes:
                 for _ in range(fakes.chunks):
                     self.model.generate(input_ids=numpy.zeros((1, 2)), max_new_tokens=self.max_new_tokens)
                 fakes.calls.append(("transcribe", str(language), str(return_time_stamps)))
-                items = [types.SimpleNamespace(text="hi", start_time=0.08, end_time=0.16)]
+                text = fakes.library.detect_and_fix_repetitions(fakes.wrote)
+                items = [
+                    types.SimpleNamespace(text=w, start_time=0.08 * (i + 1), end_time=0.08 * (i + 2))
+                    for i, w in enumerate(text.split())
+                ]
                 stamps = items if return_time_stamps else None
-                return [types.SimpleNamespace(text=" hi ", time_stamps=stamps, language=language or fakes.hears)]
+                return [types.SimpleNamespace(text=f" {text} ", time_stamps=stamps, language=language or fakes.hears)]
 
         class Aligner:
             timestamp_segment_time = 80.0
@@ -286,7 +307,11 @@ class _Fakes:
             self.calls.append(("download", repo, revision))
             return str(tmp_path / repo.replace("/", "--"))
 
+        self.wrote = "hi"
+        self.library = types.SimpleNamespace(detect_and_fix_repetitions=_cut)
         self.modules = {
+            "qwen_asr.inference": types.SimpleNamespace(),
+            "qwen_asr.inference.utils": self.library,
             "huggingface_hub": types.SimpleNamespace(snapshot_download=snapshot_download),
             "qwen_asr": types.SimpleNamespace(Qwen3ASRModel=ASR, Qwen3ForcedAligner=Aligner),
         }
@@ -370,6 +395,49 @@ def test_an_answer_that_reaches_the_token_limit_without_an_end_token_is_a_conten
     assert "outputs" in short
 
 
+def _changed(fakes: _Fakes, **params: Any) -> tuple[str, list[Any]]:  # noqa: ANN401
+    """Return the text of four seconds of audio in a given language, and the notes."""
+    [result] = qa.handle(qa.load(_init()), [_item("a", _tone(4.0))], {**PARAMS, "language": "en", **params})
+    fakes.library.detect_and_fix_repetitions = _cut
+    return _read(result).segments[0].text, result.get("notes", [])
+
+
+@pytest.mark.logic
+def test_repeats_the_library_cut_are_counted_between_the_words_around_them(fakes: _Fakes) -> None:
+    """`pa` said 30 times becomes one: 29 are gone, between the end of `say` and the start of `now`."""
+    fakes.wrote = "say " + "pa " * 30 + "now"
+    cut = {"cut_repeats": True}
+    text, [note] = _changed(fakes, backend_params=cut)
+    assert text == "say pa now"
+    where = {REPEATS_REMOVED: [[160_000_000, 240_000_000]]}
+    assert note == {"backend": "qwen-asr", "counts": {REPEATS_REMOVED: 29}, "spans_ns": where}
+    [untimed] = _changed(fakes, timestamps="none", backend_params=cut)[1]
+    assert untimed["spans_ns"] == {REPEATS_REMOVED: [[0, 4_000_000_000]]}
+
+
+@pytest.mark.logic
+def test_every_repeat_is_kept_by_default_and_cut_and_counted_when_asked(fakes: _Fakes) -> None:
+    """45 copies stay unless `cut_repeats` is True; 19 are fewer than the library cuts."""
+    assert QwenAsrParams().cut_repeats is False
+    fakes.wrote = "say " + "pa " * 45 + "now"
+    assert _changed(fakes) == (fakes.wrote, [])
+    text, [note] = _changed(fakes, backend_params={"cut_repeats": True})
+    assert (text, note["counts"]) == ("say pa now", {REPEATS_REMOVED: 44})
+    fakes.wrote = "say " + "pa " * 19 + "now"
+    assert _changed(fakes, backend_params={"cut_repeats": True}) == (fakes.wrote, [])
+
+
+@pytest.mark.logic
+def test_each_piece_cut_from_a_text_has_its_own_count_and_place() -> None:
+    """Of two pieces, the place of the second is found without the copies of the first."""
+    kept, raw = "no ha by c", "no" + " ha" * 25 + " by " + "c" * 40
+    assert _cut(raw) == kept
+    first, second = qa.removed_repeats(raw, kept)
+    assert (first.piece, first.copies, kept[-first.from_end :]) == (" ha", 24, " ha by c")
+    assert (second.piece, second.copies, kept[-second.from_end :]) == ("c", 39, "c")
+    assert qa.removed_repeats(kept, kept) == []
+
+
 @pytest.mark.contract
 def test_backend_serves_both_models_and_declares_its_isolated_env() -> None:
     """The `qwen-asr` backend serves Qwen3-ASR and the child-speech fine-tune, in the `qwen-asr` env."""
@@ -444,6 +512,27 @@ def test_edge_inputs_with_real_weights(real_worker: RealWorkers) -> None:
     for level in ("word", "segment", "none"):
         outputs = run_alone(worker, {k: _item(k, a) for k, a in cases.items()}, {**PARAMS, "timestamps": level})
         assert all(isinstance(from_wire_form(o["transcript"]), Transcript) for o in outputs.values())
+
+
+@pytest.mark.env
+@pytest.mark.model
+def test_a_spoken_piece_said_60_times_is_kept_whole_when_repeats_are_not_cut(real_worker: RealWorkers) -> None:
+    """The text differs from the one with every repeat exactly when a count says so."""
+    archive = fetch(DataManifest.load(MANIFEST), cache_root=default_cache_root())["test-clean.tar.gz"]
+    said = numpy.tile(long_form(archive)[: qa.EXPECTED_RATE // 2], 60)
+    items = [_item("said", Audio.from_array(said[None, :], qa.EXPECTED_RATE)), _item("silent", _tone(10.0, gain=0.0))]
+    worker = real_worker("audio.speech_to_text", "qwen-asr")
+
+    def run(cut: bool) -> list[tuple[bool, list[str]]]:
+        """Return whether each item's result counts repeats, and its text."""
+        params = {**PARAMS, "timestamps": "none", "language": "en", "backend_params": {"cut_repeats": cut}}
+        return [
+            (REPEATS_REMOVED in str(r.get("notes")), [s["text"] for s in r["outputs"]["transcript"]["segments"]])
+            for r in worker.run(items, params)
+        ]
+
+    for (counted, text), (none, plain) in zip(run(True), run(False), strict=True):
+        assert not none and counted == (text != plain)
 
 
 @pytest.mark.env
@@ -579,7 +668,12 @@ def test_the_notes_of_the_words_left_without_a_span_are_one_note_of_the_item() -
 
     class Collapsed(qa.StubModel):
         def transcribe(
-            self, samples: numpy.ndarray, language: str | None, timed: bool, max_new_tokens: int
+            self,
+            samples: numpy.ndarray,
+            language: str | None,
+            timed: bool,
+            max_new_tokens: int,
+            cut_repeats: bool = True,
         ) -> qa.Decoded:  # noqa: ARG002
             return qa.Decoded("a b c", [("a", 0.0, 0.5), ("b", 0.5, 0.5), ("c", 0.5, 1.0)])
 

@@ -35,6 +35,8 @@ FACE_MODELS = (
     "py-feat/retinaface_r34",
     "opencv/face_detection_yunet",
     "opencv/face_recognition_sface",
+    "https://raw.githubusercontent.com/sb-ai-lab/EmotiEffLib/8de2d590c5d6174cd6c381848db64da54daff46f/"
+    "models/affectnet_emotions/onnx/enet_b0_8_va_mtl.onnx",
 )
 POSE_MODELS = (
     "https://www.kaggle.com/api/v1/models/google/movenet/TfLite/singlepose-thunder-tflite-float16/1/download/4.tflite",
@@ -163,6 +165,7 @@ def test_packaged_catalogue_loads() -> None:
         "opencv",
         "py-feat",
         "pyannote",
+        "raw.githubusercontent.com",
         "speechbrain",
         "superb",
         "www.kaggle.com",

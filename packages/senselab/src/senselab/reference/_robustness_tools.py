@@ -41,8 +41,10 @@ class ToolId(NamedTuple):
 
     @property
     def stem(self) -> str:
-        """The name of its record's file."""
-        return "--".join([self.task, self.backend, *([self.model.replace("/", "-")] if self.model else [])])
+        """The name of its record's file; a model at an address is named by its file."""
+        model = self.model or ""
+        named = model.rsplit("/", 1)[-1] if "://" in model else model.replace("/", "-")
+        return "--".join([self.task, self.backend, *([named] if named else [])])
 
     def declared(self) -> BackendSpec:
         """Return its backend's declaration."""

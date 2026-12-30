@@ -5201,6 +5201,29 @@ once the oldest supported release has it: the `transformers` case of
 `test_word_times_are_made_without_the_encoders_attentions` then fails. CrisperWhisper 2.0.1 asks for `output_attentions`
 itself, and keeps the hook until its library no longer does or asks for the cross-attentions alone.
 
+`cut_repeats`, `decode_again` (#923): what CrisperWhisper 2.0.1 and qwen-asr 0.0.6 do to the model's text, on by default.
+
+- CrisperWhisper decodes a window to its end or to `max_new_tokens`, and then looks for a piece that stands many times on end
+  (`hallucination.find_token_loop`): 8, 8, 4, 3, or 3 copies of 1, 2, 3, 4, or 5 tokens (`DEFAULT_REPAIR_THRESHOLDS`). It cuts it to one copy, bans
+  its first token for one step, and decodes the rest of the window anew, at most 3 times a window. senselab lets it do so only in a
+  window that stopped at `max_new_tokens` without the token that ends a text, and from `copies_to_cut` copies on, of a piece of up to
+  `max_new_tokens / copies_to_cut` tokens. As the library looks after the decode, the condition costs no time. The copies are counted in
+  the first text of the window against the last.
+- It decodes a window again in two cases, which `decode_again` turns off together (`temperature_fallback`, `early_eot_recovery`): under 0.5
+  words per second of at least 5 s of speech, when the model's other mode finds at least 8 words and twice as many; and a stop with
+  probability under 0.7 that leaves 2 s of speech (4 s when another window follows). A window counts when its text was replaced, not when a
+  second decode was made and dropped. A replaced text has no repeats cut, so its count of them is 0.
+- Qwen cuts a piece of 1 to 20 characters that stands 20 times or more on end (`inference.utils.detect_and_fix_repetitions`). `REPEATED` finds the
+  same pieces in the text before the cut, and a piece still whole in the text after it is not counted. On 20 000 made-up texts of
+  repeated syllables, run through the library's function, the characters counted were those it removed, in each one. A long run of spaces
+  next to a repeated piece can be counted as one copy fewer.
+- The time of a change by CrisperWhisper is its window of 30 s. That of Qwen, which has no windows, is from the end of the word before
+  to the start of the word after, as the aligner placed them; all the audio when no times were asked for.
+- No unit of a count is a word: a token can be a part of one.
+- Measured with Qwen on one recorded voice, a piece of it said on end: 0.9 s said 30 times gave 2 copies with the cut, and 23 without;
+  0.3 s and a pause was not cut at 6 or 12 times, and reached 512 tokens at 30.
+- Whisper's guard against words in silence is not here: the decoding of `transformers` changes with #1182.
+
 `loses_the_end`, `crisperwhisper._cut_off` (#918): a transcript that lost text at `max_new_tokens` is a content fault, unless the
 caller sets `accept_cut_off`.
 Whether a stop at the limit loses text depends on what decodes the rest of the window:
@@ -5393,6 +5416,25 @@ Tamil. Single utterances of children by the least probability, `und` / wrong:
 | CrisperWhisper | 41 / 3 | 69 / 2 | 105 / 2 | 192 / 0 | 382 / 0 |
 
 A lower value names more languages and more of them wrongly. Not tried: disordered speech, and people who change language.
+
+### copies_to_cut
+
+40, chosen on 2026-12-29 (GPU job 35181896, CrisperWhisper 2.0 turbo, 256 tokens a window). One to four words cut
+from LibriSpeech test-clean were said 3 to 20 times on end, 0.1 or 0.35 s apart, 258 recordings of under 29 s:
+
+| Cut | Of 203 texts that ended by themselves, changed | Of 55 at the limit, ended |
+|---|---|---|
+| none | 0 | 0 |
+| the library's | 105 | 12 |
+| from 30 copies | 2 | 20 |
+| from 40 copies | 0 | 20 |
+
+Of the 105, 16 came nearer to the number said and 58 went farther from it. In the texts that ended, the longest run was of 35
+copies; at the limit it was of 42 or more, as 256 tokens hold 42 copies of a piece of 6. The other 35 stay at the limit, and the
+recording is refused, or taken with `accept_cut_off`. To keep 40 copies in place of one ends about 33 of the 55, and writes 40 copies of
+which nobody said more than 20, so one is kept.
+
+Real children and people who stutter were not tested.
 
 ## packages/senselab-core/src/senselab_core/runtime/folder.py (#811)
 
@@ -5806,3 +5848,19 @@ those of version 1; the post-processing settings of the card's tables that are t
 ## packages/senselab/src/senselab/audio/tasks/augment.py
 
 `noise_low_hz` 20: the lower limit of hearing, about 20 Hz. Noise below it is not heard but counts in the signal-to-noise ratio, and most of the power of brown noise lies there, so without the limit the heard ratio is far above the one asked for.
+
+## packages/senselab/src/senselab/data/device_memory/facial_affect_emotieff.yaml
+
+### device_memory_bytes
+
+771 817 472 bytes, the figure of `face_boxes_metrika.yaml`, whose detector this backend runs first. With both models on
+an A100 (job 35288428, commit df680f8a24), tiles of up to 1706 x 960 pixels with 9 or more faces had at most
+657 457 152 bytes of the GPU in use, less than the detector's figure on an H100, so the larger figure is kept.
+
+That job took, on the A100 and 8 CPUs, for 10, 100 and 1000 frames of 960 x 540 with one face each: 2.3, 5.5 and 39 s,
+and on the 8 CPUs alone 2.3, 11 and 108 s. The peak resident memory of the processes under the caller was 0.8 GB on the
+CPU and 1.9 GB with the GPU, the same for 100 and 1000 frames.
+
+Equality with EmotiEffLib 1.1.1 (job 35288241): its torch engine on the crops of the boxes that the backend reported,
+on 30 public NASA portraits (`face_people.yaml`), gave the same top emotion on all 30. The largest difference of a
+probability, `valence` or `arousal` was 7e-7 on the CPU and 6.2e-4 on the A100.
