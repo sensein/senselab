@@ -155,7 +155,8 @@ def box_report(
 
     For the average precision this is done at each of `thresholds`, and the boxes of all recordings are ranked together.
     The precision at a recall is the best one there or at any higher recall, and boxes of equal score are one step of
-    the curve. COCO reads it at 101 places and orders equal scores as they come: its values were up to 0.01 off ours.
+    the curve. COCO reads it at 101 places, which changes a value a little, and takes boxes of equal
+    score one by one as they come, which changes it more the more boxes share a score.
     A tool without scores has no average precision: `ap` and `mean_ap` are None, and `reason` says why.
 
     All boxes are of one kind: call it for each, such as faces and bodies. To see tools side by side, with an interval
