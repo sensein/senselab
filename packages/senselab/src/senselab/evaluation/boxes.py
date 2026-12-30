@@ -23,6 +23,7 @@ from senselab.metrics.tasks.interval_detection import average_precision
 Measured = Literal["recall", "precision", "f1", "false_per_frame"]
 MEASURES: tuple[Measured, ...] = ("recall", "precision", "f1", "false_per_frame")
 """The measures of `metrics.box_detection` that a report has."""
+_NO_SCORE = "the boxes have no score to rank them by: average precision needs a column `score`"
 
 
 @dataclass(frozen=True)
@@ -42,7 +43,7 @@ class BoxReport:
         ignored: The tool's boxes that count nowhere.
         scores: `recall`, `precision`, `f1`, and `false_per_frame` of `metrics.box_detection`, over all recordings
             together; None for one over nothing.
-        lowest_score: The lowest score of a box that counts; None without any.
+        lowest_score: The lowest score of the tool's boxes that pass `min_score`; None without any.
         mean_ap: The mean of `ap`; None when that is.
         ap: The average precision at each of `settings["thresholds"]`; None without a labeled box or without scores.
         reached: The share of the labeled boxes found at each of these, where the precision-recall curve ends; None
@@ -137,16 +138,23 @@ def box_report(
 ) -> BoxReport:
     """Return how well a tool's boxes fit the labeled ones of a dataset, with their average precision.
 
-    `metrics.box_detection` says which boxes are right, are false, or count nowhere. For the average precision this is
-    done at each of `thresholds`, and the boxes of all recordings are ranked together by score. It is the area under
-    the precision-recall curve, where the precision at a recall is the best one there or at any higher recall. Boxes of
-    equal score are one step of the curve. COCO reads the curve at 101 places and orders equal scores as they come, so
-    its values differ a little.
+    Average precision (AP) is the precision of the tool's boxes averaged over the share of labeled boxes found, as the
+    boxes are taken in from the highest score down. It is from 0 to 1, and higher is better, as are `recall`,
+    `precision`, and `f1`; of `false_per_frame`, lower is better.
+
+    `metrics.box_detection` says which boxes are right, are false, or count nowhere: a box on a frame that has no label
+    counts nowhere, and so does one on a box marked in a column `ignore` of `truth`, such as a crowd, which is not to be
+    found. A labeled frame the tool did not look at is left out, or with `skipped="missed"` its boxes are missed. For
+    the average precision this is done at each of `thresholds`, and the boxes of all recordings are ranked together.
+    The precision at a recall is the best one there or at any higher recall, and boxes of equal score are one step of
+    the curve. COCO reads the curve at 101 places and orders equal scores as they come, so its values differ a little.
+
+    A tool without scores has no average precision: `ap` and `mean_ap` are None, `reason` says why, and the counts and
+    the other scores stay.
 
     All boxes are of one kind: call it for each, such as faces and bodies. To see tools side by side, with an interval
-    for each score, give the same metric to `compare`, which has no average precision.
-
-    The outputs of a run go in as they are: `box_report(results.outputs("faces"), labels)`.
+    for each score, give the same metric to `compare`, which has no average precision. The outputs of a run go in as
+    they are: `box_report(results.outputs("faces"), labels)`.
 
     ```python
     import numpy
@@ -192,18 +200,12 @@ def box_report(
             and others have none; the tool looked at no labeled frame; or `thresholds` are not increasing overlaps.
     """
     params = _params(metric)
-    at = TypeAdapter(Thresholds).validate_python(
-        tuple(DEFAULTS["boxes"]["thresholds"] if thresholds is None else thresholds)
-    )
+    at = _overlaps(thresholds)
     sides = _sides(predictions, truth, params)
     total = Counts(*map(sum, zip(*(box_detection.counted(one, params) for one in sides.values()), strict=True)))
     if not total.frames:
         raise ValueError(f"the tool looked at none of the {_count(total.skipped, 'labeled frame')}")
-    scores = _scores(sides)
-    lowest = None if scores is None else min((float(s[sides[k].given].min()) for k, s in scores.items()), default=None)
-    ranked = [_ranked(sides, scores, params, overlap) for overlap in at]
-    reason = "no labeled box" if not total.labeled else "the boxes have no score" if scores is None else None
-    ap = None if reason else tuple(average_precision(one.right, total.labeled, one.score) for one in ranked)
+    curve = _curve(sides, params, at, total.labeled)
     settings = params.model_dump(mode="json", exclude={"measure"}) | {"thresholds": list(at)}
     return BoxReport(
         recordings=len(sides),
@@ -215,11 +217,11 @@ def box_report(
         false=total.false,
         ignored=total.ignored,
         scores=FrozenMapping({name: _score(total, params, name) for name in MEASURES}),
-        lowest_score=lowest,
-        mean_ap=None if ap is None else float(numpy.mean(ap)),
-        ap=ap,
-        reached=tuple(int(one.right.sum()) / total.labeled for one in ranked) if total.labeled else None,
-        reason=reason,
+        lowest_score=curve.lowest_score,
+        mean_ap=None if curve.ap is None else float(numpy.mean(curve.ap)),
+        ap=curve.ap,
+        reached=curve.reached,
+        reason=curve.reason,
         settings=FrozenMapping(settings),
         versions=FrozenMapping({"senselab": version("senselab"), "numpy": numpy.__version__}),
         digest=value_digest(
@@ -227,6 +229,32 @@ def box_report(
             {"predictions": {name: predictions[name] for name in truth}, "truth": dict(truth), "settings": settings},
         ),
     )
+
+
+class _Curve(NamedTuple):
+    """The fields of a `BoxReport` that come from the ranked boxes."""
+
+    lowest_score: float | None
+    ap: tuple[float, ...] | None
+    reached: tuple[float, ...] | None
+    reason: str | None
+
+
+def _curve(sides: Mapping[str, Sides], params: BoxDetectionParams, at: Sequence[float], labeled: int) -> _Curve:
+    """Return what the boxes ranked by score give at each overlap of `at`."""
+    scores = _scores(sides)
+    lowest = None if scores is None else min((float(s[sides[k].given].min()) for k, s in scores.items()), default=None)
+    ranked = [_ranked(sides, scores, params, overlap) for overlap in at]
+    reason = "no labeled box" if not labeled else _NO_SCORE if scores is None else None
+    ap = None if reason else tuple(average_precision(one.right, labeled, one.score) for one in ranked)
+    reached = tuple(int(one.right.sum()) / labeled for one in ranked) if labeled else None
+    return _Curve(lowest, ap, reached, reason)
+
+
+def _overlaps(thresholds: Sequence[float] | None) -> tuple[float, ...]:
+    """Return `thresholds`, or the packaged ones, checked."""
+    given = DEFAULTS["boxes"]["thresholds"] if thresholds is None else thresholds
+    return TypeAdapter(Thresholds).validate_python(tuple(given))
 
 
 def _params(metric: ConfiguredTask | None) -> BoxDetectionParams:

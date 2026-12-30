@@ -86,6 +86,27 @@ def test_equal_scores_are_one_step() -> None:
     assert box_report(found, truth, thresholds=[0.5]).ap == (0.25,)
 
 
+def test_a_second_box_on_one_label_is_false() -> None:
+    """Right, false, right of two labeled: precision 1 to a recall of 0.5, then 2 in 3."""
+    found = {"a": rows((0, A, 0.9), (0, A, 0.8), (0, B, 0.7))}
+    report = box_report(found, {"a": labels((0, A), (0, B))}, thresholds=[0.5])
+    assert report.ap == pytest.approx((0.5 + 0.5 * 2 / 3,))
+    assert (report.found, report.false) == (2, 1)
+
+
+@pytest.mark.parametrize("column", ["score", None])
+def test_a_tool_that_finds_nothing_has_an_average_precision_of_zero(column: str | None) -> None:
+    """Its rows without a box say that it looked, with or without a column of scores."""
+    report = box_report({"a": rows((0, NOBODY, float("nan")), column=column)}, {"a": labels((0, A))})
+    assert (report.mean_ap, report.found, report.lowest_score) == (0.0, 0, None)
+
+
+def test_without_a_labeled_box_every_box_is_false() -> None:
+    """There is no average precision, and the report says why."""
+    report = box_report({"a": rows((0, A, 0.9))}, {"a": labels((0, NOBODY))})
+    assert (report.mean_ap, report.reached, report.false, report.reason) == (None, None, 1, "no labeled box")
+
+
 def test_frames_not_looked_at_are_left_out_or_missed() -> None:
     """The setting of the metric says which, and the report counts them."""
     truth, found = {"a": labels((0, A), (5, A))}, {"a": rows((0, A, 0.9))}
@@ -101,7 +122,7 @@ def test_without_scores_there_is_no_average_precision() -> None:
     report = box_report({"a": rows((0, A, 0), column=None)}, {"a": labels((0, A))})
     assert (report.ap, report.mean_ap, report.scores["recall"]) == (None, None, 1.0)
     assert report.reason is not None
-    assert "score" in report.reason
+    assert "needs a column `score`" in report.reason
     assert report.reason in str(report)
     empty = box_report({"a": rows((0, NOBODY, 0))}, {"a": labels((0, NOBODY))})
     assert (empty.mean_ap, empty.scores["recall"]) == (None, None)

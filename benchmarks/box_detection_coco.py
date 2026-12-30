@@ -135,7 +135,13 @@ def main() -> None:
         apart = {
             side: float(numpy.abs(numpy.subtract(ap["senselab"], ap[side])).max()) for side in ("coco", "coco_fine")
         }
-        print(json.dumps({"boxes": path.name, "mean_ap": mean, "most_apart": apart}), flush=True)
+        at = {
+            f"ap_{round(100 * overlap)}": {
+                side: round(values[report.settings["thresholds"].index(overlap)], 5) for side, values in ap.items()
+            }
+            for overlap in (0.5, 0.75)
+        }
+        print(json.dumps({"boxes": path.name, "mean_ap": mean, **at, "most_apart": apart}), flush=True)
     print(json.dumps({"compared": compared, "different": different}))
 
 

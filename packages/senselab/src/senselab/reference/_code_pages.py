@@ -448,7 +448,7 @@ def _boxes_text() -> str:
     return f"""## Boxes in pictures
 
 `metrics.box_detection` scores one recording, and `compare` tools by it. `box_report` scores one tool on a dataset, with
-its average precision.
+its average precision (from 0 to 1, higher is better), for a tool whose boxes have scores.
 
 {_api.entry("senselab.evaluation.box_report", evaluation.box_report)}
 ### `BoxReport`
