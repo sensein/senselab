@@ -528,7 +528,11 @@ def test_facade_exposes_discovery_and_the_generated_names() -> None:
         "tasks",
     ]
     facade += [
+        "each",
+        "gather",
+        "pipeline",
         "register_identity_policy",
+        "route",
         "unregister_identity_policy",
         "use",
         "validate",

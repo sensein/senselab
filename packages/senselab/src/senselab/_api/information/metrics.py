@@ -51,6 +51,89 @@ def _agreed(over: str, resolution: str) -> Output:
 
 
 ABOUT: dict[str, About] = {
+    "metrics.box_detection": About(
+        questions=("evaluating-models", "events-in-video"),
+        inputs={
+            "reference": "The labeled boxes, a row for each box and labeled frame, with the tile as its label. A frame "
+            "without anybody is a row with a missing (NaN) box.",
+            "hypothesis": "The boxes to score, such as the faces of `video.face_boxes`.",
+        },
+        outputs=_metric(
+            "The boxes found, missed, and given falsely in the labeled frames, at one overlap.",
+            "A fraction; for `false_per_frame`, boxes per frame.",
+        ),
+        use="Comparing tools that find faces or people, on videos you have labeled.",
+        limits=(
+            "Results depend on the overlap; report it. Tools box more or less of a head than labels do, and one whose "
+            'boxes are only wider counts as missing the face: compare them with `overlap="smaller"` too.',
+            "A frame in which a tool has no row counts as not looked at, not as missed, unless you set "
+            '`skipped="missed"`. Tools look at some frames only: at `fps=8`, a video of 29.97 frames a second gives '
+            "about a quarter of the frames labeled every half second. Label frames that the tools look at, such as "
+            "those at the times of their rows. A comparison prints how many each tool looked at, for which it scores "
+            "each recording a second time.",
+            "`false_per_frame` counts each tile of a picture as a frame.",
+            "A box on somebody the labels leave out is false. Mark such places with `ignore`.",
+        ),
+        backends={"numpy-box-detection": _METRIC_ONLY},
+        example=CODE_EXAMPLES["metrics.box_detection"],
+    ),
+    "metrics.pose_similarity": About(
+        questions=("evaluating-models", "events-in-video"),
+        inputs={
+            "reference": "The labeled points, a row for each person and labeled frame, with the tile as its label, and "
+            "the person's area. A frame without anybody is a row with missing (NaN) values.",
+            "hypothesis": "The points to score, in columns of the same names.",
+        },
+        outputs=_metric(
+            "How alike the poses are to the labeled ones, or the share of people without one.",
+            "A fraction; for `oks`, 1 where every point is on its label.",
+        ),
+        use="Comparing tools that find body points, on videos you have labeled.",
+        limits=(
+            "Read `oks` beside `without_pose`: a person without a pose counts as 0 in the first, so a tool that leaves "
+            "out the hard people and one that gets them wrong can have the same `oks`.",
+            "A pose alike by less than 0.1 is taken as somebody else's (`min_oks_to_match`). On photographs that left "
+            "out 1 to 2 of 100 right poses of four tools, and 11 and 22 of the two weakest, whose bad ones count as "
+            "none. Of 100 people without a pose, 10 to 19 still got one of somebody beside them.",
+            "Poses too many cost nothing here, so a tool that guesses many places can score high. Count the poses that "
+            "nobody labeled beside this score.",
+            "A labeled point that a tool never gives counts as 0 for everybody. A comparison names such points. To "
+            "compare the others alone, name them in `spread`.",
+            "COCO's constants were measured on its own pictures. How well they fit small children is not known.",
+            'Only people in labeled frames that the tool looked at count, unless you set `skipped="missed"`. Label '
+            "frames that the tools look at. A comparison prints how many each looked at, for which it scores "
+            "each recording a second time.",
+            "With `box_share` the area is a guess, and the result is not comparable with one from an outline.",
+        ),
+        backends={"numpy-pose-similarity": _METRIC_ONLY},
+        example=CODE_EXAMPLES["metrics.pose_similarity"],
+    ),
+    "metrics.tracking": About(
+        questions=("evaluating-models", "events-in-video"),
+        inputs={
+            "reference": "The labeled boxes, with the number of each one's person in the column `person`.",
+            "hypothesis": "The boxes with their tracks, such as `boxes` of `video.track`.",
+        },
+        outputs=_metric(
+            "How well each track keeps to one person, and each person to one track.",
+            "A fraction; for `swaps` and `breaks`, how many for each labeled box.",
+        ),
+        use="Comparing trackers, or the settings of one, on videos in which you have labeled who is who.",
+        limits=(
+            "A swap mixes the data of two people, and a break only splits that of one. `idf1` does not say which of "
+            "the two went wrong: read `swaps` and `breaks` beside it.",
+            "A break is counted once for each new track. Somebody who goes back and forth between two tracks shows "
+            "only in `idf1`.",
+            "Boxes that the finder missed count as boxes without a track, and lower `idf1`. To compare trackers alone, "
+            "give all of them the same boxes.",
+            "The fewer frames a second, the harder it is to follow somebody: compare trackers at one rate.",
+            'Only labeled frames that the tracker looked at count, unless you set `skipped="missed"`. Label frames '
+            "that the trackers look at. A comparison prints how many each looked at, for which it scores "
+            "each recording a second time.",
+        ),
+        backends={"numpy-tracking": _METRIC_ONLY},
+        example=CODE_EXAMPLES["metrics.tracking"],
+    ),
     "metrics.wer": About(
         questions=("evaluating-models", "what-was-said"),
         inputs=_SCORED,

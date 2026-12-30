@@ -11,21 +11,32 @@ from senselab_core.kernel import prov
 from senselab_core.kernel.dataset import Record, ValueInput
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec
 from senselab_core.kernel.graph import Edge, Graph, TaskNode
-from senselab_core.runtime.call import Packaged, RunConfig, bind_input, use_packaged
+from senselab_core.runtime.call import Packaged, RunConfig, TaskCall, bind_input, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution import runner
+from senselab_core.runtime.execution.calls import call
 from senselab_core.runtime.execution.events import Event, EventLog, read_events, run_dir_of, status_from
-from senselab_core.runtime.execution.executor import FaultRecord, JobRef, LanguageNote, Raised, Unplaced
+from senselab_core.runtime.execution.executor import (
+    EntryAddress,
+    FaultRecord,
+    JobRef,
+    LanguageNote,
+    Raised,
+    Unplaced,
+    Validation,
+)
 from senselab_core.runtime.execution.providers import open_worker
 from senselab_core.runtime.execution.records import add_plan_entity
+from senselab_core.runtime.execution.results import Output, ReplyNote, ResultSet, read_results
 from senselab_core.runtime.licenses import license_record
 from senselab_core.runtime.planner import Plan, plan
 from senselab_core.runtime.profiles import ExecutionProfile
 from senselab_core.runtime.provenance import ProvStore
 from senselab_core.testing.interpreter import source_tree_python
 from senselab_core.testing.pools import POOL_PROFILE, served, session_root
+from senselab_core.testing.undeclared import without_tasks
 
 NOTING = TaskSpec(
     name="notes_test.align",
@@ -34,6 +45,8 @@ NOTING = TaskSpec(
     inputs={"text": "json"},
     outputs={"value": "json"},
     params=TaskParams,
+    reply_changes={"bad_label": "an item with a label that was not asked for was left out"},
+    other_counts={"clamped": "a time outside the item"},
 )
 REGISTRY = Registry()
 REGISTRY.add_task(NOTING)
@@ -187,10 +200,10 @@ def _event(kind: str, **fields: Any) -> Event:  # noqa: ANN401 - the fields of a
 
 @pytest.mark.logic
 def test_an_unplaced_event_carries_its_reason_and_no_other_event_does() -> None:
-    """The kind and the payload come together; the line round-trips as `run-event@11.4`."""
+    """The kind and the payload come together; the line round-trips as `run-event@11.5`."""
     reason = Unplaced(segment=3, backend="mms", fault="content", message="no character")
     event = _event("unplaced", unplaced=reason)
-    assert event.format == "run-event@11.4"
+    assert event.format == "run-event@11.5"
     assert Event.model_validate(event.model_dump(mode="json")) == event
     with pytest.raises(ValueError, match="unplaced event"):
         _event("unplaced")
@@ -212,6 +225,101 @@ def test_the_language_of_an_item_is_on_its_event_whether_it_ran_or_was_served_fr
         assert noted.backend == "noting"
         assert (noted.language_from, noted.languages) == ("assumed", ("en",))
         assert [e.kind for e in events if e.language] == [kind]
+
+
+BEFORE = "56ac1d43ece079e9acd62da99fed76b37fddc606c0a9416c266a56def452cc96"
+"""The hash of the plan of `fine` and `counted` when no task could declare its counts."""
+KEYS_BEFORE = {
+    (0,): "python-7412e668741d622ddf828b78ba53bb95873d1653d00020687687826353d26880",
+    (1,): "python-c10f7f6993690d00518114ea70d2a74509e9520c4723c0846f369ebc2b048c44",
+}
+"""The keys of its jobs then."""
+
+
+@pytest.mark.contract
+def test_the_counts_of_an_item_are_on_the_event_of_its_result_and_in_reply_notes(tmp_path: Path) -> None:
+    """They are there when it ran and when it was served, and unnamed where the task is not declared; no key moves."""
+    placed, values = _plan("fine", "counted")
+    assert placed.hash == BEFORE
+    for name, kind in (("first", "finished"), ("second", "cache_hit")):
+        _, events = _run(placed, values, tmp_path, name)
+        assert {e.job.element: e.key for e in events if e.kind == kind} == KEYS_BEFORE
+        assert [(e.kind, e.validation) for e in events if e.validation] == [
+            (kind, (Validation(backend="noting", counts={"bad_label": 2}),))
+        ]
+        results = read_results(placed, events, lambda *_: None)
+        assert results.reply_notes == [ReplyNote("r1", "a", (1,), NOTING.name, {"bad_label": 2}, 0)]
+        assert repr(results) == (
+            "<results of 2 records\n  notes_test.align: part of a model's reply was left out or changed (bad_label 2) "
+            "for 1 record: see results.reply_notes>"
+        )
+        with without_tasks(NOTING.name):
+            assert results.reply_notes == [ReplyNote("r1", "a", (1,), NOTING.name, {}, 1)]
+
+
+@pytest.mark.contract
+def test_a_call_has_the_reply_note_of_its_result_also_from_the_store(tmp_path: Path) -> None:
+    """`Result.reply_notes` is there when the call ran and when it was served, and empty for a clean reply."""
+    with served(tmp_path / "pool") as (session, _):
+        for text, changed in (("counted", [{"bad_label": 2}]), ("counted", [{"bad_label": 2}]), ("fine", [])):
+            asked = TaskCall(task=NOTING.name, task_version="1", inputs={"text": text}, params=TaskParams())
+            result = call(asked, session=session, profile=POOL_PROFILE)
+            assert [note.changed for note in result.reply_notes] == changed
+
+
+@pytest.mark.contract
+def test_of_counts_its_task_does_not_declare_only_their_number_is_shown(tmp_path: Path) -> None:
+    """The run is done, and neither the notes nor the printed result has a name, which may be text of a reply."""
+    placed, values = _plan("odd", "odd")
+    outcome, events = _run(placed, values, tmp_path)
+    assert outcome.done
+    results = read_results(placed, events, lambda *_: None)
+    assert results.reply_notes == [ReplyNote(f"r{i}", "a", (i,), NOTING.name, {}, 2) for i in range(2)]
+    assert repr(results) == (
+        "<results of 2 records\n  notes_test.align: counts that are not described (4) for 2 records: "
+        "see results.reply_notes>"
+    )
+
+
+@pytest.mark.logic
+def test_a_job_of_several_records_is_counted_once_when_printed() -> None:
+    """Each of its records has the note; the counts of other jobs are added."""
+    shared = [ReplyNote(record, "a", (0,), "t", {"unparsed": 1}, 1) for record in ("r0", "r1")]
+    other = ReplyNote("r2", "b", (2,), "t", {"unparsed": 1, "clamped": 40}, 0)
+    held = [(Record(id=f"r{i}"), Output({})) for i in range(3)]
+    assert repr(ResultSet(held, reply_notes=lambda: [*shared, other])) == (
+        "<results of 3 records\n  t: part of a model's reply was left out or changed (clamped 40, unparsed 2) for "
+        "3 records: see results.reply_notes\n  t: counts that are not described (1) for 2 records: "
+        "see results.reply_notes>"
+    )
+
+
+@pytest.mark.contract
+def test_a_clean_run_has_no_reply_note_and_prints_none(tmp_path: Path) -> None:
+    """Nothing is printed when there is nothing to say."""
+    placed, values = _plan("fine")
+    results = read_results(placed, _run(placed, values, tmp_path)[1], lambda *_: None)
+    assert (results.reply_notes, repr(results)) == ([], "<results of 1 record>")
+
+
+@pytest.mark.logic
+def test_only_the_event_of_a_result_carries_counts_and_a_line_without_them_is_read() -> None:
+    """A `finished` line round-trips; one written before `run-event@11.5` has none; a `queued` one is refused."""
+    note = Validation(backend="mms", counts={"bad_label": 1})
+    entry = EntryAddress(checksum="python-" + "1" * 64, fingerprint="2" * 64)
+    line = _event("finished", key=entry.checksum, entry=entry, validation=(note,)).model_dump(mode="json")
+    assert Event.model_validate(line).validation == (note,)
+    old = {k: v for k, v in line.items() if k != "validation"} | {"format": "run-event@11.4"}
+    assert Event.model_validate(old).validation == ()
+    with pytest.raises(ValueError, match="only an event naming"):
+        _event("queued", validation=(note,))
+
+
+@pytest.mark.logic
+def test_a_count_is_declared_as_a_change_of_the_reply_or_as_another_count() -> None:
+    """One name with both meanings is refused."""
+    with pytest.raises(ValueError, match="bad_label"):
+        TaskSpec.model_validate({**dict(NOTING), "other_counts": {"bad_label": "x"}})
 
 
 @pytest.mark.logic

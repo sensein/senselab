@@ -369,6 +369,7 @@ def _batch_invariant(  # noqa: PLR0913 - the task and backend, then the case's s
         alone = [worker.run([item], params)[0] for item in items]
         for item, one in zip(items, alone, strict=True):
             assert "outputs" in one, f"item {item['id']} failed alone: {one.get('error')}"
+        _check_counts(task, alone)
         _check_filled([one["outputs"] for one in alone], backend.empty_outputs_allowed)
         for size in sizes:
             batched = [r for i in range(0, len(items), size) for r in worker.run(items[i : i + size], params)]
@@ -835,6 +836,13 @@ def _fingerprint(value: object) -> str:
     return json.dumps(_comparable(value), sort_keys=True, default=repr)
 
 
+def _check_counts(task: TaskSpec, results: Sequence[Mapping[str, Any]]) -> None:
+    """Refuse a count in the notes of `results` that `task` declares as neither a change of a reply nor another one."""
+    given = {name for r in results for note in r.get("notes", ()) for name in note.get("counts", ())}
+    missing = sorted(given - task.reply_changes.keys() - task.other_counts.keys())
+    assert not missing, f"{task.name!r} notes {missing}: say what each means in its reply_changes or other_counts"
+
+
 def _content_fault_isolated(task: TaskSpec, backend: BackendSpec) -> None:
     """Run the backend's worker on its load stub; a content fault on one item leaves its batch-mates unchanged."""
     items = contract_items(task, backend=backend)
@@ -845,6 +853,7 @@ def _content_fault_isolated(task: TaskSpec, backend: BackendSpec) -> None:
             faulted = w.run(items, {**params, FAULT_KEY: {"fail_items": [FAULTED_ITEM]}})
         assert not any(Path(scratch).iterdir()), "the worker's array directory was left behind"
     assert all("outputs" in r for r in clean), f"a fault-free run failed: {clean}"
+    _check_counts(task, clean)
     assert faulted[1].get("error", {}).get("fault") is FaultClass.CONTENT, f"item b did not fail as content: {faulted}"
     assert _comparable((faulted[0], faulted[2])) == _comparable((clean[0], clean[2])), (
         "a content fault on b changed its batch-mates"

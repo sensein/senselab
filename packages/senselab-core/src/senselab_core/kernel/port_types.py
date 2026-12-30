@@ -30,15 +30,17 @@ def _port_type(t: object) -> str | None:
     return None
 
 
+def without_none(t: object) -> object | None:
+    """Return `T` of a type `T | None`, else None."""
+    members = typing.get_args(t) if typing.get_origin(t) in {UnionType, typing.Union} else ()
+    return members[0] if len(members) == 2 and members[1] is type(None) else None  # noqa: PLR2004 - two members
+
+
 def optional_ports(cls: type) -> dict[str, object]:
     """Return the type of each input the task class `cls` declares as `T | None`, without the None."""
     declared = getattr(cls, "inputs", None)
-    found: dict[str, object] = {}
-    for port, t in declared.items() if isinstance(declared, Mapping) else ():
-        members = typing.get_args(t) if typing.get_origin(t) in {UnionType, typing.Union} else ()
-        if len(members) == 2 and members[1] is type(None):  # noqa: PLR2004 - `T | None` has two members
-            found[port] = members[0]
-    return found
+    held = declared.items() if isinstance(declared, Mapping) else ()
+    return {port: found for port, t in held if (found := without_none(t)) is not None}
 
 
 def port_types(cls: type, ports: str, optional: Mapping[str, object] = FrozenMapping({})) -> dict[str, str]:

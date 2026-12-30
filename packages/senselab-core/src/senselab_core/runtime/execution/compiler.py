@@ -277,6 +277,24 @@ def own_outputs(placed: Plan, task: object, refs: InputRefs) -> dict[str, object
     return {"out": task.function(**inputs)}  # type: ignore[attr-defined]
 
 
+def record_elements(placed: Plan) -> dict[tuple[str, tuple[int, ...]], Collection[int]]:
+    """Return the jobs known before any runs, in node order, each with its rows: one per record or group, or one.
+
+    None is per element or of a loop's round.
+    """
+    graph = placed.graph
+    axes = node_splits(graph)
+    every = range(len(placed.manifest.rows))
+    each = [(row,) for row in every]
+    rows = {n: placed.groups[k] if (k := group_key(a)) is not None else each for n, a in axes.items()}
+    return {
+        (n, (i,) if axes[n] else ()): held
+        for n in order(graph)
+        if not any(map(element_axis, axes[n])) and n.split(PATH_SEPARATOR, 1)[0] not in graph.loops
+        for i, held in enumerate(rows[n] if axes[n] else [every])
+    }
+
+
 def graph_node(names: Sequence[str], *, copies: bool = False) -> str | None:
     """Return the graph node (its path) of the pydra node at `names`: its enclosing workflow nodes', then its own.
 
@@ -795,4 +813,10 @@ class _Level:
         """Return the field a gather copy of `node` is combined over: its element field, or `records.row`."""
         if not any(map(element_axis, self.axes[node])):
             return f"{RECORDS}.{RECORD_FIELD}"
-        return next(port_input(f.port) for f in fed if f.edge.kind == "map" and f.source != INPUT)
+        own = next((port_input(f.port) for f in fed if f.edge.kind == "map" and f.source != INPUT), None)
+        if own is not None:
+            return own
+        whole = (f.source for f in fed if f.edge.kind in ("plain", "collect"))
+        source = next(s for s in whole if self.axes.get(s) == self.axes[node])
+        held = self._combined_over(source, self._feeds(source))
+        return held if "." in held else f"{node_name(source)}.{held}"

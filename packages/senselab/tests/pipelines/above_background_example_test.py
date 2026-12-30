@@ -8,7 +8,6 @@ import pytest
 import soundfile
 from senselab._api.information.types import CODE_EXAMPLES
 from senselab_core.kernel.results import Intervals
-from senselab_core.kernel.wire import from_wire_form
 from senselab_core.testing.pools import served
 
 import senselab as sl
@@ -17,7 +16,7 @@ RATE = 16_000
 
 
 def _rows(results: Any, name: str) -> Intervals:  # noqa: ANN401 - the example's `ResultSet`
-    found = from_wire_form(results.outputs(name)["rec"])
+    found = results.outputs(name)["rec"]
     assert isinstance(found, Intervals)
     return found
 

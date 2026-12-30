@@ -1,6 +1,6 @@
 """The frames of a recording described and placed on it by a run: a frame without a description keeps its place."""
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +12,6 @@ from api_test import TOY_CATALOGUE, _this_interpreter
 from senselab.video.tasks.describe_scene.reply import SCENE_COLUMNS
 from senselab_core.kernel.declare import REGISTRY, BackendSpec, Env, Registry
 from senselab_core.kernel.results import Intervals
-from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.call import Packaged, use_packaged
 from senselab_core.runtime.execution.results import Output
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -83,8 +82,7 @@ def test_a_frame_without_a_valid_reply_is_placed_as_absent_between_its_neighbour
     assert not results.failures, results.failures
     [(_, output)] = results
     assert isinstance(output, Output)
-    forms = [output.outputs[port] for port in ("scene", "undescribed")]
-    scene, undescribed = (from_wire_form(form) for form in forms if isinstance(form, Mapping))
+    scene, undescribed = (output.outputs[port] for port in ("scene", "undescribed"))
     assert isinstance(scene, Intervals) and isinstance(undescribed, Intervals)
     missing = canned_describer_fixture.UNREADABLE
     assert scene.start_ns.tolist() == [i * STEP for i in range(FRAMES) if i != missing]

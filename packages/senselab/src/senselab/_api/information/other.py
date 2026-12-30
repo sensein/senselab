@@ -594,6 +594,61 @@ ABOUT: dict[str, About] = {
         backends={"numpy": "The only backend: geometry, no model."},
         example=CODE_EXAMPLES["video.gaze"],
     ),
+    "video.body_pose": About(
+        questions=("events-in-video",),
+        inputs={
+            "video": "The video that shows the people.",
+            "boxes": "Who to measure and when: a row for each person in each frame, with columns for the `x`, `y`, "
+            "`width`, and `height` of a box around the whole body, in pixels. They come from a tool that finds people, "
+            "from `video.track` over its rows, or from your own marks. The task finds nobody itself.",
+        },
+        outputs={
+            "poses": Output(
+                measures="The rows given, with the place of each named point of the body and the model's score for it.",
+                units=f"{_NS} on the video's clock; places in pixels of the upright frame; scores without a unit; the "
+                "`_world_` columns of `mediapipe` in meters from the middle of the hips.",
+                resolution="The rows given, in their order, each measured in the first frame that starts in it.",
+                columns={
+                    "mediapipe": "senselab.video.tasks.body_pose.mediapipe:COLUMNS",
+                    "rtmw": "senselab.video.tasks.body_pose.rtmw:COLUMNS",
+                },
+            )
+        },
+        use="Following how a person moves, sits, or holds the arms, as series over time.",
+        limits=(
+            "`mediapipe` needs the head up in the picture. Where the body lies across it or is upside down, or the "
+            "video is turned without saying so, its points are wrong while its scores stay high: for 500 upright "
+            "people of COCO the likeness to the labels, OKS, fell from 0.70 to 0.16, 0.11, and 0.19 when the picture "
+            "was turned by 90, 180, and 270 degrees, with middle scores of 0.96 or more. Lying is no trouble "
+            "in itself: drawn infants on their backs with the head up gave 0.94. Use `rtmw` for the others: it fell "
+            "least, from 0.92 to 0.90, 0.77, and 0.90, so upside down it is worse too.",
+            "Every box gets a pose, also a box with nobody in it. Boxes that a finder got wrong give wrong poses.",
+            "Several people: where they overlap, a point can be on the other person. With the boxes of labeled public "
+            "pictures (COCO val2017), the pose was more like another labeled person's for 14 % of the people whose "
+            "boxes overlap by more than a fifth with `mediapipe`, and for 4.5 % with `rtmw`.",
+            "Hidden limbs get a place too, and it is a guess. The points that people had marked as hidden were off by "
+            "18 % of the box in the middle case with `mediapipe`, against 3 % for those in view; with `rtmw` by 4 % "
+            "against 1.3 %. The scores do not tell them apart well: `mediapipe` gave the hidden ones 0.98 and the "
+            "others 1.00.",
+            "Small people are measured less well. On COCO's scale from 0 to 1, `mediapipe` reached 0.52 for everybody "
+            "and 0.38 for people under 100 pixels high, and `rtmw` 0.87 and 0.83.",
+            "Hardly tested on young children: 12 babies and toddlers and 79 older children of COCO were measured about "
+            "as well as adults of like size. Not tested on people with a movement disorder, in a wheelchair, or with a "
+            "prosthesis.",
+            "The scores of `rtmw` are no probabilities, and those of neither backend are fitted to how often a point "
+            "is right.",
+            "The meters of `mediapipe` are the model's guess from one picture, not a measurement, and were not tested.",
+            "Each frame is measured on its own, so points shake from frame to frame. Smooth the series before you take "
+            "a speed from them.",
+        ),
+        backends={
+            "mediapipe": "33 points of the body, also in meters, by the network of Google's Pose Landmarker. Wrong, "
+            "with high scores, where the head is not up in the picture: use `rtmw` there.",
+            "rtmw": "133 points of body, feet, face, and hands, and closer to the labels than `mediapipe`. Refused "
+            "until you allow it: labels it was trained on are for research and non-commercial use only.",
+        },
+        example=CODE_EXAMPLES["video.body_pose"],
+    ),
     "video.track": About(
         questions=("events-in-video",),
         inputs={
@@ -647,6 +702,41 @@ ABOUT: dict[str, About] = {
         ),
         backends={"numpy": "The only backend: the places of the boxes, no model."},
         example=CODE_EXAMPLES["video.track"],
+    ),
+    "video.match_boxes": About(
+        questions=("events-in-video",),
+        inputs={
+            "rows": "The measures, a row for each face or person in a frame, with its box, such as `gaze` of "
+            "`video.gaze` or `affect` of `video.facial_affect`.",
+            "boxes": "The followed boxes, `boxes` of `video.track`, of the same video and the same tiles.",
+        },
+        outputs={
+            "rows": Output(
+                measures="The rows given, with the track of the box that each belongs to (`track`), how much the two "
+                "boxes overlap (`track_overlap`), and how much the next best ones do (`track_next_overlap`).",
+                units=f"{_NS} on the video's clock; the three without a unit; the other columns as they were given.",
+                resolution="The rows given, in their order. A row that fits no box, or two alike, has no track (NaN).",
+            )
+        },
+        use="Giving each measure of a face the number of the person, when the tool that measured and the tool that "
+        "found the boxes to follow are not the same.",
+        limits=(
+            "Only places are compared. A face on the wrong track stays there: check the tracks first, and read the "
+            "limits of `video.track`.",
+            "Two people whose boxes overlap, such as a child on a lap, are often both left without a track, so follow "
+            "faces where you can. On made clips of moving people, at 10 frames a second, 99 of 100 faces or more got "
+            "their person's track, but of whole bodies 87 of 100 in a room and 67 in a crowd.",
+            "If the person's own box was missed, the row can take a neighbor's track: up to 1 of 1,000 such faces and "
+            "19 of 1,000 such bodies did on those clips. Recorded video was not tried.",
+            'To find faces in boxes of whole bodies, set `overlap="smaller"`: the default finds nothing there. Do not '
+            "set it for two boxes of faces, where a small face can get the track of a larger one around it.",
+            "Read both at 10 frames a second or more. A row takes the track of the nearest frame, up to 0.1 s away, "
+            "and in that time somebody who moves can be where another person was.",
+            "The result's record counts the rows without a track, by reason. Look at it: a measure of a person is "
+            "over the rows that have the track alone.",
+        ),
+        backends={"numpy": "The only backend: the places of the boxes, no model."},
+        example=CODE_EXAMPLES["video.match_boxes"],
     ),
     "video.face_embeddings": About(
         questions=("events-in-video",),
@@ -734,7 +824,9 @@ ABOUT: dict[str, About] = {
             _CAMERAS,
             "By the model's card, AU20 does not work (F1 0.057), and AU06 and AU15 are weak.",
             "`gaze_pitch` (up) and `gaze_yaw` (to the person's right) are the model's own estimate from the face crop, "
-            "not checked here against a known gaze, and not those of `video.gaze`.",
+            "and not those of `video.gaze`. On 1,792 pictures of 15 adults at their laptops, whose gaze was known, "
+            "they were off by 22.9 degrees in the median. To suppose that everyone looks straight at the camera was "
+            "off by 14.8, and `video.gaze` by 13.2. For most of these people they also turned the wrong way.",
             _UNTESTED,
             "The default model is licensed for noncommercial research only.",
             "On another device an action unit can differ by a few hundredths in rare frames.",
