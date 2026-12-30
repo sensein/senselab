@@ -1,5 +1,6 @@
 """`video.body_pose` and its backends `movenet`, `mediapipe`, and `rtmw`: the named points of the person in each box."""
 
+import hashlib
 import sys
 import types
 from collections.abc import Mapping
@@ -11,6 +12,7 @@ import pytest
 import senselab.video.tasks.body_pose.mediapipe_backend
 import senselab.video.tasks.body_pose.movenet_backend
 import senselab.video.tasks.body_pose.rtmw_backend  # noqa: F401 - these declare the backends
+from huggingface_hub import constants
 from senselab._api.call import ApiError
 from senselab._api.describe import describe
 from senselab._api.packaged import CATALOGUE
@@ -213,10 +215,11 @@ def test_the_model_of_a_call_that_names_none_is_movenet() -> None:
 class _Interpreter:
     """LiteRT's interpreter, holding what the network was given."""
 
+    paths: list[str] = []
     given: list[numpy.ndarray] = []
 
     def __init__(self, model_path: str, num_threads: int | None) -> None:
-        assert model_path == "network.tflite"
+        self.paths.append(model_path)
 
     def allocate_tensors(self) -> None:
         pass
@@ -238,15 +241,16 @@ class _Interpreter:
 
 
 @logic
-def test_movenet_fetches_the_pinned_file_and_gives_it_bytes(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The network takes the picture as 8-bit pixels."""
-    asked: list[tuple[str, str]] = []
-
-    def fetched(url: str, sha256: str) -> str:
-        asked.append((url, sha256))
-        return "network.tflite"
-
-    monkeypatch.setattr(movenet, "staged", fetched)
+def test_movenet_loads_the_kept_file_of_its_digest_and_gives_it_bytes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The network takes the picture as 8-bit pixels; a file that is kept is not fetched again."""
+    sha256 = hashlib.sha256(b"network").hexdigest()
+    kept = tmp_path / "senselab" / f"{sha256}.tflite"
+    kept.parent.mkdir()
+    kept.write_bytes(b"network")
+    monkeypatch.setattr(constants, "HF_HOME", str(tmp_path))
+    monkeypatch.setattr(constants, "HF_HUB_OFFLINE", True)
     library = types.ModuleType("ai_edge_litert.interpreter")
     library.Interpreter = _Interpreter  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "ai_edge_litert", types.ModuleType("ai_edge_litert"))
@@ -255,11 +259,11 @@ def test_movenet_fetches_the_pinned_file_and_gives_it_bytes(monkeypatch: pytest.
     cv2.warpAffine = lambda pixels, matrix, size, **_: numpy.zeros((size[1], size[0], 3), numpy.uint8)  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "cv2", cv2)
     monkeypatch.setitem(sys.modules, "ai_edge_litert.interpreter", library)
-    model = {"source": "url", "id": movenet.MODEL_ID, "identity": "a" * 64}
+    model = {"source": "url", "id": movenet.MODEL_ID, "identity": sha256}
     state = movenet.load({"model": model, "device": "cpu", "dtype": "float32"})
     corners = numpy.array([[0.0, 0.0], [9.0, 0.0], [0.0, 9.0]])
     found = state.model.look(numpy.zeros((9, 9, 3), numpy.uint8), corners)
-    assert asked == [(movenet.MODEL_ID, "a" * 64)] and found.shape == (17, 3)
+    assert _Interpreter.paths == [str(kept)] and found.shape == (17, 3)
     assert _Interpreter.given[-1].shape == (1, 256, 256, 3) and _Interpreter.given[-1].dtype == numpy.uint8
 
 

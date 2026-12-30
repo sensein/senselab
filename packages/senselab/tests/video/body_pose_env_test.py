@@ -213,7 +213,9 @@ def test_a_stored_pose_of_mediapipe_is_not_given_for_a_call_that_names_no_model(
     site_profile: Callable[..., ExecutionProfile], people: tuple[Any, Intervals]
 ) -> None:
     """The same video and boxes, first with `mediapipe` named, then as the default: `movenet`'s columns."""
-    [mediapipe] = [held for held in packaged().catalogue.entries if held.backends == ("mediapipe",)]
+    [mediapipe] = [
+        held for held in packaged().catalogue.entries if held.backends == ("mediapipe",) and TASK in held.tasks
+    ]
     with sl.use(execution=site_profile()):
         named = sl.video.body_pose(*people, model=mediapipe.ref).outputs["poses"]
         default = sl.video.body_pose(*people).outputs["poses"]
