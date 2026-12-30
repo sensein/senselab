@@ -58,4 +58,4 @@ md_in_html = {}
 toc = { permalink = true, permalink_title = "Link to this section", toc_depth = 3 }
 pymdownx.highlight = {}
 pymdownx.magiclink = {}
-pymdownx.superfences = {}
+pymdownx.superfences = { custom_fences = [{ name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" }] }

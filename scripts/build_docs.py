@@ -14,6 +14,7 @@ Usage::
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import posixpath
@@ -22,6 +23,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.request
 from collections.abc import Mapping
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -51,6 +53,12 @@ API = (
 )
 """The public package, without the task namespaces, documented by the task pages, and the page generators."""
 DEV = ("senselab_core", "senselab_worker")
+MERMAID_AT = "https://cdn.jsdelivr.net/npm/mermaid@12.4.1"
+MERMAID = {
+    "mermaid.min.js": ("dist/mermaid.min.js", "9b5293fd4b93ee841010d1089147c585d2a29a7f9605070d2a0d8d3c32f90820"),
+    "mermaid.LICENSE.txt": ("LICENSE", "ec9fb67dcb25eccc416ed56e1aab819222c805a2a4bfe4cb19e7556bf2ffde80"),
+}
+"""The files the site serves itself, so that a page loads nothing from another host: path at `MERMAID_AT` and sha256."""
 
 
 def _write(path: Path, text: str) -> None:
@@ -127,6 +135,20 @@ def _toml(value: object) -> str:
     return json.dumps(f"{text.removesuffix('.html')}.md" if text.endswith(".html") else text, ensure_ascii=False)
 
 
+def _diagram_code(assets: Path) -> None:
+    """Write Mermaid, which draws the diagrams in the browser, and its license into `assets`.
+
+    Raises:
+        ValueError: a download is not the file pinned in `MERMAID`.
+    """
+    for name, (path, digest) in MERMAID.items():
+        with urllib.request.urlopen(f"{MERMAID_AT}/{path}", timeout=120) as answer:  # noqa: S310 - a fixed https address
+            content = answer.read()
+        if (found := hashlib.sha256(content).hexdigest()) != digest:
+            raise ValueError(f"{MERMAID_AT}/{path} has sha256 {found}, not {digest}")
+        (assets / name).write_bytes(content)
+
+
 def _dev_index(modules: list[str]) -> str:
     listed = "\n".join(f"- [`{m}`]({_module_path(m)})" for m in modules)
     return (
@@ -140,13 +162,15 @@ def _sources(docs: Path, pages: list[_site.Page], commit: str) -> _site.Nav:
     for page in pages:
         meta = {"description": page.summary, "markdown": page.markdown_path.rsplit("/", 1)[-1]}
         hidden = {"hide": ["navigation", "toc", "path"]} if page.path == "index.html" else {}
-        _write(docs / page.markdown_path, _front(page.markdown, meta | hidden))
+        drawn = {"diagrams": True} if "\n```mermaid\n" in page.markdown else {}
+        _write(docs / page.markdown_path, _front(page.markdown, meta | hidden | drawn))
     pdoc.render.configure(docformat="google", search=False, show_source=False, template_directory=STYLE / "reference")
     pdoc.render.env.globals["source_url"] = lambda doc: _source_url(commit, doc)
     api = _reference(API, docs / "api")
     dev = _reference(DEV, docs / "dev")
     _write(docs / "dev/index.md", _front(_dev_index(dev), UNSEARCHED))
     shutil.copytree(STYLE / "assets", docs / "assets")
+    _diagram_code(docs / "assets")
     return [*_menu_of_modules(api), ("Developer reference", "dev/index.html")]
 
 

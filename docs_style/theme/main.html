@@ -6,6 +6,13 @@
   {% endif %}
 {% endblock %}
 
+{% block scripts %}
+  {% if page.meta and page.meta.diagrams %}
+    <script src="{{ 'assets/mermaid.min.js' | url }}"></script>
+  {% endif %}
+  {{ super() }}
+{% endblock %}
+
 {% block announce %}
   <strong>Draft of senselab 2.x: no release yet.</strong>
   Pages and tools can still change. For the released version, see the

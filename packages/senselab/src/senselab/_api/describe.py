@@ -3,7 +3,7 @@
 import importlib
 import inspect
 import pkgutil
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, get_type_hints
 
@@ -33,11 +33,15 @@ if TYPE_CHECKING:
     from senselab._api.information import About
 
 
+COUNTS_NOTE = "The result's record, under `senselab:validation`, counts"
+"""What the line of a task's limits that lists the counts in its record starts with."""
+
+
 def counts_of(spec: TaskSpec) -> list[str]:
     """Return a line for each kind of count in the notes of `spec`'s results, with what each count says."""
     said = {
         "`results.reply_notes` counts what was left out of the model's replies, or changed in them": spec.reply_changes,
-        "The result's record, under `senselab:validation`, counts": spec.other_counts,
+        COUNTS_NOTE: spec.other_counts,
     }
     return [
         f"{line}: {'; '.join(f'`{n}`, {what}' for n, what in held.items())}." for line, held in said.items() if held
@@ -475,6 +479,18 @@ def validate(
     return validate_graph(target if isinstance(target, Graph) else read_graph(target), registry or REGISTRY)
 
 
+def built_pipelines(package: str = "senselab.pipelines") -> Iterator[tuple[str, Pipeline]]:
+    """Yield each module of `package` by name with the pipeline it builds, as `packaged_pipelines` says."""
+    root = importlib.import_module(package)
+    for module in sorted(pkgutil.iter_modules(root.__path__), key=lambda m: m.name):
+        if module.ispkg:  # `draft`
+            continue
+        found_module = importlib.import_module(f"{package}.{module.name}")
+        with use(config=RunConfig(settings=getattr(found_module, "EXAMPLE", None) or {})):
+            built = found_module.build()
+        yield module.name, built
+
+
 def packaged_pipelines(package: str = "senselab.pipelines") -> list[dict[str, Any]]:
     """Return the pipelines the modules of `package` build, by module name, as `{name, inputs, outputs, ...}`.
 
@@ -486,19 +502,12 @@ def packaged_pipelines(package: str = "senselab.pipelines") -> list[dict[str, An
     Raises:
         PipelineError: a module's pipeline is not valid.
     """
-    root = importlib.import_module(package)
     found = []
-    for module in sorted(pkgutil.iter_modules(root.__path__), key=lambda m: m.name):
-        if module.ispkg:  # `draft`
-            continue
-        found_module = importlib.import_module(f"{package}.{module.name}")
-        example = getattr(found_module, "EXAMPLE", None)
-        with use(config=RunConfig(settings=example or {})):
-            built = found_module.build()
+    for name, built in built_pipelines(package):
         graph = built.graph()
         found.append(
             {
-                "name": module.name,
+                "name": name,
                 "inputs": dict(graph.inputs),
                 "outputs": typed_outputs(graph, built.registry)[0],
                 "optional": list(graph.optional),

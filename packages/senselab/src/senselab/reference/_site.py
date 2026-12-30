@@ -19,6 +19,7 @@ from senselab_core.kernel.declare import REGISTRY
 from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.envs import lock_file_sha
 
+from senselab._api.describe import COUNTS_NOTE
 from senselab._api.information import EXAMPLE_DATASET
 from senselab._api.information.types import CODE_EXAMPLES
 from senselab._api.packaged import env_lock
@@ -30,7 +31,10 @@ SOURCES = "docs_site"
 """The checkout directory of the hand-written pages, the quick start and the question examples."""
 
 EXAMPLES = "examples"
-"""The directory under `SOURCES` holding one runnable example per question, `<question id>.py`."""
+"""The directory under `SOURCES` of the runnable examples, `<question id>.py` and `pipeline_<name>.py`."""
+
+PIPELINE_EXAMPLE = "pipeline_"
+"""What the file name of a pipeline's example starts with, before the pipeline's name."""
 
 OUTPUTS = "example_outputs"
 """The directory under `SOURCES` of the CPU examples' records, `<question id>.json`, fetched from CI."""
@@ -342,7 +346,9 @@ def task_page(
     beside = ", ".join(f"[{title}](../comparisons.html#{name})" for name, title in compared)
     asked = questions or {}
     answers = ", ".join(f"[{asked.get(q, q)}](../{question_path(q)})" for q in entry["questions"])
-    limits = "\n".join(f"- {limit}" for limit in entry["limits"])
+    counts = [limit for limit in entry["limits"] if limit.startswith(COUNTS_NOTE)]
+    limits = "\n".join(f"- {limit}" for limit in entry["limits"] if limit not in counts)
+    counted = f"\n\n### What the record of a result counts\n\n- {counts[0]}" if counts else ""
     measured = f"\n\nMeasured beside other tools on the same public data: {beside}." if beside else ""
     return f"""# `{entry["name"]}`
 
@@ -376,7 +382,7 @@ def task_page(
 
 ## Settings and programming details
 
-{_api_details(entry)}
+{_api_details(entry)}{counted}
 """
 
 
@@ -637,8 +643,12 @@ def first_example(entries: Sequence[Mapping[str, Any]]) -> str:
     return _code(entry["example"]["python"] + "print(transcript.content)\n")
 
 
-def pipelines_section(document: Mapping[str, Any]) -> str:
-    """Return a section per packaged pipeline: the research need, its steps, its outputs, how to run it, its graph."""
+def pipelines_section(root: Path, document: Mapping[str, Any]) -> str:
+    """Return a section per packaged pipeline: the need, its diagram, one run with its output, then what it gives.
+
+    How to run it over a folder and its limits follow, and its exact graph is under a line that opens it.
+    """
+    tasks = {t["name"]: t for t in document["tasks"]}
     asked = {q["id"]: q["question"] for q in document["questions"]}
     sections = []
     for p in document["pipelines"]:
@@ -649,6 +659,7 @@ def pipelines_section(document: Mapping[str, Any]) -> str:
         inputs = ", ".join(f"`{port}` ({t})" for port, t in p["inputs"].items())
         answers = ", ".join(f"[{asked[q]}]({question_path(q)})" for q in p["questions"])
         limits = "".join(f"\n- {limit}" for limit in p["limits"])
+        used = ", ".join(f"[`{t}`](tasks/{t}.html)" for t in p["tasks"])
         sections.append(
             f"""<a id="{p["name"]}"></a>
 
@@ -658,19 +669,29 @@ def pipelines_section(document: Mapping[str, Any]) -> str:
 
 {p["steps"]}
 
-Helps answer: {answers}
+{_code(p["diagram"], "mermaid")}
+
+**Tasks it uses:** {used}
+
+**Helps answer:** {answers}
+
+### One run of `{p["name"]}`
+
+{example_slot(root, f"{PIPELINE_EXAMPLE}{p['name']}", tasks)}
+
+### What `{p["name"]}` gives
 
 Input: {inputs}.
 
 {outputs}
 
-{f"**Limits:**{chr(10)}{limits}" if limits else ""}
+### Running `{p["name"]}` over a folder
 
 {_code(_pipeline_example(p))}
 
-The graph it builds:
+{f"### Limits of `{p['name']}`{chr(10)}{limits}" if limits else ""}
 
-{_code(p["listing"], "text")}"""
+{fold("For developers: the exact graph", _code(p["listing"], "text"))}"""
         )
     return "\n\n".join(sections)
 
@@ -760,7 +781,7 @@ def pages(root: Path, document: Mapping[str, Any] | None = None) -> list[Page]:
         "first_example": lambda: first_example(entries),
         "tasks": lambda: tasks_index(entries),
         "backends": lambda: backends_by_device(entries),
-        "pipelines": lambda: pipelines_section(found_document),
+        "pipelines": lambda: pipelines_section(root, found_document),
         "runs_on": lambda: _robustness.runs_on(root),
         "runs_on_counts": lambda: _robustness.counts(root),
         "comparisons": lambda: _comparisons.comparisons(root),

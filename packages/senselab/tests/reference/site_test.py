@@ -401,15 +401,17 @@ def test_a_1x_row_with_a_stray_key_or_unknown_status_is_refused(tmp_path: Path, 
 
 @pytest.mark.contract
 def test_each_question_example_names_a_question_says_where_it_runs_and_is_on_its_page() -> None:
-    """An example file is `<question id>.py`, states `# runs-on: cpu` or `gpu`, and its question's page embeds it."""
+    """An example is `<question id>.py` or `pipeline_<name>.py`, states where it runs, and is on that page."""
     examples = sorted((_root() / _site.SOURCES / _site.EXAMPLES).glob("[!_]*.py"))
     assert examples
-    known = {q.id for q in QUESTIONS}
+    known = {q.id for q in QUESTIONS} | {f"{_site.PIPELINE_EXAMPLE}{name}" for name in PIPELINES}
+    assert {f"{_site.PIPELINE_EXAMPLE}{name}" for name in PIPELINES} <= {path.stem for path in examples}
     for path in examples:
         text = path.read_text("utf-8")
         assert path.stem in known
         assert re.search(r"^# runs-on: (cpu|gpu)\b", text, re.MULTILINE), path.name
-        assert text.strip() in _question(path.stem)
+        ours = path.stem.startswith(_site.PIPELINE_EXAMPLE)
+        assert text.strip() in (_pages()["pipelines.html"].markdown if ours else _question(path.stem))
 
 
 @pytest.mark.contract
@@ -850,3 +852,31 @@ def test_each_figure_in_the_prose_that_copies_a_declaration_matches_it() -> None
         memory = {round(b["device_memory_bytes"] / 1e9) for b in entry["backends"] if b["device_memory_bytes"]}
         assert set(_figures(limits, "GB")) <= memory, entry["name"]
         assert set(_figures(limits, "s")) <= longest, entry["name"]
+
+
+@pytest.mark.contract
+def test_the_counts_in_a_record_are_with_the_programming_details() -> None:
+    """What a result's record counts is under the settings, once, and not among the limits of the tool."""
+    page = _pages()["tasks/audio.diarize.html"].markdown
+    limits, rest = page.split("## Limits and accuracy", 1)[1].split("## Choosing a model", 1)
+    assert "`senselab:validation`, counts" not in limits
+    assert rest.count("### What the record of a result counts") == 1
+
+
+@pytest.mark.contract
+def test_a_pipeline_shows_its_diagram_and_a_run_before_its_graph() -> None:
+    """Each pipeline's section has its diagram, then a run, and its exact graph last, under a line that opens it."""
+    page = _pages()["pipelines.html"].markdown
+    for name in PIPELINES:
+        section = page.split(f'<a id="{name}"></a>', 1)[1].split('<a id="', 1)[0]
+        places = [
+            section.index(said)
+            for said in (
+                "```mermaid",
+                f"### One run of `{name}`",
+                "For developers: the exact graph",
+                f"pipeline {name}",
+            )
+        ]
+        assert places == sorted(places)
+        assert section.count('<details markdown="1">') == 1

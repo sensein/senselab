@@ -1,11 +1,9 @@
 # senselab
 
-senselab extracts information from recordings of people: who spoke and when, what they said, how their voice
-sounds, how their speech is produced, how good the recording is, and what in it could identify them. You run a
-measure on one recording or a whole study's worth, and senselab records exactly which model and settings produced
-every number.
-
-senselab 2.x is in development and has no release yet.
+senselab extracts information from sound and video of people: who spoke and when, what they said, and how their voice
+sounds; how their face and body move, and what happens around them; how good the recording is, and what in it could
+identify them. You run a measure on one recording or a whole study's worth, and senselab records exactly which model
+and settings produced every number.
 
 <div class="start" markdown="1">
 

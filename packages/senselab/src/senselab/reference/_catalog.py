@@ -9,13 +9,16 @@ from typing import Any
 
 from pydantic import BaseModel
 from senselab_core.kernel.declare import REGISTRY, Registry, TaskSpec
+from senselab_core.kernel.graph import TaskNode
 from senselab_core.runtime.call import input_binding, input_model
 from senselab_core.runtime.catalogue import Catalogue
 
 from senselab._api.default_models import refused_names
-from senselab._api.describe import describe, packaged_pipelines
+from senselab._api.describe import built_pipelines, describe, packaged_pipelines
 from senselab._api.information import ABOUT, EXAMPLE_DATASET, PIPELINES, QUESTIONS, SAMPLES, Output
+from senselab._api.information.diagrams import DIAGRAMS
 from senselab._api.packaged import CATALOGUE, packaged_registry
+from senselab.reference._diagram import flowchart
 
 FORMAT = "senselab-tasks@2"
 """The format tag of `tasks.json`."""
@@ -207,8 +210,9 @@ def task_entry(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | 
 
 
 def pipeline_entries() -> list[dict[str, Any]]:
-    """Return each packaged pipeline with what it is for, its ports and its graph listing."""
+    """Return each packaged pipeline with what it is for, its ports, its tasks, its diagram, and its graph listing."""
     found = []
+    graphs = {name: built.graph() for name, built in built_pipelines()}
     for pipeline in packaged_pipelines():
         about = PIPELINES[pipeline["name"]]
         found.append(
@@ -220,6 +224,8 @@ def pipeline_entries() -> list[dict[str, Any]]:
                 "limits": list(about.limits),
                 "inputs": pipeline["inputs"],
                 "outputs": {p: output_entry(t, about.outputs[p]) for p, t in pipeline["outputs"].items()},
+                "tasks": list(dict.fromkeys(n.task for n in graphs[pipeline["name"]].nodes if isinstance(n, TaskNode))),
+                "diagram": flowchart(graphs[pipeline["name"]], DIAGRAMS[pipeline["name"]], pipeline["name"]),
                 "listing": pipeline["listing"],
                 "page": f"pipelines.html#{pipeline['name']}",
             }
