@@ -4559,7 +4559,7 @@ class metrics:
         )(trials)
 
     class SpanF1(ConfiguredTask):
-        """Score hypothesis text spans against reference spans: exact-match micro F1.
+        """Score hypothesis text spans against reference spans: exact-match micro F1, precision or recall.
 
         The configured, immutable task metrics.span_f1 v1 (transform): reference, hypothesis -> metric.
         `help(senselab.metrics.span_f1)` says what it takes and gives and where it fails.
@@ -4571,21 +4571,32 @@ class metrics:
             self,
             model: ModelRef | str | None = None,
             *,
+            measure: Literal["f1", "precision", "recall"] = "f1",
+            label: str | None = None,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
             super().__init__(
                 model,
-                {},
+                {
+                    "measure": measure,
+                    "label": label,
+                },
                 backend_params,
             )
 
         def with_params(
             self,
+            *,
+            measure: Literal["f1", "precision", "recall"] = UNSET,
+            label: str | None = UNSET,
         ) -> "metrics.SpanF1":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
-                {},
+                {
+                    "measure": measure,
+                    "label": label,
+                },
             )
 
         def call(
@@ -4635,9 +4646,11 @@ class metrics:
         hypothesis: TextSpans | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
+        measure: Literal["f1", "precision", "recall"] = "f1",
+        label: str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Score hypothesis text spans against reference spans: exact-match micro F1.
+        """Score hypothesis text spans against reference spans: exact-match micro F1, precision or recall.
 
         Limits:
             - Only exact matches count; a span off by one character is a miss.
@@ -4647,7 +4660,8 @@ class metrics:
             hypothesis: The labeled text spans to score, of the same text.
 
         Outputs:
-            metric: Exact-match F1 of found text spans against reference spans.
+            metric: Exact-match F1, precision or recall of found text spans against reference spans, over
+                all labels or one.
 
         `senselab.describe("metrics.span_f1")` has every setting, with its default and range.
 
@@ -4655,6 +4669,8 @@ class metrics:
         """
         return _metrics_SpanF1(
             model,
+            measure=measure,
+            label=label,
             backend_params=backend_params,
         )(reference, hypothesis)
 

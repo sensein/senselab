@@ -398,7 +398,10 @@ ABOUT: dict[str, About] = {
             "reference": "The labeled text spans taken as true.",
             "hypothesis": "The labeled text spans to score, of the same text.",
         },
-        outputs=_metric("Exact-match F1 of found text spans against reference spans.", "A fraction; 1 is perfect."),
+        outputs=_metric(
+            "Exact-match F1, precision or recall of found text spans against reference spans, over all labels or one.",
+            "A fraction; 1 is perfect.",
+        ),
         use="Checking identifier detection against a hand-marked sample.",
         limits=("Only exact matches count; a span off by one character is a miss.",),
         backends={"numpy-span-f1": _METRIC_ONLY},
