@@ -778,6 +778,50 @@ video.track: |
   longest = tracks.values[numpy.argmax(count), tracks.value_names.index("track")]
   mine = sl.signal.select_rows(boxes, column="track", op="==", value=float(longest), unit="1").outputs["rows"]
   seconds = (mine.end_ns - mine.start_ns).sum() / 1e9
+video.kinematics: |
+  import numpy
+  from senselab_core.kernel.results import Intervals
+  from senselab_core.runtime.video_io import open_video
+
+  import senselab as sl
+
+  # One box around the child for 10 seconds, marked by hand, as a row for each tenth of a second.
+  video = open_video("home.mp4")
+  starts = numpy.arange(100) * 100_000_000
+  boxes = Intervals(
+      start_ns=starts,
+      end_ns=starts + 100_000_000,
+      label=["child"] * 100,
+      clock_id=video.anchor.clock_id,
+      time_step_ns=1,
+      value_names=("x", "y", "width", "height"),
+      value_units=("px",) * 4,
+      values=[[40.0, 20.0, 180.0, 400.0]] * 100,
+  )
+  poses = sl.video.body_pose(video, boxes).outputs["poses"]
+
+  # Body points jump from frame to frame, so take the running median of three rows for each place first.
+  values = poses.values.copy()
+  for column, name in enumerate(poses.value_names):
+      if name.endswith(("_x", "_y")):
+          values[1:-1, column] = numpy.median([values[:-2, column], values[1:-1, column], values[2:, column]], axis=0)
+  poses = poses.model_copy(update={"values": values})
+
+  # The stretch to measure smoothness in.
+  spans = Intervals(start_ns=[0], end_ns=[10_000_000_000], label=["start"], clock_id=poses.clock_id, time_step_ns=1)
+
+  result = sl.video.kinematics(
+      poses,
+      spans,
+      joints=[("left_shoulder", "left_elbow", "left_wrist")],
+      points=["left_wrist"],
+      reference_length=("left_shoulder", "right_shoulder"),
+      min_score=0.5,
+      longest_gap_s=0.5,
+  )
+  measures, smoothness = result.outputs["measures"], result.outputs["smoothness"]
+
+  elbow = measures.values[:, measures.value_names.index("left_elbow_angle")]  # degrees, missing where not seen
 video.match_boxes: |
   import senselab as sl
 

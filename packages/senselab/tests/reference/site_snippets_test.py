@@ -265,6 +265,7 @@ SAMPLES = {
             (("video.face_boxes", "faces"), metrika.COLUMNS),
             (("video.face_embeddings", "faces"), sface.COLUMNS),
             (("video.facial_affect", "affect"), pyfeat.COLUMNS),
+            (("video.kinematics", "measures"), {"left_elbow_angle": "deg", "left_wrist_speed": "px/s"}),
             (("video.track_people", "people"), people.COLUMNS),
             (("video.track_people", "tracks"), people.TRACKS),
         )

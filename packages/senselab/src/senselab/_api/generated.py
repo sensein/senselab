@@ -116,6 +116,7 @@ import senselab.video.tasks.face_landmarks.api
 import senselab.video.tasks.face_landmarks.mediapipe_backend
 import senselab.video.tasks.gaze
 import senselab.video.tasks.track
+import senselab.video.tasks.kinematics
 import senselab.video.tasks.match_boxes
 import senselab.video.tasks.track_people.api
 import senselab.video.tasks.track_people.transformers_backend
@@ -13789,6 +13790,177 @@ class video:
             backend_params=backend_params,
         )(boxes)
 
+    class Kinematics(ConfiguredTask):
+        """Measure joint angles and point speeds from `poses`, and the smoothness of each point in each span.
+
+        The configured, immutable task video.kinematics v1 (transform): poses, spans -> measures, smoothness.
+        `help(senselab.video.kinematics)` says what it takes and gives and where it fails.
+        """
+
+        name = "video.kinematics"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            joints: tuple[tuple[str, str, str], ...],
+            points: tuple[str, ...],
+            reference_length: tuple[str, str],
+            min_score: float,
+            longest_gap_s: float,
+            max_freq_hz: float = 10.0,
+            amplitude_threshold: float = 0.05,
+            padding: int = 4,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "joints": joints,
+                    "points": points,
+                    "reference_length": reference_length,
+                    "min_score": min_score,
+                    "longest_gap_s": longest_gap_s,
+                    "max_freq_hz": max_freq_hz,
+                    "amplitude_threshold": amplitude_threshold,
+                    "padding": padding,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            joints: tuple[tuple[str, str, str], ...] = UNSET,
+            points: tuple[str, ...] = UNSET,
+            reference_length: tuple[str, str] = UNSET,
+            min_score: float = UNSET,
+            longest_gap_s: float = UNSET,
+            max_freq_hz: float = UNSET,
+            amplitude_threshold: float = UNSET,
+            padding: int = UNSET,
+        ) -> "video.Kinematics":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "joints": joints,
+                    "points": points,
+                    "reference_length": reference_length,
+                    "min_score": min_score,
+                    "longest_gap_s": longest_gap_s,
+                    "max_freq_hz": max_freq_hz,
+                    "amplitude_threshold": amplitude_threshold,
+                    "padding": padding,
+                },
+            )
+
+        def call(
+            self,
+            poses: Intervals | str | PathLike[str],
+            spans: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "poses": poses,
+                    "spans": spans,
+                },
+            )
+
+        def __call__(
+            self,
+            poses: Intervals | str | PathLike[str],
+            spans: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "poses": poses,
+                    "spans": spans,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("video.kinematics")
+    def kinematics(
+        poses: Intervals | str | PathLike[str],
+        spans: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        joints: tuple[tuple[str, str, str], ...],
+        points: tuple[str, ...],
+        reference_length: tuple[str, str],
+        min_score: float,
+        longest_gap_s: float,
+        max_freq_hz: float = 10.0,
+        amplitude_threshold: float = 0.05,
+        padding: int = 4,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Measure joint angles and point speeds from `poses`, and the smoothness of each point in each span.
+
+        Limits:
+            - Angles and lengths are in the plane of the picture. A person turning toward the camera changes
+              both, so a normalized speed is free of the distance to the camera only for a body facing the
+              camera; pixels are not distances in the world.
+            - Body points jump from frame to frame, so speed needs smoothing first: smooth the `x` and `y`
+              columns before the call, as in the example. This tool does not smooth.
+            - Scores have a scale of their own for each backend of `video.body_pose`, so `min_score` is
+              stated by the caller, not packaged. A point under it gives NaN.
+            - Without a `track` column, `poses` with more than one label are refused: give the rows a
+              `track`, or keep one label with `signal.select_rows` first.
+            - Smoothness uses the speed profile normalized by its largest spectral amplitude, kept to
+              `max_freq_hz` (10 unless set), over the stretch from the first to the last amplitude at least
+              `amplitude_threshold` (0.05 unless set), with zero-padding level `padding` (4 unless set).
+              When the rate of the rows is under twice `max_freq_hz`, frequencies end at half the rate. It
+              runs no model.
+
+        Args:
+            poses: The body points of `video.body_pose`: a row per person and frame, with `<point>_x` and
+                `<point>_y` in pixels and `<point>_score`.
+            spans: The stretches to measure smoothness in, on the same clock, such as the turns of a
+                recording.
+
+        Outputs:
+            measures: For each row of `poses`: `track` first when `poses` has that column, the angle in
+                degrees at the middle point of each joint, and the speed of each named point in pixels a
+                second, raw and divided by the reference length at that row.
+            smoothness: For each span and each group with a row in it: the spectral arc length of each named
+                point's speed profile in the span, at most 0, closer to 0 the smoother. Rows are labeled by
+                the span and carry `track` first when `poses` has that column.
+
+        `senselab.describe("video.kinematics")` has every setting, with its default and range.
+
+        Run `video.Kinematics` on the inputs: exactly `video.Kinematics(model, **params)(...)`.
+        """
+        return _video_Kinematics(
+            model,
+            joints=joints,
+            points=points,
+            reference_length=reference_length,
+            min_score=min_score,
+            longest_gap_s=longest_gap_s,
+            max_freq_hz=max_freq_hz,
+            amplitude_threshold=amplitude_threshold,
+            padding=padding,
+            backend_params=backend_params,
+        )(poses, spans)
+
     class MatchBoxes(ConfiguredTask):
         """Give each row of measures the track of the box it belongs to, by their places at the same time.
 
@@ -14883,6 +15055,7 @@ _video_FaceLandmarks = video.FaceLandmarks
 _video_FacialAffect = video.FacialAffect
 _video_FrameMetrics = video.FrameMetrics
 _video_Gaze = video.Gaze
+_video_Kinematics = video.Kinematics
 _video_LocalizeEvents = video.LocalizeEvents
 _video_MatchBoxes = video.MatchBoxes
 _video_SampleFrames = video.SampleFrames
