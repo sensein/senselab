@@ -21,6 +21,8 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.signal.tasks.windows_pyav_backend",
     "senselab.signal.tasks.segment",
     "senselab.signal.tasks.spectrum",
+    "senselab.signal.tasks.spectrogram",
+    "senselab.signal.tasks.mel_filter_bank",
     "senselab.signal.tasks.above_background",
     "senselab.signal.tasks.activity",
     "senselab.signal.tasks.background_level",
