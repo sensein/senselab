@@ -32,14 +32,14 @@ def main() -> int:
         return 1
     print({name: importlib.metadata.version(name) for name in DISTRIBUTIONS})
 
-    tone = runpy.run_path(str(QUICK_START), run_name="__main__")["tone"]
+    page = runpy.run_path(str(QUICK_START), run_name="__main__")  # its recording is deleted with it
 
     import senselab as sl
 
     described = [sl.describe(task["name"]) for task in sl.tasks()]
     print(f"{len(described)} tasks described")
 
-    result = sl.audio.voice_features(tone, features=("mean_f0_hertz",))  # Praat, in its own environment
+    result = sl.audio.voice_features(page["tone"], features=("mean_f0_hertz",))  # Praat, in its own environment
     print(result.outputs["features"])
     return 0
 

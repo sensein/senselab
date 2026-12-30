@@ -26,11 +26,12 @@ from senselab_core.kernel.leaves import leaf_graph
 from senselab_core.runtime.call import RunConfig, bind_input
 from senselab_core.runtime.datasets import RecordSet
 from senselab_core.runtime.execution import compiler, fragments, reads, runner
-from senselab_core.runtime.execution.events import EventLog
+from senselab_core.runtime.execution.events import EventLog, read_events
 from senselab_core.runtime.execution.executor import EntryAddress, JobRef, ResultRef
 from senselab_core.runtime.execution.nodes import RECORD_FIELD, RECORDS, input_refs, port_input
 from senselab_core.runtime.execution.portable import read_outputs
 from senselab_core.runtime.execution.run import bind_sources
+from senselab_core.runtime.execution.unformed import EMPTY_LIST, NOT_FORMED, why_unformed
 from senselab_core.runtime.planner import Plan, plan
 from senselab_core.testing.pools import POOL_PROFILE, served
 from senselab_core.vendor.pydra.engine.lazy import LazyOutField
@@ -66,6 +67,12 @@ CHAINED_ELEMENTS = [
     ("hear.value", "both.right", "plain"),
     ("both.value", "pair.left", "plain"),
     ("hear.value", "pair.right", "plain"),
+]
+CHAINED_GATHER = [
+    *HEARD,
+    ("hear.value", "both.left", "plain"),
+    ("hear.value", "both.right", "plain"),
+    ("both.value", "join.values", "gather"),
 ]
 GROUPED = [*SPLITS, ("title.value", "group.values", "plain"), ("group.value", "gtitle.title", "plain")]
 OVER_RECORDS_AND_GROUP = [
@@ -286,18 +293,90 @@ def test_gather_of_an_empty_list_is_an_empty_group(
         [*SIBLINGS, ("both.value", "join.values", "gather")],
         [*ELEMENT_AND_RECORD, ("both.value", "join.values", "gather")],
         [
-            *HEARD,
-            ("hear.value", "both.left", "plain"),
-            ("hear.value", "both.right", "plain"),
-            ("both.value", "join.values", "gather"),
+            *SIBLINGS,
+            ("both.value", "pair.left", "plain"),
+            ("both.value", "pair.right", "plain"),
+            ("pair.value", "join.values", "gather"),
         ],
+        [*CHAINED_ELEMENTS, ("pair.value", "join.values", "gather")],
     ],
-    ids=["siblings", "element-and-record", "chained"],
+    ids=["siblings", "element-and-record", "after-siblings", "chained"],
 )
 def test_gather_over_a_per_element_node_not_split_itself(edges: list[tuple[str, str, str]], tmp_path: Path) -> None:
     """A record's elements of such a node are its list, in item order, and a record with no items has the empty list."""
-    outcome, values = _run(*_plan(edges, EMPTY), tmp_path)
-    assert outcome.done and values["join"] == {(0,): "+".join(values["both"][(0, i)] for i in range(2)), (1,): ""}
+    placed, registry = _plan(edges, EMPTY)
+    outcome, values = _run(placed, registry, tmp_path)
+    last = next(source.split(".")[0] for source, target, _ in edges if target == "join.values")
+    assert outcome.done and values["join"] == {(0,): "+".join(values[last][(0, i)] for i in range(2)), (1,): ""}
+
+
+@pytest.mark.contract
+def test_gather_of_a_second_step_per_element_is_per_record(tmp_path: Path) -> None:
+    """Two steps an element over lists of unequal lengths, gathered: each record's elements in order."""
+    outcome, values = _run(*_plan(CHAINED_GATHER), tmp_path)
+    both = values["both"]
+    assert outcome.done
+    assert values["join"] == {(r,): "+".join(both[e] for e in ITEMS if e[0] == r) for r in range(len(ROWS))}
+
+
+@pytest.mark.contract
+def test_gather_of_a_step_per_element_that_reads_a_list(tmp_path: Path) -> None:
+    """A step that collects an element node into a list is gathered per record, over lists of unequal lengths."""
+    collected = [*HEARD, ("hear.value", "join.values", "collect"), ("title.value", "listed.label", "plain")]
+    outcome, values = _run(*_plan([*collected, ("join.value", "listed.values", "gather")]), tmp_path)
+    join, titles = values["join"], values["title"]
+    assert outcome.done
+    assert values["listed"] == {
+        (r,): f"{titles[(r,)]}:{'+'.join(join[e] for e in ITEMS if e[0] == r)}" for r in range(len(ROWS))
+    }
+
+
+@pytest.mark.contract
+def test_gather_of_an_element_split_that_reads_an_element_node(tmp_path: Path) -> None:
+    """An element split fed by a step over the same items is gathered per record, an empty record's too."""
+    outcome, values = _run(
+        *_plan([*ELEMENT_SIDE, ("tag.value", "join.values", "gather")], [*ROWS, ("", "z")]), tmp_path
+    )
+    tag = values["tag"]
+    assert outcome.done
+    assert values["join"] == {(r,): "+".join(tag[e] for e in ITEMS if e[0] == r) for r in range(3)}
+
+
+@pytest.mark.contract
+def test_gather_of_a_second_step_per_element_of_an_empty_list_is_empty(tmp_path: Path) -> None:
+    """The record with no items gathers the empty list, and its reader runs on it."""
+    outcome, values = _run(*_plan([*CHAINED_GATHER, ("join.value", "gtitle.title", "plain")], EMPTY), tmp_path)
+    assert outcome.done and set(values["join"]) == set(values["gtitle"]) == {(0,), (1,)}
+    assert values["join"][(1,)] == ""
+
+
+@pytest.mark.contract
+def test_an_empty_list_runs_beside_a_record_with_a_failed_item(tmp_path: Path) -> None:
+    """Only the record whose item failed is blocked; the one with no items gathers the empty list."""
+    second = [
+        *SPLITS,
+        ("split.segments", "frag.fragile", "map"),
+        ("frag.value", "both.left", "plain"),
+        ("frag.value", "both.right", "plain"),
+        ("both.value", "join.values", "gather"),
+    ]
+    _, values = _run(*_plan(second, [("b,c", "x"), ("c,a", "y"), ("", "z")]), tmp_path)
+    ended = {(e.job.node, e.job.element): e for e in read_events(tmp_path / "run") if e.job and e.kind != "queued"}
+    assert set(values["join"]) == {(0,), (2,)} and values["join"][(2,)] == ""
+    assert (ended["join", (1,)].kind, ended["join", (1,)].failure) == ("blocked", None)
+
+
+@pytest.mark.logic
+def test_a_job_that_nothing_stopped_says_it_was_never_formed() -> None:
+    """With every item given, the reason is no empty list; an item that failed, or was blocked, is the reason."""
+    placed, _ = _plan(CHAINED_GATHER)
+    given: dict[Any, Any] = {(r, i): SimpleNamespace(failure=None) for r, i in ITEMS}
+    failed = {**given, (1, 2): SimpleNamespace(failure=EMPTY_LIST)}
+    assert why_unformed(placed, "join", (1,), {"both": given}, {}) == NOT_FORMED
+    assert why_unformed(placed, "join", (1,), {"both": failed}, {}) == ("both",)
+    assert why_unformed(placed, "join", (0,), {"both": failed}, {}) == NOT_FORMED
+    assert why_unformed(placed, "join", (0,), {}, {"both": {(0, 1)}}) == ("both",)
+    assert why_unformed(placed, "join", (0,), {}, {}) == EMPTY_LIST
 
 
 @pytest.mark.contract

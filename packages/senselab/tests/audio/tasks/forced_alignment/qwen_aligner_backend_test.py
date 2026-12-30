@@ -137,7 +137,7 @@ def test_words_with_a_time_the_library_changed_keep_it_and_are_counted_in_a_note
     assert [w.span is None for w in fx.read(result).segments[0].children] == [False, False, True, False]
     assert _counted(result) == {"changed_times": [[410_000_000, 480_000_000]]}
     [segment] = [n for n in result["notes"] if "segment" in n]
-    assert segment["message"].startswith("1 word(s) left without a span") and segment["message"].endswith(": c")
+    assert segment["message"].startswith("1 word(s) left without a span") and segment["message"].endswith(" no length")
 
 
 @pytest.mark.logic
@@ -418,4 +418,4 @@ def test_a_word_the_aligner_gives_no_length_is_left_with_no_span() -> None:
     [segment] = fx.read(result).segments
     assert [(w.text, w.span is None) for w in segment.children] == [("one", False), ("to", True), ("three", False)]
     [left] = [n for n in result["notes"] if "message" in n]
-    assert left["message"].endswith(": to")
+    assert left["message"].startswith("1 word(s)") and "to" not in left["message"].split()
