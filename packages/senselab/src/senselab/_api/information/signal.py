@@ -528,10 +528,10 @@ ABOUT: dict[str, About] = {
             "discontinuities": _spans("Sudden steps between two samples."),
             "measures": Output(
                 measures="Per window, the measures named in `measures`: by default out-of-range and at-range shares; "
-                "on request SNRs (frame, spectral-gating and peak), mains hum, clipped shares, silence shares and "
+                "on request SNRs (frame, spectral-gating and peak), mains hum, clipped share, silence shares and "
                 "lead and tail, headroom, RMS, variance, dynamic range, mean absolute, mean absolute deviation, "
                 "crest factor, skew, kurtosis, entropy, interquartile range, zero-crossing rate, modulation depth, "
-                "and `phase_correlation`, one column per window rather than per channel.",
+                "and `channel_correlation`, one column per window rather than per channel.",
                 units="dB, bit, a unitless number, or the channel's own unit (squared for variance), per column.",
                 resolution="One row per window.",
             ),
@@ -542,8 +542,16 @@ ABOUT: dict[str, About] = {
             "`snr_db` takes the quietest tenth of its frames as noise, so it reads low without pauses. "
             "Silent frames are left out; `snr_frames_left_out` is their share.",
             "A measure undefined on a window, such as a crest factor of silence, reads NaN, not 0; "
-            "a decibel measure with no usable peak or noise reads the floor.",
-            "Silence and clipped-at-threshold measures are refused off audio. "
+            "`snr_db` and `line_noise_db` with nothing to measure read the floor.",
+            "A constant window reads NaN for the spectral SNRs (every frame is silent), skew and kurtosis, "
+            "0 for entropy and modulation depth, and the floor for `snr_db` and `line_noise_db`.",
+            "The spectral SNRs leave silent frames out; `spectral_frames_left_out` is their share. A window of "
+            "a few frames reads lower: steady noise about 1 dB lower at 0.3 s than at 10 s.",
+            "Values are per channel. To give one number for a recording, take the smallest headroom and lead and "
+            "tail, not their mean.",
+            "The spectral SNRs and modulation depth hold the whole window in memory, about 3 GiB for an hour at "
+            "16 kHz; `window_s` bounds it.",
+            "Silence measures are refused off audio. "
             "`clipped_fraction` is audio only too, and `clipping` is absent, not empty, on other types.",
             "`line_noise_db` needs `line_hz`, and its band must lie below Nyquist.",
             "Variance, skew and kurtosis are population values.",

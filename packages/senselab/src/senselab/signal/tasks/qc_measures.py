@@ -1,10 +1,9 @@
 """Measures of one channel's samples for `signal.qc`, one window at a time.
 
-Each function takes one window of one channel, except `phase_correlation`, which takes one window
+Each function takes one window of one channel, except `channel_correlation`, which takes one window
 of several channels. Sample statistics accumulate in blocks of `BLOCK_FRAMES`; a function that
 needs the whole window, or two passes over it, says so. A measure that is undefined on its
-window (silence, a constant window, a single sample) returns NaN, never 0; a decibel measure
-with no peak or noise reads `FLOOR_DBFS`.
+window (silence, a constant window, a single sample) returns NaN, never 0.
 """
 
 from collections.abc import Sequence
@@ -14,13 +13,15 @@ from typing import Any
 import numpy
 from scipy import signal as scipy_signal
 
-from senselab.signal.tasks.floor import FLOOR_AMPLITUDE, FLOOR_DBFS
+from senselab.signal.tasks.floor import FLOOR_AMPLITUDE
+from senselab.signal.tasks.framing import frame_spectra
 
 __all__ = [
     "amplitude_interquartile_range",
     "amplitude_kurtosis",
     "amplitude_skew",
-    "clipped_at_threshold_fraction",
+    "channel_correlation",
+    "channel_values",
     "crest_factor",
     "dynamic_range",
     "headroom",
@@ -28,8 +29,6 @@ __all__ = [
     "mean_absolute_deviation",
     "modulation_depth",
     "SampleSettings",
-    "phase_correlation",
-    "phase_values",
     "peak_snr_db",
     "sample_measure",
     "rms",
@@ -37,6 +36,7 @@ __all__ = [
     "silence_at_beginning_fraction",
     "silence_at_end_fraction",
     "silent_fraction",
+    "spectral_frames_left_out",
     "spectral_gating_snr_db",
     "variance",
     "zero_crossing_rate",
@@ -46,7 +46,7 @@ BLOCK_FRAMES = 1 << 20
 """Samples converted to float64 at once; it bounds memory and changes no value."""
 
 MIN_SAMPLES = 2
-"""The fewest samples a zero-crossing rate needs, and a phase correlation a pair of channels."""
+"""The fewest samples a zero-crossing rate or a correlation needs, and a correlation's fewest channels."""
 
 
 def _blocks(size: int, block: int) -> Sequence[slice]:
@@ -102,16 +102,6 @@ def headroom(x: numpy.ndarray, low: float, high: float, block: int = BLOCK_FRAME
         bottom = float(values.min()) if bottom is None else min(bottom, float(values.min()))
     assert top is not None and bottom is not None
     return float(min(high - top, bottom - low))
-
-
-def clipped_at_threshold_fraction(x: numpy.ndarray, threshold: float, block: int = BLOCK_FRAMES) -> float:
-    """Return the share of samples with absolute value at or above `threshold`."""
-    if not x.size:
-        return float("nan")
-    clipped = sum(
-        int(numpy.count_nonzero(numpy.abs(x[b].astype(numpy.float64)) >= threshold)) for b in _blocks(x.size, block)
-    )
-    return clipped / x.size
 
 
 def rms(x: numpy.ndarray, block: int = BLOCK_FRAMES) -> float:
@@ -255,92 +245,96 @@ def modulation_depth(x: numpy.ndarray) -> float:
     return (high - low) / (high + low) if high + low > 0.0 else float("nan")
 
 
-def _spectrogram(x: numpy.ndarray, frame: int, hop: int) -> numpy.ndarray:
-    """Return the Hann-windowed magnitude spectrum of each frame of `x`, as `(frequency, frame)`.
+def _magnitudes(x: numpy.ndarray, frame: int, hop: int) -> tuple[numpy.ndarray, int]:
+    """Return the magnitude spectra `(bins, frames)` of the sounding frames of `x`, and the number of all frames.
 
-    Frames start every `hop` samples and the last is zero-padded to `frame`; a window shorter than `frame`
-    is one padded frame.
+    The frames are `framing.frame_spectra`'s: centred every `hop` samples, the edges reflected, a window shorter than
+    `frame` being one transform length. A frame with no bin above float32's step once its mean is removed is silent.
     """
-    frame = max(1, frame)
-    hop = max(1, hop)
     if not x.size:
-        return numpy.empty((frame // 2 + 1, 0))
-    window = scipy_signal.get_window("hann", frame, fftbins=True)
-    columns = []
-    for start in range(0, x.size, hop):
-        chunk = numpy.zeros(frame, dtype=numpy.float64)
-        part = x[start : start + frame].astype(numpy.float64)
-        chunk[: part.size] = part
-        columns.append(numpy.abs(numpy.fft.rfft(chunk * window)))
-    return numpy.column_stack(columns)
+        return numpy.empty((max(1, frame) // 2 + 1, 0)), 0
+    frame = max(1, min(frame, x.size))
+    hop = max(1, min(hop, frame))
+    wide = x.astype(numpy.float64)
+    count = 1 + x.size // hop
+    mag = numpy.empty((frame // 2 + 1, count))
+    filled = 0
+    for spectra, centred in zip(
+        frame_spectra(wide, frame, hop, False), frame_spectra(wide, frame, hop, True), strict=True
+    ):
+        found = spectra[numpy.abs(centred).max(axis=1) > FLOOR_AMPLITUDE]
+        mag[:, filled : filled + found.shape[0]] = numpy.abs(found).T
+        filled += found.shape[0]
+    return mag[:, :filled], count
+
+
+def spectral_frames_left_out(x: numpy.ndarray, frame: int, hop: int) -> float:
+    """Return the share of the frames of `x` that the spectral SNRs leave out as silent."""
+    mag, count = _magnitudes(x, frame, hop)
+    return 1.0 - mag.shape[1] / count if count else float("nan")
 
 
 def spectral_gating_snr_db(x: numpy.ndarray, frame: int, hop: int, percentile: float) -> float:
     """Return the mean over frequency bins of `10 log10(mean power / noise power)`, in dB.
 
-    The noise power of a bin is the `percentile` of its frame magnitudes squared; bins whose noise is at
-    or under float32's step are left out, and `FLOOR_DBFS` reads when no bin is left. Needs the whole
+    The noise power of a bin is the `percentile` of its sounding frame magnitudes squared; bins whose noise is at
+    or under float32's step are left out, and NaN reads when no frame or bin is left. Needs the whole
     window: the percentile is over all its frames.
     """
-    mag = _spectrogram(x, frame, hop)
+    mag, _ = _magnitudes(x, frame, hop)
     if not mag.shape[1]:
-        return FLOOR_DBFS
+        return float("nan")
     noise = numpy.percentile(mag, percentile, axis=1)
     keep = noise > FLOOR_AMPLITUDE
     if not numpy.any(keep):
-        return FLOOR_DBFS
-    return float(numpy.mean(10.0 * numpy.log10((mag[keep] ** 2).mean(axis=1) / noise[keep] ** 2)))
+        return float("nan")
+    power = numpy.einsum("ij,ij->i", mag, mag) / mag.shape[1]
+    return float(numpy.mean(10.0 * numpy.log10(power[keep] / noise[keep] ** 2)))
 
 
 def peak_snr_db(x: numpy.ndarray, frame: int, hop: int, percentile: float) -> float:
-    """Return `20 log10` of the peak spectral magnitude over the RMS noise floor, in dB.
+    """Return `20 log10` of the largest absolute sample over the RMS noise floor, in dB.
 
-    The noise floor is the root mean square over frequency bins of the `percentile` of their frame
-    magnitudes; `FLOOR_DBFS` reads when the peak or the noise floor is zero. Needs the whole window:
-    the percentile is over all its frames.
+    The noise floor is the root mean square over frequency bins of the `percentile` of their sounding frame
+    magnitudes, over the square root of the sum of the squared Hann window, so it is an amplitude; NaN reads when
+    no frame is left or the floor is zero. Needs the whole window: the percentile is over all its frames.
     """
-    mag = _spectrogram(x, frame, hop)
+    mag, _ = _magnitudes(x, frame, hop)
     if not mag.shape[1]:
-        return FLOOR_DBFS
-    peak, noise = float(mag.max()), numpy.percentile(mag, percentile, axis=1)
-    floor = float(numpy.sqrt(numpy.mean(noise**2)))
-    return float(20.0 * numpy.log10(peak / floor)) if peak > 0.0 and floor > 0.0 else FLOOR_DBFS
-
-
-def phase_correlation(x: numpy.ndarray, frame: int, hop: int) -> float:
-    """Return the mean zero-lag phase correlation of each pair of rows of `x` `(channels, samples)`.
-
-    Each frame's cross-power spectrum is divided by its magnitude, so only phase remains; the value of a
-    frame and pair is the real part of the mean of that unit-magnitude spectrum, over bins where both
-    spectra are above float32's step and over frames where neither row is constant. NaN when there is no
-    such frame or pair.
-    """
-    if x.ndim != MIN_SAMPLES or x.shape[0] < MIN_SAMPLES or not x.shape[1]:
         return float("nan")
-    frame = max(1, min(frame, x.shape[1]))
-    hop = max(1, hop)
-    window = scipy_signal.get_window("hann", frame, fftbins=True)
+    taper = scipy_signal.get_window("hann", max(1, min(frame, x.size)), fftbins=True)
+    noise = numpy.percentile(mag, percentile, axis=1)
+    floor = float(numpy.sqrt(numpy.mean(noise**2) / numpy.sum(taper**2)))
+    peak = float(numpy.abs(x.astype(numpy.float64)).max())
+    return float(20.0 * numpy.log10(peak / floor)) if peak > 0.0 and floor > 0.0 else float("nan")
+
+
+def channel_correlation(x: numpy.ndarray, frame: int, hop: int) -> float:
+    """Return the mean Pearson correlation of the frames and channel pairs of `x` `(channels, samples)`.
+
+    A frame's value is the mean over the pairs of its channels that are not constant in it; the result is the mean
+    over the frames that have a pair, and NaN when there is none. Frames are whole, the first at the first sample.
+    """
+    if x.ndim != MIN_SAMPLES or x.shape[0] < MIN_SAMPLES or x.shape[1] < MIN_SAMPLES:
+        return float("nan")
+    frame = max(MIN_SAMPLES, min(frame, x.shape[1]))
     values: list[float] = []
-    for start in range(0, x.shape[1] - frame + 1, hop):
+    for start in range(0, x.shape[1] - frame + 1, max(1, hop)):
         rows = x[:, start : start + frame].astype(numpy.float64)
-        spectra = numpy.fft.rfft(rows * window, axis=1)
-        for first in range(x.shape[0]):
-            for second in range(first + 1, x.shape[0]):
-                if numpy.var(rows[first]) == 0.0 or numpy.var(rows[second]) == 0.0:
-                    continue
-                cross = spectra[first] * numpy.conj(spectra[second])
-                keep = (numpy.abs(spectra[first]) > FLOOR_AMPLITUDE) & (numpy.abs(spectra[second]) > FLOOR_AMPLITUDE)
-                if numpy.any(keep):
-                    values.append(float(numpy.real(numpy.mean(cross[keep] / numpy.abs(cross[keep])))))
+        rows = rows[numpy.ptp(rows, axis=1) > 0.0]
+        if rows.shape[0] >= MIN_SAMPLES:
+            pairs = numpy.asarray(numpy.corrcoef(rows))[numpy.triu_indices(rows.shape[0], 1)]
+            values.append(float(pairs.mean()))
     return float(numpy.mean(values)) if values else float("nan")
 
 
-def phase_values(
+def channel_values(
     samples: numpy.ndarray, bounds: tuple[Sequence[int], Sequence[int]], frame: int, hop: int
 ) -> list[float]:
-    """Return the phase correlation of each window of all `samples`, in frames of `frame` and hops of `hop`."""
+    """Return the channel correlation of each window of all `samples`, in frames of `frame` and hops of `hop`."""
     return [
-        phase_correlation(samples[:, first:stop], frame, hop) for first, stop in zip(bounds[0], bounds[1], strict=True)
+        channel_correlation(samples[:, first:stop], frame, hop)
+        for first, stop in zip(bounds[0], bounds[1], strict=True)
     ]
 
 
@@ -351,7 +345,6 @@ class SampleSettings:
     low: float
     high: float
     silence_threshold: float | None
-    clip_threshold: float | None
     spectral_frame: int
     spectral_hop: int
     percentile: float
@@ -373,7 +366,9 @@ def sample_measure(name: str, window: numpy.ndarray, settings: SampleSettings) -
         ),
         "silence_at_end_fraction": lambda w: silence_at_end_fraction(w, _required(settings.silence_threshold)),
         "headroom": lambda w: headroom(w, settings.low, settings.high),
-        "clipped_at_threshold_fraction": lambda w: clipped_at_threshold_fraction(w, _required(settings.clip_threshold)),
+        "spectral_frames_left_out": lambda w: spectral_frames_left_out(
+            w, settings.spectral_frame, settings.spectral_hop
+        ),
         "spectral_gating_snr_db": lambda w: spectral_gating_snr_db(
             w, settings.spectral_frame, settings.spectral_hop, settings.percentile
         ),

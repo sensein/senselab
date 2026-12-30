@@ -685,34 +685,39 @@ def test_amplitude_modulation_depth_of_a_sine_is_zero_and_of_a_modulated_sine_is
 
 
 @pytest.mark.logic
-def test_clipped_at_threshold_counts_only_samples_at_full_scale(run: Run, refused: Refused) -> None:
-    """Only `|x| >= 1.0` counts: a held 0.5 or a 0.9999 sample is loud, not clipped; accelerometry is refused."""
-    params = {"measures": ["clipped_at_threshold_fraction"]}
-    assert _columns(run(qc, params, series=_audio(numpy.array([0.0, 0.5, 1.0, -1.0, 0.9999]), 100.0))["measures"]) == {
-        "ch0.clipped_at_threshold_fraction": [pytest.approx(0.4)]
-    }
-    assert _columns(run(qc, params, series=_audio(numpy.array([0.5, 0.5, 0.5, 0.5]), 100.0))["measures"]) == {
-        "ch0.clipped_at_threshold_fraction": [0.0]
-    }
-    error = refused(qc, params, series=accelerometry(1.0, 100.0))
-    assert isinstance(error, UnsupportedInput) and "clipped_at_threshold_fraction" in str(error)
+def test_there_is_no_second_clipped_share_or_phase_correlation() -> None:
+    """`at_range_fraction` is the share at full scale; the channels' correlation is named for what it is."""
+    for name in ("clipped_at_threshold_fraction", "phase_correlation"):
+        with pytest.raises(ValueError):
+            qc.QcParams(measures=(name,))
+    assert "clip_threshold" not in qc.SETTINGS["audio"]
 
 
 @pytest.mark.logic
-def test_phase_correlation_is_one_for_identical_channels_and_minus_one_for_inverted(run: Run) -> None:
-    """Zero-lag phase correlation with itself is 1, with the inverse -1, and of one channel is unmeasured."""
+def test_channel_correlation_is_the_mean_pearson_correlation_of_frames_and_pairs(run: Run) -> None:
+    """One frame: identical 1, inverted -1, a mixture `numpy.corrcoef`; a constant channel is left out."""
     t = numpy.arange(1000) / 1000.0
-    tone = numpy.sin(2 * numpy.pi * 100 * t)
-    params = {"measures": ["phase_correlation"]}
-    stereo = Audio.from_array(numpy.array([tone, tone], dtype=numpy.float32), 1000.0)
-    assert _columns(run(qc, params, series=stereo)["measures"]) == {"phase_correlation": [pytest.approx(1.0)]}
-    inverted = Audio.from_array(numpy.array([tone, -tone], dtype=numpy.float32), 1000.0)
-    assert _columns(run(qc, params, series=inverted)["measures"]) == {"phase_correlation": [pytest.approx(-1.0)]}
-    three = Audio.from_array(numpy.array([tone, tone, -tone], dtype=numpy.float32), 1000.0)
-    assert _columns(run(qc, params, series=three)["measures"]) == {"phase_correlation": [pytest.approx(-1.0 / 3.0)]}
-    assert math.isnan(_columns(run(qc, params, series=_audio(tone, 1000.0))["measures"])["phase_correlation"][0])
-    constant = Audio.from_array(numpy.array([[0.5] * 1000, [0.5] * 1000], dtype=numpy.float32), 1000.0)
-    assert math.isnan(_columns(run(qc, params, series=constant)["measures"])["phase_correlation"][0])
+    tone, other = numpy.sin(2 * numpy.pi * 100 * t), numpy.cos(2 * numpy.pi * 130 * t)
+    params = {"measures": ["channel_correlation"]}
+
+    def of(*rows: numpy.ndarray) -> float:
+        audio = Audio.from_array(numpy.array(rows, dtype=numpy.float32), 1000.0)
+        got = _columns(run(qc, params, series=audio)["measures"])
+        assert list(got) == ["channel_correlation"]
+        return got["channel_correlation"][0]
+
+    assert of(tone, tone) == pytest.approx(1.0)
+    assert of(tone, -tone) == pytest.approx(-1.0)
+    assert of(tone, tone, -tone) == pytest.approx(-1.0 / 3.0)
+    constant = numpy.full(1000, 0.5)
+    assert of(tone, constant, tone) == pytest.approx(1.0)
+    assert math.isnan(of(constant, tone))
+    assert math.isnan(of(tone))
+    mixed = tone + 0.5 * other
+    pair = numpy.array([tone, mixed], dtype=numpy.float32)
+    # frames of 128 samples every 32 at 1 kHz
+    want = numpy.mean([numpy.asarray(numpy.corrcoef(pair[:, a : a + 128]))[0, 1] for a in range(0, 1000 - 128 + 1, 32)])
+    assert of(tone, mixed) == pytest.approx(float(want), abs=1e-12)
 
 
 @pytest.mark.logic
@@ -737,21 +742,51 @@ def test_new_measures_per_channel_and_window(run: Run) -> None:
 
 
 @pytest.mark.logic
-def test_spectral_measures_of_silence_read_the_floor(run: Run) -> None:
-    """With no spectral peak or noise bin above the floor, both spectral measures read `FLOOR_DBFS`."""
-    params = {"measures": ["spectral_gating_snr_db", "peak_snr_db"]}
-    got = _columns(run(qc, params, series=_audio(numpy.zeros(8000)))["measures"])
-    assert got == {"ch0.spectral_gating_snr_db": [FLOOR_DBFS], "ch0.peak_snr_db": [FLOOR_DBFS]}
+def test_spectral_measures_without_a_sounding_frame_are_unmeasured(run: Run) -> None:
+    """Silence and a constant window have no frame to measure: NaN, with all frames counted as left out."""
+    params = {"measures": ["spectral_gating_snr_db", "peak_snr_db", "spectral_frames_left_out"]}
+    for level in (0.0, 0.25):
+        got = _columns(run(qc, params, series=_audio(numpy.full(8000, level)))["measures"])
+        assert math.isnan(got["ch0.spectral_gating_snr_db"][0]) and math.isnan(got["ch0.peak_snr_db"][0])
+        assert got["ch0.spectral_frames_left_out"] == [1.0]
 
 
 @pytest.mark.logic
-def test_spectral_measures_of_a_constant_frame_are_hand_computed() -> None:
-    """One Hann frame of ones has spectrum `[4, 2, 0, 0, 0]`: gating SNR 0 dB, peak SNR `20 log10(2)` dB."""
-    x = numpy.ones(8)
-    assert qc_measures.spectral_gating_snr_db(x, 8, 8, 10.0) == pytest.approx(0.0, abs=1e-12)
-    assert qc_measures.peak_snr_db(x, 8, 8, 10.0) == pytest.approx(20.0 * math.log10(2.0))
-    assert qc_measures.spectral_gating_snr_db(numpy.zeros(8), 8, 8, 10.0) == FLOOR_DBFS
-    assert qc_measures.peak_snr_db(numpy.zeros(8), 8, 8, 10.0) == FLOOR_DBFS
+def test_spectral_snrs_do_not_take_added_digital_silence_as_noise() -> None:
+    """Zeros in front add at most 4 partly filled frames, which move the 10th percentile rank by 4 of `F` frames.
+
+    A noise bin's power is exponential, so its p-th percentile is `-ln(1 - p)`, which bounds the change in dB.
+    """
+    x = numpy.random.default_rng(0).standard_normal(160000) * 0.1
+    padded = numpy.concatenate((numpy.zeros(19200), x))
+    frames = 1 + x.size // 512
+    bound = 10.0 * math.log10(math.log(0.9) / math.log(0.9 + 4 / frames))
+    for measure in (qc_measures.spectral_gating_snr_db, qc_measures.peak_snr_db):
+        assert measure(padded, 2048, 512, 10.0) == pytest.approx(measure(x, 2048, 512, 10.0), abs=bound)
+    assert qc_measures.spectral_frames_left_out(padded, 2048, 512) == pytest.approx(36 / (1 + padded.size // 512))
+
+
+@pytest.mark.logic
+def test_spectral_snr_of_steady_noise_does_not_depend_on_its_length() -> None:
+    """White noise at 0.3 s reads as at 10 s, within the bias of a 10th percentile of 10 frames.
+
+    For 10 independent frames of exponential power the interpolated percentile is `0.1/10 + 0.9 (1/10 + 1/9)` = 0.2
+    in expectation, against the quantile `-ln(0.9)`: 2.8 dB. Overlapping frames are fewer independent ones.
+    """
+    bound = 10.0 * math.log10((0.1 / 10 + 0.9 * (1 / 10 + 1 / 9)) / -math.log(0.9))
+    for seed in range(3):
+        x = numpy.random.default_rng(seed).standard_normal(160000) * 0.1
+        long = qc_measures.spectral_gating_snr_db(x, 2048, 512, 10.0)
+        short = qc_measures.spectral_gating_snr_db(x[:4800], 2048, 512, 10.0)
+        assert short == pytest.approx(long, abs=bound)
+
+
+@pytest.mark.logic
+def test_peak_snr_of_a_tone_does_not_depend_on_the_frame_length() -> None:
+    """A tone's peak over its own RMS floor is `sqrt(2)`, 3.01 dB, at any frame length."""
+    x = numpy.sin(2 * numpy.pi * 1000 * numpy.arange(160000) / 16000.0)
+    for frame in (512, 2048):
+        assert qc_measures.peak_snr_db(x, frame, frame // 4, 10.0) == pytest.approx(10.0 * math.log10(2.0), abs=0.02)
 
 
 @pytest.mark.logic
@@ -803,7 +838,6 @@ def test_block_measures_do_not_depend_on_the_block_size() -> None:
         "beginning": qc_measures.silence_at_beginning_fraction(x, 0.1),
         "end": qc_measures.silence_at_end_fraction(x, 0.1),
         "headroom": qc_measures.headroom(x, -1.0, 1.0),
-        "clipped": qc_measures.clipped_at_threshold_fraction(x, 1.0),
         "rms": qc_measures.rms(x),
         "variance": qc_measures.variance(x),
         "mean_absolute": qc_measures.mean_absolute(x),
@@ -820,7 +854,6 @@ def test_block_measures_do_not_depend_on_the_block_size() -> None:
         assert qc_measures.silence_at_beginning_fraction(x, 0.1, block=block) == pytest.approx(whole["beginning"])
         assert qc_measures.silence_at_end_fraction(x, 0.1, block=block) == pytest.approx(whole["end"])
         assert qc_measures.headroom(x, -1.0, 1.0, block=block) == pytest.approx(whole["headroom"])
-        assert qc_measures.clipped_at_threshold_fraction(x, 1.0, block=block) == pytest.approx(whole["clipped"])
         assert qc_measures.rms(x, block=block) == pytest.approx(whole["rms"])
         assert qc_measures.variance(x, block=block) == pytest.approx(whole["variance"])
         assert qc_measures.mean_absolute(x, block=block) == pytest.approx(whole["mean_absolute"])
@@ -856,21 +889,6 @@ def test_sample_measures_hand_computed_edges() -> None:
 
 
 @pytest.mark.logic
-def test_spectral_measures_two_frames_hand_computed() -> None:
-    """Two Hann frames of ones and halves: the 10th percentile interpolates, giving 3.15 dB and 11.21 dB."""
-    x = numpy.array([1.0] * 8 + [0.5] * 8)
-    assert qc_measures.spectral_gating_snr_db(x, 8, 8, 10.0) == pytest.approx(3.15, abs=0.01)
-    assert qc_measures.peak_snr_db(x, 8, 8, 10.0) == pytest.approx(20.0 * math.log10(4.0 / 1.1), abs=0.01)
-
-
-@pytest.mark.logic
-def test_phase_correlation_of_a_shifted_impulse_is_the_mean_cos_of_the_phase_difference() -> None:
-    """Impulses one sample apart in a Hann frame of 4: mean cos over bins of -pi*k/2 is 0."""
-    first = numpy.array([[0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]])
-    assert qc_measures.phase_correlation(first, 4, 4) == pytest.approx(0.0, abs=1e-9)
-
-
-@pytest.mark.logic
 def test_shannon_entropy_is_in_bits(run: Run) -> None:
     """The entropy column is in bits, not a fraction."""
     out = run(qc, {"measures": ["shannon_entropy"]}, series=_audio(numpy.array([0.0, 1.0]), 100.0))["measures"]
@@ -878,19 +896,19 @@ def test_shannon_entropy_is_in_bits(run: Run) -> None:
 
 
 @pytest.mark.logic
-def test_accel_spectral_and_phase(run: Run) -> None:
-    """Accelerometry spectral frame (2 s) exceeds a 1 s window; identical axes give phase correlation 1."""
+def test_accel_spectral_and_channel_correlation(run: Run) -> None:
+    """Accelerometry spectral frame (2 s) exceeds a 1 s window; identical axes give channel correlation 1."""
     accel = accelerometry(1.0, 100.0)
     data = series_helpers.samples_of(accel).copy()
     data[1] = data[0]
     data[2] = data[0]
     group = RegularGroup(channels=accel.channels, sampling_rate=100.0, data=data)
-    out = run(qc, {"measures": ["spectral_gating_snr_db", "peak_snr_db", "phase_correlation"]}, series=group)[
+    out = run(qc, {"measures": ["spectral_gating_snr_db", "peak_snr_db", "channel_correlation"]}, series=group)[
         "measures"
     ]
     got = _columns(out)
     assert all(math.isfinite(v) for values in got.values() for v in values)
-    assert got["phase_correlation"] == [pytest.approx(1.0, abs=1e-9)]
+    assert got["channel_correlation"] == [pytest.approx(1.0, abs=1e-9)]
     assert got["x.spectral_gating_snr_db"] == got["y.spectral_gating_snr_db"]
 
 

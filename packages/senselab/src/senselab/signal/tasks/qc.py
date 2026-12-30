@@ -52,7 +52,6 @@ class QcMeasure(StrEnum):
     SILENCE_AT_END_FRACTION = "silence_at_end_fraction"
     HEADROOM = "headroom"
     SPECTRAL_GATING_SNR_DB = "spectral_gating_snr_db"
-    CLIPPED_AT_THRESHOLD_FRACTION = "clipped_at_threshold_fraction"
     MODULATION_DEPTH = "modulation_depth"
     RMS = "rms"
     VARIANCE = "variance"
@@ -65,7 +64,8 @@ class QcMeasure(StrEnum):
     AMPLITUDE_SKEW = "amplitude_skew"
     AMPLITUDE_KURTOSIS = "amplitude_kurtosis"
     AMPLITUDE_INTERQUARTILE_RANGE = "amplitude_interquartile_range"
-    PHASE_CORRELATION = "phase_correlation"
+    CHANNEL_CORRELATION = "channel_correlation"
+    SPECTRAL_FRAMES_LEFT_OUT = "spectral_frames_left_out"
     ZERO_CROSSING_RATE = "zero_crossing_rate"
 
 
@@ -80,14 +80,14 @@ UNITS = {
     QcMeasure.SILENCE_AT_BEGINNING_FRACTION: "1",
     QcMeasure.SILENCE_AT_END_FRACTION: "1",
     QcMeasure.SPECTRAL_GATING_SNR_DB: "dB",
-    QcMeasure.CLIPPED_AT_THRESHOLD_FRACTION: "1",
+    QcMeasure.SPECTRAL_FRAMES_LEFT_OUT: "1",
     QcMeasure.MODULATION_DEPTH: "1",
     QcMeasure.SHANNON_ENTROPY: "bit",
     QcMeasure.CREST_FACTOR: "1",
     QcMeasure.PEAK_SNR_DB: "dB",
     QcMeasure.AMPLITUDE_SKEW: "1",
     QcMeasure.AMPLITUDE_KURTOSIS: "1",
-    QcMeasure.PHASE_CORRELATION: "1",
+    QcMeasure.CHANNEL_CORRELATION: "1",
     QcMeasure.ZERO_CROSSING_RATE: "1",
 }
 """The unit of a measure that is not in the channel's own unit."""
@@ -121,12 +121,12 @@ class QcParams(TaskParams):
         description="`snr_db`, `snr_frames_left_out` (the share of silent frames `snr_db` ignores), "
         "`line_noise_db` (needs `line_hz`), `clipped_fraction` (types with ClipDaT only), "
         "`out_of_range_fraction`, `at_range_fraction`, `silent_fraction`, "
-        "`silence_at_beginning_fraction`, `silence_at_end_fraction` and `clipped_at_threshold_fraction` "
-        "(types with a clip threshold in `data/qc.yaml` only), `headroom`, "
-        "`spectral_gating_snr_db`, `peak_snr_db`, `modulation_depth`, `rms`, `variance`, `dynamic_range`, "
+        "`silence_at_beginning_fraction`, `silence_at_end_fraction`, `headroom`, "
+        "`spectral_gating_snr_db`, `peak_snr_db`, `spectral_frames_left_out` (the share of silent frames the two "
+        "ignore), `modulation_depth`, `rms`, `variance`, `dynamic_range`, "
         "`mean_absolute`, `mean_absolute_deviation`, `shannon_entropy`, `crest_factor`, `amplitude_skew`, "
         "`amplitude_kurtosis`, `amplitude_interquartile_range`, `zero_crossing_rate` and "
-        "`phase_correlation` (one column per window, not per channel).",
+        "`channel_correlation` (one column per window, not per channel).",
         examples=[["snr_db", "out_of_range_fraction"]],
     )
     window_s: float | None = Field(
@@ -204,20 +204,18 @@ class Qc:
     reads `FLOOR_DBFS` for `snr_db`; so does one without line power for `line_noise_db`. The further measures are
     of the window's samples alone, per channel: `silent_fraction` the share below the type's `silence_threshold`,
     `silence_at_beginning_fraction` and `silence_at_end_fraction` the lead and tail before the first and after the
-    last sample at or above it, `headroom` the nearer distance to `valid_range`, `clipped_at_threshold_fraction`
-    the share at or above the type's `clip_threshold`, `spectral_gating_snr_db` the mean over the frequency
-    bins above float32's step of the frame power over the `snr_noise_percentile` frame magnitude squared,
-    `peak_snr_db` the peak spectral
-    magnitude over the root mean square noise floor, `modulation_depth` the `(max - min) / (max + min)` of the
+    last sample at or above it, `headroom` the nearer distance to `valid_range`, `spectral_gating_snr_db` the mean
+    over the frequency bins of the frame power over the `snr_noise_percentile` frame magnitude squared,
+    `peak_snr_db` the largest absolute sample over the root mean square noise floor, `spectral_frames_left_out`
+    the share of silent frames the two ignore, `modulation_depth` the `(max - min) / (max + min)` of the
     Hilbert magnitude, `rms`, population `variance`, `dynamic_range`, `mean_absolute` and
     `mean_absolute_deviation`, `shannon_entropy` in `entropy_bins` bins over the window's range, `crest_factor`
     the peak over the RMS, population `amplitude_skew` and `amplitude_kurtosis`, `amplitude_interquartile_range`
-    and `zero_crossing_rate` the sign changes over `n - 1` steps. `silent_fraction`, its lead and tail and
-    `clipped_at_threshold_fraction` are refused on types without a threshold in `data/qc.yaml` (`audio` only).
-    A measure undefined on a window, such as `crest_factor` of silence or `amplitude_kurtosis` of a constant
-    window, reads NaN, and a spectral measure with no peak or noise reads `FLOOR_DBFS`.
-    `phase_correlation` is the one exception to the per-channel columns: one column per window, the mean
-    zero-lag phase correlation of each pair of channels over the type's spectral frames.
+    and `zero_crossing_rate` the sign changes over `n - 1` steps. `silent_fraction` and its lead and tail are
+    refused on types without a threshold in `data/qc.yaml` (`audio` only). A measure undefined on a window, such
+    as `crest_factor` of silence, `amplitude_kurtosis` of a constant window or a spectral SNR with no sounding
+    frame, reads NaN. `channel_correlation` is the one exception to the per-channel columns: one column per window,
+    the mean Pearson correlation of each pair of channels over the type's spectral frames, constant channels left out.
     """
 
     inputs = {"series": RegularSeries}
@@ -414,7 +412,6 @@ class _Settings:
     gap_min_s: float
     flatline_min_s: float
     silence_threshold: float | None
-    clip_threshold: float | None
 
 
 def _settings(channel: ChannelInfo, params: QcParams) -> _Settings:
@@ -431,7 +428,6 @@ def _settings(channel: ChannelInfo, params: QcParams) -> _Settings:
         params.gap_min_s or float(table["gap_min_s"]),
         params.flatline_min_s or float(table["flatline_min_s"]),
         float(table["silence_threshold"]) * scale if "silence_threshold" in table else None,
-        float(table["clip_threshold"]) * scale if "clip_threshold" in table else None,
     )
 
 
@@ -524,7 +520,6 @@ def _sample_measure(measure: QcMeasure, window: numpy.ndarray, settings: _Settin
             settings.low,
             settings.high,
             settings.silence_threshold,
-            settings.clip_threshold,
             _samples(table["spectral_frame_s"], rate, ceil=False),
             _samples(table["spectral_hop_s"], rate, ceil=False),
             float(table["snr_noise_percentile"]),
@@ -553,7 +548,7 @@ def _window_values(  # noqa: PLR0913 - the samples, their channel, rate and clip
         window = x[first:stop]
         row: list[float] = []
         for measure in params.measures:
-            if measure is QcMeasure.PHASE_CORRELATION:
+            if measure is QcMeasure.CHANNEL_CORRELATION:
                 continue
             elif measure is QcMeasure.SNR_DB:
                 row.append(snr_db(window, frame, float(table["snr_noise_percentile"])))
@@ -581,8 +576,8 @@ def _check(source: Any, params: QcParams) -> None:  # noqa: ANN401
     """Refuse a measure the series' channel types or rate cannot give.
 
     Raises:
-        UnsupportedInput: if `clipped_fraction` is asked of a type without ClipDaT, a silence or
-            clipped-at-threshold measure of a type without its threshold, or the mains band passes Nyquist.
+        UnsupportedInput: if `clipped_fraction` is asked of a type without ClipDaT, a silence measure of a
+            type without its threshold, or the mains band passes Nyquist.
     """
     silence_measures = {
         QcMeasure.SILENT_FRACTION,
@@ -601,12 +596,6 @@ def _check(source: Any, params: QcParams) -> None:  # noqa: ANN401
                 f"silence measures need a silence_threshold in data/qc.yaml, which "
                 f"{sorted(t for t, v in SETTINGS.items() if 'silence_threshold' in v)} have, "
                 f"not channel type {channel.type!r}"
-            )
-        if QcMeasure.CLIPPED_AT_THRESHOLD_FRACTION in params.measures and settings.clip_threshold is None:
-            raise UnsupportedInput(
-                f"clipped_at_threshold_fraction needs a clip_threshold in data/qc.yaml, which "
-                f"{sorted(t for t, v in SETTINGS.items() if 'clip_threshold' in v)} have, "
-                f"not channel type {channel.type!r}; out_of_range_fraction is its ceiling measure"
             )
         if params.line_hz is not None:
             edge = params.line_hz + float(settings.table["line_half_width_hz"])
@@ -642,24 +631,25 @@ def _work(inputs: Mapping[str, Any], params: QcParams) -> dict[str, Any]:
         )
     if any("clip" not in _settings(c, params).table for c in source.channels):
         out["clipping"] = NOT_MEASURED
-    names = [f"{c.name}.{m}" for c in source.channels for m in params.measures if m is not QcMeasure.PHASE_CORRELATION]
-    units = [_unit(m, c) for c in source.channels for m in params.measures if m is not QcMeasure.PHASE_CORRELATION]
+    per_measure = [m for m in params.measures if m is not QcMeasure.CHANNEL_CORRELATION]
+    names = [f"{c.name}.{m}" for c in source.channels for m in per_measure]
+    units = [_unit(m, c) for c in source.channels for m in per_measure]
     per_channel = [
         _window_values(samples[k], rate, c, tuple(found[k]["clipping"][:2]), bounds, params)
         for k, c in enumerate(source.channels)
     ]
     blocks = [numpy.asarray(rows, dtype=numpy.float64) for rows in per_channel]
-    if QcMeasure.PHASE_CORRELATION in params.measures:
-        names.append("phase_correlation")
+    if QcMeasure.CHANNEL_CORRELATION in params.measures:
+        names.append("channel_correlation")
         units.append("1")
         table = _settings(source.channels[0], params).table
-        phase = qc_measures.phase_values(
+        correlation = qc_measures.channel_values(
             samples,
             bounds,
             _samples(table["spectral_frame_s"], rate, ceil=False),
             _samples(table["spectral_hop_s"], rate, ceil=False),
         )
-        blocks.append(numpy.asarray(phase, dtype=numpy.float64).reshape(-1, 1))
+        blocks.append(numpy.asarray(correlation, dtype=numpy.float64).reshape(-1, 1))
     out["measures"] = Intervals(
         start_ns=starts,
         end_ns=ends,
