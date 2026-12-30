@@ -1817,6 +1817,7 @@ class audio:
             *,
             win_length_s: float | None = None,
             hop_length_s: float | None = None,
+            min_length_s: float = 1.0,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -1825,6 +1826,7 @@ class audio:
                 {
                     "win_length_s": win_length_s,
                     "hop_length_s": hop_length_s,
+                    "min_length_s": min_length_s,
                 },
                 backend_params,
             )
@@ -1834,12 +1836,14 @@ class audio:
             *,
             win_length_s: float | None = UNSET,
             hop_length_s: float | None = UNSET,
+            min_length_s: float = UNSET,
         ) -> "audio.VocalAffect":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
                 {
                     "win_length_s": win_length_s,
                     "hop_length_s": hop_length_s,
+                    "min_length_s": min_length_s,
                 },
             )
 
@@ -1892,6 +1896,7 @@ class audio:
         model: ModelRef | str | None = None,
         win_length_s: float | None = None,
         hop_length_s: float | None = None,
+        min_length_s: float = 1.0,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Score how a voice sounds in mono speech: `valence`, `arousal`, and `dominance`, one row per window.
@@ -1913,8 +1918,12 @@ class audio:
               people with Parkinson's disease, cerebral palsy, ALS, or similar conditions "sad", and 49 to
               74 % of the more intelligible, against 4 % of the read speech of others
               (https://arxiv.org/abs/2504.16283). That study did not test this model in the same way.
-            - The model was trained on turns of about 3 to 11 seconds; values of much shorter windows rest
-              on less. It does not look for a voice: noise or music gets numbers too.
+            - The model was trained on turns of about 3 to 11 seconds. On 614 utterances of read English of
+              10 seconds or more (LibriSpeech), the values of a piece of 1 second were off from those of the
+              utterance's first 12 seconds by 0.06 to 0.07 in the mean, and of a piece of 2.75 seconds by
+              0.03 to 0.05; two utterances differ by about 0.1. With `min_length_s` 1, turns under 1 second
+              get no values.
+            - It does not look for a voice: noise or music gets numbers too.
 
         Args:
             audio: The recording to score, one channel, at 16 kHz.
@@ -1925,7 +1934,8 @@ class audio:
             affect: How the voice sounds, window by window: `valence` (0 very negative, 1 very positive),
                 `arousal` (0 very calm, 1 very active), and `dominance` (0 very weak, 1 very strong), as the
                 model learned them from raters' averages. `valence` and `arousal` are named as in
-                `video.facial_affect`, where they run from -1 to 1.
+                `video.facial_affect`, where they run from -1 to 1. A window shorter than `min_length_s` (1
+                second unless set), or whose samples are all equal, is NaN.
 
         `senselab.describe("audio.vocal_affect")` has every setting, with its default and range.
 
@@ -1935,6 +1945,7 @@ class audio:
             model,
             win_length_s=win_length_s,
             hop_length_s=hop_length_s,
+            min_length_s=min_length_s,
             backend_params=backend_params,
         )(audio, spans)
 

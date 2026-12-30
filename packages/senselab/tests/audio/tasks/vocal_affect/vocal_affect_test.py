@@ -223,3 +223,15 @@ def test_the_model_is_given_the_window_normalized_by_the_checkpoints_mean_and_st
     model.predict(numpy.array([3.0, 5.0], dtype=numpy.float32))
     assert model.names == ("arousal", "dominance", "valence")
     numpy.testing.assert_allclose(seen[0].numpy(), [[2.0 / 2.000001, 4.0 / 2.000001]], rtol=1e-6)
+
+
+@pytest.mark.logic
+def test_a_window_shorter_than_min_length_is_missing_and_the_setting_moves_the_limit() -> None:
+    """The default gives no value under 1 s; a lower `min_length_s` does, and no window may be shorter than it."""
+    audio = _noise(3.0)
+    spans = _spans(audio, [(0.0, 0.99, "under"), (1.0, 2.0, "at")])
+    assert numpy.isnan(_values(_run(audio, Probe(), spans))).all(axis=1).tolist() == [True, False]
+    assert numpy.isfinite(_values(_run(audio, Probe(), spans, min_length_s=0.5))).all()
+    assert VocalAffectParams().min_length_s == 1.0
+    with pytest.raises(ValidationError, match="min_length_s"):
+        VocalAffectParams(win_length_s=0.5)

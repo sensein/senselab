@@ -1,12 +1,18 @@
 """The task `audio.vocal_affect`."""
 
-from pydantic import Field
+from importlib import resources
+
+from pydantic import Field, model_validator
 from senselab_core.kernel.declare import InputsAgree, task
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio
+from senselab_core.runtime.config import load_yaml
 
 from senselab._api.declarations import ClassifyParams
 from senselab.text.tasks.pii_spans.profile import SLICE_SOURCE
+
+SETTINGS_FILE = "audio/data/vocal_affect.yaml"
+SETTINGS = load_yaml(resources.files("senselab").joinpath(SETTINGS_FILE), "vocal_affect.yaml")
 
 
 class VocalAffectParams(ClassifyParams):
@@ -20,6 +26,20 @@ class VocalAffectParams(ClassifyParams):
         "None: windows of that length, tiling each span.",
         examples=[4.0],
     )
+    min_length_s: float = Field(
+        default=SETTINGS["min_length_s"],
+        ge=0,
+        allow_inf_nan=False,
+        description="A window shorter than this, in seconds, gets missing values: the shorter the window, the further "
+        "its values are from those of the whole utterance.",
+        examples=[0.5],
+    )
+
+    @model_validator(mode="after")
+    def _windows_can_have_values(self) -> "VocalAffectParams":
+        if self.win_length_s is not None and self.win_length_s < self.min_length_s:
+            raise ValueError(f"win_length_s {self.win_length_s} is under min_length_s {self.min_length_s}; lower both")
+        return self
 
 
 @task(
@@ -28,7 +48,7 @@ class VocalAffectParams(ClassifyParams):
     kind="transform",
     constraints=(InputsAgree(ports=("audio", "spans"), property="clock_id"),),
     bounded_by_input=("win_length_s",),
-    data_sources=(SLICE_SOURCE,),
+    data_sources=(SLICE_SOURCE, SETTINGS_FILE),
 )
 class VocalAffect:
     """Score how a voice sounds in mono speech: `valence`, `arousal`, and `dominance`, one row per window.
@@ -41,7 +61,8 @@ class VocalAffect:
     The numbers are the model's own. It learned the average of raters' scores on a scale from 1 to 7, moved to 0 to 1:
     `valence` 0 very negative and 1 very positive, `arousal` 0 very calm and 1 very active, `dominance` 0 very weak and
     1 very strong. About 0.5 is the middle of the scale. A number can fall a little outside 0 to 1. A window shorter
-    than 25 ms, or whose samples are all equal, has no sound to score, and its three values are missing (NaN).
+    than `min_length_s` (1 second unless set) or than 25 milliseconds, or whose samples are all equal, has missing
+    values (NaN).
 
     It does not look for a voice: noise or music gets numbers too. The numbers describe how a voice was heard by
     raters of other recordings; they do not measure what a person feels.
@@ -61,7 +82,10 @@ class VocalAffect:
     disease, cerebral palsy, ALS, or similar conditions "sad", and 49 to 74 % of the more intelligible, against 4 % of
     the read speech of others (https://arxiv.org/abs/2504.16283).
 
-    Limit: the model was trained on turns of about 3 to 11 seconds. Values of much shorter windows rest on less.
+    Limit: the model was trained on turns of about 3 to 11 seconds. On 614 utterances of read English of 10 seconds
+    or more (LibriSpeech), the values of a piece of 1 second were off from those of the utterance's first 12 seconds
+    by 0.06 to 0.07 in the mean, of a piece of 0.5 seconds by 0.07 to 0.08, of a piece of 2.75 seconds by 0.03 to
+    0.05; two utterances differ by about 0.1. A piece of 25 milliseconds gave numbers far outside 0 to 1.
     """
 
     inputs = {"audio": Audio, "spans": Intervals | None}

@@ -153,11 +153,12 @@ def _score(
     spans: Any,  # noqa: ANN401 - Intervals or None
 ) -> dict[str, Any]:
     windows = _windows(samples.size, task, spans, model.max_samples)
+    shortest = max(FRAME_SAMPLES, frame_at(series.seconds_ns(task.min_length_s), EXPECTED_RATE))
     order = [model.names.index(name) for name in VALUE_NAMES]
     values = numpy.full((len(windows), len(VALUE_NAMES)), numpy.nan)
     for row, (start, end, _) in enumerate(windows):
         window = samples[frame_at(start, EXPECTED_RATE) : frame_at(end, EXPECTED_RATE)]
-        if window.size < FRAME_SAMPLES or window.max() == window.min():
+        if window.size < shortest or window.max() == window.min():
             continue
         refuse_long(window.size, model.max_samples)
         values[row] = model.predict(window)[order]
@@ -170,7 +171,7 @@ def _score(
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
     """Return one `{"outputs": {"affect": <intervals@3.0 wire form>}}` per item, or its typed fault.
 
-    `params` holds the task's `win_length_s` and `hop_length_s`; the backend takes none of its own.
+    `params` holds the task's `win_length_s`, `hop_length_s`, and `min_length_s`; the backend takes none of its own.
 
     Raises:
         ValueError: on an unknown or invalid param.

@@ -379,13 +379,13 @@ ABOUT: dict[str, About] = {
                 measures="How the voice sounds, window by window: `valence` (0 very negative, 1 very positive), "
                 "`arousal` (0 very calm, 1 very active), and `dominance` (0 very weak, 1 very strong), as the model "
                 "learned them from raters' averages. `valence` and `arousal` are named as in `video.facial_affect`, "
-                "where they run from -1 to 1.",
-                units="Numbers that are about 0 to 1 and can fall a little outside; one column each. A window without "
-                "sound is NaN. Windows are `start_ns`/`end_ns`, integer nanoseconds, labeled by their span, or by "
-                "their number without `spans`.",
+                "where they run from -1 to 1. A window shorter than `min_length_s` (1 second unless set), or whose "
+                "samples are all equal, is NaN.",
+                units="Numbers that are about 0 to 1 and can fall a little outside; one column each. Windows are "
+                "`start_ns`/`end_ns`, integer nanoseconds, labeled by their span, or by their number without `spans`.",
                 resolution="One row per window: with `win_length_s`, windows of that length every `hop_length_s` (half "
-                "the window when not given); without it, windows of 12 s, the model's longest input, that tile each "
-                "span.",
+                "the window when not given); without it, windows of 12 seconds, the model's longest input, that tile "
+                "each span.",
             )
         },
         use="Describing how valence, arousal, and dominance heard in a voice differ between conditions or change over "
@@ -405,8 +405,11 @@ ABOUT: dict[str, About] = {
             'Parkinson\'s disease, cerebral palsy, ALS, or similar conditions "sad", and 49 to 74 % of the more '
             "intelligible, against 4 % of the read speech of others (https://arxiv.org/abs/2504.16283). That study "
             "did not test this model in the same way.",
-            "The model was trained on turns of about 3 to 11 seconds; values of much shorter windows rest on less. It "
-            "does not look for a voice: noise or music gets numbers too.",
+            "The model was trained on turns of about 3 to 11 seconds. On 614 utterances of read English of 10 seconds "
+            "or more (LibriSpeech), the values of a piece of 1 second were off from those of the utterance's first 12 "
+            "seconds by 0.06 to 0.07 in the mean, and of a piece of 2.75 seconds by 0.03 to 0.05; two utterances "
+            "differ by about 0.1. With `min_length_s` 1, turns under 1 second get no values.",
+            "It does not look for a voice: noise or music gets numbers too.",
         ),
         backends={"transformers": "WavLM large with three regression outputs, the default and only one."},
     ),
