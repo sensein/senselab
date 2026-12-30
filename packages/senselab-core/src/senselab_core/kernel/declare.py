@@ -45,7 +45,7 @@ from senselab_core.kernel.identity import (
     SliceName,
 )
 from senselab_core.kernel.offers import Offers, check_offers
-from senselab_core.kernel.results import Embedded, Timed
+from senselab_core.kernel.results import Embedded, LabelScores, Timed
 from senselab_core.kernel.signals import Recording, RegularSeries, Sequenced, Text
 from senselab_core.kernel.variations import Reproducibility, Variation
 
@@ -974,7 +974,7 @@ REGISTRY = Registry()
 """The process-wide registry: what discovery merges the declaring packages' `register` calls into."""
 
 
-PORT_PROTOCOLS: tuple[type, ...] = (Embedded, RegularSeries, Sequenced, Text, Timed)
+PORT_PROTOCOLS: tuple[type, ...] = (Embedded, LabelScores, RegularSeries, Sequenced, Text, Timed)
 """The protocols a port may name (ADR-005); a value of any type implementing one is accepted."""
 
 
