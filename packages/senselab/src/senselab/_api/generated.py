@@ -23,6 +23,7 @@ import senselab.signal.tasks.merge_windows
 import senselab.signal.tasks.envelope
 import senselab.signal.tasks.windows
 import senselab.signal.tasks.windows_pyav_backend
+import senselab.signal.tasks.segment
 import senselab.signal.tasks.spectrum
 import senselab.signal.tasks.above_background
 import senselab.signal.tasks.activity
@@ -7447,6 +7448,133 @@ class signal:
             backend_params=backend_params,
         )(series)
 
+    class Segment(ConfiguredTask):
+        """Pieces of a regular series of at most `max_s`, cut at pauses, as intervals on its clock.
+
+        The configured, immutable task signal.segment v1 (transform): series -> segments.
+        `help(senselab.signal.segment)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.segment"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            max_s: float,
+            threshold: float,
+            min_pause_s: float = 0.2,
+            frame_s: float = 0.02,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "max_s": max_s,
+                    "threshold": threshold,
+                    "min_pause_s": min_pause_s,
+                    "frame_s": frame_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            max_s: float = UNSET,
+            threshold: float = UNSET,
+            min_pause_s: float = UNSET,
+            frame_s: float = UNSET,
+        ) -> "signal.Segment":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "max_s": max_s,
+                    "threshold": threshold,
+                    "min_pause_s": min_pause_s,
+                    "frame_s": frame_s,
+                },
+            )
+
+        def call(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                },
+            )
+
+        def __call__(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.segment")
+    def segment(
+        series: RegularSeries | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        max_s: float,
+        threshold: float,
+        min_pause_s: float = 0.2,
+        frame_s: float = 0.02,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Pieces of a regular series of at most `max_s`, cut at pauses, as intervals on its clock.
+
+        Limits:
+            - A pause is a run of at least `min_pause_s` with RMS level over `frame_s` below `threshold` in
+              every channel; the cut is the middle of the last pause within `max_s` of the previous cut.
+            - Where no pause fits, the cut is the quietest sample in the second half of the longest piece.
+            - `threshold` is in the series' units, so it depends on the recording's gain.
+            - A series with no samples, or a `max_s` shorter than one sample, is refused.
+            - The result's record, under `senselab:validation`, counts: `forced_cuts`, cuts at the quietest
+              point in a stretch without a pause that fits, where no pause fit in the longest piece.
+
+        Args:
+            series: The sound or other evenly sampled series to divide.
+
+        Outputs:
+            segments: Pieces of at most `max_s`, covering the series in order.
+
+        `senselab.describe("signal.segment")` has every setting, with its default and range.
+
+        Run `signal.Segment` on the inputs: exactly `signal.Segment(model, **params)(...)`.
+        """
+        return _signal_Segment(
+            model,
+            max_s=max_s,
+            threshold=threshold,
+            min_pause_s=min_pause_s,
+            frame_s=frame_s,
+            backend_params=backend_params,
+        )(series)
+
     class Spectrum(ConfiguredTask):
         """Spectral measures of each window of a regularly sampled series, as value columns of the windows.
 
@@ -13184,6 +13312,7 @@ _signal_Qc = signal.Qc
 _signal_Regularize = signal.Regularize
 _signal_Resample = signal.Resample
 _signal_Rescale = signal.Rescale
+_signal_Segment = signal.Segment
 _signal_SelectEmbeddings = signal.SelectEmbeddings
 _signal_SelectRows = signal.SelectRows
 _signal_Spans = signal.Spans

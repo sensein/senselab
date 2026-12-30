@@ -310,6 +310,22 @@ ABOUT: dict[str, About] = {
         limits=("The last partial window follows the `tail` rule.",),
         backends={"numpy": "Windows a series.", "pyav": "Windows a video by its frame times."},
     ),
+    "signal.segment": About(
+        questions=("preparing-recordings", "speech-rate-and-pauses"),
+        inputs={
+            "series": "The sound or other evenly sampled series to divide.",
+        },
+        outputs={"segments": _spans("Pieces of at most `max_s`, covering the series in order.")},
+        use="Cutting a long recording into pieces of at most `max_s`, at pauses where one fits.",
+        limits=(
+            "A pause is a run of at least `min_pause_s` with RMS level over `frame_s` below `threshold` in every "
+            "channel; the cut is the middle of the last pause within `max_s` of the previous cut.",
+            "Where no pause fits, the cut is the quietest sample in the second half of the longest piece.",
+            "`threshold` is in the series' units, so it depends on the recording's gain.",
+            "A series with no samples, or a `max_s` shorter than one sample, is refused.",
+        ),
+        backends=_NO_MODEL,
+    ),
     "signal.spectrum": About(
         questions=("how-the-voice-sounds", "recording-quality"),
         inputs={

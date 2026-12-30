@@ -1,4 +1,5 @@
 # Unreleased
+- `signal.segment` (2.x) cuts a recording at pauses into pieces of at most `max_s`, as intervals for `signal.crop` ([#810](https://github.com/sensein/senselab/issues/810)).
 - The page of `video.facial_affect` (2.x) says how far off its `gaze_pitch` and `gaze_yaw` are: 22.9 degrees in the median for 15 people with known gazes, more than the 14.8 of supposing that everyone looks at the camera ([#957](https://github.com/sensein/senselab/issues/957)).
 
 #### Known Limits
