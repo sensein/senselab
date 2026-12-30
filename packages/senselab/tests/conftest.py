@@ -19,6 +19,13 @@ def real_worker(site_profile: Callable[..., ExecutionProfile]) -> Iterator[RealW
 
 
 @pytest.fixture(autouse=True)
+def hub_not_asked_for_access(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let a test without real models plan a run of a model behind a sign-up, whose work a stand-in does."""
+    if request.node.get_closest_marker("model") is None:
+        monkeypatch.setattr("senselab_core.runtime.downloads.hub_lets", lambda _: True)
+
+
+@pytest.fixture(autouse=True)
 def importable_by_pool_workers(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     """Let pool worker processes import the test's own module and its fixtures, which a job's payload may name."""
     here = str(Path(str(request.node.fspath)).parent)
