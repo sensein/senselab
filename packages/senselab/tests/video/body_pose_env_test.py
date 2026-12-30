@@ -11,9 +11,10 @@ from typing import Any
 import numpy
 import pytest
 import senselab.video.tasks.body_pose.mediapipe_backend
+import senselab.video.tasks.body_pose.movenet_backend
 import senselab.video.tasks.body_pose.rtmw_backend  # noqa: F401 - these declare the backends
 from facial_analysis_env_test import PHOTO, _in_env
-from senselab.video.tasks.body_pose import rtmw
+from senselab.video.tasks.body_pose import movenet, rtmw
 from senselab.video.tasks.body_pose.boxes import NOT_SQUARE
 from senselab.video.tile_rows import BOX
 from senselab_core.kernel.declare import REGISTRY
@@ -29,7 +30,7 @@ import senselab as sl
 pytestmark = pytest.mark.model
 
 TASK = "video.body_pose"
-BACKENDS = ("mediapipe", "rtmw")
+BACKENDS = ("movenet", "mediapipe", "rtmw")
 WIDTH, HEIGHT = 408, 544
 """The photograph's size; the video shows it, and to its right the same mirrored."""
 PERSON = (62, 20, 255, 525)
@@ -196,12 +197,28 @@ def test_a_file_that_states_its_pixels_are_not_square_is_told_from_one_that_does
 def test_the_task_runs_by_the_public_call(
     site_profile: Callable[..., ExecutionProfile], people: tuple[Any, Intervals], name: str
 ) -> None:
-    """`mediapipe` as it is, `rtmw` once its model is accepted; the poses are series for the `signal.*` tasks."""
+    """`rtmw` once its model is accepted, the others as they are; the poses are series for the `signal.*` tasks."""
     [entry] = [held for held in packaged().catalogue.entries if held.backends == (name,) and TASK in held.tasks]
     config = sl.RunConfig(licenses=sl.LicensePolicy(accept=frozenset({entry.id} if name == "rtmw" else ())))
     with sl.use(execution=site_profile(), config=config):
-        poses = sl.video.body_pose(*people, model=f"{entry.id}@{entry.revision}").outputs["poses"]
+        poses = sl.video.body_pose(*people, model=entry.ref).outputs["poses"]
         assert isinstance(poses, Intervals)
         mine = sl.signal.select_rows(poses, column="x", op="==", value=float(PERSON[0]), unit="px").outputs["rows"]
     assert isinstance(mine, Intervals)
     assert mine.label.tolist() == ["person"] * 3 and "left_wrist_y" in mine.value_names
+
+
+@pytest.mark.env
+def test_a_stored_pose_of_mediapipe_is_not_given_for_a_call_that_names_no_model(
+    site_profile: Callable[..., ExecutionProfile], people: tuple[Any, Intervals]
+) -> None:
+    """The same video and boxes, first with `mediapipe` named, then as the default: `movenet`'s columns."""
+    [mediapipe] = [
+        held for held in packaged().catalogue.entries if held.backends == ("mediapipe",) and TASK in held.tasks
+    ]
+    with sl.use(execution=site_profile()):
+        named = sl.video.body_pose(*people, model=mediapipe.ref).outputs["poses"]
+        default = sl.video.body_pose(*people).outputs["poses"]
+    assert isinstance(named, Intervals) and isinstance(default, Intervals)
+    assert "left_heel_x" in named.value_names
+    assert default.value_names == (*BOX, *movenet.COLUMNS)

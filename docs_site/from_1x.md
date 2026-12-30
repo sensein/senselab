@@ -51,4 +51,5 @@ terms; the default needs no permission.
 
 `estimate_pose` read one picture and found the people itself, by MediaPipe or YOLO. `video.body_pose` reads a video and
 measures the person in each box you give it, a row per person and frame, so you say who is measured. The places are in
-pixels, not in shares of the picture. YOLO is not in 2.x.
+pixels, not in shares of the picture. The default model gives 17 points; for the 33 of MediaPipe, name its model, as
+the task's page shows. YOLO is not in 2.x.
