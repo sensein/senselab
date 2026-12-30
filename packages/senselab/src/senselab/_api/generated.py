@@ -14168,13 +14168,15 @@ class video:
               (https://github.com/sb-ai-lab/EmotiEffLib), and an independent audit 67.5 % on 4,000 of them,
               with a concordance correlation of 0.58 for `valence` and 0.59 for `arousal`
               (https://arxiv.org/abs/2610.08279). Each emotion has the same number of photos there, so
-              always answering one is right 12.5 % of the time.
+              always answering one is right 12.5 % of the time. These are on that set's own face crops, not
+              on the boxes found here; accuracy with them was not measured.
             - `emotieff` and children: the same audit gives 63.7 % of 7 emotions on posed photos of children
               aged 2 to 8 (CAFE). On spontaneous video of children (LIRIS-CSE), five such models, this one
               among them, reached 0.30 to 0.46, where always giving the most frequent answer reaches 0.34.
               For infants and toddlers, one study of home video used a related EfficientNet-B0 with a
               changed output layer and reports an F1 of 0.54 over children and adults together, not split by
-              age (https://eprints.whiterose.ac.uk/id/eprint/240736/).
+              age, with wrongly found faces removed by hand
+              (https://eprints.whiterose.ac.uk/id/eprint/240736/).
             - `emotieff` is refused until you allow it: its repository states Apache-2.0, but it was trained
               on AffectNet, whose agreement allows non-commercial research only, and on VGGFace2. To allow
               it: put
