@@ -400,6 +400,18 @@ def test_a_step_may_leave_out_an_input_that_may_be(given: dict[str, None]) -> No
 
 
 @pytest.mark.logic
+def test_the_builder_declares_an_optional_input_and_refuses_it_where_it_is_needed() -> None:
+    """`optional=True` declares it; `add` refuses it at a port that needs it, naming the input, step and port."""
+    p = _pipeline()
+    audio, floor = p.input("audio", "Audio"), p.input("floor", "Audio", optional=True)
+    with pytest.raises(PipelineError, match=r"input 'floor' may be left out.*step 'f'.*'audio'"):
+        p.add(FakeTask("speech.floored"), id="f", audio=floor)
+    p.add(FakeTask("speech.floored"), id="f", audio=audio, floor=floor)
+    assert p.graph().optional == ("floor",)
+    assert Pipeline.from_graph("again", p.graph(), registry=p.registry).graph().optional == ("floor",)
+
+
+@pytest.mark.logic
 def test_listing_shows_each_level_without_running() -> None:
     """`listing` is the tree of every level, nested pipelines, route cases and loop bodies included."""
     gate = _pipeline("with_speech")

@@ -1,5 +1,6 @@
 """Function pipelines (draft): `sl.pipeline`, `each`, `gather`, `route`; called, nested, over a dataset, resumed."""
 
+import linecache
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
@@ -878,6 +879,93 @@ def test_a_pipeline_input_that_every_step_can_do_without_may_be_none(tmp_path: P
     assert set(sl.run(agreed, sl.Dataset.from_records(records)).outputs("recording")) == {"r"}
 
 
+def _words(*texts: str) -> list[Transcript]:
+    return [Transcript(segments=(TranscriptNode(text=text),)) for text in texts]
+
+
+def test_an_input_declared_required_is_required_of_every_record() -> None:
+    """A record without it is refused, though every step that reads it could do without."""
+
+    @sl.pipeline
+    def agreed(primary: Transcript, secondary: Transcript, spans: Intervals) -> Any:  # noqa: ANN401
+        return {"recording": sl.metrics.asr_agreement(primary, secondary, spans).recording}
+
+    said = _words("a b", "a c")
+    records = [{"id": "r", "inputs": {"primary": said[0], "secondary": said[1]}}]
+    with pytest.raises(ValueError, match="no input 'spans'"):
+        sl.run(agreed, sl.Dataset.from_records(records))
+
+
+def test_an_optional_input_that_a_step_needs_is_refused_when_planned() -> None:
+    """Also where the step is in a pipeline inside, or reads it in a list; the message names input, step and port."""
+
+    @sl.pipeline
+    def needs(primary: Transcript | None, secondary: Transcript) -> Any:  # noqa: ANN401
+        return {"recording": sl.metrics.asr_agreement(primary, secondary).recording}  # type: ignore[arg-type]
+
+    @sl.pipeline
+    def inner(primary: Transcript, secondary: Transcript) -> Any:  # noqa: ANN401
+        return {"recording": sl.metrics.asr_agreement(primary, secondary).recording}
+
+    @sl.pipeline
+    def outer(primary: Transcript | None, secondary: Transcript) -> Any:  # noqa: ANN401
+        return {"recording": inner(primary, secondary)["recording"]}
+
+    @sl.pipeline
+    def declares(primary: Transcript | None, secondary: Transcript) -> Any:  # noqa: ANN401
+        return {"recording": sl.metrics.asr_agreement(primary, secondary).recording}  # type: ignore[arg-type]
+
+    @sl.pipeline
+    def given(primary: Transcript, secondary: Transcript) -> Any:  # noqa: ANN401
+        return {"recording": declares(primary, secondary)["recording"]}
+
+    records = sl.Dataset.from_records([{"id": "r", "inputs": {}}])
+    said = "input 'primary' may be left out, and {} needs it at {} 'primary'"
+    for pipeline, who, where in (
+        (needs, "step 'asr_agreement'", "port"),
+        (outer, "pipeline 'inner'", "input"),
+        (given, "step '.*asr_agreement'", "port"),
+    ):
+        with pytest.raises(ApiError, match=said.format(who, where)):
+            sl.plan(pipeline, records)
+
+
+@pytest.mark.parametrize(
+    "written",
+    ["spans is None", "spans is not None", "spans == None", "None != spans", "spans", "not spans", "1 if spans else 2"],
+)
+def test_a_test_of_whether_an_optional_input_is_there_is_refused_at_definition(written: str) -> None:
+    """The function is written once for all records, so the test would answer the same for every one."""
+    source = (
+        "def chosen(primary: Transcript, spans: Intervals | None):\n"
+        f"    if {written}:\n"
+        "        pass\n"
+        "    return {'recording': sl.metrics.asr_agreement(primary, primary, spans).recording}\n"
+    )
+    held: dict[str, Any] = {"Transcript": Transcript, "Intervals": Intervals, "sl": sl}
+    linecache.cache[written] = (len(source), None, source.splitlines(keepends=True), written)
+    exec(compile(source, written, "exec"), held)  # noqa: S102 - the pipeline under test
+    with pytest.raises(ApiError, match="'spans' may be left out.*written once for all records"):
+        sl.pipeline(held["chosen"])
+
+
+def test_a_pipeline_may_default_an_optional_input_to_none() -> None:
+    """It is then called as a tool is, without the input; another default is still refused."""
+
+    @sl.pipeline
+    def agreed(primary: Transcript, secondary: Transcript, spans: Intervals | None = None) -> Any:  # noqa: ANN401
+        return {"recording": sl.metrics.asr_agreement(primary, secondary, spans).recording}
+
+    said = _words("a b", "a c")
+    want = sl.metrics.asr_agreement(said[0], said[1]).recording
+    assert agreed(said[0], said[1]).recording == want
+    with pytest.raises(ApiError, match="has a default"):
+
+        @sl.pipeline
+        def numbered(primary: Transcript, spans: Intervals | None = 3) -> Any:  # type: ignore[assignment]  # noqa: ANN401
+            return {}
+
+
 def test_a_list_holds_the_inputs_beside_what_steps_gave(tmp_path: Path) -> None:
     """A list of inputs and a step's output keeps its order, and holds each recording's own."""
 
@@ -894,3 +982,22 @@ def test_a_list_holds_the_inputs_beside_what_steps_gave(tmp_path: Path) -> None:
         low = sl.signal.Filter(kind="lowpass", cutoff_hz=(1000.0,))(series=path).filtered
         want = sl.signal.Concatenate()(series=[low, path, low]).joined
         assert found[name] == want, name
+
+
+def test_an_optional_input_reaches_a_route(tmp_path: Path) -> None:
+    """A case of a route reads it where its step can do without it, and a record that lacks it runs."""
+
+    def agree(primary: Any, spans: Any) -> dict[str, Any]:  # noqa: ANN401
+        return {"recording": sl.metrics.asr_agreement(primary, primary, spans).recording}
+
+    @sl.pipeline
+    def chosen(audio: Audio, primary: Transcript, spans: Intervals | None) -> Any:  # noqa: ANN401
+        sl.route(LongEnough()(audio).ok, then=agree, primary=primary, spans=spans)
+        return {"turns": sl.audio.Diarize()(audio=audio).turns}
+
+    [route] = [n for n in chosen.write().graph.nodes if n.id == "route"]
+    [case] = getattr(route, "cases")  # noqa: B009 - a route node
+    assert len(case.graph.optional) == 1
+    record = {"audio": recording(tmp_path / "a.wav"), "primary": _words("a b")[0]}
+    results = sl.run(chosen, sl.Dataset.from_records([{"id": "r", "inputs": record}]))
+    assert set(results.outputs("turns")) == {"r"} and not results.failures

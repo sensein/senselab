@@ -25,7 +25,6 @@ from senselab_core.kernel.graph import (
     grouping_issues,
     mapped_nodes,
     node_splits,
-    optional_inputs,
     order,
     validate,
     walk,
@@ -85,9 +84,12 @@ def _node(node_id: str, task: str, version: str = "1") -> dict[str, Any]:
     return {"id": node_id, "task": task, "task_version": version}
 
 
-def _graph(inputs: dict[str, str], nodes: list[dict[str, Any]], edges: list[tuple[str, str, str]]) -> Graph:
+def _graph(
+    inputs: dict[str, str], nodes: list[dict[str, Any]], edges: list[tuple[str, str, str]], **more: object
+) -> Graph:
     return Graph.model_validate(
         {
+            **more,
             "inputs": inputs,
             "nodes": nodes,
             "edges": [{"source": s, "target": t, "kind": k} for s, t, k in edges],
@@ -203,21 +205,75 @@ def test_ports_types_tasks_and_bindings_are_checked() -> None:
     assert _codes(unbound) == [("unbound_input", "e", "audio")]
 
 
-@pytest.mark.logic
-def test_an_input_may_be_left_out_when_every_node_that_reads_it_may_do_without() -> None:
-    """An optional port needs no edge; a graph's input is optional when no reader, nested ones too, requires it."""
+def _floored() -> Registry:
     registry = _registry()
     note = {"inputs": {"series": "Audio", "floor": "Audio"}, "optional": ("floor",), "outputs": {"note": "Annotation"}}
     registry.add_task(TaskSpec(name="signal.floored", version="1", kind="transform", params=TaskParams, **note))
+    return registry
+
+
+@pytest.mark.logic
+def test_an_input_is_optional_only_as_the_graph_declares() -> None:
+    """The declaration names inputs, is in the document only when it names one, and an optional port needs no edge."""
     ports = {"series": "Audio", "floor": "Audio"}
     edges = [(f"input.{p}", f"f.{p}", "plain") for p in ports]
-    inner = _graph(ports, [_node("f", "signal.floored")], edges)
-    assert validate(_graph({"series": "Audio"}, [_node("f", "signal.floored")], edges[:1]), registry) == []
-    assert optional_inputs(inner, registry) == {"floor"}
-    held = {"id": "f", "kind": "pipeline", "graph": inner.model_dump(mode="json")}
-    assert optional_inputs(_graph(ports, [held], edges), registry) == {"floor"}
-    read = [*edges, ("input.floor", "e.audio", "plain")]
-    assert optional_inputs(_graph(ports, [held, _node("e", "speech.embed")], read), registry) == frozenset()
+    declared = _graph(ports, [_node("f", "signal.floored")], edges, optional=("floor",))
+    required = _graph(ports, [_node("f", "signal.floored")], edges)
+    assert validate(declared, _floored()) == [] == validate(required, _floored())
+    assert (declared.optional, required.optional) == (("floor",), ())
+    assert "optional" not in canonical(required) and canonical(declared)["optional"] == ["floor"]
+    assert read_graph(declared.model_dump_json()) == declared
+    assert validate(_graph({"series": "Audio"}, [_node("f", "signal.floored")], edges[:1]), _floored()) == []
+    with pytest.raises(ValueError, match="'ground', which is not a graph input"):
+        _graph(ports, [_node("f", "signal.floored")], edges, optional=("ground",))
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "edges",
+    [
+        [("input.x", "f.series", "plain")],
+        [("input.x", "f.floor", "plain"), ("input.x", "f.series", "plain")],
+    ],
+    ids=["required port", "both ports"],
+)
+def test_an_optional_input_that_a_port_needs_is_refused(edges: list[tuple[str, str, str]]) -> None:
+    """The issue names the input, the step and the port."""
+    graph = _graph({"x": "Audio"}, [_node("f", "signal.floored")], edges, optional=("x",))
+    [issue] = validate(graph, _floored())
+    assert (issue.code, issue.node, issue.port) == ("optional_input_needed", "f", "series")
+    assert all(word in issue.message for word in ("'x'", "'f'", "'series'"))
+
+
+@pytest.mark.logic
+def test_an_optional_input_is_no_member_of_a_list() -> None:
+    """A list holds no None, so no input that may be left out is one of its members, mapped or not."""
+    for kind, inputs in (("collect", "Embedding"), ("map", "list[Embedding]")):
+        edge = Edge(source="input.x", target="p.embeddings", kind=kind, position=0)
+        graph = Graph(inputs={"x": inputs}, optional=("x",), nodes=(_node("p", "speech.pool"),), edges=(edge,))
+        assert [(i.code, i.node, i.port) for i in validate(graph, _registry())] == [
+            ("optional_input_needed", "p", "embeddings")
+        ], kind
+
+
+@pytest.mark.logic
+def test_a_nested_pipeline_declares_its_optional_inputs() -> None:
+    """A port of a nested graph may be left unbound, or fed by an optional input, only as that graph declares it."""
+    ports = {"series": "Audio", "floor": "Audio"}
+    edges = [(f"input.{p}", f"f.{p}", "plain") for p in ports]
+    for declared in ((), ("floor",)):
+        inner = _graph(ports, [_node("f", "signal.floored")], edges, optional=declared)
+        held = {"id": "p", "kind": "pipeline", "graph": inner.model_dump(mode="json")}
+        unbound = _graph({"series": "Audio"}, [held], [("input.series", "p.series", "plain")])
+        fed = _graph(ports, [held], [(f"input.{n}", f"p.{n}", "plain") for n in ports], optional=("floor",))
+        refused = [] if declared else [("unbound_input", "p", "floor")]
+        assert [(i.code, i.node, i.port) for i in validate(unbound, _floored())] == refused
+        refused = [] if declared else [("optional_input_needed", "p", "floor")]
+        assert [(i.code, i.node, i.port) for i in validate(fed, _floored())] == refused
+    wrong = _graph(ports, [_node("f", "signal.floored")], edges, optional=("series",))
+    held = {"id": "p", "kind": "pipeline", "graph": wrong.model_dump(mode="json")}
+    [issue] = validate(_graph({"series": "Audio"}, [held], [("input.series", "p.series", "plain")]), _floored())[:1]
+    assert (issue.code, issue.node, issue.port) == ("optional_input_needed", "p/f", "series")
 
 
 @pytest.mark.logic

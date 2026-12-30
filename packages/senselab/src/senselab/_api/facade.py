@@ -15,7 +15,7 @@ from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Dataset as DatasetProtocol
 from senselab_core.kernel.dataset import StoredInput
 from senselab_core.kernel.dataset_profile import DatasetProfile
-from senselab_core.kernel.graph import Graph, branches, optional_inputs, walk
+from senselab_core.kernel.graph import Graph, branches, walk
 from senselab_core.kernel.pipeline import Pipeline, PipelineError
 from senselab_core.runtime.call import (
     ITEM_ID,
@@ -25,7 +25,6 @@ from senselab_core.runtime.call import (
     RunConfig,
     TaskCall,
     naming,
-    packaged,
 )
 from senselab_core.runtime.compare import RunConfigFile
 from senselab_core.runtime.datasets import from_frame, from_hf, from_mapping, from_records
@@ -332,11 +331,11 @@ def _target(target: Graph | TaskCall | ConfiguredTask | Pipeline) -> Graph | Tas
 def _over_records(target: Pipeline) -> Graph:
     """Return the graph of `target` to run over records: once per record when one input, no list, must be given.
 
-    Each record then gives that input and any that may be left out (`optional_inputs`). A graph with another input, or
+    Each record then gives that input and any that may be left out (`Graph.optional`). A graph with another input, or
     with one that is mapped or gathered already, is returned as it is.
     """
     graph = target.graph()
-    required = graph.inputs.keys() - optional_inputs(graph, packaged().registry)
+    required = graph.inputs.keys() - set(graph.optional)
     reads = [e for e in graph.edges if e.source.startswith("input.")]
     listed = any(kind.startswith("list[") for kind in graph.inputs.values())
     if len(required) != 1 or listed or any(e.kind not in ("plain", "collect") for e in reads):
@@ -345,6 +344,7 @@ def _over_records(target: Pipeline) -> Graph:
     return Graph(
         inputs={name: f"list[{kind}]" for name, kind in graph.inputs.items()},
         input_absent=graph.input_absent,
+        optional=graph.optional,
         nodes=graph.nodes,
         edges=edges,
         outputs=graph.outputs,

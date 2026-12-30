@@ -58,8 +58,8 @@ def mask_all(audio: Audio, *, recognizers: tuple[str, ...] = (WHISPER, QWEN)):  
     return {"masked": sl.signal.spans(masks, op="union").spans}
 ```
 
-A step may leave out an input that a tool can do without. An input of a pipeline typed `T | None` can be given None, or be
-missing from a record, where every step that reads it can do without it.
+A step may leave out an input that a tool can do without. An input of a pipeline typed `T | None`, which may default to
+None, can be given None or be missing from a record; a step that needs it is refused. Every other input is required.
 
 ## What is awkward, and why
 

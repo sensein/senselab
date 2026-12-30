@@ -35,7 +35,6 @@ from senselab_core.kernel.graph import (
     grouping_issues,
     map_tasks,
     node_splits,
-    optional_inputs,
     split,
     task_node,
     validate,
@@ -70,7 +69,7 @@ from senselab_core.runtime.explain import (
     store_lines,
     undetermined_lines,
     waits,
-    warn_partly_given,
+    warn_left_out,
 )
 from senselab_core.runtime.hardware import HardwareInfo
 from senselab_core.runtime.keys import declared_slices, slice_identities
@@ -346,7 +345,9 @@ def one_node_graph(call: TaskCall, registry: Registry, *, every_port: bool = Fal
         model=call.model,
     )
     outputs = {port: f"{CALL_NODE}.{port}" for port in spec.outputs}
-    return Graph(inputs=inputs, nodes=(node,), edges=edges, outputs=outputs, built=BuiltWith(name=spec.name))
+    optional = tuple(port for port, _ in ports if port in spec.optional)
+    built = BuiltWith(name=spec.name)
+    return Graph(inputs=inputs, optional=optional, nodes=(node,), edges=edges, outputs=outputs, built=built)
 
 
 def _completed(graph: Graph, registry: Registry) -> Graph:
@@ -512,7 +513,7 @@ def resolve_bound(  # noqa: PLR0913 - as `resolve`
         *(graph, dataset, call, spec, bind or {}, inputs or {}),
         accepting=accepting_inputs(leaves, specs),
         placed=placed_inputs(leaves, specs),
-        optional=optional_inputs(graph, registry),
+        optional=graph.optional,
         open_stored=open_stored,
     )
     record_groups(graph, manifest)
@@ -614,9 +615,9 @@ class Plan:
 
     @functools.cached_property
     def not_given(self) -> dict[str, tuple[str, ...]]:
-        """The ids of the records without each optional graph input (`optional_inputs`), by input, in order."""
-        optional = sorted(optional_inputs(self.logical.graph, packaged().registry))
-        return {name: tuple(r.id for r in self.manifest.rows if name not in r.inputs) for name in optional}
+        """The ids of the records without each optional graph input (`Graph.optional`), by input, in order."""
+        rows = self.manifest.rows
+        return {name: tuple(r.id for r in rows if name not in r.inputs) for name in self.logical.graph.optional}
 
     @property
     def groups(self) -> dict[str, tuple[tuple[int, ...], ...]]:
@@ -947,7 +948,8 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
     which holds its run directory too. `allow_ignored` acknowledges the files of the dataset's source that may be
     data and are not records (`DATA_LOSS`); the plan holds every ignored file (`Plan.ignored`), outside its identity.
     A warning is logged when the Slurm job this process runs in already has too little time left to start a worker, and
-    for each optional input that some records give and others do not (`Plan.not_given`).
+    for each optional input that some records give and others do not (`Plan.not_given`), and for one that none gives
+    while the records hold an input that nothing reads.
 
     Raises:
         IgnoredInputs, InvalidGraph, NotRunYet, RecordBinding, ValueError, MissingProfileSlice, UnpinnedModel: as
@@ -1006,7 +1008,10 @@ def plan(  # noqa: PLR0913 - the target and records, then keyword-only run input
         run_root=root,
         ignored={} if dataset is None else dict(dataset.ignored),
     )
-    warn_partly_given(planned.not_given, len(planned.manifest.rows))
+    read = {planned.logical.bind.get(port, port) for port in planned.logical.graph.inputs}
+    records = () if dataset is None or not planned.not_given else dataset.records()
+    unread = sorted({name for record in records for name in record.inputs} - read)
+    warn_left_out(planned.not_given, len(planned.manifest.rows), unread)
     return planned
 
 

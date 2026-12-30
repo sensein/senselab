@@ -83,7 +83,7 @@ def bind_manifest(  # noqa: PLR0913 - the graph and what binds its inputs
     dataset each row holds its record's identity for every record-bound input and the broadcast identity of every
     other input. The resolved bind is `bind` with any automatic binding added (`record_bind`). `accepting` names the
     graph inputs that may be an `Absent` (`accepting_inputs`), `placed` those read by a task that keys a clip's place
-    (`placed_inputs`), and `optional` those a record, `inputs` or the call may leave out (`optional_inputs`): a row
+    (`placed_inputs`), and `optional` those a record, `inputs` or the call may leave out (`Graph.optional`): a row
     lacks each it leaves out. The last part is what each input is, by identity.
     """
     live: dict[InputIdentity, object] = {}
