@@ -50,7 +50,7 @@ def _child(example: Path, calls_file: Path) -> None:
         result = run(self, inputs)
         backend = result.placement.backend
         given = self._model  # noqa: SLF001 - the model the call was configured with; None takes the default
-        model = senselab.describe(self.spec.name)["default_model"] if given is None else f"{given.id}@{given.ref}"
+        model = senselab.describe(self.spec.name)["default_model"] if given is None else str(given)
         calls.append(
             {
                 "task": self.spec.name,

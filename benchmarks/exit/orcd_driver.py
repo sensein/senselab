@@ -346,6 +346,7 @@ def cmd_suite(args: argparse.Namespace) -> int:
 
 ENV_IMPORTS = {
     "av": ("isolated", ["av"]),
+    "body-pose": ("isolated", ["cv2", "av", "onnxruntime", "ai_edge_litert.interpreter", "huggingface_hub"]),
     "brouhaha": ("isolated", ["torch", "pyannote.audio", "brouhaha"]),
     "clairic": ("isolated", ["torch", "transformers"]),
     "crisperwhisper": ("isolated", ["torch", "crisperwhisper"]),
@@ -358,6 +359,7 @@ ENV_IMPORTS = {
     "pii-spans": ("isolated", ["torch", "transformers"]),
     "praat": ("isolated", ["parselmouth"]),
     "pyannote": ("isolated", ["torch", "pyannote.audio"]),
+    "torch-face": ("isolated", ["torch", "onnx2torch", "av"]),
     "pyfeat": ("isolated", ["torch", "feat", "av"]),
     "qwen-asr": ("isolated", ["torch", "qwen_asr"]),
     "speechbrain": ("isolated", ["torch", "speechbrain"]),

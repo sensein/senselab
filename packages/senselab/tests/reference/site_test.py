@@ -27,6 +27,7 @@ from senselab.video.tasks.facial_affect import pyfeat
 from senselab.video.tasks.frame_metrics import pyav as frame_metrics
 from senselab.video.tasks.sample_frames import pyav as sample_frames
 from senselab.video.tasks.tiles import opencv
+from senselab_core.kernel.identity import ModelRef
 from senselab_core.kernel.schemas import json_schema
 from senselab_core.runtime.call import input_binding, input_model
 from senselab_core.runtime.envs import lock_file_sha
@@ -95,10 +96,11 @@ def test_each_backend_states_its_licence_devices_and_env_and_each_model_its_lice
             assert backend["device_memory_bytes"] == declared.device_memory_bytes
             assert backend["license"] is None or {"expression", "commercial_use", "copyleft"} <= set(backend["license"])
         assert [m["id"] for m in entry["models"]] == [m["id"] for m in senselab.models(spec.name)]
-        default = senselab.describe(spec.name)["default_model"]
+        described = senselab.describe(spec.name)
+        default = described["default_model"]
         assert entry["default_model"] == default
         assert [m["default"] for m in entry["models"]] == [
-            f"{m['id']}@{m['revision']}" == default for m in entry["models"]
+            ref == default for ref in described["call"]["model"]["allowed"]
         ]
 
 
@@ -150,7 +152,11 @@ def test_describe_and_help_say_what_a_task_does_takes_gives_and_where_it_fails(n
     assert described["description"] and about.limits and all(about.limits)
     varying = {(b.name, v.on): v.measured for b in PACKAGED_REGISTRY.backends(name) for v in b.varies}
     own, added = described["limits"][: len(about.limits)], described["limits"][len(about.limits) :]
+    spec = PACKAGED_REGISTRY.spec(name)
+    kinds = bool(spec.reply_changes) + bool(spec.other_counts)
+    counts, added = added[len(added) - kinds :], added[: len(added) - kinds]
     assert own == list(about.limits) and bool(added) == bool(varying)
+    assert all(any(f"`{count}`, " in line for line in counts) for count in {**spec.reply_changes, **spec.other_counts})
     for (backend, kind), measured in varying.items():
         [line] = [t for t in added if t.startswith(f"On {kind}, ") and f"`{backend}`" in t]
         assert ("may not be reproducible" if measured is None else f"is not reproducible: {measured}") in line
@@ -668,11 +674,13 @@ def test_each_backend_row_says_whether_its_code_and_its_models_allow_commercial_
 
 @pytest.mark.contract
 def test_each_model_is_listed_as_model_takes_it() -> None:
-    """The models table shows `id@commit`, the form `model=` needs."""
+    """The models table shows each model in the form that `model=` reads, also one at a URL or in a package."""
     for entry in _entries().values():
         page = _site.task_page(entry)
         for model in entry["models"]:
-            assert f"| `{model['id']}@{model['revision']}` |" in page, entry["name"]
+            assert f"| `{model['ref']}` |" in page, entry["name"]
+            read = ModelRef.parse(model["ref"])
+            assert (read.id, read.ref) == (model["id"], model["revision"]), entry["name"]
 
 
 @pytest.mark.contract

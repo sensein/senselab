@@ -22,7 +22,7 @@ from senselab_core.runtime.envs import lock_file_sha
 from senselab._api.information import EXAMPLE_DATASET
 from senselab._api.information.types import CODE_EXAMPLES
 from senselab._api.packaged import env_lock
-from senselab.reference import _robustness
+from senselab.reference import _comparisons, _robustness
 from senselab.reference._catalog import MODALITIES, catalogue
 from senselab.reference._render import table
 
@@ -53,6 +53,7 @@ HAND_WRITTEN = (
     "pipelines",
     "tasks",
     "runs_on",
+    "comparisons",
     "network",
     "sharing_errors",
     "from_1x",
@@ -207,7 +208,7 @@ def _choosing(entry: Mapping[str, Any]) -> str:
         ["Model", "Backends", "License", "Commercial use", "Gated", "Longest input", "Default"],
         [
             (
-                f"`{m['id']}@{m['revision']}`",
+                f"`{m['ref']}`",
                 ", ".join(m["backends"]),
                 "; ".join(filter(None, (m["license"]["expression"], m["unclear"]))),
                 m["license"]["commercial_use"],
@@ -287,8 +288,15 @@ def _api_details(entry: Mapping[str, Any]) -> str:
     return "\n\n".join(s for s in sections if s)
 
 
-def task_page(entry: Mapping[str, Any], questions: Mapping[str, str] | None = None) -> str:
-    """Return the markdown page of one `tasks.json` entry: what you get first, API details last."""
+def task_page(
+    entry: Mapping[str, Any], questions: Mapping[str, str] | None = None, compared: Sequence[tuple[str, str]] = ()
+) -> str:
+    """Return the markdown page of one `tasks.json` entry: what you get first, API details last.
+
+    `compared` has the name and title of each comparison the task is in.
+    """
+    found = ", ".join(f"[{title}](../comparisons.html#{name})" for name, title in compared)
+    beside = f" Compared with other tools: {found}." if found else ""
     asked = questions or {}
     answers = ", ".join(f"[{asked.get(q, q)}](../index.html#{q})" for q in entry["questions"])
     limits = "\n".join(f"- {limit}" for limit in entry["limits"])
@@ -314,7 +322,7 @@ Helps answer: {answers}
 
 {_choosing(entry)}
 
-[Whether each was run, and on what](../runs_on.html#{_robustness.anchor(entry["name"])}).
+[Whether each was run, and on what](../runs_on.html#{_robustness.anchor(entry["name"])}).{beside}
 
 ## Example
 
@@ -668,6 +676,7 @@ def pages(root: Path, document: Mapping[str, Any] | None = None) -> list[Page]:
         "pipelines": lambda: pipelines_section(found_document),
         "runs_on": lambda: _robustness.runs_on(root),
         "runs_on_counts": lambda: _robustness.counts(root),
+        "comparisons": lambda: _comparisons.comparisons(root),
         "from_1x": lambda: from_1x(root, entries),
     }
     asked = {q["id"]: q["question"] for q in found_document["questions"]}
@@ -675,8 +684,10 @@ def pages(root: Path, document: Mapping[str, Any] | None = None) -> list[Page]:
     for stem in HAND_WRITTEN:
         text = expand((source / f"{stem}.md").read_text("utf-8"), includes)
         found.append(Page(f"{stem}.html", _title(text), text, _summary(text)))
+    compared = _comparisons.links(root)
     for entry in entries:
-        found.append(Page(entry["page"], entry["name"], task_page(entry, asked), gives(entry)))
+        text = task_page(entry, asked, compared.get(entry["name"], ()))
+        found.append(Page(entry["page"], entry["name"], text, gives(entry)))
     return found
 
 

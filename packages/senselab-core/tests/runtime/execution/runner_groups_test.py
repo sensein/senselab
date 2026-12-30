@@ -314,17 +314,6 @@ def test_reads_beside_groups_refused_at_plan(extra: tuple[dict[str, Any], ...], 
         _over("ab", ["p1", "p2"], *extra)
 
 
-def test_collect_of_a_graph_input_refused_at_plan() -> None:
-    """A `collect` edge from a graph input is refused when planned."""
-    document = {
-        "inputs": {"name": "list[json]", "label": "json"},
-        "nodes": [_task("a", TITLE), _task("j", JOIN)],
-        "edges": [_edge("input.name", "a.title", "map"), _edge("input.label", "j.values", "collect", position=0)],
-    }
-    with pytest.raises(NotRunYet, match="node 'j' uses a collect of graph input input.label"):
-        _plan(document, [{"name": "x"}])
-
-
 def _windows(reader: Any = JOIN, port: str = "values") -> dict[str, Any]:  # noqa: ANN401 - a TaskSpec
     """Split each record's spans into segments, read each, and gather them into `j` over participant."""
     document = _segments(HEAR)
@@ -494,6 +483,19 @@ def test_results_give_an_over_output_per_group_by_key_value(
     ids = {p: tuple(f"r{i}" for i, e in enumerate(entities) if e == p) for p in joined}
     assert [(g.value, g.records) for g, _ in results.groups["participant"]] == sorted(ids.items())
     assert len(entry_contexts(results.run)) == len(joined)
+
+
+def test_a_run_over_no_records_says_so_and_has_no_groups(tmp_path: Path) -> None:
+    """The plan and the printed results say that there are no records; a step over a group runs over none."""
+    placed = _over("", [], outputs={**GROUPED, "titled": "t.value"})
+    assert "\nrecords: none, so " in placed.explain() and "records: none" not in _over("a", ["p1"]).explain()
+    with served(tmp_path / "pool", store=tmp_path / "store") as (session, _):
+        ran = placed.run(session, store=tmp_path / "store")
+        ran.wait(60)
+        results = ran.results()
+    assert repr(results) == "<results of 0 records: there were none to run over>"
+    assert results.outputs("joined") == results.outputs("titled") == {} and results.groups == {"participant": []}
+    assert results.failures == []
 
 
 def test_results_say_what_each_output_is_of_and_name_the_outputs_there_are(tmp_path: Path) -> None:

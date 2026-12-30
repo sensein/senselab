@@ -19,6 +19,8 @@ policies:
       canonical: quantised
     intervals@3:
       canonical: quantised
+    option-probabilities@1:
+      canonical: quantised
     text-spans@1:
       canonical: quantised
     timemap@1:

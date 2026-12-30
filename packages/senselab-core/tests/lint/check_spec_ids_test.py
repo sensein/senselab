@@ -52,10 +52,10 @@ def test_each_id_family_is_found(parts: tuple[str, ...], kind: str) -> None:
 
 @pytest.mark.parametrize(
     "line",
-    ["GPU H100 80GB", "UTF-8 and ISO-8601", "ruff F401", "P-23 and ADR-002", "order"],
+    ["GPU H100 80GB", "UTF-8 and ISO-8601", "ruff F401", "P-23 and ADR-002", "order", "a/RetinaFace-R" + "50"],
 )
 def test_other_text_is_not_flagged(line: str) -> None:
-    """GPU names, encodings, lint codes and principle or ADR pointers are not ids of a review."""
+    """GPU and model names, encodings, lint codes and principle or ADR pointers are not ids of a review."""
     assert ids.kinds(line) == []
 
 

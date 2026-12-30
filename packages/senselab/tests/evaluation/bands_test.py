@@ -11,7 +11,7 @@ from senselab.evaluation import BandChoice, choose_band
 from senselab.evaluation.bands import DEFAULTS, MOST
 from senselab.signal.tasks.group_embeddings import GroupEmbeddingsParams, clusters, group, unit_vectors
 from senselab_core.kernel.results import Embedding
-from senselab_core.kernel.wire import wire_form
+from senselab_core.kernel.wire import json_form
 from senselab_worker.faults import ContentFault
 
 pytestmark = pytest.mark.logic
@@ -292,10 +292,10 @@ def test_the_order_and_the_names_change_nothing() -> None:
     assert choose_band(**renamed).band == chosen.band and choose_band(**renamed).most_alike == ("y", "z")
 
 
-def test_wire_forms_are_taken_as_a_run_gives_them() -> None:
-    """`results.outputs("embedding")` holds wire forms."""
+def test_json_forms_are_taken_too() -> None:
+    """`results.json_forms("embedding")` holds them."""
     known = _known()
-    wired: dict[str, Any] = known | {"embeddings": {turn: wire_form(e) for turn, e in known["embeddings"].items()}}
+    wired: dict[str, Any] = known | {"embeddings": {turn: json_form(e) for turn, e in known["embeddings"].items()}}
     assert choose_band(**wired) == choose_band(**known)
 
 

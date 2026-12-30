@@ -42,6 +42,7 @@ def _sources() -> dict[str, Path]:
         'torch.hub.load("o/hidden", "vad")',
         'timm.create_model("vit_base", pretrained=True)',
         'hub.snapshot_download(repo_id="o/hidden")',
+        'hf_hub_download("o/hidden", "folder/weights.pt")',
         'AutoModel.from_pretrained(path, revision="main")',
         'REPO = "o/hidden"\nAutoModel.from_pretrained(REPO)',
         'def f():\n    ref: str = "v1"\n    AutoModel.from_pretrained(path, revision=ref)',
@@ -59,6 +60,8 @@ def test_what_a_source_may_name() -> None:
         f'"""See https://example.org and {COMMIT}."""\nKIND = "audio/wav"\n'
         'model = AutoModel.from_pretrained(str(root), revision=init["identity"], subfolder="unet")\n'
         'hf_hub_download(init["id"], "weights.pt", revision=init["identity"])\n'
+        'FILE = "folder/weights.pt"\nhf_hub_download(init["id"], FILE)\n'
+        'hf_hub_download(repo_id=init["id"], filename="folder/weights.pt")\n'
     )
     assert named_models(source) == set()
 

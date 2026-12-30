@@ -4,6 +4,7 @@ import ast
 import re
 import shutil
 import sys
+import traceback
 from importlib import resources
 from pathlib import Path
 from types import SimpleNamespace
@@ -281,12 +282,10 @@ def test_a_text_with_no_word_is_not_asked_and_a_refused_request_is_the_items_fau
     result, model = _run(_response(), text="  \n")
     assert not model.asked and _found(result, "  \n") == []
 
-    class _Refused(Exception):
+    class _Refused(ValueError):
         pass
 
     class _Refusing:
-        refusals = (_Refused,)
-
         def ask(self, text: str, fields: dict[str, Any]) -> dict[str, Any]:
             raise _Refused("AR input exceeds the model context; no input was truncated")
 
@@ -294,7 +293,7 @@ def test_a_text_with_no_word_is_not_asked_and_a_refused_request_is_the_items_fau
     refused = worker.handle(
         worker.State(_Refusing()), [item], {"profile": PROFILE, "family": None, "backend_params": ASKED}
     )
-    assert isinstance(refused[0]["error"], ContentFault) and "exceeds the model context" in str(refused[0]["error"])
+    assert isinstance(refused[0]["error"], ContentFault) and "_Refused" in str(refused[0]["error"])
 
 
 @pytest.mark.logic
@@ -347,3 +346,39 @@ def test_the_pinned_model_marks_a_name_and_a_telephone_number(backend: str, real
     item = {"id": "a", "inputs": {"text": PlainText(content=text).model_dump()}}
     result = client.run([item], {"profile": PROFILE, "family": None, "backend_params": ASKED})[0]
     assert {"Margaret Hollis", "617-555-0142"} <= {words for words, _, _ in _found(result, text)}
+
+
+MADE_UP = "Zelvira Quonsett"
+
+
+class _Raising:
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
+    def ask(self, text: str, fields: dict[str, Any]) -> dict[str, Any]:
+        raise self.error
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "model, reason",
+    [
+        (_Model(_response({"PERSON": [(f"{MADE_UP} Jr", 0.9)]}, asked=3)), "does not occur"),
+        (_Model(_response({"PERSON": [_item(MADE_UP, valid=False, failure_reason=MADE_UP)]}, asked=3)), "no value"),
+        (_Model(_response({"PERSON": [_item(MADE_UP, complete=MADE_UP)]}, asked=3)), "cut off"),
+        (_Model(_response({"PERSON": [_item([MADE_UP])]}, asked=3)), "not a text"),
+        (_Model(_response({"PERSON": [_item(MADE_UP, confidence=MADE_UP)]}, asked=3)), "not a number"),
+        (_Raising(ValueError(f"cannot serve {MADE_UP}")), "ValueError"),
+        (_Raising(KeyError(MADE_UP)), "KeyError"),
+        (_Raising(TypeError(MADE_UP)), "TypeError"),
+    ],
+    ids=["quote", "invalid", "cut-off", "value", "score", "refusal", "key", "type"],
+)
+def test_a_fault_holds_no_text_of_the_input_or_the_answer(model: Any, reason: str) -> None:  # noqa: ANN401
+    """A fault is stored and logged, so it says places, counts and types alone."""
+    item = {"id": "a", "inputs": {"text": PlainText(content=f"Ann saw {MADE_UP}.").model_dump()}}
+    params = {"profile": PROFILE, "family": None, "backend_params": {"max_items": 3}}
+    error = worker.handle(worker.State(model), [item], params)[0]["error"]
+    assert isinstance(error, ContentFault) and reason in str(error)
+    said = "".join(traceback.format_exception(error))
+    assert "Zelvira" not in said and "Quonsett" not in said

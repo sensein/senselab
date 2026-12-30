@@ -785,6 +785,10 @@ class StubFrames:
         height, width = self.read(through_checked(video, lambda file: file.read()))[1][0].shape[:2]
         return width, height
 
+    def square(self, video: Mapping[str, Any]) -> bool:
+        """Return True: the stub's pixels are as wide as high."""
+        return True
+
     def timeline(self, video: Mapping[str, Any]) -> Timeline:
         """Return the timeline of the checked file `video` names, or of its span for a clip, whose root is checked.
 
@@ -934,6 +938,10 @@ class PyAvFrames:
             ContentFault: if the file differs from its stamp or has no video stream or no frame.
         """
         return through_checked(video, lambda file: _visited(file, None, lambda frames, _: _size_of(frames))[0])
+
+    def square(self, video: Mapping[str, Any]) -> bool:
+        """Return whether the pixels of the checked file `video` names are as wide as high, or it does not say."""
+        return through_checked(video, _square)
 
     def roots(self, video: Mapping[str, Any], spans: Sequence[Span]) -> list[tuple[list[int], str | None]]:
         """Return the frame times and root of each span of the source of the checked file `video` names.
@@ -1142,6 +1150,13 @@ def _size_of(decoded: Iterator[tuple[int, Any]]) -> tuple[int, int]:
     if found is None:
         raise ContentFault("the video has no frame")
     return int(found[1].width), int(found[1].height)
+
+
+def _square(source: BinaryIO) -> bool:
+    """Return whether the pixels of the first video stream of `source` are shown square, or it does not say."""
+    with container.open_container(container.load_av(), source) as opened:
+        stream = opened.streams[_video_stream(container.streams_of(opened))["index"]]
+        return (stream.sample_aspect_ratio or 1) == 1
 
 
 def _numbered(decoded: Iterable[tuple[int, Any]]) -> Iterator[tuple[tuple[int, int], Any]]:

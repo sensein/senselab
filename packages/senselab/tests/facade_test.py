@@ -359,6 +359,29 @@ def test_plan_takes_a_pipeline_as_its_checked_graph() -> None:
     assert sl.plan(p, dataset).hash == sl.plan(p.graph(), dataset).hash
 
 
+@pytest.mark.logic
+def test_a_pipeline_with_its_input_in_a_list_is_run_over_records() -> None:
+    """The input of each record keeps its place in the list, beside the result of a step on it."""
+    own = Registry()
+    made, listed = (
+        TaskSpec(name=f"mine.{n}", version="1", kind="transform", inputs=i, outputs={"out": "json"}, params=TaskParams)
+        for n, i in (("made", {"one": "json"}), ("listed", {"many": "list[json]"}))
+    )
+    own.add_task(made)
+    own.add_task(listed)
+    p = sl.Pipeline("mine", registry=own)
+    one = p.input("one", "json")
+    p.add(_Declared(listed), many=[one, p.add(_Declared(made), one=one, id="made").out.out], id="listed")
+    graph = facade._over_records(p)
+    assert graph.inputs == {"one": "list[json]"} and sl.validate(graph, own) == []
+    edges = {(e.source, e.target, e.kind, e.position) for e in graph.edges}
+    assert edges == {
+        ("input.one", "made.one", "map", None),
+        ("input.one", "listed.many", "map", 0),
+        ("made.out", "listed.many", "collect", 1),
+    }
+
+
 class _Unreadable:
     """An ended run, its own results too, whose plan cannot be read."""
 

@@ -44,6 +44,10 @@ and params fixed. The plan's hash is the run's id, and it does not depend on whe
 shows where each job would run on this machine, and `plan.run()` starts it. `sl.run(task, dataset)` plans, runs
 and waits in one call, and returns a `ResultSet` with one row per record.
 
+A filter or a shard can leave a dataset without records. A run over it is no error and ends at once: `plan.explain()` has the
+line `records: none`, and the printed results say `0 records`. A source without records, such as an empty table, is
+refused when you make the dataset.
+
 A `ResultSet` reads each output from the store when you ask for it. It keeps the last one and up to 64 MB of earlier
 ones, so a loop over long recordings does not fill the memory. What was let go is
 read again, so the store must still be there. To hold an output longer, keep it in a variable.
@@ -70,11 +74,12 @@ print(quiet.lineage())  # the filter, then the resampling, then the values given
 
 It names an earlier result only when you hand on the very object that a call gave, unchanged, and both calls use one
 store. For a copy, a part, a changed value, a list, plain text, a number, or a value from `sl.run` or a file, it says "no
-earlier result is known for it". The stored result is the same either way.
+earlier result is known for it". It says so too of a value given to, or by, a pipeline written as a function, which is a
+draft. The stored result is the same either way.
 
 Another process can resume a run only if its inputs can be read again. Files can. A value held in memory, such as an
-earlier run's output, cannot, so give it as JSON: `json_form(value)`, from `senselab_core.kernel.wire`, writes a value or
-a run's output so that it reads back as the same value and finds the same stored results. Each array is written with
+earlier run's output, cannot, so give it as JSON: `results.json_forms("turns")` gives an output of a run so, and `json_form(value)`, from
+`senselab_core.kernel.wire`, any value. It reads back as the same value and finds the same stored results. Each array is written with
 its number type. A list of numbers typed by hand is accepted too, but is read as 64-bit numbers, which is another value
 than the 32-bit one most models give. JSON takes about seven times the bytes of the array in the run's directory. Above
 about a million numbers (seconds to write and read, and tens of megabytes per copy), give a recording or a video as its

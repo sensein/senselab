@@ -97,6 +97,11 @@ class _Given:
         return among[at] if at < len(among) else None
 
 
+def input_name(port: str, record: str | None) -> str:
+    """Return what a user knows input `port` of a run by, `record` its record, or None when it is one for the run."""
+    return f"input {port!r}{'' if record is None else f' of record {record!r}'}"
+
+
 def external_reads(node: Mapping[str, object]) -> frozenset[EntryAddress]:
     """Return the entries that the job of the activity `node` read and an earlier run stored."""
     listed = kprov.literal_value(node[EXTERNAL_ATTRIBUTE]) if EXTERNAL_ATTRIBUTE in node else []
@@ -288,7 +293,8 @@ class RunLineage:
         for read in recorded.reads:
             if isinstance(read, InputRead):
                 bound = names[read.port]
-                identity = read.port_identity if read.position is None else next(filter(is_gather, bound), "")
+                own = read.position is None or read.port_identity in bound
+                identity = read.port_identity if own else next(filter(is_gather, bound), "")
                 found.append((read, None, next(bound.get(identity, iter(())), None)))
             elif read.producer is None:
                 found.append((read, None, None))
@@ -349,8 +355,7 @@ class RunLineage:
         for row in range(len(rows)) if records is None else records:
             if port in rows[row].inputs:
                 shared = records is None and edge.kind != "gather"
-                of = "" if shared else f" of record {rows[row].id!r}"
-                yield rows[row].inputs[port], f"input {port!r}{of}"
+                yield rows[row].inputs[port], input_name(port, None if shared else rows[row].id)
 
     def _read(self, job: tuple[str, Pattern], edge: LeafEdge) -> Iterator[list[tuple[Event, str]]]:
         """Yield, for each job that `job` reads by `edge`, by element, its terminal event and the port read.

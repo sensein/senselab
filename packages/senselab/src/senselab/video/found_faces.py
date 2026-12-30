@@ -67,23 +67,24 @@ class StubFaces:
         return [Face(drawn(pixels, len(BOX) + 2 * self._points), 1.0)] if pixels.any() else []
 
 
-def areas_of(one: Face, other: Face) -> tuple[float, float, float]:
-    """Return the area that the two boxes share, and that of each."""
-    (ax, ay, aw, ah), (bx, by, bw, bh) = one.placed[:4].tolist(), other.placed[:4].tolist()
-    shared = max(0.0, min(ax + aw, bx + bw) - max(ax, bx)) * max(0.0, min(ay + ah, by + bh) - max(ay, by))
-    return shared, aw * ah, bw * bh
+def areas_of(one: numpy.ndarray, other: numpy.ndarray) -> tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray]:
+    """Return the area that two boxes share, and that of each; either can be an array of boxes, one to a row."""
+    corners, sides = zip(*((box[..., :2], box[..., 2:4]) for box in (one.astype(float), other.astype(float))))
+    ends = numpy.minimum(corners[0] + sides[0], corners[1] + sides[1])
+    shared = numpy.maximum(0.0, ends - numpy.maximum(*corners)).prod(-1)
+    return shared, sides[0].prod(-1), sides[1].prod(-1)
 
 
-def overlap(one: Face, other: Face) -> float:
-    """Return the intersection of the two boxes over their union."""
+def overlap(one: numpy.ndarray, other: numpy.ndarray) -> numpy.ndarray:
+    """Return the intersection of the two boxes of `areas_of` over their union."""
     shared, first, second = areas_of(one, other)
-    return shared / (first + second - shared)
+    return numpy.asarray(shared / (first + second - shared))
 
 
-def shares(one: Face, other: Face) -> float:
-    """Return the share of the smaller of the two boxes that lies in the other one."""
+def shares(one: numpy.ndarray, other: numpy.ndarray) -> numpy.ndarray:
+    """Return the share of the smaller of the two boxes of `areas_of` that lies in the other one."""
     shared, *areas = areas_of(one, other)
-    return shared / min(areas)
+    return numpy.asarray(shared / numpy.minimum(*areas))
 
 
 def rows_of(faces: Sequence[Face], shape: Sequence[int], region: Box, columns: Mapping[str, str]) -> list[list[float]]:

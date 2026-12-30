@@ -10,8 +10,8 @@ from senselab_core.kernel.variations import Variation
 from senselab_core.runtime.config import load_yaml
 
 from senselab.device_memory import stated_bytes
+from senselab.text.tasks.loaded import loaded_backend
 from senselab.text.tasks.pii_spans.clairic import FLASH_MODEL_ID, MODEL_ID, WORKER_MODULE
-from senselab.text.tasks.pii_spans.loaded import loaded_backend
 
 MEMORY_FILE = "data/device_memory/pii_spans_clairic.yaml"
 FLASH_MEMORY_FILE = "data/device_memory/pii_spans_clairic_flash.yaml"
@@ -46,6 +46,7 @@ class ClairicParams(BackendParams):
 
 def _clairic(name: str, model: str, memory_bytes: int) -> Callable[[type], type]:
     return loaded_backend(
+        task="text.pii_spans",
         name=name,
         version="2",
         env="clairic",

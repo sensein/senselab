@@ -121,8 +121,8 @@ def test_plan_hash_ignores_mapping_and_edge_order() -> None:
 @pytest.mark.logic
 def test_later_minor_graph_in_a_plan_has_no_hash() -> None:
     """A 1.0 plan holding a later-minor graph is refused a hash through the graph's digest."""
-    graph = Graph.model_validate({**_graph().model_dump(mode="json"), "format": "graph@2.1"})
-    with pytest.raises(ValueError, match=r"graph@2\.1"):
+    graph = Graph.model_validate({**_graph().model_dump(mode="json"), "format": "graph@2.2"})
+    with pytest.raises(ValueError, match=r"graph@2\.2"):
         plan_hash(_plan(graph=graph))
 
 

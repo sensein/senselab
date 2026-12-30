@@ -1,10 +1,7 @@
 """Deterministic synthetic video for tests: an uncompressed AVI of gradient frames and a tone."""
 
-import atexit
 import functools
-import shutil
 import struct
-import tempfile
 from collections.abc import Collection
 from pathlib import Path
 from typing import Any, Final
@@ -14,6 +11,7 @@ import numpy
 from senselab_core.kernel.media import Video
 from senselab_core.kernel.wire import wire_form
 from senselab_core.runtime import video_io
+from senselab_core.testing.folders import process_folder
 
 AVI_WIDTH = 16
 """Frame width in pixels; a multiple of 4 keeps a 24-bit row free of padding."""
@@ -207,9 +205,7 @@ def synth_video(  # noqa: PLR0913 - the fields of `write_avi`, and whether to wr
 @functools.cache
 def scratch_directory() -> Path:
     """Return a directory for synthetic videos, made on first use and removed at exit."""
-    path = Path(tempfile.mkdtemp(prefix="senselab-video-"))
-    atexit.register(shutil.rmtree, path, ignore_errors=True)
-    return path
+    return process_folder("senselab-video-")
 
 
 def contract_outputs() -> Path:

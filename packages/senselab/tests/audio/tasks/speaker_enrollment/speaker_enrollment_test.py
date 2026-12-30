@@ -380,8 +380,8 @@ def test_one_voice_print_per_person_from_lists_of_recordings(tmp_path: Path, mon
             sl.audio.speaker_enrollment([])
     assert list(found) == ["p01", "p02"]
     for name, held in people.items():
-        assert numpy.allclose(found[name]["vector"], _enrol([e.vector for e in held]).vector)
-    assert isinstance(one, Embedding) and numpy.array_equal(one.vector, found["p01"]["vector"])
+        assert numpy.allclose(found[name].vector, _enrol([e.vector for e in held]).vector)
+    assert isinstance(one, Embedding) and numpy.array_equal(one.vector, found["p01"].vector)
 
 
 @pytest.mark.contract

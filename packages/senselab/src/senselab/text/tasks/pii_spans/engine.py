@@ -83,7 +83,7 @@ def parse_completion(
         answer, _ = json.JSONDecoder().raw_decode(completion[start:])
         entries = [(str(s["quote"]), str(s["category"]), s["score"]) for s in answer["spans"]]
     except (ValueError, KeyError, TypeError) as exc:
-        raise ContentFault(f"the answer is not the span object asked for ({type(exc).__name__}: {exc})") from exc
+        raise ContentFault(f"the answer is not the span object asked for ({type(exc).__name__})") from None
     return joined(located(entries, text, categories), categories, counts)
 
 
