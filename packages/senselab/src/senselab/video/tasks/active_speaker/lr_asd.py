@@ -25,7 +25,7 @@ from senselab.url_files import staged
 from senselab.url_weights import url_weights
 from senselab.video.tasks.active_speaker.features import crop_face, interpolate_boxes, mfcc, smoothed_track
 from senselab.video.tasks.active_speaker.network import ActiveSpeakerNetwork, fill_from_state_dict, score_track
-from senselab.video.tasks.active_speaker.settings import ActiveSpeakerSettings, packaged_settings
+from senselab.video.tasks.active_speaker.settings import SETTINGS, ActiveSpeakerSettings
 from senselab.video.tile_rows import box_columns, nearest, with_box
 
 WORKER_MODULE = "senselab.video.tasks.active_speaker.lr_asd"
@@ -90,7 +90,7 @@ def _pinned(model: Mapping[str, Any], device: str, dtype: str) -> Score:
     held = torch.load(path, map_location="cpu", weights_only=True)
     built = fill_from_state_dict(ActiveSpeakerNetwork(), held)
     check_module(built, dtype, str(model["id"]))
-    return _NetworkScorer(built.to(device).eval(), packaged_settings())
+    return _NetworkScorer(built.to(device).eval(), SETTINGS)
 
 
 def load(init: dict[str, Any]) -> State:
@@ -110,7 +110,7 @@ def load(init: dict[str, Any]) -> State:
         import torch  # noqa: PLC0415 - loads with the model
 
         torch.manual_seed(0)
-        return State(_NetworkScorer(ActiveSpeakerNetwork(), packaged_settings()), StubFrames())
+        return State(_NetworkScorer(ActiveSpeakerNetwork(), SETTINGS), StubFrames())
     return State(_pinned(url_weights(init, BACKEND), str(init["device"]), str(init["dtype"])), PyAvFrames())
 
 
@@ -201,7 +201,7 @@ def _read_crops(frames: StubFrames | PyAvFrames, video: Mapping[str, Any], piece
                     pixels,
                     (float(piece.centers[0][at]), float(piece.centers[1][at])),
                     float(piece.half[at]),
-                    settings=packaged_settings(),
+                    settings=SETTINGS,
                     resize=resize,
                 )
         return index < last
@@ -220,7 +220,7 @@ def _audio_of(samples: numpy.ndarray, piece: _Piece, period_ns: int) -> numpy.nd
 def _score_piece(state: State, piece: _Piece, samples: numpy.ndarray, period_ns: int) -> numpy.ndarray:
     """Return a score for each instant of `piece` that the sound covers: none when it is too short for one."""
     audio = _audio_of(samples, piece, period_ns)
-    features_of = mfcc(audio, settings=packaged_settings())
+    features_of = mfcc(audio, settings=SETTINGS)
     return state.score(features_of, numpy.stack([crop for crop in piece.crops if crop is not None]))
 
 
@@ -297,7 +297,7 @@ def _speaking(state: State, item: dict[str, Any], params: Mapping[str, Any]) -> 
     counts = {SHORT_PIECES: 0, SHORT_AUDIO: 0}
     if not len(values):
         return _added(faces, values, scores), counts
-    settings, period_ns = packaged_settings(), round(NS_PER_S / packaged_settings().video_fps)
+    settings, period_ns = SETTINGS, round(NS_PER_S / SETTINGS.video_fps)
     groups: dict[float, list[int]] = {}
     for row in numpy.flatnonzero(numpy.isfinite(values[:, names.index("track")]) & with_box(held.boxes)).tolist():
         groups.setdefault(float(values[row, names.index("track")]), []).append(row)

@@ -6,19 +6,18 @@ from typing import Any
 import numpy
 import pytest
 from senselab.video.tasks.active_speaker import features, network
-from senselab.video.tasks.active_speaker.settings import SETTINGS_FORMAT, ActiveSpeakerSettings, packaged_settings
+from senselab.video.tasks.active_speaker.settings import SETTINGS, ActiveSpeakerSettings
 
 logic = pytest.mark.logic
 
 
 def _settings() -> ActiveSpeakerSettings:
-    return packaged_settings()
+    return SETTINGS
 
 
 @logic
-def test_packaged_settings_hold_the_original_numbers() -> None:
-    """The YAML file gives the MFCC defaults, the crop numbers, 25 fps, and durations 1 to 6."""
-    assert SETTINGS_FORMAT == "active-speaker-settings@2.0"
+def test_the_settings_hold_the_original_numbers() -> None:
+    """They are the MFCC defaults, the crop numbers, 25 fps, and durations 1 to 6."""
     settings = _settings()
     assert (settings.sample_rate, settings.winlen_s, settings.winstep_s) == (16000, 0.025, 0.010)
     assert (settings.numcep, settings.numfilt, settings.nfft) == (13, 26, 512)
