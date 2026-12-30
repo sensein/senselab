@@ -80,6 +80,23 @@ def intervals_wire(  # noqa: PLR0913 - the columns, their values, and where the 
     }
 
 
+def events_wire(
+    times_s: Sequence[float], values: Sequence[float] | None, clock_id: str, step_ns: int
+) -> dict[str, Any]:
+    """Return the `events@2.0` wire form of instants at `times_s`, in seconds, with one `value` per instant.
+
+    Labels are the instants' row numbers; `values` is None for instants with no value.
+    """
+    return {
+        "format": "events@2.0",
+        "time_ns": numpy.array([ns_of(t) for t in times_s], dtype=numpy.int64),
+        "label": numpy.arange(len(times_s), dtype=numpy.int64),
+        "value": None if values is None else numpy.asarray(values, dtype=numpy.float64),
+        "clock_id": clock_id,
+        "time_step_ns": step_ns,
+    }
+
+
 def ns_of(seconds: float) -> int:
     """Return `seconds` in whole ns, to the nearest ns."""
     return round(seconds * NS_PER_S)

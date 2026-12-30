@@ -1683,7 +1683,7 @@ class audio:
         """Voice features of mono speech: `features` is one `Intervals` row, the recording, with a named column
         of each.
 
-        The configured, immutable task audio.voice_features v1 (transform): audio -> features, tracks.
+        The configured, immutable task audio.voice_features v2 (transform): audio -> features, tracks, nuclei, period_marks.
         `help(senselab.audio.voice_features)` says what it takes and gives and where it fails.
         """
 
@@ -1800,6 +1800,15 @@ class audio:
               them when the voice is breathy, which makes the HNR look better. `hnr_frames_left_out` is
               their share.
             - `opensmile` leaves out frames by rules of its own and does not say how many.
+            - A higher `mean_cpp` means a stronger cepstral peak over the trend line in each frame, read as
+              a more periodic voice. CPP depends on the `cpp_*` settings, so values from two settings must
+              not be compared.
+            - Noise raises the speech rate: one read passage gave 3.8 syllables a second, and 4.8 with noise
+              added.
+            - The speech-rate features are an estimate from the sound alone, with no transcript: `nuclei`
+              are intensity peaks Praat counts as syllables. `mean_pause_dur` is missing for a recording
+              without a pause; 1.x gave 0. For a rate from words, use `audio.speech_to_text` for the word
+              times and count the words over the time they span.
             - Measure on the raw recording, not on enhanced audio, and at a consistent microphone distance.
             - `praat` takes mono 16 kHz audio and `opensmile` mono audio; convert other recordings first
               with `signal.channels` and `signal.resample`.
@@ -1809,10 +1818,14 @@ class audio:
 
         Outputs:
             features: Acoustic voice measures over the whole recording: pitch (f0), intensity, jitter,
-                shimmer, harmonics-to-noise ratio, formants, spectral shape; with openSMILE, the 88 eGeMAPS
-                measures, including voiced and unvoiced segment rates and lengths.
+                shimmer, harmonics-to-noise ratio, formants, spectral shape, cepstral peak prominence (CPP),
+                and speech rate; with openSMILE, the 88 eGeMAPS measures, including voiced and unvoiced
+                segment rates and lengths.
             tracks: Frame by frame, only pitch (f0), its strength, HNR and formant frequencies and
                 bandwidths; the other measures have no track.
+            nuclei: The times of the syllable nuclei the speech-rate features count, with their intensity in
+                dB.
+            period_marks: The opening pulse of each glottal period, with its duration in s.
 
         `senselab.describe("audio.voice_features")` has every setting, with its default and range.
 
@@ -10720,6 +10733,7 @@ class signal:
             *,
             rate: float,
             max_gap_s: float,
+            group: str | None = None,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -10728,6 +10742,7 @@ class signal:
                 {
                     "rate": rate,
                     "max_gap_s": max_gap_s,
+                    "group": group,
                 },
                 backend_params,
             )
@@ -10737,12 +10752,14 @@ class signal:
             *,
             rate: float = UNSET,
             max_gap_s: float = UNSET,
+            group: str | None = UNSET,
         ) -> "signal.Regularize":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
                 {
                     "rate": rate,
                     "max_gap_s": max_gap_s,
+                    "group": group,
                 },
             )
 
@@ -10790,6 +10807,7 @@ class signal:
         model: ModelRef | str | None = None,
         rate: float,
         max_gap_s: float,
+        group: str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """The one irregular group of a recording, linearly interpolated onto a grid at `rate` from its first
@@ -10797,6 +10815,8 @@ class signal:
 
         Limits:
             - Interpolation across a gap carries no information; read `gaps`.
+            - With `group`, interpolation stays inside a run of one value of that channel; grid points
+              between runs take the earlier run's edge value and are in `gaps`, whatever their length.
 
         Args:
             recording: The recording with one group of unevenly timed samples.
@@ -10814,6 +10834,7 @@ class signal:
             model,
             rate=rate,
             max_gap_s=max_gap_s,
+            group=group,
             backend_params=backend_params,
         )(recording)
 

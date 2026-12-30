@@ -7,7 +7,7 @@ from pydantic import Field, model_validator
 from senselab_core.kernel.companions import Companion
 from senselab_core.kernel.declare import BackendParams, Env, TaskParams, backend, task
 from senselab_core.kernel.offers import Fixed, Offers
-from senselab_core.kernel.results import Intervals
+from senselab_core.kernel.results import Events, Intervals
 from senselab_core.kernel.signals import Audio, Recording
 
 from senselab.audio.tasks.voice_features.common import MIN_INPUT_NS
@@ -52,18 +52,21 @@ class VoiceFeaturesParams(TaskParams):
         return self
 
 
-@task(name="audio.voice_features", version="1", kind="transform")
+@task(name="audio.voice_features", version="2", kind="transform")
 class VoiceFeatures:
     """Voice features of mono speech: `features` is one `Intervals` row, the recording, with a named column of each.
 
     Under `output="track"`, `features` is `Absent` (`not-requested`) and `tracks` is one recording of irregular groups,
-    one per analysis, at its frame times, a missing frame NaN; under `summary`, `tracks` is `Absent`. A feature the
-    recording leaves undefined is NaN (a missing value). `praat` takes mono 16 kHz audio, so resample first, and is the
-    default backend; `opensmile` is not for commercial use. Measure spans of a recording by cropping it first.
+    one per analysis, at its frame times, a missing frame NaN; under `summary`, `tracks` is `Absent`. `nuclei` holds
+    the syllable nuclei the speech-rate features count, and `period_marks` the glottal periods of a `track` call that
+    asks for them; each is `Absent` (`not-requested`) when the call asks for neither, and `opensmile` gives neither.
+    A feature the recording leaves undefined is NaN (a missing value). `praat` takes mono 16 kHz audio, so resample
+    first, and is the default backend; `opensmile` is not for commercial use. Measure spans of a recording by cropping
+    it first.
     """
 
     inputs = {"audio": Audio}
-    outputs = {"features": Intervals, "tracks": Recording}
+    outputs = {"features": Intervals, "tracks": Recording, "nuclei": Events, "period_marks": Events}
     Params = VoiceFeaturesParams
 
 
