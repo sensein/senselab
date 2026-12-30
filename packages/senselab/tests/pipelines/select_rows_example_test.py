@@ -8,7 +8,6 @@ import pytest
 import soundfile
 from senselab._api.information.types import CODE_EXAMPLES
 from senselab_core.kernel.results import Intervals
-from senselab_core.kernel.wire import from_wire_form
 from senselab_core.testing.pools import served
 
 import senselab as sl
@@ -34,7 +33,7 @@ def test_the_example_keeps_the_loud_sound(tmp_path: Path, monkeypatch: pytest.Mo
     results = names["results"]
 
     assert not results.failures, results.failures
-    sounds, loud = (from_wire_form(results.outputs(name)["rec"]) for name in ("sounds", "loud"))
+    sounds, loud = (results.outputs(name)["rec"] for name in ("sounds", "loud"))
     assert isinstance(sounds, Intervals) and isinstance(loud, Intervals)
     assert sounds.start_ns / 1e9 == pytest.approx([1.0, 4.0], abs=0.1)
     assert loud.start_ns.tolist() == sounds.start_ns.tolist()[1:] and loud.value_names == ("peak", "rise_s")

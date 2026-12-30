@@ -4,7 +4,6 @@ import functools
 import importlib.metadata
 import io
 import os
-from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, NamedTuple, get_args
@@ -12,9 +11,7 @@ from typing import Final, NamedTuple, get_args
 import numpy
 import soundfile
 
-from senselab_core.kernel.formats import readable
 from senselab_core.kernel.signals import Audio
-from senselab_core.kernel.wire import WIRE_FORMATS, from_wire_form
 from senselab_core.runtime import pcm
 from senselab_core.runtime.audio_io import READER
 from senselab_core.runtime.pcm import OutOfRange
@@ -26,7 +23,6 @@ SUFFIXES = {".flac": FLAC, ".wav": WAV}
 WAV_BYTES: Final = 2**32 - 2**10  # invariant: a WAV states its size in 32 bits; the rest is room for its header
 """The most bytes of samples a WAV file holds."""
 _FLOAT = "FLOAT"
-_AUDIO = next(tag for tag, kind in WIRE_FORMATS.items() if kind is Audio)
 _INT32_BITS = _FLOAT_BITS = 32
 MAX_RATE: Final = 2**31 - 1  # invariant: libsndfile takes a rate as a signed 32-bit number
 
@@ -60,24 +56,6 @@ class Writing:
     measured: pcm.Measured
     gain: float
     replace: bool
-
-
-def is_sound(value: object) -> bool:
-    """Whether `value` is an `Audio`, or the JSON form a run's results hold one in."""
-    return isinstance(value, Audio) or (isinstance(value, Mapping) and readable(_AUDIO, value.get("format")))
-
-
-def sound_of(value: object) -> Audio:
-    """Return the sound `value` is, an `Audio` or its JSON form.
-
-    Raises:
-        TypeError: it is something else.
-    """
-    held = from_wire_form(value) if isinstance(value, Mapping) and is_sound(value) else value
-    if not isinstance(held, Audio):
-        found = value.get("format") if isinstance(value, Mapping) else None
-        raise TypeError(f"not one sound, an `Audio`, but {found or type(value).__name__}; an envelope is no sound")
-    return held
 
 
 @functools.cache
@@ -191,7 +169,7 @@ def written(audio: Audio, writing: Writing) -> AudioWriteReport:
 
 
 def write_audio(
-    audio: Audio | Mapping[str, object],
+    audio: Audio,
     path: str | os.PathLike[str],
     *,
     out_of_range: OutOfRange = "raise",
@@ -200,7 +178,7 @@ def write_audio(
 ) -> AudioWriteReport:
     """Write one sound to `path`, a name that ends in `.flac`, and return what was done to its samples.
 
-    `audio` is an `Audio`, as a call gives it, or an output of a run (`results.outputs("audio")["visit1"]`). Samples
+    `audio` is an output of a call or of a run (`results.outputs("audio")["visit1"]`). Samples
     that are 16-bit numbers, as those of a 16-bit file, are written as such and read back equal; all others are rounded
     to 24 bits. `bits` asks for 16 or 24 whatever the samples are. Sound above full scale is refused, or with
     `out_of_range` `"warn"` cut off there and with `"normalize"` multiplied by the reciprocal of its peak. A name that
@@ -217,7 +195,8 @@ def write_audio(
         ValueError: the name or the format cannot hold the sound, or it is above full scale under `"raise"`.
         StaleSource: the file the sound is read from has changed.
     """
-    sound = sound_of(audio)
+    if not isinstance(audio, Audio):
+        raise TypeError(f"not one sound, an `Audio`, but {type(audio).__name__}; an envelope is no sound")
     if not Path(path).parent.is_dir():
         raise FileNotFoundError(f"there is no folder {str(Path(path).parent)!r} to write {Path(path).name!r} in")
-    return written(sound, prepared(sound, path, out_of_range=out_of_range, replace=replace, bits=bits))
+    return written(audio, prepared(audio, path, out_of_range=out_of_range, replace=replace, bits=bits))

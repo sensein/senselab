@@ -219,11 +219,11 @@ def test_the_file_names_its_sound_and_senselab(tmp_path: Path) -> None:
         assert f.comment == _noise(10).identity and f.software.startswith("senselab ")
 
 
-def test_the_json_form_of_a_sound_is_a_sound_and_nothing_else_is(tmp_path: Path) -> None:
-    """A run's results hold a sound in its wire form."""
-    report = write_audio(wire_form(_whole(10)), tmp_path / "a.flac")
+def test_only_an_audio_is_a_sound(tmp_path: Path) -> None:
+    """The report names the file; a wire form, a path and None are refused."""
+    report = write_audio(_whole(10), tmp_path / "a.flac")
     assert isinstance(report, AudioWriteReport) and report.path == str(tmp_path / "a.flac")
-    others: list[Any] = [{"format": "intervals@3.0"}, "a.wav", None]
+    others: list[Any] = [wire_form(_whole(10)), "a.wav", None]
     for other in others:
         with pytest.raises(TypeError, match="not one sound"):
             write_audio(other, tmp_path / "b.flac")
@@ -240,9 +240,8 @@ def test_what_flac_holds_is_what_the_library_writes() -> None:
         assert sound_files.flac_holds(rate, channels) == wrote
 
 
-def test_a_level_is_refused_by_name() -> None:
-    """An envelope, as a call or a run gives it, is named as what it is, not as a mapping."""
+def test_a_level_is_refused_by_name(tmp_path: Path) -> None:
+    """An envelope is named as what it is."""
     level = RegularRecording.from_group(Audio.from_array(numpy.zeros(8, dtype=numpy.float32), 8000).group)
-    for value, name in ((level, "RegularRecording"), (wire_form(level), "regular-recording@1.0")):
-        with pytest.raises(TypeError, match=f"{name}.*envelope"):
-            sound_files.sound_of(value)
+    with pytest.raises(TypeError, match="RegularRecording.*envelope"):
+        write_audio(level, tmp_path / "a.flac")  # type: ignore[arg-type]

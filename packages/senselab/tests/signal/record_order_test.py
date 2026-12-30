@@ -1,7 +1,7 @@
 """Tasks that go by the position of a recording in the list, over the records of a person: which record is where."""
 
 import platform
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator
 from pathlib import Path
 
 import numpy
@@ -11,7 +11,6 @@ from senselab_core.kernel.dataset import Dataset
 from senselab_core.kernel.declare import REGISTRY, BackendSpec
 from senselab_core.kernel.results import Intervals
 from senselab_core.kernel.signals import Audio
-from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.call import Packaged, use_packaged
 from senselab_core.runtime.catalogue import Catalogue
 from senselab_core.runtime.envs import EnvHandle
@@ -62,9 +61,7 @@ def _over_a_person(task: sl.signal.Concatenate | sl.signal.Stack | sl.signal.Mix
 
 
 def _of_p1(results: ResultSet, port: str) -> object:
-    held = results.outputs(port)["p1"]
-    assert isinstance(held, Mapping)
-    return from_wire_form(held)
+    return results.outputs(port)["p1"]
 
 
 def test_a_join_over_a_person_is_in_the_order_of_the_ids_as_text(takes: Dataset) -> None:

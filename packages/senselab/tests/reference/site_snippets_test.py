@@ -42,7 +42,7 @@ from senselab_core.kernel.declare import TaskSpec
 from senselab_core.kernel.graph import split
 from senselab_core.kernel.results import Embedded, Embedding, EmbeddingRows, Intervals
 from senselab_core.kernel.signals import Audio
-from senselab_core.kernel.wire import from_wire_form, wire_form
+from senselab_core.kernel.wire import from_wire_form
 from senselab_core.kernel.word_comparison import WordComparison
 from senselab_core.runtime.call import bind_input
 from senselab_core.runtime.downloads import Fetched
@@ -150,10 +150,10 @@ def _ran(plan: Any, records: list[Record]) -> ResultSet:  # noqa: ANN401 - a `Pl
         if (key := nodes[node].over) is not None:
             of_turns = any(n.task == "signal.crop" for n in nodes.values())
             grouped.setdefault(key, {})[name] = _groups(len(records) * (INTERVALS if of_turns else 1))
-        elif kind == "RegularSeries":  # audio, as the run's JSON form holds it
-            outputs[name] = wire_form(Audio.from_array(numpy.zeros((1, 8000), numpy.float32), 8000))
+        elif kind == "RegularSeries":
+            outputs[name] = Audio.from_array(numpy.zeros((1, 8000), numpy.float32), 8000)
         else:
-            outputs[name] = WIRE_INPUTS[kind]("a", port) if kind in WIRE_INPUTS else {}
+            outputs[name] = _value(WIRE_INPUTS[kind]("a", port) if kind in WIRE_INPUTS else {})
     fault = FaultRecord(fault="content", type="ValueError", message="a sample fault", gap=False, charged=True)
     ids, stopped = tuple(r.id for r in records), NotRun("blocked", because=fault)
     silent = Absent(cause_class="content", cause="no-speech")
@@ -188,8 +188,8 @@ def _alike(rows: int) -> EmbeddingRows:
 
 
 def _grouped(embeddings: Sequence[Embedded]) -> object:
-    """Return the groups of `embeddings`, as a run's JSON form holds them."""
-    return wire_form(group(list(embeddings), GroupEmbeddingsParams(band=(0.4, 0.6))))
+    """Return the groups of `embeddings`."""
+    return group(list(embeddings), GroupEmbeddingsParams(band=(0.4, 0.6)))
 
 
 def _groups(count: int) -> object:
@@ -280,7 +280,7 @@ class _Called:
                 continue
             if kind == "EmbeddingGroups":  # a row per embedding given, from the same place
                 given = [_alike(len(e.missing)) if isinstance(e, EmbeddingRows) else ONE for e in inputs["embeddings"]]
-                self.outputs[port] = _value(_grouped(given))
+                self.outputs[port] = _grouped(given)
                 continue
             if kind == "EmbeddingRows":  # a row for each of the sample `Intervals`
                 self.outputs[port] = _alike(INTERVALS)

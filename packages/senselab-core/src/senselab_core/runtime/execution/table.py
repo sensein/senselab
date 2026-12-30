@@ -13,7 +13,6 @@ from senselab_core.kernel.option_probabilities import OptionProbabilities
 from senselab_core.kernel.results import Annotation, Events, Intervals, Metric, TextSpans, Transcript
 from senselab_core.kernel.signals import PlainText
 from senselab_core.kernel.time import Span
-from senselab_core.kernel.wire import from_wire_form
 
 TABLED: Final = (Annotation, Events, Intervals, Metric, OptionProbabilities, PlainText, TextSpans, Transcript)
 """The types whose values are rows."""
@@ -85,7 +84,7 @@ def _columns(value: object) -> dict[str, list[Any]]:
 
 
 def rows_of(output: object, first: Mapping[str, object]) -> Table:
-    """Return the rows of `output`, as a run holds it, each beginning with `first`; an item of a list is numbered.
+    """Return the rows of `output`, each beginning with `first`; an item of a list is numbered.
 
     Raises:
         TypeError: it is of a type that has no rows, which the message is.
@@ -94,8 +93,7 @@ def rows_of(output: object, first: Mapping[str, object]) -> Table:
     items: Iterable[object] = output if isinstance(output, list | tuple) else [output]
     names = dict.fromkeys([*first, *(["item"] if listed else [])])
     rows: list[dict[str, Any]] = []
-    for i, held in enumerate(items):
-        value = from_wire_form(held) if isinstance(held, Mapping) and "format" in held else held
+    for i, value in enumerate(items):
         if isinstance(value, Absent):
             continue
         columns = _columns(value)

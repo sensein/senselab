@@ -13,7 +13,6 @@ from senselab._api.information.types import CODE_EXAMPLES
 from senselab._api.packaged import CATALOGUE
 from senselab_core.kernel.declare import REGISTRY, Registry
 from senselab_core.kernel.results import Intervals
-from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.call import Packaged, use_packaged
 from senselab_core.testing.pools import served
 from senselab_core.testing.workers import mit_lock_records, on_devices
@@ -43,7 +42,7 @@ def pitch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 
 def _rows(results: Any, name: str) -> Intervals:  # noqa: ANN401 - the example's `ResultSet`
-    found = from_wire_form(results.outputs(name)["rec"])
+    found = results.outputs(name)["rec"]
     assert isinstance(found, Intervals)
     return found
 
