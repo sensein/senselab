@@ -53,6 +53,8 @@ from senselab.audio.tasks.speech_to_text.whisper_frontend import (
     POSITIONS,
     cut_off_message,
     cut_off_note,
+    filled_note,
+    missing_times,
     time_step_ns,
 )
 from senselab.item_faults import clamp_ns, init_model, mono_samples
@@ -79,11 +81,12 @@ many scored windows reused the decode's encoder pass."""
 class Decoded:
     """One decode: `words` as `(text, start_s, end_s)`, a confidence per word (or none), and the mean confidence.
 
-    `cut_off` holds the windows that lost their end at the token limit: the span in ns, or none when it is not known.
+    A word's start or end is None when the model did not report it. `cut_off` holds the windows that lost their end at
+    the token limit: the span in ns, or none when it is not known.
     `changes` says what the library changed in the text, and in which windows.
     """
 
-    words: list[tuple[str, float, float]]
+    words: list[tuple[str, float | None, float | None]]
     confidences: list[float | None]
     mean: float | None
     windows: int = 0
@@ -131,7 +134,9 @@ class StubModel:
         """Return three words spaced over `samples`, whatever the others are."""
         digest = hashlib.sha256(samples.astype(numpy.float32).tobytes()).hexdigest()
         step = samples.size / EXPECTED_RATE / 3
-        words = [(f"w{digest[4 * i : 4 * i + 4]}", i * step, (i + 1) * step) for i in range(3)]
+        words: list[tuple[str, float | None, float | None]] = [
+            (f"w{digest[4 * i : 4 * i + 4]}", i * step, (i + 1) * step) for i in range(3)
+        ]
         return Decoded(words, [None] * 3, None)
 
 
@@ -206,6 +211,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
                     "encode_reused": decoded.encode_reused,
                 }
             notes = [] if found is None else [found.note("crisperwhisper")]
+            notes += filled_note("crisperwhisper", *missing_times(decoded.words)) if timestamps == "word" else []
             notes += [cut_off_note("crisperwhisper", decoded.cut_off)] if tuning["accept_cut_off"] else []
             notes += changed_notes("crisperwhisper", decoded.changes)
             results.append({"outputs": outputs, **({"notes": notes} if notes else {})})
@@ -240,8 +246,8 @@ def transcript(  # noqa: PLR0913 - the decode, its level, the audio's clock and 
     """Return the `transcript@3` wire form of `decoded` at the `timestamps` level, its times on a `step_ns` grid.
 
     `word` gives one segment spanning the audio and dividing into words, `segment` the same segment without words,
-    `none` one untimed segment; no words give no segment. A word missing a time starts where the previous ended;
-    spans are integer ns clamped to `duration_ns`.
+    `none` one untimed segment; no words give no segment. A word with no start starts where the previous ended, and
+    with no end ends at `duration_ns`; spans are integer ns clamped to `duration_ns`.
     """
     over = functools.partial(doc, extent=_span(0, duration_ns, clock_id), step_ns=step_ns, language=language)
     text = " ".join(w for w, _, _ in decoded.words).strip()
@@ -401,7 +407,7 @@ class Library:
         elif confidence:
             blocks = [logprob_block(w.ids, w.token_logprob or [], special) for w in scored_windows]
             encode_reused = sum(w.reused for w in scored_windows)
-        words = [(str(w.word or w.text), float(w.start), float(w.end)) for w in getattr(result, "words", None) or []]
+        words = _timed_words(result)
         confidences, mean = cast("list[float | None]", [None] * len(words)), None
         if blocks:
             merged = merge_confidence_blocks(blocks)
@@ -443,6 +449,14 @@ class Library:
             temperature_fallback=edits.decode_again,
             early_eot_recovery=edits.decode_again,
         )
+
+
+def _timed_words(result: Any) -> list[tuple[str, float | None, float | None]]:  # noqa: ANN401 - the library's result
+    """Return each word of `result` with its start and end in seconds, None where the library gave none."""
+    return [
+        (str(w.word or w.text), None if w.start is None else float(w.start), None if w.end is None else float(w.end))
+        for w in getattr(result, "words", None) or []
+    ]
 
 
 def _window_spans(count: int, chunks: Sequence[Any], size: int) -> list[tuple[int, int] | None]:

@@ -41,6 +41,7 @@ for_children:
 - signal.crop
 - signal.detect_peaks
 - signal.envelope
+- signal.event_rhythm
 - signal.filter
 - signal.impute
 - signal.loudness

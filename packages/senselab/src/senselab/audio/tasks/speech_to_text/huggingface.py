@@ -48,6 +48,8 @@ from senselab.audio.tasks.speech_to_text.whisper_frontend import (
     POSITIONS,
     cut_off_message,
     cut_off_note,
+    filled_note,
+    missing_times,
     time_step_ns,
 )
 from senselab.item_faults import clamp_ns, init_model
@@ -79,7 +81,7 @@ class TransformersParams(BackendParams):
 @backend(
     task="audio.speech_to_text",
     name="transformers",
-    version="12",
+    version="13",
     audio_channels=1,
     audio_rate=MODEL_RATE,
     stack="transformers",
@@ -294,6 +296,7 @@ def _transcribe(
         without = _generates(state) * sum(w.confidence is None for s in read.segments for w in s.children)
         notes += [validation("transformers", {WITHOUT_CONFIDENCE: without})] if without else []
         notes += doubt_notes("transformers", read, p.samples, state.sampling_rate)
+        notes += filled_note("transformers", *_filled_times(outputs[own], task.timestamps))
         notes += [cut_off_note("transformers", lost[i])] if tuning.accept_cut_off else []
         results.append({"outputs": {"transcript": wire_form(read)}, **({"notes": notes} if notes else {})})
     return results
@@ -311,6 +314,18 @@ def _joined(outputs: Sequence[Mapping[str, Any]], spans: Sequence[tuple[int, int
             )
             chunks.append({"text": chunk["text"], "timestamp": stamp})
     return {"text": "".join(str(o.get("text", "")) for o in outputs), "chunks": chunks}
+
+
+def _filled_times(outputs: Sequence[Mapping[str, Any]], timestamps: str) -> tuple[int, int]:
+    """Return `(starts, ends)` filled in for one item's pieces: the kept chunks with no start or end.
+
+    At `none` no time is used, and with no text none is given.
+    """
+    if timestamps == "none" or not any(str(o.get("text", "")).strip() for o in outputs):
+        return 0, 0
+    return missing_times(
+        (str(chunk["text"]), *chunk["timestamp"]) for output in outputs for chunk in output.get("chunks") or []
+    )
 
 
 def _attention_without_cudnn(pipe: Any) -> contextlib.AbstractContextManager[None]:  # noqa: ANN401 - as above

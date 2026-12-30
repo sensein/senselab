@@ -1,6 +1,6 @@
 """The Whisper front end shared by the Whisper backends of `audio.speech_to_text`: the shortest input, the time step."""
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from fractions import Fraction
 from typing import Any, Final
 
@@ -18,6 +18,10 @@ POSITIONS: Final = (
     448  # invariant: every Whisper's decoder positions, `max_target_positions`, for prompt and new tokens
 )
 CUT_OFF = "cut_off_windows"
+FILLED_START = "filled_in_starts"
+"""The count of starts the model did not report, filled in by senselab."""
+FILLED_END = "filled_in_ends"
+"""The count of ends the model did not report, filled in by senselab."""
 
 
 def cut_off_message(limit: int, most: int) -> str:
@@ -31,6 +35,21 @@ def cut_off_message(limit: int, most: int) -> str:
 def cut_off_note(backend: str, windows: Sequence[tuple[int, int] | None]) -> dict[str, Any]:
     """Return the note of the `windows` whose text was cut off, each its span in ns, or none when it is not known."""
     return validation(backend, {CUT_OFF: len(windows)}, {CUT_OFF: [w for w in windows if w is not None]})
+
+
+def missing_times(timed: Iterable[tuple[str, float | None, float | None]]) -> tuple[int, int]:
+    """Return `(starts, ends)` of the timed items with text and no start or end."""
+    kept = [(start, end) for text, start, end in timed if text.strip()]
+    return (sum(start is None for start, _ in kept), sum(end is None for _, end in kept))
+
+
+def filled_note(backend: str, starts: int, ends: int) -> list[dict[str, Any]]:
+    """Return the note of `starts` and `ends` filled in by `backend` for times the model did not report.
+
+    No note is returned when neither was filled in.
+    """
+    counts = {name: n for name, n in ((FILLED_START, starts), (FILLED_END, ends)) if n}
+    return [validation(backend, counts)] if counts else []
 
 
 def time_step_ns(chunk_length_s: float, max_source_positions: int) -> int:
