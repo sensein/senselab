@@ -14,7 +14,7 @@ from senselab.audio.tasks.speech_to_text import (
 )
 from senselab.audio.tasks.speech_to_text.crisperwhisper_backend import CrisperWhisperParams
 from senselab.audio.tasks.speech_to_text.transcript_wire import DECODED_AGAIN, REPEATS_REMOVED, Changes
-from senselab.audio.tasks.speech_to_text.whisper_frontend import CUT_OFF, MIN_INPUT_NS
+from senselab.audio.tasks.speech_to_text.whisper_frontend import CUT_OFF, FILLED_END, FILLED_START, MIN_INPUT_NS
 from senselab_core.kernel.declare import REGISTRY, BackendSpec, Env, TaskParams, TaskSpec
 from senselab_core.kernel.results import Transcript
 from senselab_core.kernel.signals import Audio
@@ -167,6 +167,112 @@ def test_unknown_engine_or_backend_param_is_refused(backend_params: dict[str, An
     state = cw.load({"stub": True})
     with pytest.raises(ValueError):
         cw.handle(state, [_item("a", _tone())], {**PARAMS, "backend_params": backend_params})
+
+
+class _MissingTimes(cw.StubModel):
+    """A model whose words omit the first start and the last end, as the library may."""
+
+    def transcribe(self, *given: Any, **named: Any) -> cw.Decoded:  # noqa: ANN401, ARG002 - the library's arguments
+        return cw.Decoded([("hi", None, 0.5), ("there", 0.5, None)], [None, None], 0.9)
+
+
+class _WordsEngine:
+    """An engine that detects English and returns the given words, as the library may."""
+
+    time_step_ns = cw.StubModel.time_step_ns
+
+    def __init__(self, words: list[tuple[str, float | None, float | None]]) -> None:
+        self.words = words
+
+    def detect(self, samples: numpy.ndarray, least: float | None) -> Any:  # noqa: ANN401 - the library's return
+        return cw.StubModel().detect(samples, least)
+
+    def transcribe(self, *given: Any, **named: Any) -> cw.Decoded:  # noqa: ANN401, ARG002 - the library's arguments
+        return cw.Decoded(self.words, [None] * len(self.words), 0.9)
+
+
+@pytest.mark.logic
+def test_missing_starts_and_ends_are_counted_and_the_times_do_not_change() -> None:
+    """A start and an end the model did not give are filled in, and the note counts both."""
+    state = cw.State(None, "cpu", None, {e: _MissingTimes() for e in cw.ENGINES})
+    [out] = cw.handle(state, [_item("a", _tone())], PARAMS)
+    segments = out["outputs"]["transcript"]["segments"]
+    assert [(c["span"]["start_ns"], c["span"]["end_ns"]) for c in segments[0]["children"]] == [
+        (0, 500_000_000),
+        (500_000_000, 1_000_000_000),
+    ]
+    assert {"backend": "crisperwhisper", "counts": {FILLED_START: 1, FILLED_END: 1}} in out.get("notes", [])
+
+
+@pytest.mark.logic
+def test_missing_word_times_are_not_counted_at_segment_level() -> None:
+    """At `segment` the words are not given, so their missing times are not counted."""
+    state = cw.State(None, "cpu", None, {e: _MissingTimes() for e in cw.ENGINES})
+    [out] = cw.handle(state, [_item("a", _tone())], {**PARAMS, "timestamps": "segment"})
+    segments = out["outputs"]["transcript"]["segments"]
+    assert segments[0]["children"] == [] and segments[0]["span"] == {
+        "start_ns": 0,
+        "end_ns": 1_000_000_000,
+        "clock_id": segments[0]["span"]["clock_id"],
+    }
+    assert all(
+        FILLED_START not in n.get("counts", {}) and FILLED_END not in n.get("counts", {}) for n in out.get("notes", [])
+    )
+
+
+@pytest.mark.logic
+def test_missing_times_are_not_counted_without_times_or_when_all_times_are_given() -> None:
+    """`none` gives no times, and the stub times every word, so neither adds a filled count."""
+    state = cw.State(None, "cpu", None, {e: _MissingTimes() for e in cw.ENGINES})
+    [untimed] = cw.handle(state, [_item("a", _tone())], {**PARAMS, "timestamps": "none"})
+    assert all(
+        FILLED_START not in n.get("counts", {}) and FILLED_END not in n.get("counts", {})
+        for n in untimed.get("notes", [])
+    )
+    [timed] = _run([_item("a", _tone())])
+    assert all(
+        FILLED_START not in n.get("counts", {}) and FILLED_END not in n.get("counts", {})
+        for n in timed.get("notes", [])
+    )
+
+
+@pytest.mark.logic
+def test_a_word_with_no_start_and_no_end_is_counted_for_both() -> None:
+    """One word with neither time is one filled start and one filled end."""
+    state = cw.State(
+        None, "cpu", None, {e: _WordsEngine([("hi", None, None), ("there", 0.5, 0.8)]) for e in cw.ENGINES}
+    )
+    [out] = cw.handle(state, [_item("a", _tone())], PARAMS)
+    assert [
+        (c["span"]["start_ns"], c["span"]["end_ns"]) for c in out["outputs"]["transcript"]["segments"][0]["children"]
+    ] == [
+        (0, 1_000_000_000),
+        (1_000_000_000, 1_000_000_000),
+    ]
+    assert {"backend": "crisperwhisper", "counts": {FILLED_START: 1, FILLED_END: 1}} in out.get("notes", [])
+
+
+@pytest.mark.logic
+def test_an_end_reported_past_the_audio_is_cut_not_filled() -> None:
+    """A reported end past the recording is cut to its end, not counted as filled in."""
+    state = cw.State(None, "cpu", None, {e: _WordsEngine([("hi", 0.0, 9.0)]) for e in cw.ENGINES})
+    [out] = cw.handle(state, [_item("a", _tone())], PARAMS)
+    (word,) = out["outputs"]["transcript"]["segments"][0]["children"]
+    assert (word["span"]["start_ns"], word["span"]["end_ns"]) == (0, 1_000_000_000)
+    assert all(
+        FILLED_START not in n.get("counts", {}) and FILLED_END not in n.get("counts", {}) for n in out.get("notes", [])
+    )
+
+
+@pytest.mark.logic
+def test_a_word_with_no_text_and_no_time_is_not_counted() -> None:
+    """A word with no text has no time to fill in to count, as an empty chunk of the other backend."""
+    state = cw.State(None, "cpu", None, {e: _WordsEngine([("", None, None), ("hi", 0.0, 0.5)]) for e in cw.ENGINES})
+    [out] = cw.handle(state, [_item("a", _tone())], PARAMS)
+    assert {"backend": "crisperwhisper", "counts": {FILLED_START: 1, FILLED_END: 1}} not in out.get("notes", [])
+    assert all(
+        FILLED_START not in n.get("counts", {}) and FILLED_END not in n.get("counts", {}) for n in out.get("notes", [])
+    )
 
 
 @pytest.mark.logic

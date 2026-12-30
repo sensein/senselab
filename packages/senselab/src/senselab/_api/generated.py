@@ -325,6 +325,10 @@ class audio:
               languages with many tokens a word, such as Hindi and Telugu, and when the model repeats a
               phrase. The backend param `accept_cut_off` returns the transcript as it is, and
               `results.reply_notes` counts the windows that were cut off.
+            - With `transformers` at `word` and `segment`, and with `crisperwhisper` at `word`, a start or
+              end the model did not report is filled in by senselab. `results.reply_notes` counts how many
+              starts and ends were filled in, as `filled_in_starts` and `filled_in_ends`; the times
+              themselves do not change.
             - With no `language` the model detects it and the transcript holds it; `und` means it could not
               be told, or more than one was heard. Give `language` for recordings of a few words, for
               children and for disordered speech, and when a recording is cut into short pieces: one piece
@@ -340,7 +344,9 @@ class audio:
             - On mps, `crisperwhisper` may not be reproducible: another run may answer the same input
               differently, by how much is not known.
             - `results.reply_notes` counts what was left out of the model's replies, or changed in them:
-              `cut_off_windows`, windows whose text ended at `max_new_tokens`, so the rest is missing.
+              `cut_off_windows`, windows whose text ended at `max_new_tokens`, so the rest is missing;
+              `filled_in_starts`, starts the model did not report, filled in by senselab; `filled_in_ends`,
+              ends the model did not report, filled in by senselab.
             - The result's record, under `senselab:validation`, counts: `doubtful_times`, places where a
               time cannot be right, of the three kinds that follow; `crowded_segments`, segments too short
               for their text; `unordered_segments`, segments out of order with the one beside them;
