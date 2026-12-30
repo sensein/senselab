@@ -1,10 +1,10 @@
 {
     "question": "pipeline_sweep_events",
     "example": "docs_site/examples/pipeline_sweep_events.py",
-    "example_sha256": "081d56b3e65f0892aa67ef3b46e0f9c83c77d9d30e63f55757044b3f79d08f76",
+    "example_sha256": "6fab7ce5ba6f8d9b326385e91d172515d66fa856245a6a4a2f49247a94011474",
     "runs_on": "gpu",
     "returncode": 0,
-    "stdout": " 11.3 to  13.5 s  red square\n 22.5 to  25.3 s  red square\n 34.8 to  36.8 s  red square\n 46.5 to  50.0 s  red square\n 53.8 to  56.0 s  red square\n{\n  \"events\": [\n    {\n      \"label\": \"red square with 1 kHz tone\",\n      \"start_s\": 11.2,\n      \"end_s\": 13.68\n    },\n    {\n      \"label\": \"red square with 1 kHz tone\",\n      \"start_s\": 22.32,\n      \"end_s\": 25.4\n    },\n    {\n      \"label\": \"red square with 1 kHz tone\",\n      \"start_s\": 34.56,\n      \"end_s\": 36.6\n    },\n    {\n      \"label\": \"red square with 1 kHz tone\",\n      \"start_s\": 46.52,\n      \"end_s\": 50.28\n    },\n    {\n      \"label\": \"red square with 1 kHz tone\",\n      \"start_s\": 53.56,\n      \"end_s\": 56.24\n    }\n  ]\n}\n\n",
+    "stdout": "The model found:\n 11.3 to  13.5 s  red square\n 22.5 to  25.3 s  red square\n 34.8 to  36.8 s  red square\n 46.5 to  50.0 s  red square\n 53.8 to  56.0 s  red square\nThe square was drawn:\n 11.2 to  13.7 s\n 22.3 to  25.4 s\n 34.6 to  36.6 s\n 46.5 to  50.3 s\n 53.6 to  56.2 s\n",
     "stderr_tail": "",
     "calls": [
         {
@@ -74,10 +74,10 @@
             "reused": null
         }
     ],
-    "started": "2026-12-30T20:07:06+00:00",
-    "seconds": 339.9,
-    "senselab_commit": "dbc8b29bb131cf51c72f0d5c87af5e8bd8508160",
-    "source_commit": "dbc8b29bb131cf51c72f0d5c87af5e8bd8508160",
+    "started": "2026-12-30T20:53:19+00:00",
+    "seconds": 346.5,
+    "senselab_commit": "29438bac10f188cf7ea867c20737ba0151fb1e77",
+    "source_commit": "29438bac10f188cf7ea867c20737ba0151fb1e77",
     "dirty": false,
     "dataset": {
         "repo": "sensein/senselab-examples",
