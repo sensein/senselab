@@ -2590,6 +2590,8 @@ class audio:
             - A recording with no loudness is returned unchanged.
             - Loudness in LUFS is relative to full scale, not a sound pressure level.
             - More than three channels need `channel_weights`. The sampling rate must be above 3364 Hz.
+            - The same sound in two channels reads 3 LU louder than in one, so it gets 3 dB less gain.
+            - The whole recording is held in memory: 10 minutes of 48 kHz stereo needs about 1.7 GB.
 
         Args:
             audio: The audio to bring to `target_lufs`, one or more channels.
@@ -9238,8 +9240,12 @@ class signal:
               `channel_weights`.
             - It measures the whole recording, not momentary or short-term loudness, loudness range, or true
               peak.
-            - The sampling rate must be above 3364 Hz. The standard prints its filters at 48 kHz; at other
-              rates a 997 Hz sine reads within 0.05 LU of its value there.
+            - The sampling rate must be above 3364 Hz. The standard prints its filters at 48 kHz; the gain
+              at lower rates is higher by up to 0.5 dB at 8 kHz and 0.15 dB at 16 kHz, so noise up to 3.6
+              kHz reads 0.2 to 0.3 LU high at 8 kHz and 0.1 LU at 16 kHz.
+            - The same sound in two channels reads 3 LU louder than in one: the standard sums the channels'
+              power.
+            - The whole recording is held in memory: 10 minutes of 48 kHz stereo needs about 1 GB.
 
         Args:
             audio: The audio to measure, one or more channels.

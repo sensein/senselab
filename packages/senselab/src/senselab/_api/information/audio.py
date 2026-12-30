@@ -726,6 +726,8 @@ ABOUT: dict[str, About] = {
             "A recording with no loudness is returned unchanged.",
             "Loudness in LUFS is relative to full scale, not a sound pressure level.",
             "More than three channels need `channel_weights`. The sampling rate must be above 3364 Hz.",
+            "The same sound in two channels reads 3 LU louder than in one, so it gets 3 dB less gain.",
+            "The whole recording is held in memory: 10 minutes of 48 kHz stereo needs about 1.7 GB.",
         ),
         backends={"numpy": "The only backend: signal processing, no model."},
     ),

@@ -20,7 +20,7 @@ from senselab.signal.tasks import series
 
 WORKER_MODULE = "senselab.signal.tasks.loudness"
 # invariant: ITU-R BS.1770-4. The standard prints its two filters at 48 kHz only; these analog prototypes give those
-# coefficients at 48 kHz and the same response at other rates (as in libebur128).
+# coefficients at 48 kHz and nearly the same response at other rates (as in libebur128).
 SHELF_HZ: Final = 1681.974450955533
 SHELF_DB: Final = 3.999843853973347
 SHELF_Q: Final = 0.7071752369554196
