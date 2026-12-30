@@ -112,18 +112,22 @@ ABOUT: dict[str, About] = {
     "labels.membership": About(
         questions=("emotion-and-affect", "recording-quality"),
         inputs={
-            "scores": "One row per window and one score column per label, as `audio.classify` gives them.",
+            "scores": "One row per window and one score column per label, as `audio.classify` gives them, or one row "
+            "per span and label with its score, as `text.classify` gives them.",
         },
         outputs={
             "labels": Output(
-                measures="The top labels of each window, from a classifier's scores.",
+                measures="The top labels of each window or span, from a classifier's scores.",
                 units="Labels with the classifier's scores: shares or sigmoid scores from 0 to 1, or "
                 "unbounded logits where the classifier gives those.",
-                resolution="One row per kept label per window.",
+                resolution="One row per kept label per window or span, of the type of `scores`.",
             )
         },
         use="Turning per-label scores into a readable list of what was detected where.",
-        limits=("Keeps the top `top_k` labels whatever their scores; filter low scores yourself.",),
+        limits=(
+            "Keeps the top `top_k` labels whatever their scores; filter low scores yourself.",
+            "Rows of `TextSpans` with the same start and end are one span; a label twice in a span is refused.",
+        ),
         backends={"numpy": "The only backend: no model."},
     ),
     "labels.check_rules": About(

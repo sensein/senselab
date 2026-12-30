@@ -17,7 +17,8 @@ from senselab.audio.tasks.classify import (
 )
 from senselab.labels.tasks import membership
 from senselab_core.kernel.declare import REGISTRY
-from senselab_core.kernel.results import Intervals
+from senselab_core.kernel.results import Events, Intervals, TextSpans
+from senselab_core.kernel.signals import PlainText
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.audio_io import READER
 from senselab_core.runtime.keys import Call, Placement, call_identity_of
@@ -25,6 +26,8 @@ from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.consolidation import load_inventory
 from senselab_core.testing.contracts import contract_cases
 from senselab_worker.faults import ContentFault
+
+import senselab as sl
 
 LOCK_RECORDS = packaged_lock_records("senselab")
 MEMBERS = Path(__file__).resolve().parents[1] / "consolidation" / "members.yaml"
@@ -56,6 +59,78 @@ def _top(scores: Intervals, **params: Any) -> Intervals:  # noqa: ANN401
     out = from_wire_form(result["outputs"]["labels"])
     assert isinstance(out, Intervals)
     return out
+
+
+TEXT = PlainText(content="a fine day, then rain")
+
+
+def _text_spans(*rows: tuple[int, int, str, float]) -> TextSpans:
+    """Return `TextSpans` over `TEXT` from `(start, end, label, score)` rows."""
+    start, end, label, score = zip(*rows, strict=True) if rows else ((), (), (), ())
+    return TextSpans.over(
+        TEXT,
+        start=numpy.array(start, dtype=numpy.int64),
+        end=numpy.array(end, dtype=numpy.int64),
+        label=numpy.array(label, dtype=str),
+        score=numpy.array(score, dtype=numpy.float64),
+    )
+
+
+def _top_text(scores: TextSpans, **params: Any) -> TextSpans:  # noqa: ANN401
+    wired = wire_form(scores)
+    [result] = membership.handle(None, [{"id": "a", "inputs": {"scores": wired}}], {**params, "backend_params": {}})
+    if "error" in result:
+        raise result["error"]
+    out = from_wire_form(result["outputs"]["labels"])
+    assert isinstance(out, TextSpans)
+    assert (out.text, out.length) == (scores.text, scores.length)
+    return out
+
+
+@pytest.mark.logic
+def test_each_text_span_keeps_its_top_labels_with_ties_in_row_order() -> None:
+    """Spans come out in their first order, each best first, however their rows are ordered."""
+    spans = _text_spans(
+        (5, 21, "negative", 0.3),
+        (0, 21, "negative", 0.1),
+        (5, 21, "neutral", 0.3),
+        (0, 21, "neutral", 0.2),
+        (5, 21, "positive", 0.4),
+        (0, 21, "positive", 0.7),
+    )
+    top = _top_text(spans)
+    assert (top.start.tolist(), top.end.tolist()) == ([5, 0], [21, 21])
+    assert top.label.tolist() == ["positive", "positive"]
+    assert top.score is not None and top.score.tolist() == [0.4, 0.7]
+    every = _top_text(spans, top_k=9)
+    assert every.label.tolist() == ["positive", "negative", "neutral", "positive", "neutral", "negative"]
+    assert _top_text(spans, top_k=2).label.tolist() == ["positive", "negative", "positive", "neutral"]
+
+
+@pytest.mark.logic
+def test_text_with_no_scores_to_rank() -> None:
+    """A blank text has no rows and no labels; unscored spans and a label twice in a span are content faults."""
+    assert len(_top_text(_text_spans()).label) == 0
+    unscored = TextSpans.over(TEXT, start=[0], end=[5], label=numpy.array(["name"]))
+    twice = _text_spans((0, 21, "positive", 0.7), (0, 21, "positive", 0.2))
+    for bad in (unscored, twice):
+        with pytest.raises(ContentFault):
+            _top_text(bad)
+    events = Events(time_ns=numpy.array([0]), label=numpy.array(["a"]), value=None, clock_id=CLOCK, time_step_ns=1)
+    with pytest.raises(ContentFault, match="Events"):
+        membership.top_labels(events, 1)
+
+
+@pytest.mark.logic
+def test_a_pipeline_gives_labels_of_the_type_of_its_scores() -> None:
+    """The output port takes the type wired into `scores`."""
+    from senselab_core.kernel.graph import typed_outputs
+
+    def top_text(scores: TextSpans) -> Any:  # noqa: ANN401 - a pipeline's return
+        return {"labels": sl.labels.membership(scores=scores).labels}
+
+    written = sl.pipeline(top_text).write()
+    assert typed_outputs(written.graph, REGISTRY) == ({"labels": "TextSpans"}, [])
 
 
 @pytest.mark.logic

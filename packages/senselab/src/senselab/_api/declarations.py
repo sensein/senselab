@@ -5,7 +5,15 @@ from typing import Literal
 from pydantic import Field, model_validator
 from senselab_core.kernel.declare import WHOLE_KEY, InputsAgree, ParamsOrdered, TaskParams, task
 from senselab_core.kernel.languages import LANGUAGE_FORMS, LanguageCode
-from senselab_core.kernel.results import Annotation, Embedding, Intervals, LayerEmbeddings, TextSpans, Transcript
+from senselab_core.kernel.results import (
+    Annotation,
+    Embedding,
+    Intervals,
+    Labeled,
+    LayerEmbeddings,
+    TextSpans,
+    Transcript,
+)
 from senselab_core.kernel.signals import Audio, Text
 
 from senselab.text.tasks.pii_spans.profile import SLICE_SOURCE, PiiProfile, packaged_profile
@@ -200,17 +208,21 @@ class Classify:
 
 
 class MembershipParams(TaskParams):
-    """Params of `labels.membership`: `top_k`, the labels kept per window."""
+    """Params of `labels.membership`: `top_k`, the labels kept per window or span."""
 
-    top_k: int = Field(default=1, ge=1, description="Labels kept per window, best first.", examples=[3])
+    top_k: int = Field(default=1, ge=1, description="Labels kept per window or span, best first.", examples=[3])
 
 
-@task(name="labels.membership", version="1", kind="transform", data_sources=_PROFILE)
+@task(name="labels.membership", version="1", kind="transform", like={"labels": "scores"}, data_sources=_PROFILE)
 class Membership:
-    """Pick the labels with the largest scores in each window of `Intervals` scores: one row per kept label."""
+    """Pick the labels with the largest scores in each window or span: one row per kept label.
 
-    inputs = {"scores": Intervals}
-    outputs = {"labels": Intervals}
+    `scores` are `Intervals`, a row per window and a column of scores per label, or `TextSpans`, a row per span and
+    label with its score. `labels` is of the same type.
+    """
+
+    inputs = {"scores": Labeled}
+    outputs = {"labels": Labeled}
     Params = MembershipParams
 
 

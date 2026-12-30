@@ -152,7 +152,16 @@ from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Dataset
 from senselab_core.kernel.identity import ModelRef
 from senselab_core.kernel.media import Video
-from senselab_core.kernel.results import Embedding, EmbeddingRows, Events, Intervals, TextSpans, Transcript, Trials
+from senselab_core.kernel.results import (
+    Embedding,
+    EmbeddingRows,
+    Events,
+    Intervals,
+    Labeled,
+    TextSpans,
+    Transcript,
+    Trials,
+)
 from senselab_core.kernel.signals import Audio, Recording, RegularSeries, Sequenced, Text
 from senselab_core.runtime.call import Result, TaskCall
 from senselab_core.runtime.execution.results import ResultSet
@@ -2475,8 +2484,7 @@ class labels:
     """The `labels.*` tasks."""
 
     class Membership(ConfiguredTask):
-        """Pick the labels with the largest scores in each window of `Intervals` scores: one row per kept
-        label.
+        """Pick the labels with the largest scores in each window or span: one row per kept label.
 
         The configured, immutable task labels.membership v1 (transform): scores -> labels.
         `help(senselab.labels.membership)` says what it takes and gives and where it fails.
@@ -2514,7 +2522,7 @@ class labels:
 
         def call(
             self,
-            scores: Intervals | str | PathLike[str],
+            scores: Labeled | str | PathLike[str],
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
             return self._call(
@@ -2525,7 +2533,7 @@ class labels:
 
         def __call__(
             self,
-            scores: Intervals | str | PathLike[str],
+            scores: Labeled | str | PathLike[str],
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
             return self._run(
@@ -2551,23 +2559,25 @@ class labels:
     @staticmethod
     @checked("labels.membership")
     def membership(
-        scores: Intervals | str | PathLike[str],
+        scores: Labeled | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
         top_k: int = 1,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Pick the labels with the largest scores in each window of `Intervals` scores: one row per kept
-        label.
+        """Pick the labels with the largest scores in each window or span: one row per kept label.
 
         Limits:
             - Keeps the top `top_k` labels whatever their scores; filter low scores yourself.
+            - Rows of `TextSpans` with the same start and end are one span; a label twice in a span is
+              refused.
 
         Args:
-            scores: One row per window and one score column per label, as `audio.classify` gives them.
+            scores: One row per window and one score column per label, as `audio.classify` gives them, or
+                one row per span and label with its score, as `text.classify` gives them.
 
         Outputs:
-            labels: The top labels of each window, from a classifier's scores.
+            labels: The top labels of each window or span, from a classifier's scores.
 
         `senselab.describe("labels.membership")` has every setting, with its default and range.
 

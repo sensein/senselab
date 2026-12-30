@@ -343,6 +343,16 @@ class Timed(Protocol):
         ...
 
 
+@runtime_checkable
+class Labeled(Protocol):
+    """A result of labeled rows, such as scores per label: `Intervals` and `TextSpans`."""
+
+    @property
+    def label(self) -> numpy.ndarray:
+        """The label of each row."""
+        ...
+
+
 class TranscriptNode(Frozen):
     """A stretch of a transcript: its `text`, its `span` if timed, an optional `confidence`, and its `children`.
 
