@@ -204,6 +204,7 @@ def task_entry(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | 
                 "backends": m["backends"],
                 "license": _license(m["license"]),
                 "unclear": m["unclear"],
+                "ref": ref,
                 "default": ref == d["default_model"],
                 "max_input_s": _max_input_s(m["id"], models),
             }

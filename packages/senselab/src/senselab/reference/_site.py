@@ -208,7 +208,7 @@ def _choosing(entry: Mapping[str, Any]) -> str:
         ["Model", "Backends", "License", "Commercial use", "Gated", "Longest input", "Default"],
         [
             (
-                f"`{m['id']}@{m['revision']}`",
+                f"`{m['ref']}`",
                 ", ".join(m["backends"]),
                 "; ".join(filter(None, (m["license"]["expression"], m["unclear"]))),
                 m["license"]["commercial_use"],
