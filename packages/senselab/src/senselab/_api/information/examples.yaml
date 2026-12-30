@@ -48,6 +48,119 @@ metrics.expected_words: |
   expected_count = len(words.status) - words.status.count("added")
   share_said = words.status.count("as_expected") / expected_count
   error_rate = (len(words.status) - words.status.count("as_expected")) / expected_count
+metrics.tracking: |
+  import numpy
+  from senselab_core.kernel.results import Intervals
+
+  import senselab as sl
+
+  # Your labels: the second of the frame, the left, top, width, and height of the face, and whose it is.
+  labeled = numpy.array(
+      [[0.0, 100, 80, 60, 70, 1], [0.0, 400, 90, 50, 60, 2], [0.5, 104, 80, 60, 70, 1], [0.5, 398, 90, 50, 60, 2]]
+  )
+  start = (labeled[:, 0] * 1e9).round().astype("int64")
+  names, units = ("x", "y", "width", "height"), ("px",) * 4
+
+
+  def rows(columns, values):
+      """A row for each face, with the box and the columns given."""
+      return Intervals(
+          start_ns=start,
+          end_ns=start + 500_000_000,
+          label=["camera"] * len(start),
+          clock_id="home",
+          time_step_ns=1,
+          value_names=(*names, *columns),
+          value_units=(*units, *("1" for _ in columns)),
+          values=values,
+      )
+
+
+  people = rows(("person",), labeled[:, 1:])
+
+  # The trackers get the labeled boxes without the persons, so the finder of the faces does not count.
+  faces = rows((), labeled[:, 1:5])
+  recordings = sl.Dataset.from_records([{"id": "home", "inputs": {"boxes": faces}}])
+  tools = {"margin 0.1": sl.video.Track(margin=0.1), "margin 0.5": sl.video.Track(margin=0.5)}
+  settings = sl.evaluation.CompareSettings(port="boxes")
+  for measure in ("idf1", "swaps", "breaks", "without_track"):
+      metric = sl.metrics.Tracking(measure=measure, min_overlap=0.99)  # near 1: the boxes are the labels
+      print(
+          sl.evaluation.compare(tools, recordings, metric=metric, references={"home": people}, settings=settings)
+      )
+metrics.pose_similarity: |
+  from senselab_core.kernel.results import Intervals
+  from senselab_core.runtime.video_io import open_video
+
+  import senselab as sl
+
+  video = open_video("home.mp4")
+  frames = [0, 500_000_000]  # nanoseconds from the start
+
+
+  def poses(places, area=()):
+      """A row for each frame: the nose and the left wrist of one person, in pixels."""
+      names = ("nose_x", "nose_y", "left_wrist_x", "left_wrist_y") + (("area",) if area else ())
+      return Intervals(
+          start_ns=frames,
+          end_ns=[start + 1 for start in frames],
+          label=["camera"] * len(frames),
+          clock_id=video.anchor.clock_id,
+          time_step_ns=1,
+          value_names=names,
+          value_units=("px",) * 4 + (("px^2",) if area else ()),
+          values=[[*place, *area] for place in places],
+      )
+
+
+  # Your labels, with the area that the person fills in the picture, in square pixels.
+  labeled = poses([(310, 90, 250, 300), (312, 91, 252, 280)], area=(42_000,))
+
+  # What two tools gave: the second found nobody in the second frame, so its values are missing (NaN).
+  nobody = (float("nan"),) * 4
+  tools = {
+      "one": {"home": poses([(311, 92, 262, 310), (313, 90, 240, 285)])},
+      "two": {"home": poses([(310, 91, 251, 301), nobody])},
+  }
+  print(sl.metrics.pose_similarity(labeled, tools["one"]["home"], measure="oks").metric.value)
+
+  # Both, over all your recordings: how alike the poses are, and how many people got none.
+  recordings = sl.Dataset.from_records([{"id": "home", "inputs": {"video": video}}])
+  for measure in ("oks", "without_pose"):
+      metric = sl.metrics.PoseSimilarity(measure=measure)
+      print(sl.evaluation.compare(tools, recordings, metric=metric, references={"home": labeled}))
+metrics.box_detection: |
+  import numpy
+  from senselab_core.kernel.results import Intervals
+  from senselab_core.runtime.video_io import open_video
+
+  import senselab as sl
+
+  # Your labels: the second of the frame, and the left, top, width, and height of the face in pixels.
+  labeled = numpy.array([[0.0, 100, 80, 60, 70], [0.5, 104, 80, 60, 70], [0.5, 400, 90, 50, 60]])
+  start = (labeled[:, 0] * 1e9).round().astype("int64")
+  faces = Intervals(
+      start_ns=start,
+      end_ns=start + 1,
+      label=["camera"] * len(start),  # as the tile below
+      clock_id="labels",
+      time_step_ns=1,
+      value_names=("x", "y", "width", "height"),
+      value_units=("px",) * 4,
+      values=labeled[:, 1:],
+  )
+
+  # One camera: the whole frame, from the start to past the end (a day, in nanoseconds).
+  video = open_video("home.mp4")
+  day_ns = 24 * 3600 * 1_000_000_000
+  whole = Intervals(
+      start_ns=[0], end_ns=[day_ns], label=["camera"], clock_id=video.anchor.clock_id, time_step_ns=1
+  )
+  recordings = sl.Dataset.from_records([{"id": "home", "inputs": {"video": video, "tiles": whole}}])
+  tools = {"boxes": sl.video.FaceBoxes(fps=8), "landmarks": sl.video.FaceLandmarks(fps=8)}
+  for measure in ("recall", "false_per_frame", "frames"):
+      metric = sl.metrics.BoxDetection(measure=measure)
+      print(sl.evaluation.compare(tools, recordings, metric=metric, references={"home": faces}))
 evaluation.compare: |
   import senselab as sl
 
@@ -494,6 +607,21 @@ video.track: |
   longest = tracks.values[numpy.argmax(count), tracks.value_names.index("track")]
   mine = sl.signal.select_rows(boxes, column="track", op="==", value=float(longest), unit="1").outputs["rows"]
   seconds = (mine.end_ns - mine.start_ns).sum() / 1e9
+video.match_boxes: |
+  import senselab as sl
+
+  tiles = sl.video.tiles("call.mp4").outputs["tiles"]
+
+  # One tool finds the faces that are followed, another one measures. Both look 10 times a second.
+  faces = sl.video.face_boxes("call.mp4", tiles, fps=10).outputs["faces"]
+  followed = sl.video.track(faces).outputs["boxes"]
+  measured = sl.video.face_landmarks("call.mp4", tiles, fps=10).outputs["faces"]
+
+  # Each measured face gets the track of its person.
+  rows = sl.video.match_boxes(measured, followed).outputs["rows"]
+
+  # The mean of each measure for each track. The last row is of the faces without one.
+  summary = sl.signal.summarize(rows, stats=["mean"], over_column="track").outputs["summary"]
 video.gaze: |
   import numpy
 

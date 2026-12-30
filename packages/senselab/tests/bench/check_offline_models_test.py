@@ -140,6 +140,7 @@ def test_what_a_launched_worker_fetches_lands_in_the_new_home(tmp_path: Path, mo
     script, home, new = _script(), tmp_path / "home", tmp_path / "new"
     monkeypatch.setenv("TORCH_HOME", str(tmp_path / "old"))
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "old"))
+    monkeypatch.delenv("UV_PYTHON_INSTALL_DIR", raising=False)
     ref = ModelRef(source="hf", id="o/m", ref=COMMIT)
     _written(home / "hub/models--o--m/blobs/12ab.bin")
     script.linked([ref], home, new / "hf")

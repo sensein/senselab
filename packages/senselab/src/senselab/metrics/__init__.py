@@ -11,6 +11,7 @@ from senselab._api.namespaces import generated_attribute
 
 __all__ = [
     "AsrAgreement",
+    "BoxDetection",
     "Cer",
     "Der",
     "Eer",
@@ -18,12 +19,15 @@ __all__ = [
     "ExpectedWords",
     "IntervalDetection",
     "Mer",
+    "PoseSimilarity",
     "ResampleError",
     "SpanF1",
+    "Tracking",
     "Wer",
     "Wil",
     "Wip",
     "asr_agreement",
+    "box_detection",
     "cer",
     "der",
     "eer",
@@ -31,8 +35,10 @@ __all__ = [
     "expected_words",
     "interval_detection",
     "mer",
+    "pose_similarity",
     "resample_error",
     "span_f1",
+    "tracking",
     "wer",
     "wil",
     "wip",
@@ -42,6 +48,7 @@ if TYPE_CHECKING:
     from senselab._api.generated import metrics as _namespace
 
     AsrAgreement = _namespace.AsrAgreement
+    BoxDetection = _namespace.BoxDetection
     Cer = _namespace.Cer
     Der = _namespace.Der
     Eer = _namespace.Eer
@@ -49,12 +56,15 @@ if TYPE_CHECKING:
     ExpectedWords = _namespace.ExpectedWords
     IntervalDetection = _namespace.IntervalDetection
     Mer = _namespace.Mer
+    PoseSimilarity = _namespace.PoseSimilarity
     ResampleError = _namespace.ResampleError
     SpanF1 = _namespace.SpanF1
+    Tracking = _namespace.Tracking
     Wer = _namespace.Wer
     Wil = _namespace.Wil
     Wip = _namespace.Wip
     asr_agreement = _namespace.asr_agreement
+    box_detection = _namespace.box_detection
     cer = _namespace.cer
     der = _namespace.der
     eer = _namespace.eer
@@ -62,8 +72,10 @@ if TYPE_CHECKING:
     expected_words = _namespace.expected_words
     interval_detection = _namespace.interval_detection
     mer = _namespace.mer
+    pose_similarity = _namespace.pose_similarity
     resample_error = _namespace.resample_error
     span_f1 = _namespace.span_f1
+    tracking = _namespace.tracking
     wer = _namespace.wer
     wil = _namespace.wil
     wip = _namespace.wip

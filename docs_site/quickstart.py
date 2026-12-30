@@ -9,8 +9,8 @@ from pathlib import Path
 import senselab as sl
 
 # A one-second 440 Hz tone at 16 kHz, written with the standard library.
-folder = Path(tempfile.mkdtemp())
-tone = folder / "tone.wav"
+folder = tempfile.TemporaryDirectory()  # deleted when Python ends
+tone = Path(folder.name) / "tone.wav"
 with wave.open(str(tone), "wb") as out:
     out.setnchannels(1)
     out.setsampwidth(2)
