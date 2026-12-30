@@ -419,3 +419,12 @@ Owner decisions 18, 21-25. This restates Decision 1 and supersedes `logical-key@
   reason, for the jobs it can ask. A run names each node when it meets its first one, and logs the total when it ends.
   Where the workers look up, a node is named when its first such job has succeeded; the entry it writes records
   `other_rules`.
+
+## Amendment 2026-12-29: a left-out input is not in the key (#1142)
+
+- The compiled node holds an optional port as an unset field (`attrs.NOTHING`, `readonly`), which pydra leaves out of the
+  record; its type is registered unversioned, so `attrs` is not recorded either. The key is that of the task without the
+  port, whether the port is unwired or its record lacks it. Adding an optional input keeps every stored result.
+- That holds only while the task computes the same without the input. `scripts/record_code_versions.py` refuses changed
+  code at an unchanged version until its output is said to be unchanged.
+- Jobs with and without the input go to the worker in one request; nothing is split.

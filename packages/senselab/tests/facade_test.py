@@ -318,8 +318,8 @@ def test_packaged_pipelines_lists_each_modules_ports_and_listing(
     )
     monkeypatch.syspath_prepend(str(tmp_path))
     found = sl.packaged_pipelines("demo_pipelines")
-    assert [(f["name"], f["inputs"], f["outputs"]) for f in found] == [
-        ("resampling", {"series": "RegularSeries"}, {"series": "RegularSeries"})
+    assert [(f["name"], f["inputs"], f["outputs"], f["optional"]) for f in found] == [
+        ("resampling", {"series": "RegularSeries"}, {"series": "RegularSeries"}, [])
     ]
     assert found[0]["listing"] == _resampled().listing()
     assert "resampling" not in [f["name"] for f in sl.packaged_pipelines()]

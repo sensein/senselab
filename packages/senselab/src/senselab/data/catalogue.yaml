@@ -448,7 +448,7 @@ entries:
       more_accurate:
         model: meta-models/Muse-Glimmer-1.5-30B
         measured: which found 32 to 39 of 59 event starts within a second in four runs, against 19 for the default, but made up 12 to 19 answers, against 3, in 24 short public videos
-        source: https://github.com/sensein/senselab/blob/ac0339f629d52b4e7069c11a5951a1bf989b8039/specs/20261030-140022-senselab-2x-api/config-derivations.md#packagessenselabsrcsenselabvideodatalocalize_events_glimmeryaml
+        source: https://github.com/sensein/senselab/pull/996
   input:
     audio_rate: {value: 16000, source: {file: preprocessor_config.json, key: sampling_rate}}
   license:
@@ -548,7 +548,7 @@ entries:
       more_accurate:
         model: Tau-J/RTMPose
         measured: which came closer to the labels of 500 upright people of COCO (OKS 0.919 against 0.811), and is refused until you accept its terms
-        source: https://github.com/sensein/senselab/blob/ac0339f629d52b4e7069c11a5951a1bf989b8039/specs/20261030-140022-senselab-2x-api/config-derivations.md#packagessenselabsrcsenselabvideodatabody_poseyaml
+        source: https://github.com/sensein/senselab/discussions/1327
   license:
     expression: Apache-2.0
     source: Google's MoveNet model card (https://storage.googleapis.com/movenet/MoveNet.SinglePose%20Model%20Card.pdf) says 'Licensed Under Apache License, Version 2.0'; the file is Google's own, from https://www.kaggle.com/models/google/movenet, fetched without sign-up. The card names as training data the COCO Keypoint Dataset Training Set 2017 and 'Images sampled from YouTube fitness videos', and states no terms for the latter. The maintainers accepted this on 2026-12-29, so the model is not refused

@@ -5,7 +5,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 from importlib import resources
-from typing import Any, Literal
+from typing import Any
 
 import numpy
 from pydantic import Field, field_validator
@@ -46,12 +46,8 @@ def packaged() -> dict[str, Any]:
 
 
 class AsrAgreementParams(TaskParams):
-    """Params of `metrics.asr_agreement`: its `resolution`, and how words are counted and scored."""
+    """Params of `metrics.asr_agreement`: how words are counted and scored."""
 
-    resolution: Literal["recording", "spans"] = Field(
-        default="recording",
-        description="Measure over the whole recording (output `recording`) or within each of `spans` (`by_span`).",
-    )
     filler_words: tuple[str, ...] = Field(
         default_factory=lambda: tuple(packaged()["filler_words"]),
         description="Normalized words left out of both transcripts. Omitted, the packaged English hesitations.",

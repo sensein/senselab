@@ -9,6 +9,8 @@ from senselab_core.runtime.catalogue import (
     MaxInput,
     ModelInput,
     ModelPrecision,
+    MoreAccurate,
+    WhyDefault,
 )
 
 Register = Callable[..., None]
@@ -38,6 +40,17 @@ def input_target(value: int | float | tuple[int, int] | str, key: str = "k") -> 
 
 def register_catalogue_part_samples(register: Register) -> None:
     """Register the samples of the parts of the catalogue through `register`."""
+    better = MoreAccurate(model="org/better", measured="0.9 against 0.8", source="https://example.org/table")
+    register(
+        MoreAccurate,
+        lambda: [better, MoreAccurate(model="org/n", measured="3 of 4", source="https://example.org/other")],
+        invalid_updates=[{"model": ""}, {"measured": ""}, {"source": "a table"}],
+    )
+    register(
+        WhyDefault,
+        lambda: [WhyDefault(why="It runs on a CPU."), WhyDefault(why="It needs no sign-up.", more_accurate=better)],
+        invalid_updates=[{"why": ""}],
+    )
     register(
         MaxInput,
         lambda: [MaxInput(samples=164080, sampling_rate=16000), MaxInput(samples=1, sampling_rate=8000)],

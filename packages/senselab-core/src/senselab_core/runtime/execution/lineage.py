@@ -79,6 +79,10 @@ ReadRecord = Annotated[InputRead | ValueRead | AbsentValueRead | DroppedRead, Fi
 """One value a job read, or one absent member a port dropped."""
 READS_FORM: TypeAdapter[tuple[ReadRecord, ...]] = TypeAdapter(tuple[ReadRecord, ...])
 """The `reads` of an entry's recorded context."""
+NOT_GIVEN = "not_given"
+"""The key of an entry's `senselab` section naming the optional inputs the job was not given (`TaskSpec.optional`)."""
+NOT_GIVEN_ATTRIBUTE = "senselab:notGiven"
+"""The attribute of an execution or a reuse naming the optional inputs its job was not given."""
 READS_ATTRIBUTE = "senselab:reads"
 """The attribute of every execution and reuse listing what its job read."""
 

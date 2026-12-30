@@ -10,7 +10,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from pydantic import ValidationError
-from senselab.signal.tasks import place, qc
+from senselab.signal.tasks import place, qc, qc_measures
 from senselab.signal.tasks import series as series_helpers
 from senselab.signal.tasks.floor import FLOOR_DBFS
 from senselab_core.kernel.absent import Absent
@@ -529,8 +529,392 @@ def test_member_disruption_extents_and_detect_disruptions_parity(run: Run) -> No
 
 
 @pytest.mark.logic
+def test_silence_proportions_are_the_shares_below_the_threshold_in_each_window(run: Run) -> None:
+    """Samples under the audio threshold (0.01 FS) are silent; the lead and tail are the first and last non-silent."""
+    params = {"measures": ["silent_fraction", "silence_at_beginning_fraction", "silence_at_end_fraction"]}
+    got = _columns(run(qc, params, series=_audio(numpy.array([0.0, 0.0, 0.005, 0.05]), 100.0))["measures"])
+    assert got == {
+        "ch0.silent_fraction": [pytest.approx(0.75)],
+        "ch0.silence_at_beginning_fraction": [pytest.approx(0.75)],
+        "ch0.silence_at_end_fraction": [0.0],
+    }
+    silent = _columns(run(qc, params, series=_audio(numpy.zeros(3), 100.0))["measures"])
+    assert silent == {name: [1.0] for name in silent}
+    loud = _columns(run(qc, params, series=_audio(numpy.array([0.05, 0.1]), 100.0))["measures"])
+    assert loud == {name: [0.0] for name in loud}
+    windows = run(qc, {**params, "window_s": 0.02}, series=_audio(numpy.array([0.0, 0.0, 0.05, 0.06]), 100.0))[
+        "measures"
+    ]
+    assert _columns(windows)["ch0.silent_fraction"] == [1.0, 0.0]
+    assert _columns(windows)["ch0.silence_at_beginning_fraction"] == [1.0, 0.0]
+    assert _columns(windows)["ch0.silence_at_end_fraction"] == [1.0, 0.0]
+
+
+@pytest.mark.logic
+def test_silence_measures_are_refused_off_audio(run: Run, refused: Refused) -> None:
+    """Silence is a sound threshold (0.01 FS); accelerometry has no silence threshold in `qc.yaml`."""
+    error = refused(qc, {"measures": ["silent_fraction"]}, series=accelerometry(1.0, 100.0))
+    assert isinstance(error, UnsupportedInput) and "silence" in str(error).lower()
+
+
+@pytest.mark.logic
+def test_headroom_is_the_nearer_distance_to_the_range_and_may_be_negative(run: Run) -> None:
+    """Headroom is `min(high - max, min - low)` in the channel's units; over the range it is negative, not an error."""
+    params = {"measures": ["headroom"]}
+    got = _columns(run(qc, params, series=_audio(numpy.array([0.5, -0.5, 0.8, -0.8])))["measures"])
+    assert got == {"ch0.headroom": [pytest.approx(0.2)]}
+    assert _columns(run(qc, params, series=_audio(numpy.array([1.5, -0.5])))["measures"]) == {
+        "ch0.headroom": [pytest.approx(-0.5)]
+    }
+    assert _columns(run(qc, params, series=_audio(numpy.array([1.0, -1.0])))["measures"]) == {"ch0.headroom": [0.0]}
+    accel = accelerometry(1.0, 100.0)
+    data = series_helpers.samples_of(accel).copy()
+    data[0, :3] = [7.0, -3.0, 0.0]
+    group = RegularGroup(channels=accel.channels, sampling_rate=100.0, data=data)
+    wide = run(qc, {**params, "valid_range": [-8.0, 8.0]}, series=group)["measures"]
+    assert wide.value_units == ("g", "g", "g")
+    assert _columns(wide)["x.headroom"] == [pytest.approx(1.0)]
+
+
+@pytest.mark.logic
+def test_crest_factor_of_a_sine_is_sqrt_two_and_of_silence_is_unmeasured(run: Run) -> None:
+    """A sine's peak over its RMS is `sqrt(2)`; silence has no RMS and reads NaN, never 0 or infinity."""
+    sine = _columns(run(qc, {"measures": ["crest_factor"]}, series=_audio(_sine(1.0, noise=0.0)))["measures"])
+    assert sine["ch0.crest_factor"][0] == pytest.approx(math.sqrt(2.0), abs=1e-3)
+    halves = _columns(
+        run(qc, {"measures": ["crest_factor"], "window_s": 0.5}, series=_audio(_sine(1.0, noise=0.0)))["measures"]
+    )
+    assert all(v == pytest.approx(math.sqrt(2.0), abs=1e-3) for v in halves["ch0.crest_factor"])
+    assert _columns(run(qc, {"measures": ["crest_factor"]}, series=_audio(numpy.array([0.5, 0.5])))["measures"]) == {
+        "ch0.crest_factor": [1.0]
+    }
+    silent = _columns(run(qc, {"measures": ["crest_factor"]}, series=_audio(numpy.zeros(8)))["measures"])
+    assert math.isnan(silent["ch0.crest_factor"][0])
+
+
+@pytest.mark.logic
+def test_skew_and_kurtosis_against_hand_computed_moments(run: Run) -> None:
+    """Population moments: `[-1, 0, 1]` has kurtosis -1.5 and no skew; `[0, 0, 0, 1]` has skew `2/sqrt(3)`."""
+    params = {"measures": ["amplitude_skew", "amplitude_kurtosis"]}
+    got = _columns(run(qc, params, series=_audio(numpy.array([-1.0, 0.0, 1.0]), 100.0))["measures"])
+    assert got["ch0.amplitude_skew"] == [pytest.approx(0.0, abs=1e-12)]
+    assert got["ch0.amplitude_kurtosis"] == [pytest.approx(-1.5)]
+    got = _columns(run(qc, params, series=_audio(numpy.array([0.0, 0.0, 0.0, 1.0]), 100.0))["measures"])
+    assert got["ch0.amplitude_skew"] == [pytest.approx(2.0 / math.sqrt(3.0))]
+    assert got["ch0.amplitude_kurtosis"] == [pytest.approx(-2.0 / 3.0)]
+    uniform = _columns(run(qc, params, series=_audio(numpy.linspace(-1.0, 1.0, 10001), 100.0))["measures"])
+    assert uniform["ch0.amplitude_skew"] == [pytest.approx(0.0, abs=1e-6)]
+    assert uniform["ch0.amplitude_kurtosis"] == [pytest.approx(-1.2, abs=0.01)]
+    constant = _columns(run(qc, params, series=_audio(numpy.array([2.0, 2.0, 2.0]), 100.0))["measures"])
+    assert all(math.isnan(v) for column in constant.values() for v in column)
+
+
+@pytest.mark.logic
+def test_zero_crossing_rate_counts_sign_changes_per_step(run: Run) -> None:
+    """Crossings are sign changes between neighbours over `n - 1` steps; a zero sample breaks the sign."""
+    params = {"measures": ["zero_crossing_rate"]}
+    assert _columns(run(qc, params, series=_audio(numpy.array([1.0, -1.0, 1.0, -1.0]), 100.0))["measures"]) == {
+        "ch0.zero_crossing_rate": [1.0]
+    }
+    assert _columns(run(qc, params, series=_audio(numpy.array([1.0, 1.0, -1.0, -1.0]), 100.0))["measures"]) == {
+        "ch0.zero_crossing_rate": [pytest.approx(1.0 / 3.0)]
+    }
+    assert _columns(run(qc, params, series=_audio(numpy.array([1.0, 0.0, -1.0, 0.0]), 100.0))["measures"]) == {
+        "ch0.zero_crossing_rate": [0.0]
+    }
+    assert math.isnan(
+        _columns(run(qc, params, series=_audio(numpy.array([1.0]), 100.0))["measures"])["ch0.zero_crossing_rate"][0]
+    )
+    stereo = Audio.from_array(numpy.array([[1.0, -1.0, 1.0], [1.0, 1.0, 1.0]], dtype=numpy.float32), 100.0)
+    assert _columns(run(qc, params, series=stereo)["measures"]) == {
+        "ch0.zero_crossing_rate": [1.0],
+        "ch1.zero_crossing_rate": [0.0],
+    }
+
+
+@pytest.mark.logic
+def test_rms_variance_mean_absolute_and_deviation_use_population_moments(run: Run) -> None:
+    """`[1, 2, 3, 4]`: RMS `sqrt(7.5)`, population variance 1.25 (not the sample 5/3), MAD 1, mean absolute 2.5."""
+    params = {"measures": ["rms", "variance", "mean_absolute", "mean_absolute_deviation", "dynamic_range"]}
+    got = _columns(run(qc, params, series=_audio(numpy.array([1.0, 2.0, 3.0, 4.0]), 100.0))["measures"])
+    assert got == {
+        "ch0.rms": [pytest.approx(math.sqrt(7.5))],
+        "ch0.variance": [pytest.approx(1.25)],
+        "ch0.mean_absolute": [pytest.approx(2.5)],
+        "ch0.mean_absolute_deviation": [pytest.approx(1.0)],
+        "ch0.dynamic_range": [pytest.approx(3.0)],
+    }
+    constant = _columns(run(qc, params, series=_audio(numpy.array([2.0, 2.0]), 100.0))["measures"])
+    assert constant["ch0.variance"] == [0.0] and constant["ch0.mean_absolute_deviation"] == [0.0]
+    assert constant["ch0.dynamic_range"] == [0.0] and constant["ch0.rms"] == [2.0]
+
+
+@pytest.mark.logic
+def test_shannon_entropy_amplitude_counts_the_bins_over_the_range(run: Run) -> None:
+    """Two values in two bins give entropy 1 bit; four values in four bins give 2 bits; a constant gives 0."""
+    params = {"measures": ["shannon_entropy"]}
+    assert _columns(run(qc, params, series=_audio(numpy.array([0.0, 1.0, 0.0, 1.0]), 100.0))["measures"]) == {
+        "ch0.shannon_entropy": [pytest.approx(1.0)]
+    }
+    assert _columns(run(qc, params, series=_audio(numpy.array([0.0, 1.0, 2.0, 3.0]), 100.0))["measures"]) == {
+        "ch0.shannon_entropy": [pytest.approx(2.0)]
+    }
+    assert _columns(run(qc, params, series=_audio(numpy.array([0.5, 0.5]), 100.0))["measures"]) == {
+        "ch0.shannon_entropy": [0.0]
+    }
+    stereo = Audio.from_array(numpy.array([[0.0, 1.0, 0.0, 1.0], [0.5, 0.5, 0.5, 0.5]], dtype=numpy.float32), 100.0)
+    assert _columns(run(qc, params, series=stereo)["measures"]) == {
+        "ch0.shannon_entropy": [pytest.approx(1.0)],
+        "ch1.shannon_entropy": [0.0],
+    }
+
+
+@pytest.mark.logic
+def test_amplitude_modulation_depth_of_a_sine_is_zero_and_of_a_modulated_sine_is_half(run: Run) -> None:
+    """The Hilbert envelope of a pure sine is constant; `(1 + 0.5 cos)` modulation gives `(1.5 - 0.5) / (1.5 + 0.5)`."""
+    params = {"measures": ["modulation_depth"]}
+    assert _columns(run(qc, params, series=_audio(_sine(1.0, noise=0.0)))["measures"])["ch0.modulation_depth"] == [
+        pytest.approx(0.0, abs=0.02)
+    ]
+    t = numpy.arange(16000) / RATE
+    modulated = (1.0 + 0.5 * numpy.cos(2 * numpy.pi * 5 * t)) * numpy.sin(2 * numpy.pi * 200 * t)
+    assert _columns(run(qc, params, series=_audio(modulated))["measures"])["ch0.modulation_depth"] == [
+        pytest.approx(0.5, abs=0.02)
+    ]
+    assert math.isnan(_columns(run(qc, params, series=_audio(numpy.zeros(8)))["measures"])["ch0.modulation_depth"][0])
+
+
+@pytest.mark.logic
+def test_there_is_no_second_clipped_share_or_phase_correlation() -> None:
+    """`at_range_fraction` is the share at full scale; the channels' correlation is named for what it is."""
+    for name in ("clipped_at_threshold_fraction", "phase_correlation"):
+        with pytest.raises(ValueError):
+            qc.QcParams(measures=(name,))
+    assert "clip_threshold" not in qc.SETTINGS["audio"]
+
+
+@pytest.mark.logic
+def test_channel_correlation_is_the_mean_pearson_correlation_of_frames_and_pairs(run: Run) -> None:
+    """One frame: identical 1, inverted -1, a mixture `numpy.corrcoef`; a constant channel is left out."""
+    t = numpy.arange(1000) / 1000.0
+    tone, other = numpy.sin(2 * numpy.pi * 100 * t), numpy.cos(2 * numpy.pi * 130 * t)
+    params = {"measures": ["channel_correlation"]}
+
+    def of(*rows: numpy.ndarray) -> float:
+        audio = Audio.from_array(numpy.array(rows, dtype=numpy.float32), 1000.0)
+        got = _columns(run(qc, params, series=audio)["measures"])
+        assert list(got) == ["channel_correlation"]
+        return got["channel_correlation"][0]
+
+    assert of(tone, tone) == pytest.approx(1.0)
+    assert of(tone, -tone) == pytest.approx(-1.0)
+    assert of(tone, tone, -tone) == pytest.approx(-1.0 / 3.0)
+    constant = numpy.full(1000, 0.5)
+    assert of(tone, constant, tone) == pytest.approx(1.0)
+    assert math.isnan(of(constant, tone))
+    assert math.isnan(of(tone))
+    mixed = tone + 0.5 * other
+    pair = numpy.array([tone, mixed], dtype=numpy.float32)
+    # frames of 128 samples every 32 at 1 kHz
+    want = numpy.mean([numpy.asarray(numpy.corrcoef(pair[:, a : a + 128]))[0, 1] for a in range(0, 1000 - 128 + 1, 32)])
+    assert of(tone, mixed) == pytest.approx(float(want), abs=1e-12)
+
+
+@pytest.mark.logic
+def test_new_measures_per_channel_and_window(run: Run) -> None:
+    """Two channels in two windows of two samples: each measure reads its own channel's own window."""
+    data = numpy.array([[0.0, 0.5, 1.0, -1.0], [0.0, 0.0, 0.0, 0.0]], dtype=numpy.float32)
+    params = {
+        "measures": ["rms", "dynamic_range", "crest_factor", "silent_fraction", "zero_crossing_rate"],
+        "window_s": 0.02,
+    }
+    out = run(qc, params, series=Audio.from_array(data, 100.0))["measures"]
+    assert _rows(out) == [(0, 20_000_000), (20_000_000, 40_000_000)]
+    got = _columns(out)
+    assert got["ch0.rms"] == [pytest.approx(math.sqrt(0.125)), pytest.approx(1.0)]
+    assert got["ch0.dynamic_range"] == [0.5, 2.0]
+    assert got["ch0.crest_factor"][0] == pytest.approx(0.5 / math.sqrt(0.125))
+    assert got["ch0.crest_factor"][1] == pytest.approx(1.0)
+    assert got["ch0.silent_fraction"] == [0.5, 0.0]
+    assert got["ch0.zero_crossing_rate"] == [0.0, 1.0]
+    assert got["ch1.rms"] == [0.0, 0.0] and got["ch1.silent_fraction"] == [1.0, 1.0]
+    assert all(math.isnan(v) for v in got["ch1.crest_factor"])
+
+
+@pytest.mark.logic
+def test_spectral_measures_without_a_sounding_frame_are_unmeasured(run: Run) -> None:
+    """Silence and a constant window have no frame to measure: NaN, with all frames counted as left out."""
+    params = {"measures": ["spectral_gating_snr_db", "peak_snr_db", "spectral_frames_left_out"]}
+    for level in (0.0, 0.25):
+        got = _columns(run(qc, params, series=_audio(numpy.full(8000, level)))["measures"])
+        assert math.isnan(got["ch0.spectral_gating_snr_db"][0]) and math.isnan(got["ch0.peak_snr_db"][0])
+        assert got["ch0.spectral_frames_left_out"] == [1.0]
+
+
+@pytest.mark.logic
+def test_spectral_snrs_do_not_take_added_digital_silence_as_noise() -> None:
+    """Zeros in front add at most 4 partly filled frames, which move the 10th percentile rank by 4 of `F` frames.
+
+    A noise bin's power is exponential, so its p-th percentile is `-ln(1 - p)`, which bounds the change in dB.
+    """
+    x = numpy.random.default_rng(0).standard_normal(160000) * 0.1
+    padded = numpy.concatenate((numpy.zeros(19200), x))
+    frames = 1 + x.size // 512
+    bound = 10.0 * math.log10(math.log(0.9) / math.log(0.9 + 4 / frames))
+    for measure in (qc_measures.spectral_gating_snr_db, qc_measures.peak_snr_db):
+        assert measure(padded, 2048, 512, 10.0) == pytest.approx(measure(x, 2048, 512, 10.0), abs=bound)
+    assert qc_measures.spectral_frames_left_out(padded, 2048, 512) == pytest.approx(36 / (1 + padded.size // 512))
+
+
+@pytest.mark.logic
+def test_spectral_snr_of_steady_noise_does_not_depend_on_its_length() -> None:
+    """White noise at 0.3 s reads as at 10 s, within the bias of a 10th percentile of 10 frames.
+
+    For 10 independent frames of exponential power the interpolated percentile is `0.1/10 + 0.9 (1/10 + 1/9)` = 0.2
+    in expectation, against the quantile `-ln(0.9)`: 2.8 dB. Overlapping frames are fewer independent ones.
+    """
+    bound = 10.0 * math.log10((0.1 / 10 + 0.9 * (1 / 10 + 1 / 9)) / -math.log(0.9))
+    for seed in range(3):
+        x = numpy.random.default_rng(seed).standard_normal(160000) * 0.1
+        long = qc_measures.spectral_gating_snr_db(x, 2048, 512, 10.0)
+        short = qc_measures.spectral_gating_snr_db(x[:4800], 2048, 512, 10.0)
+        assert short == pytest.approx(long, abs=bound)
+
+
+@pytest.mark.logic
+def test_peak_snr_of_a_tone_does_not_depend_on_the_frame_length() -> None:
+    """A tone's peak over its own RMS floor is `sqrt(2)`, 3.01 dB, at any frame length."""
+    x = numpy.sin(2 * numpy.pi * 1000 * numpy.arange(160000) / 16000.0)
+    for frame in (512, 2048):
+        assert qc_measures.peak_snr_db(x, frame, frame // 4, 10.0) == pytest.approx(10.0 * math.log10(2.0), abs=0.02)
+
+
+@pytest.mark.logic
+def test_block_measures_do_not_depend_on_the_block_size() -> None:
+    """Accumulating in blocks of 1, 2 or the whole window gives the same value for each block measure."""
+    x = numpy.array(
+        [
+            0.0,
+            0.5,
+            -0.25,
+            1.0,
+            -1.0,
+            0.75,
+            0.0,
+            -0.5,
+            0.125,
+            2.0,
+            -0.75,
+            0.25,
+            1.5,
+            -1.25,
+            0.375,
+            -0.125,
+            0.875,
+            -0.625,
+            0.0625,
+            -0.0625,
+            0.0,
+            0.9,
+            -0.9,
+            0.3,
+            -0.3,
+            0.05,
+            -0.05,
+            0.02,
+            -0.02,
+            1.2,
+            -1.2,
+            0.4,
+            -0.4,
+            0.8,
+            -0.8,
+            0.1,
+            -0.1,
+        ]
+    )
+    whole = {
+        "silent": qc_measures.silent_fraction(x, 0.1),
+        "beginning": qc_measures.silence_at_beginning_fraction(x, 0.1),
+        "end": qc_measures.silence_at_end_fraction(x, 0.1),
+        "headroom": qc_measures.headroom(x, -1.0, 1.0),
+        "rms": qc_measures.rms(x),
+        "variance": qc_measures.variance(x),
+        "mean_absolute": qc_measures.mean_absolute(x),
+        "mad": qc_measures.mean_absolute_deviation(x),
+        "dynamic_range": qc_measures.dynamic_range(x),
+        "zcr": qc_measures.zero_crossing_rate(x),
+        "crest": qc_measures.crest_factor(x),
+        "entropy": qc_measures.shannon_entropy(x, 16),
+        "skew": qc_measures.amplitude_skew(x),
+        "kurtosis": qc_measures.amplitude_kurtosis(x),
+    }
+    for block in (1, 2, 37, 1000):
+        assert qc_measures.silent_fraction(x, 0.1, block=block) == pytest.approx(whole["silent"])
+        assert qc_measures.silence_at_beginning_fraction(x, 0.1, block=block) == pytest.approx(whole["beginning"])
+        assert qc_measures.silence_at_end_fraction(x, 0.1, block=block) == pytest.approx(whole["end"])
+        assert qc_measures.headroom(x, -1.0, 1.0, block=block) == pytest.approx(whole["headroom"])
+        assert qc_measures.rms(x, block=block) == pytest.approx(whole["rms"])
+        assert qc_measures.variance(x, block=block) == pytest.approx(whole["variance"])
+        assert qc_measures.mean_absolute(x, block=block) == pytest.approx(whole["mean_absolute"])
+        assert qc_measures.mean_absolute_deviation(x, block=block) == pytest.approx(whole["mad"])
+        assert qc_measures.dynamic_range(x, block=block) == pytest.approx(whole["dynamic_range"])
+        assert qc_measures.zero_crossing_rate(x, block=block) == pytest.approx(whole["zcr"])
+        assert qc_measures.crest_factor(x, block=block) == pytest.approx(whole["crest"])
+        assert qc_measures.shannon_entropy(x, 16, block=block) == pytest.approx(whole["entropy"])
+        assert qc_measures.amplitude_skew(x, block=block) == pytest.approx(whole["skew"])
+        assert qc_measures.amplitude_kurtosis(x, block=block) == pytest.approx(whole["kurtosis"])
+
+
+@pytest.mark.logic
+def test_sample_measures_hand_computed_edges() -> None:
+    """Hand-computed edges: population moments, silence lead and tail, one sample, and zeros breaking the sign."""
+    assert qc_measures.variance(numpy.array([1.0, 2.0, 3.0])) == pytest.approx(2.0 / 3.0)
+    assert qc_measures.amplitude_skew(numpy.array([1.0, 2.0, 3.0])) == pytest.approx(0.0, abs=1e-12)
+    assert qc_measures.amplitude_kurtosis(numpy.array([1.0, 2.0, 3.0])) == pytest.approx(-1.5)
+    assert qc_measures.amplitude_interquartile_range(numpy.array([0.0, 1.0, 2.0, 3.0, 4.0])) == pytest.approx(2.0)
+    assert qc_measures.amplitude_interquartile_range(numpy.array([0.0, 2.0])) == pytest.approx(1.0)
+    assert qc_measures.silence_at_end_fraction(numpy.array([0.05, 0.0, 0.0]), 0.01) == pytest.approx(2.0 / 3.0)
+    assert qc_measures.silence_at_beginning_fraction(numpy.array([0.05, 0.0, 0.0]), 0.01) == pytest.approx(0.0)
+    assert qc_measures.headroom(numpy.array([-0.9, 0.1]), -1.0, 1.0) == pytest.approx(0.1)
+    assert qc_measures.dynamic_range(numpy.array([2.5])) == pytest.approx(0.0)
+    assert qc_measures.rms(numpy.array([-2.5])) == pytest.approx(2.5)
+    assert qc_measures.crest_factor(numpy.array([-2.0, -1.0])) == pytest.approx(2.0 / math.sqrt(2.5))
+    assert qc_measures.zero_crossing_rate(numpy.array([1.0, 0.0, -1.0, 1.0, 0.0, -1.0]), block=2) == pytest.approx(0.2)
+    assert qc_measures.zero_crossing_rate(numpy.array([1.0, 0.0, -1.0, 1.0, 0.0, -1.0]), block=1) == pytest.approx(0.2)
+    assert qc_measures.shannon_entropy(numpy.array([0.0, 0.0, 1.0, 1.0]), 2) == pytest.approx(1.0)
+    assert qc_measures.shannon_entropy(numpy.array([0.0, 0.0, 1.0, 1.0]), 4) == pytest.approx(1.0)
+    assert qc_measures.modulation_depth(numpy.array([2.0])) == pytest.approx(0.0)
+    assert math.isnan(qc_measures.rms(numpy.array([])))
+
+
+@pytest.mark.logic
+def test_shannon_entropy_is_in_bits(run: Run) -> None:
+    """The entropy column is in bits, not a fraction."""
+    out = run(qc, {"measures": ["shannon_entropy"]}, series=_audio(numpy.array([0.0, 1.0]), 100.0))["measures"]
+    assert out.value_units == ("bit",)
+
+
+@pytest.mark.logic
+def test_accel_spectral_and_channel_correlation(run: Run) -> None:
+    """Accelerometry spectral frame (2 s) exceeds a 1 s window; identical axes give channel correlation 1."""
+    accel = accelerometry(1.0, 100.0)
+    data = series_helpers.samples_of(accel).copy()
+    data[1] = data[0]
+    data[2] = data[0]
+    group = RegularGroup(channels=accel.channels, sampling_rate=100.0, data=data)
+    out = run(qc, {"measures": ["spectral_gating_snr_db", "peak_snr_db", "channel_correlation"]}, series=group)[
+        "measures"
+    ]
+    got = _columns(out)
+    assert all(math.isfinite(v) for values in got.values() for v in values)
+    assert got["channel_correlation"] == [pytest.approx(1.0, abs=1e-9)]
+    assert got["x.spectral_gating_snr_db"] == got["y.spectral_gating_snr_db"]
+
+
+@pytest.mark.logic
 def test_defaults_declared_per_member() -> None:
-    """The audio table holds the 1.x settings, each ported member is a value of the task, and Phase 5's stay open."""
+    """The audio table holds the 1.x settings, and the sample-only `qc_*` members are ported measures."""
     table = qc.SETTINGS["audio"]
     assert table["clip"] == {"near_threshold": 0.995, "leniency_samples": 3, "minimum_extreme": 0.0001}
     assert "clip" not in qc.SETTINGS["accel"]
@@ -545,10 +929,54 @@ def test_defaults_declared_per_member() -> None:
         assert member.former_defaults == {}
     assert _member("level_clipped_fraction").status == "not migrated"
     assert all(
-        _member(n).owner == "Phase 5" for n in ("qc_proportion_silent", "qc_spectral_gating_snr", "qc_crest_factor")
+        _member(n).status == "ported"
+        for n in (
+            "qc_proportion_silent",
+            "qc_proportion_silence_at_beginning",
+            "qc_proportion_silence_at_end",
+            "qc_amplitude_headroom",
+            "qc_spectral_gating_snr",
+            "qc_proportion_clipped",
+            "qc_amplitude_modulation_depth",
+            "qc_root_mean_square_energy",
+            "qc_zero_crossing_rate",
+            "qc_signal_variance",
+            "qc_dynamic_range",
+            "qc_mean_absolute_amplitude",
+            "qc_mean_absolute_deviation",
+            "qc_shannon_entropy_amplitude",
+            "qc_crest_factor",
+            "qc_peak_snr_from_spectral",
+            "qc_amplitude_skew",
+            "qc_amplitude_kurtosis",
+            "qc_amplitude_interquartile_range",
+            "qc_phase_correlation",
+        )
     )
+    assert _member("qc_voice_activity_detection").status == "open"
     defaults = qc.QcParams()
     assert (defaults.window_s, defaults.line_hz) == (None, None)
+
+
+@pytest.mark.logic
+def test_a_constant_window_has_no_skew_or_kurtosis_and_zero_variance() -> None:
+    """Skew and kurtosis of a constant window are undefined, at any length, and its variance is 0."""
+    for n in (1000, 100_000):
+        x = numpy.full(n, 0.1, dtype=numpy.float32)
+        assert math.isnan(qc_measures.amplitude_kurtosis(x)), (n, qc_measures.amplitude_kurtosis(x))
+        assert math.isnan(qc_measures.amplitude_skew(x)), (n, qc_measures.amplitude_skew(x))
+        assert qc_measures.variance(x) == 0.0, (n, qc_measures.variance(x))
+
+
+@pytest.mark.logic
+def test_discontinuities_with_a_one_sample_reference_do_not_depend_on_the_block() -> None:
+    """A one-sample reference has deviation 0 exactly; the cumulative-sum residue made step 86 block-dependent."""
+    x = numpy.random.default_rng(3).standard_normal(200) * 0.01
+    for at in (37, 80, 120, 160):
+        x[at:] += 0.5
+    whole = qc.discontinuities(x, 1, 10.0, block=10**6)
+    assert 86 in whole.tolist()
+    assert qc.discontinuities(x, 1, 10.0, block=30).tolist() == whole.tolist()
 
 
 @pytest.mark.contract

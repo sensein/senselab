@@ -38,7 +38,7 @@ class DefaultModel:
 
     @property
     def compared(self) -> str:
-        """The more accurate model with its numbers, or that no comparison was made."""
+        """The more accurate model with its numbers, or that none is recorded."""
         if (better := self.said.more_accurate) is None:
             return NOT_COMPARED
         return f"More accurate where it was measured: `{better.model}`, {better.measured} ([source]({better.source}))."

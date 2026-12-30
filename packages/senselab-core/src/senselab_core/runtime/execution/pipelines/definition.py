@@ -5,7 +5,7 @@ import inspect
 import re
 import typing
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, fields, replace
 from types import SimpleNamespace
 from typing import Any, NamedTuple, Self, cast
@@ -28,12 +28,13 @@ from senselab_core.kernel.graph import (
     task_node,
 )
 from senselab_core.kernel.pipeline import CASE_THEN, Composable, PipelineError
+from senselab_core.kernel.port_types import without_none
 from senselab_core.runtime.call import Result
 from senselab_core.runtime.execution import nodes
 from senselab_core.runtime.execution.compiler import node_name
 from senselab_core.runtime.execution.executor import GraphScope
 from senselab_core.runtime.execution.nodes import ELEMENTS, GRAPH_INPUT, PORT_INPUT, RECORD_FIELD, RECORDS
-from senselab_core.runtime.execution.pipelines.build import BUILD, INSIDE, Build, item_type
+from senselab_core.runtime.execution.pipelines.build import BUILD, INSIDE, Build, item_type, left_out_of
 from senselab_core.runtime.execution.pipelines.values import Outputs, StepValue, port_name, port_type
 from senselab_core.vendor.pydra.compose import python, workflow
 from senselab_core.vendor.pydra.engine.workflow import Workflow
@@ -62,14 +63,17 @@ class Settings(SimpleNamespace):
 class Pipeline:
     """A function whose positional parameters are a pipeline's inputs and whose keyword-only ones are its settings.
 
-    `settings` are the settings that were changed.
+    An input typed `T | None` may be left out, and may default to None; the steps may not depend on whether it is
+    given. `settings` are the settings that were changed.
     """
 
     function: Callable[..., Any]
     settings: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        """Refuse a function whose parameters are not inputs with a type and no default, and settings after a `*`.
+        """Refuse a parameter that is no input with a type, or one with a default other than None where optional.
+
+        Settings come after a `*`.
 
         Raises:
             PipelineError: naming the parameter.
@@ -78,8 +82,11 @@ class Pipeline:
             if p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD):
                 raise PipelineError(f"{self.name}: name each input and setting; {p} does not")
             if p.kind is not p.KEYWORD_ONLY and p.default is not p.empty:
+                hint = typing.get_type_hints(self.function).get(p.name)
+                if p.default is None and without_none(hint) is not None:
+                    continue
                 raise PipelineError(f"{self.name}: input {p.name!r} has a default; write settings after a `*`")
-        self.inputs  # noqa: B018 - a wrong type is refused when the pipeline is defined
+        self.inputs  # noqa: B018 - refuses an input without a type when the pipeline is made
         held = inspect.signature(self.function)
         given = [p.replace(default=self.settings.get(p.name, p.default)) for p in held.parameters.values()]
         named = {n: getattr(self.function, n) for n in ("__doc__", "__name__", "__qualname__", "__module__")}
@@ -107,12 +114,18 @@ class Pipeline:
             if p.kind is p.KEYWORD_ONLY:
                 continue
             try:
-                found[p.name] = port_name(hints[p.name])
+                found[p.name] = port_name(without_none(hints[p.name]) or hints[p.name])
             except KeyError:
                 raise PipelineError(f"{self.name}: input {p.name!r} needs a type, such as `{p.name}: Audio`") from None
             except LookupError as error:
                 raise PipelineError(f"{self.name}: input {p.name!r}: {error}") from None
         return found
+
+    @property
+    def optional(self) -> list[str]:
+        """The inputs typed `T | None`, which may be given None."""
+        hints = typing.get_type_hints(self.function)
+        return [p for p in self.inputs if without_none(hints[p]) is not None]
 
     @property
     def setting_names(self) -> list[str]:
@@ -151,12 +164,26 @@ class Pipeline:
     def add_to(self, build: Build, inputs: Mapping[str, object]) -> Outputs:
         """Add the steps of this pipeline on `inputs` to the one being written, under its name; return its outputs."""
         path, outer = build.named(self.name), build.prefix
+        inputs = {port: self._held(path, port, value) for port, value in inputs.items()}
         build.inside.append(self.built())
         build.prefix = f"{path}{INSIDE}"
         try:
             return Outputs(path, self._written(inputs))
         finally:
             build.prefix = outer
+
+    def _held(self, path: str, port: str, value: object) -> object:
+        """Return `value` as input `port` of this pipeline, step `path` of another, holds it.
+
+        Raises:
+            PipelineError: the value may be left out and the input is required.
+        """
+        if port in self.optional:
+            return replace(value, optional=value.optional or port) if isinstance(value, StepValue) else value
+        if name := left_out_of(value):
+            why = f"pipeline {path!r} needs it at input {port!r}"
+            raise PipelineError(f"input {name!r} may be left out, and {why}")
+        return value
 
     def _written(self, inputs: Mapping[str, object]) -> dict[str, StepValue]:
         """Run the function on `inputs` and return the outputs it named."""
@@ -178,12 +205,47 @@ class Pipeline:
         return given
 
     def write(self) -> Written:
-        """Run the function once, have pydra construct its workflow, and return it as it is planned.
+        """Run the function, have pydra construct its workflow, and return it as it is planned.
+
+        With optional inputs it runs again with None for each of them, and for all of them, and must give the same
+        steps.
 
         Raises:
-            PipelineError: a step, a connection or an output is not one that can be run.
+            PipelineError: a step, a connection or an output is not one that can be run, or the steps depend on
+                whether an optional input is given.
             StepValueError: the function needs a value that there is only when the pipeline runs.
         """
+        read = self._traced()
+        written, optional = read.written(), self.optional
+        ways = [(name,) for name in optional] + ([tuple(optional)] if len(optional) > 1 else [])
+        for left_out in ways:
+            self._alike(read, left_out)
+        return written
+
+    def _alike(self, given: "_Reading", left_out: tuple[str, ...]) -> None:
+        """Refuse steps that are others than those of `given` when the inputs `left_out` are None.
+
+        Raises:
+            PipelineError: naming the inputs and the first thing that differs.
+        """
+        names = " and ".join(map(repr, left_out))
+        said = f"{self.name}: input{'s' if len(left_out) > 1 else ''} {names} may be left out, and"
+        remedy = (
+            f"the steps may not depend on whether an input is given: give {names} to the tool as it is, or write "
+            "two pipelines"
+        )
+        try:
+            found = self._traced(left_out).parts()
+        except Exception as error:
+            why = f"{type(error).__name__}: {error}"
+            raise PipelineError(f"{said} then the function raises {why}; {remedy}") from error
+        expected = given.parts(left_out)
+        for part in {**expected, **found}:
+            if part not in expected or part not in found or expected[part] != found[part]:
+                raise PipelineError(f"{said} then {part} differs; {remedy}")
+
+    def _traced(self, left_out: Collection[str] = ()) -> "_Reading":
+        """Run the function once, with None for the inputs `left_out`, and return the workflow pydra constructed."""
         build, found = Build(), {}
         records = python.define(
             nodes.record_row,
@@ -200,7 +262,8 @@ class Pipeline:
             for port, declared in self.inputs.items():
                 lazy = getattr(read, f"{GRAPH_INPUT}{port}")
                 lazy._type = read._node.state.nest_output_type(port_type(declared))
-                given[port] = StepValue(lazy, port)
+                held = StepValue(lazy, port, port if port in self.optional else None)
+                given[port] = None if port in left_out else held
             token = BUILD.set(build)
             try:
                 found.update(self._written(given))
@@ -214,7 +277,7 @@ class Pipeline:
             return held.construct(scope, rows)
 
         task = nodes.plan_class(whole, ["out"])(scope=GraphScope(plan_hash="0" * 64), rows=[0])
-        return _Reading(self, build, Workflow.construct(task), found).written()
+        return _Reading(self, build, Workflow.construct(task), found)
 
 
 @dataclass(frozen=True)
@@ -263,6 +326,26 @@ class _Reading:
         """What the pipeline was built with, which its graph and those of its routes' cases carry."""
         return self.pipeline.built(self.build.inside)
 
+    def parts(self, left_out: Collection[str] = ()) -> dict[str, object]:
+        """Return each step, what it reads, route and output, by what it is, without reads of the `left_out` inputs."""
+        unread = {f"{INPUT}.{name}" for name in left_out}
+        found: dict[str, object] = {}
+        for path, step in self.build.steps.items():
+            found[f"step {path!r}"] = _node(path.rpartition(PATH_SEPARATOR)[2], step.tool, step.over)
+            for port, read, _ in self._reads(path):
+                if read.source not in unread:
+                    held = f"what input {port!r} of step {path!r} reads"
+                    found[held] = [*cast("list[_Read]", found.get(held, [])), read]
+        for name, constant in self.build.constants.items():
+            found[f"the value of {name!r}"] = constant.value
+        for path, (gate, cases) in self.build.routes.items():
+            found[f"what decides {path!r}"] = self._source(gate).source
+            for case, outputs in cases.items():
+                found[f"what {case!r} of {path!r} gives"] = {n: self._source(v).source for n, v in outputs.items()}
+        for name, value in self.outputs.items():
+            found[f"output {name!r}"] = self._source(value.lazy).source
+        return found
+
     def written(self) -> Written:
         """Return the graph, with a graph input for each plain value a step was given."""
         nodes_in: dict[str, list[TaskNode | RouteNode]] = defaultdict(list)
@@ -280,7 +363,10 @@ class _Reading:
                 source = source.removeprefix(f"{case}{PATH_SEPARATOR}")
                 edges_in[case].append(Edge(source=source, target=f"{name}.{port}", kind=how, position=position))
         for path, into in entering.items():
-            nodes_in[""].append(self._route(path, nodes_in, edges_in, {entry: kind for entry, kind in into.values()}))
+            left_out = {f"{INPUT}.{name}" for name in self.pipeline.optional}
+            optional = tuple(entry for (source, _), (entry, _) in into.items() if source in left_out)
+            taken = {entry: kind for entry, kind in into.values()}
+            nodes_in[""].append(self._route(path, nodes_in, edges_in, taken, optional))
             edges_in[""] += [Edge(source=s, target=f"{path}.{e}", kind=k) for (s, k), (e, _) in into.items()]
         constants = self.build.constants
         return Written(
@@ -288,6 +374,7 @@ class _Reading:
                 built=self.built,
                 inputs={p: f"list[{k}]" for p, k in self.pipeline.inputs.items()}
                 | {name: self._declared(c.step, c.port) for name, c in constants.items()},
+                optional=tuple(self.pipeline.optional),
                 nodes=tuple(nodes_in[""]),
                 edges=tuple(edges_in[""]),
                 outputs={name: self._output(name, value) for name, value in self.outputs.items()},
@@ -301,15 +388,17 @@ class _Reading:
         nodes_in: Mapping[str, list[TaskNode | RouteNode]],
         edges_in: Mapping[str, list[Edge]],
         inputs: Mapping[str, str],
+        optional: tuple[str, ...],
     ) -> RouteNode:
-        """Return route `path`, whose cases all take `inputs`."""
+        """Return route `path`, whose cases all take `inputs`, those of `optional` ones that may be left out."""
         gate, cases = self.build.routes[path]
         graphs = {}
         for case, outputs in cases.items():
             held = f"{path}{PATH_SEPARATOR}{case}"
             refs = {n: self._source(v).source.removeprefix(f"{held}{PATH_SEPARATOR}") for n, v in outputs.items()}
             nodes, edges = tuple(nodes_in[held]), tuple(edges_in[held])
-            graphs[case] = Graph(built=self.built, inputs=inputs, nodes=nodes, edges=edges, outputs=refs)
+            held_in = {"inputs": inputs, "optional": optional, "nodes": nodes, "edges": edges}
+            graphs[case] = Graph.model_validate({**held_in, "built": self.built, "outputs": refs})
         first = RouteCase(id=CASE_THEN, when=self._source(gate).source, graph=graphs[CASE_THEN])
         return RouteNode(id=path, kind="route", cases=(first,), otherwise=graphs.get(OTHERWISE))
 
