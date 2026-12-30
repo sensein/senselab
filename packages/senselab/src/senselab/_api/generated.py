@@ -8268,7 +8268,8 @@ class signal:
             - A constant window reads NaN for the spectral SNRs (every frame is silent), skew and kurtosis,
               0 for entropy and modulation depth, and the floor for `snr_db` and `line_noise_db`.
             - The spectral SNRs leave silent frames out; `spectral_frames_left_out` is their share. A window
-              of a few frames reads lower: steady noise about 1 dB lower at 0.3 s than at 10 s.
+              of a few frames reads lower: steady noise about 1 dB lower over 0.3 seconds than over 10
+              seconds.
             - Values are per channel. To give one number for a recording, take the smallest headroom and
               lead and tail, not their mean.
             - The spectral SNRs and modulation depth hold the whole window in memory, about 3 GiB for an
