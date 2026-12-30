@@ -39,10 +39,7 @@ entries:
   tasks: [audio.diarize]
   backends: [pyannote]
   stacks: [pyannote]
-  default_for: [audio.diarize]
-  why_default:
-    audio.diarize:
-      why: Its license, CC-BY-4.0, allows commercial use, and it runs on a CPU, an NVIDIA GPU, or an Apple GPU; `nvidia/diar_streaming_sortformer_4spk-v2` (CC-BY-4.0, at most four speakers) is not behind a sign-up.
+  default_for: []
   license:
     expression: CC-BY-4.0
     source: pyannote/speaker-diarization-community-1 README.md at 3533c8cf8e369892e6b79ff1bf80f7b0286a54ee
@@ -276,7 +273,10 @@ entries:
   tasks: [audio.diarize]
   backends: [sortformer]
   stacks: [nemo]
-  default_for: []
+  default_for: [audio.diarize]
+  why_default:
+    audio.diarize:
+      why: Its license is CC-BY-4.0, it needs no sign-up, and it runs on a CPU or an NVIDIA GPU. `pyannote/speaker-diarization-community-1` tells apart more than four speakers and takes a known number of speakers, so name it for more than four speakers or when you know how many there are.
   license:
     expression: CC-BY-4.0
     source: nvidia/diar_streaming_sortformer_4spk-v2 README.md at 84edd514b8ef68004c10086918cd62f2148cbd59 (license cc-by-4.0)
@@ -451,6 +451,21 @@ entries:
     source: drivendata/pasketti-phonetic README.md at 675dfe392a2af7050f1374eeab4458cb1f003b3e (license bigcode-openrail-m; the repository ships no license file)
     verified: {date: 2026-12-16, how: hf-card}
     gated: false
+- id: facebook/sam3
+  revision: 3c879f39826c281e95690f02c7821c4de09afae7
+  tasks: [video.track_people]
+  backends: [transformers]
+  stacks: [transformers]
+  unused: [sam3.pt]
+  default_for: [video.track_people]
+  why_default:
+    video.track_people:
+      why: Its license, the SAM License, allows commercial use with conditions on what it is used for; no other model here does this task. `video.face_boxes` with `video.track` follows faces without a sign-up or a GPU.
+  license:
+    expression: LicenseRef-SAM
+    source: facebook/sam3 LICENSE at 3c879f39826c281e95690f02c7821c4de09afae7 (license other)
+    verified: {date: 2026-12-29, how: hf-card}
+    gated: true
 - id: facebook/vjepa2-vitl-fpc64-256
   revision: b3c1679b7c34d3255ef3547f27c7b226aefab26f
   tasks: [video.embeddings]

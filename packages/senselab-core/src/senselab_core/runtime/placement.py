@@ -126,6 +126,20 @@ def _check_input_bounds(node: Any, spec: Any, entry: CatalogueEntry | None) -> N
             )
 
 
+def _models_that_take(
+    task: str, placed: BackendSpec, given: BaseModel, registry: Registry, catalogue: Catalogue
+) -> tuple[str, ...]:
+    """Return the catalogue model ids of other backends of `task` that take `given`, in declaration order."""
+    found: list[str] = []
+    for backend in registry.backends(task):
+        if backend.name == placed.name:
+            continue
+        if (backend.supports or backend.offers) and backend.unsupported(given):
+            continue
+        found += [e.id for e in catalogue.entries if task in e.tasks and backend.name in e.backends]
+    return tuple(dict.fromkeys(found))
+
+
 def place_nodes(
     plan: LogicalPlan, profile: ExecutionProfile, hardware: HardwareInfo, registry: Registry, catalogue: Catalogue
 ) -> dict[NodePath, Placement]:
@@ -163,13 +177,14 @@ def place_nodes(
         entry = catalogue.entry_of(plan.models[node.id])
         if why := refusal(entry, dict(node.params).get(PARAM)):
             raise UnsupportedParams(f"node {node.id!r}: {why}")
-        refused = (placement.backend.supports or placement.backend.offers) and placement.backend.unsupported(
-            spec.params.model_validate(dict(node.params))
-        )
+        given = spec.params.model_validate(dict(node.params))
+        refused = (placement.backend.supports or placement.backend.offers) and placement.backend.unsupported(given)
         if refused:
+            others = _models_that_take(node.task, placement.backend, given, registry, catalogue)
+            hint = f"; name a model that takes them, such as {', '.join(others)}" if others else ""
             raise UnsupportedParams(
                 f"node {node.id!r}: backend {placement.backend.name!r} of {node.task!r} "
-                f"does not take {'; '.join(refused)}"
+                f"does not take {'; '.join(refused)}{hint}"
             )
         _check_input_bounds(node, spec, entry)
         _refuse_undeclared(node.node, registry)
