@@ -15,6 +15,7 @@ import senselab.signal.tasks.channels
 import senselab.signal.tasks.mask_by_label
 import senselab.signal.tasks.filter
 import senselab.signal.tasks.group_embeddings
+import senselab.signal.tasks.reduce
 import senselab.signal.tasks.rescale
 import senselab.signal.tasks.crop
 import senselab.signal.tasks.crop_pyav_backend
@@ -25,6 +26,8 @@ import senselab.signal.tasks.windows
 import senselab.signal.tasks.windows_pyav_backend
 import senselab.signal.tasks.segment
 import senselab.signal.tasks.spectrum
+import senselab.signal.tasks.spectrogram
+import senselab.signal.tasks.mel_filter_bank
 import senselab.signal.tasks.above_background
 import senselab.signal.tasks.activity
 import senselab.signal.tasks.background_level
@@ -55,6 +58,8 @@ import senselab.metrics.tasks.box_detection
 import senselab.metrics.tasks.pose_similarity
 import senselab.metrics.tasks.tracking
 import senselab.metrics.tasks.resample_error
+import senselab.metrics.tasks.cca
+import senselab.metrics.tasks.cka
 import senselab.metrics.tasks.asr_agreement
 import senselab.metrics.tasks.expected_words
 import senselab.audio.tasks.speech_to_text.huggingface
@@ -79,6 +84,8 @@ import senselab.audio.tasks.enhancement.speechbrain_backend
 import senselab.audio.tasks.scene_quality.brouhaha_backend
 import senselab.audio.tasks.word_consensus.consensus
 import senselab.audio.tasks.redact.mask
+import senselab.audio.tasks.augment
+import senselab.audio.tasks.reverberate
 import senselab.audio.tasks.redact.mask_spans
 import senselab.audio.tasks.unwritten_speech
 import senselab.audio.tasks.turn_taking.backchannels
@@ -1099,6 +1106,8 @@ class audio:
               data.
             - A score identifies nobody by itself, but a table of scores can still link the recordings of
               one person.
+            - This is senselab 1.x's cosine similarity, for two vectors of one space: `metrics.cca` and
+              `metrics.cka` compare whole sets instead, and no second cosine task is needed.
 
         Args:
             left: The embedding of one voice.
@@ -2092,6 +2101,275 @@ class audio:
             mask_doubtful_times=mask_doubtful_times,
             backend_params=backend_params,
         )(audio, spans, transcript)
+
+    class Augment(ConfiguredTask):
+        """Change a recording one way, named by `transform`, keeping its channels, rate and clock.
+
+        The configured, immutable task audio.augment v1 (transform): audio -> audio, applied.
+        `help(senselab.audio.augment)` says what it takes and gives and where it fails.
+        """
+
+        name = "audio.augment"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            transform: Literal["add_noise", "gain", "polarity", "clip", "shift"],
+            color: Literal["white", "pink", "brown", "blue", "violet"] = "white",
+            snr_db: float | None = None,
+            seed: int = 0,
+            noise_low_hz: float = 20.0,
+            gain_db: float | None = None,
+            clip_share: float | None = None,
+            shift_s: float | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "transform": transform,
+                    "color": color,
+                    "snr_db": snr_db,
+                    "seed": seed,
+                    "noise_low_hz": noise_low_hz,
+                    "gain_db": gain_db,
+                    "clip_share": clip_share,
+                    "shift_s": shift_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            transform: Literal["add_noise", "gain", "polarity", "clip", "shift"] = UNSET,
+            color: Literal["white", "pink", "brown", "blue", "violet"] = UNSET,
+            snr_db: float | None = UNSET,
+            seed: int = UNSET,
+            noise_low_hz: float = UNSET,
+            gain_db: float | None = UNSET,
+            clip_share: float | None = UNSET,
+            shift_s: float | None = UNSET,
+        ) -> "audio.Augment":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "transform": transform,
+                    "color": color,
+                    "snr_db": snr_db,
+                    "seed": seed,
+                    "noise_low_hz": noise_low_hz,
+                    "gain_db": gain_db,
+                    "clip_share": clip_share,
+                    "shift_s": shift_s,
+                },
+            )
+
+        def call(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def __call__(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("audio.augment")
+    def augment(
+        audio: Audio | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        transform: Literal["add_noise", "gain", "polarity", "clip", "shift"],
+        color: Literal["white", "pink", "brown", "blue", "violet"] = "white",
+        snr_db: float | None = None,
+        seed: int = 0,
+        noise_low_hz: float = 20.0,
+        gain_db: float | None = None,
+        clip_share: float | None = None,
+        shift_s: float | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Change a recording one way, named by `transform`, keeping its channels, rate and clock.
+
+        Limits:
+            - `add_noise` refuses silence: a recording of all zeros has no signal-to-noise ratio.
+            - The noise of `add_noise` has nothing below `noise_low_hz`, 20 Hz by default, the lower limit
+              of hearing.
+            - The same `seed` gives every recording of the same length and channels the same noise; give
+              each recording its own seed where the noise must differ.
+            - A setting of another transform is refused, not ignored, and so is a call without the transform
+              or its setting.
+            - `seed` affects `add_noise` only.
+            - The result is float and is never scaled down or cut off, so sound above full scale stays above
+              full scale: `write_audio` refuses it until you say to scale it or to clip it.
+            - Time stretch, pitch shift and mixing two recordings at a stated ratio are not offered.
+            - `clip` holds the largest absolute values at one rail, a quantile of the whole recording, so
+              the rail is not full scale and the share in `applied` is the share measured, not the one asked
+              for. A rail of 0, which would silence the recording, is refused.
+            - `shift` by at least the recording's length gives only zeros.
+
+        Args:
+            audio: The recording to change, any number of channels.
+
+        Outputs:
+            audio: The recording with one change, named by `transform`, at its rate and length. Every
+                channel gets the same change; `add_noise` draws its noise independently per channel.
+            applied: One row over the whole result, labeled with the transform, with the values used:
+                `gain_db`, `snr_db` (the ratio achieved), `clip_share` (the share clipped), `shift_samples`
+                or `polarity`. NaN where a transform sets no such value.
+
+        `senselab.describe("audio.augment")` has every setting, with its default and range.
+
+        Run `audio.Augment` on the inputs: exactly `audio.Augment(model, **params)(...)`.
+        """
+        return _audio_Augment(
+            model,
+            transform=transform,
+            color=color,
+            snr_db=snr_db,
+            seed=seed,
+            noise_low_hz=noise_low_hz,
+            gain_db=gain_db,
+            clip_share=clip_share,
+            shift_s=shift_s,
+            backend_params=backend_params,
+        )(audio)
+
+    class Reverberate(ConfiguredTask):
+        """Convolve each channel of a recording with an impulse response at the same rate.
+
+        The configured, immutable task audio.reverberate v1 (transform): audio, impulse_response -> audio.
+        `help(senselab.audio.reverberate)` says what it takes and gives and where it fails.
+        """
+
+        name = "audio.reverberate"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {},
+                backend_params,
+            )
+
+        def with_params(
+            self,
+        ) -> "audio.Reverberate":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {},
+            )
+
+        def call(
+            self,
+            audio: Audio | str | PathLike[str],
+            impulse_response: Audio | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "audio": audio,
+                    "impulse_response": impulse_response,
+                },
+            )
+
+        def __call__(
+            self,
+            audio: Audio | str | PathLike[str],
+            impulse_response: Audio | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "audio": audio,
+                    "impulse_response": impulse_response,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("audio.reverberate")
+    def reverberate(
+        audio: Audio | str | PathLike[str],
+        impulse_response: Audio | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Convolve each channel of a recording with an impulse response at the same rate.
+
+        Limits:
+            - The impulse response is used as it is, not normalized, so it sets the level of the result.
+            - The result is float and is never scaled down or cut off: `write_audio` refuses sound above
+              full scale until you say to scale it or to clip it.
+            - An impulse response at another rate, or with another number of channels than one or the
+              recording's, is refused.
+
+        Args:
+            audio: The recording to reverberate, any number of channels.
+            impulse_response: The impulse response of a room or device, at the recording's rate: one channel
+                for every channel of the recording, or as many channels, each for its own.
+
+        Outputs:
+            audio: Each channel convolved with the impulse response, longer by the response's length less
+                one sample.
+
+        `senselab.describe("audio.reverberate")` has every setting, with its default and range.
+
+        Run `audio.Reverberate` on the inputs: exactly `audio.Reverberate(model, **params)(...)`.
+        """
+        return _audio_Reverberate(
+            model,
+            backend_params=backend_params,
+        )(audio, impulse_response)
 
     class MaskSpans(ConfiguredTask):
         """Mask the audio in every interval of `spans`, in all channels, and return where.
@@ -5266,6 +5544,277 @@ class metrics:
             backend_params=backend_params,
         )(reference, hypothesis)
 
+    class Cca(ConfiguredTask):
+        """Score two sets of embeddings of the same items: the mean of their squared canonical correlations, 0
+        to 1.
+
+        The configured, immutable task metrics.cca v1 (transform): first, second -> metric.
+        `help(senselab.metrics.cca)` says what it takes and gives and where it fails.
+        """
+
+        name = "metrics.cca"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            standardize: bool = True,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "standardize": standardize,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            standardize: bool = UNSET,
+        ) -> "metrics.Cca":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "standardize": standardize,
+                },
+            )
+
+        def call(
+            self,
+            first: object | Absent,
+            second: object | Absent,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "first": first,
+                    "second": second,
+                },
+            )
+
+        def __call__(
+            self,
+            first: object | Absent,
+            second: object | Absent,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "first": first,
+                    "second": second,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("metrics.cca")
+    def cca(
+        first: object | Absent,
+        second: object | Absent,
+        *,
+        model: ModelRef | str | None = None,
+        standardize: bool = True,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Score two sets of embeddings of the same items: the mean of their squared canonical correlations, 0
+        to 1.
+
+        Limits:
+            - A high value means the sets span alike places, not that the same recording has alike rows: an
+              invertible linear mixing of one set leaves the value unchanged, and the sets need not agree on
+              any single item.
+            - With `n` items, centered data span at most `n - 1` dimensions. If either set varies in all `n
+              - 1`, every correlation is 1 by construction, so the task refuses it: give more items. If the
+              two ranks sum to more than `n - 1`, at least the excess over `n - 1` correlations are 1 by
+              construction; the result carries a note, `correlations_that_are_1_by_construction`, counting
+              them, and the value is lifted by them.
+            - Unrelated sets do not give 0: they give about the larger of the two ranks divided by `n - 1`,
+              such as 0.48 for 400 items of 192 dimensions.
+            - A pair with an absent or missing member is left out and counted, `pairs_left_out`. A dimension
+              constant over the items, or a sum of others, up to float32 rounding, adds no correlation. A
+              set with no varying dimension is refused. The result counts only the pairs scored.
+            - The value grows with the ranks fitted, so compare sets with the same number of items and the
+              same ranks.
+            - The result's record, under `senselab:validation`, counts:
+              `correlations_that_are_1_by_construction`, canonical correlations that are 1 by construction,
+              because the two ranks sum to more than one less than the number of items; `pairs_left_out`,
+              pairs left out because a member is absent or missing.
+
+        Args:
+            first: A list of embeddings of the items, each one `Embedding` or many as `EmbeddingRows`, all
+                of one space; the rows are read in order, an absent value being one row.
+            second: A list of embeddings of the same items, in the same order, with the same number of rows;
+                a different space and number of dimensions than `first` are allowed.
+
+        Outputs:
+            metric: The mean of the squared canonical correlations of the two sets, over the smaller of the
+                two ranks after centering (the number of canonical correlations): the share of the linear
+                structure one set shares with the other.
+
+        `senselab.describe("metrics.cca")` has every setting, with its default and range.
+
+        Run `metrics.Cca` on the inputs: exactly `metrics.Cca(model, **params)(...)`.
+        """
+        return _metrics_Cca(
+            model,
+            standardize=standardize,
+            backend_params=backend_params,
+        )(first, second)
+
+    class Cka(ConfiguredTask):
+        """Score two sets of embeddings of the same items: their centered kernel alignment, 0 to 1.
+
+        The configured, immutable task metrics.cka v1 (transform): first, second -> metric.
+        `help(senselab.metrics.cka)` says what it takes and gives and where it fails.
+        """
+
+        name = "metrics.cka"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            kernel: Literal["linear", "rbf"] = "linear",
+            rbf_width: float = 1.0,
+            standardize: bool = False,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "kernel": kernel,
+                    "rbf_width": rbf_width,
+                    "standardize": standardize,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            kernel: Literal["linear", "rbf"] = UNSET,
+            rbf_width: float = UNSET,
+            standardize: bool = UNSET,
+        ) -> "metrics.Cka":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "kernel": kernel,
+                    "rbf_width": rbf_width,
+                    "standardize": standardize,
+                },
+            )
+
+        def call(
+            self,
+            first: object | Absent,
+            second: object | Absent,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "first": first,
+                    "second": second,
+                },
+            )
+
+        def __call__(
+            self,
+            first: object | Absent,
+            second: object | Absent,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "first": first,
+                    "second": second,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("metrics.cka")
+    def cka(
+        first: object | Absent,
+        second: object | Absent,
+        *,
+        model: ModelRef | str | None = None,
+        kernel: Literal["linear", "rbf"] = "linear",
+        rbf_width: float = 1.0,
+        standardize: bool = False,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Score two sets of embeddings of the same items: their centered kernel alignment, 0 to 1.
+
+        Limits:
+            - A high value means the items are alike or apart in the same pattern, not that the rows
+              themselves are alike: with `standardize` off, a rotation of one set leaves the value
+              unchanged, and the sets need not agree on any single item.
+            - The RBF value depends on `rbf_width` and on the spread of the rows; report both. With
+              `standardize` on, a rotation changes the value.
+            - A pair with an absent or missing member is left out and counted, `pairs_left_out`, and a
+              dimension constant over the items carries no value. A set with no varying dimension, and fewer
+              than three pairs, are refused. The result counts only the pairs scored.
+            - This is the plain, biased estimator, not the debiased one, so unrelated sets do not give 0:
+              with 32 dimensions, two independent normal sets give about 0.77 at 10 items (5th to 95th
+              percentile 0.69 to 0.84, over 2,000 draws) and about 0.14 at 200. Compare sets on the same
+              number of items and dimensions.
+            - The result's record, under `senselab:validation`, counts: `pairs_left_out`, pairs left out
+              because a member is absent or missing.
+
+        Args:
+            first: A list of embeddings of the items, each one `Embedding` or many as `EmbeddingRows`, all
+                of one space; the rows are read in order, an absent value being one row.
+            second: A list of embeddings of the same items, in the same order, with the same number of rows;
+                a different space and number of dimensions than `first` are allowed.
+
+        Outputs:
+            metric: Centered kernel alignment of the two sets: how alike their rows sit against each other,
+                by a linear dot product or an RBF kernel whose squared width is `rbf_width` squared times
+                the median squared distance between rows.
+
+        `senselab.describe("metrics.cka")` has every setting, with its default and range.
+
+        Run `metrics.Cka` on the inputs: exactly `metrics.Cka(model, **params)(...)`.
+        """
+        return _metrics_Cka(
+            model,
+            kernel=kernel,
+            rbf_width=rbf_width,
+            standardize=standardize,
+            backend_params=backend_params,
+        )(first, second)
+
     class AsrAgreement(ConfiguredTask):
         """Measure how far a `secondary` recognizer's transcript agrees with the `primary` one, without a
         reference.
@@ -6741,6 +7290,150 @@ class signal:
             backend_params=backend_params,
         )(embeddings)
 
+    class Reduce(ConfiguredTask):
+        """Reduce `embeddings` of one space together to fewer dimensions, by principal components.
+
+        The configured, immutable task signal.reduce v1 (transform): embeddings -> reduced.
+        `help(senselab.signal.reduce)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.reduce"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            method: Literal["pca"] = "pca",
+            n_components: int = 2,
+            scale: bool = False,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "method": method,
+                    "n_components": n_components,
+                    "scale": scale,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            method: Literal["pca"] = UNSET,
+            n_components: int = UNSET,
+            scale: bool = UNSET,
+        ) -> "signal.Reduce":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "method": method,
+                    "n_components": n_components,
+                    "scale": scale,
+                },
+            )
+
+        def call(
+            self,
+            embeddings: object | Absent,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "embeddings": embeddings,
+                },
+            )
+
+        def __call__(
+            self,
+            embeddings: object | Absent,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "embeddings": embeddings,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.reduce")
+    def reduce(
+        embeddings: object | Absent,
+        *,
+        model: ModelRef | str | None = None,
+        method: Literal["pca"] = "pca",
+        n_components: int = 2,
+        scale: bool = False,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Reduce `embeddings` of one space together to fewer dimensions, by principal components.
+
+        Limits:
+            - The vectors are centred on their mean: PCA is about the variance around it.
+            - `scale` is off, so a dimension with a larger spread takes more of the result; set it to scale
+              each dimension to equal variance first.
+            - The sign of each component is fixed so its first largest loading is positive, so the same
+              input gives the same result on every computer.
+            - When two components explain the same share, any turn of those two axes fits equally well, so
+              their individual scores can differ between runs or computers, though the shares and the space
+              they span do not.
+            - `n_components` is at most the number of directions the centred vectors vary in, up to float32
+              rounding: no more than one less than the number of vectors, or than the number of dimensions.
+              More is refused, with the number that is possible.
+            - A row without an embedding stays in place as a NaN row and does not take part in the fit. An
+              empty list, or present values with no row that has a vector, is refused. With every value
+              absent, the result is an absence.
+            - A dimension that is constant up to rounding holds no variance, so it adds no direction. With
+              `scale` it is refused, because it has no spread to scale. Vectors that are all the same have
+              no variance to explain and are refused.
+            - Vectors of different models or of different lengths are refused: all of one space and one
+              size.
+            - The fit cannot be applied to new vectors: reduce everything you compare in one call. Vectors
+              from another fit have another `space`.
+            - Reduced vectors can still identify a person: treat them as embeddings, which are identifying
+              data.
+            - Only PCA is here. t-SNE and UMAP are not here.
+
+        Args:
+            embeddings: The embeddings to reduce together, all of one model: one per recording, or many rows
+                from one recording. Give one group at a time: the components are of the group given, and
+                vectors reduced apart are not comparable.
+
+        Outputs:
+            reduced: Each embedding in fewer dimensions, by principal components, in the order given:
+                `source` is the place of its value in the list, from 0, and `row` its row in that value,
+                always 0 for an `Embedding`. `explained_variance_ratio` holds, one per component, the share
+                of the variance of all dimensions of the vectors that were reduced that the component
+                explains. `space` names the fit, from the input space and the digest of the fit.
+
+        `senselab.describe("signal.reduce")` has every setting, with its default and range.
+
+        Run `signal.Reduce` on the inputs: exactly `signal.Reduce(model, **params)(...)`.
+        """
+        return _signal_Reduce(
+            model,
+            method=method,
+            n_components=n_components,
+            scale=scale,
+            backend_params=backend_params,
+        )(embeddings)
+
     class Rescale(ConfiguredTask):
         """Convert every channel of a regularly sampled series to `to_units`, keeping its rate and class.
 
@@ -7704,6 +8397,262 @@ class signal:
             hop_s=hop_s,
             backend_params=backend_params,
         )(series, spans)
+
+    class Spectrogram(ConfiguredTask):
+        """Power spectra of each centred frame of a regular series, as value columns of the frames.
+
+        The configured, immutable task signal.spectrogram v1 (transform): series -> spectrogram.
+        `help(senselab.signal.spectrogram)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.spectrogram"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            scale: Literal["linear", "mel", "mfcc"] = "linear",
+            frame_s: float | None = None,
+            win_s: float | None = None,
+            hop_s: float | None = None,
+            n_mels: int = 128,
+            n_mfcc: int = 40,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "scale": scale,
+                    "frame_s": frame_s,
+                    "win_s": win_s,
+                    "hop_s": hop_s,
+                    "n_mels": n_mels,
+                    "n_mfcc": n_mfcc,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            scale: Literal["linear", "mel", "mfcc"] = UNSET,
+            frame_s: float | None = UNSET,
+            win_s: float | None = UNSET,
+            hop_s: float | None = UNSET,
+            n_mels: int = UNSET,
+            n_mfcc: int = UNSET,
+        ) -> "signal.Spectrogram":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "scale": scale,
+                    "frame_s": frame_s,
+                    "win_s": win_s,
+                    "hop_s": hop_s,
+                    "n_mels": n_mels,
+                    "n_mfcc": n_mfcc,
+                },
+            )
+
+        def call(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                },
+            )
+
+        def __call__(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.spectrogram")
+    def spectrogram(
+        series: RegularSeries | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        scale: Literal["linear", "mel", "mfcc"] = "linear",
+        frame_s: float | None = None,
+        win_s: float | None = None,
+        hop_s: float | None = None,
+        n_mels: int = 128,
+        n_mfcc: int = 40,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Power spectra of each centred frame of a regular series, as value columns of the frames.
+
+        Limits:
+            - `linear` and `mel` power is in the samples' units, so it depends on recording gain.
+            - Frames at the ends are reflected, so they read the sound mirrored.
+            - A mel band holding no bin is zeros, as in torchaudio, and the result's notes count them; fewer
+              `n_mels` or a longer `frame_s` fills them.
+            - All frames of all channels are held in memory, about 3 to 4 GiB for an hour of one channel at
+              16 kHz.
+            - `mfcc` floors mel power at 1e-10, then at 80 dB below the highest value in each channel.
+            - A series too short to reflect a window is refused.
+            - The result's record, under `senselab:validation`, counts: `empty_mel_bands`, mel bands that
+              hold no FFT bin and are zero in every frame.
+
+        Args:
+            series: The sound or other evenly sampled series to transform.
+
+        Outputs:
+            spectrogram: Power per frame: bins (`linear`), mel bands (`mel`) or MFCC coefficients (`mfcc`).
+
+        `senselab.describe("signal.spectrogram")` has every setting, with its default and range.
+
+        Run `signal.Spectrogram` on the inputs: exactly `signal.Spectrogram(model, **params)(...)`.
+        """
+        return _signal_Spectrogram(
+            model,
+            scale=scale,
+            frame_s=frame_s,
+            win_s=win_s,
+            hop_s=hop_s,
+            n_mels=n_mels,
+            n_mfcc=n_mfcc,
+            backend_params=backend_params,
+        )(series)
+
+    class MelFilterBank(ConfiguredTask):
+        """Mel bands of a linear spectrogram, one column per band, on the spectrogram's own frame cells.
+
+        The configured, immutable task signal.mel_filter_bank v1 (transform): spectrogram -> mel_spectrogram.
+        `help(senselab.signal.mel_filter_bank)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.mel_filter_bank"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            n_mels: int = 128,
+            rate: float,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "n_mels": n_mels,
+                    "rate": rate,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            n_mels: int = UNSET,
+            rate: float = UNSET,
+        ) -> "signal.MelFilterBank":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "n_mels": n_mels,
+                    "rate": rate,
+                },
+            )
+
+        def call(
+            self,
+            spectrogram: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "spectrogram": spectrogram,
+                },
+            )
+
+        def __call__(
+            self,
+            spectrogram: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "spectrogram": spectrogram,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.mel_filter_bank")
+    def mel_filter_bank(
+        spectrogram: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        n_mels: int = 128,
+        rate: float,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Mel bands of a linear spectrogram, one column per band, on the spectrogram's own frame cells.
+
+        Limits:
+            - `rate` must be the sampling rate the spectrogram was made at: its rows do not carry one.
+            - A mel band holding no bin is zeros, and the result's notes count them.
+            - A table without `bin` columns is refused.
+            - Bins must run `0, 1, 2, ...` in order, the same count in every channel.
+            - The result's record, under `senselab:validation`, counts: `empty_mel_bands`, mel bands that
+              hold no FFT bin and are zero in every frame.
+
+        Args:
+            spectrogram: A `linear` spectrogram from `signal.spectrogram`, one `bin` column per frequency.
+
+        Outputs:
+            mel_spectrogram: The bins weighted into HTK mel bands, one column per band.
+
+        `senselab.describe("signal.mel_filter_bank")` has every setting, with its default and range.
+
+        Run `signal.MelFilterBank` on the inputs: exactly `signal.MelFilterBank(model, **params)(...)`.
+        """
+        return _signal_MelFilterBank(
+            model,
+            n_mels=n_mels,
+            rate=rate,
+            backend_params=backend_params,
+        )(spectrogram)
 
     class AboveBackground(ConfiguredTask):
         """A track less its own running background: at each sample, the `percentile` of the track in the window
@@ -12031,7 +12980,7 @@ class video:
     class FaceLandmarks(ConfiguredTask):
         """Measure each face in each tile of a video: head pose, eyes, mouth and expression, frame by frame.
 
-        The configured, immutable task video.face_landmarks v4 (transform): video, tiles -> faces.
+        The configured, immutable task video.face_landmarks v6 (transform): video, tiles -> faces.
         `help(senselab.video.face_landmarks)` says what it takes and gives and where it fails.
         """
 
@@ -12118,9 +13067,10 @@ class video:
         """Measure each face in each tile of a video: head pose, eyes, mouth and expression, frame by frame.
 
         Limits:
-            - Small faces are neither counted nor measured: one photograph, at five places in tiles of 640
-              and 320 pixels, was always found when the face was 12 % of the tile's longer side wide (37 of
-              320 pixels; 62 of 640 was enough), and never below 8 %.
+            - Small faces are neither counted nor measured (13 % of the rendered ones in whole pictures of
+              1280 x 720 were found at a `tile_width` of 640): one photograph, at five places in tiles of
+              640 and 320 pixels, was always found when the face was 12 % of the tile's longer side wide (37
+              of 320 pixels; 62 of 640 was enough), and never below 8 %.
             - `n_faces` is the number of faces the model could find: 1 does not mean that one person is in
               view.
             - With a limit, the backend's `num_faces`, the model follows the faces it has and looks for no
@@ -12134,11 +13084,26 @@ class video:
               positions or sizes between tiles, and do not conclude that two people look at each other. The
               tiles share the recording's clock, but each picture came with a delay of its own, which is not
               known. A tile is not a person: several can be in it.
-            - The head's position, in cm from the camera (right in the image, up, and negative in front),
-              and its angles are estimates for an assumed camera and a face of standard size. A head that
-              keeps facing the camera reads as turned about 5 degrees for each 10 degrees it is off the
-              middle of the picture: compare them within one tile, for a face that stays about where it is.
-            - Tested on one photograph of one adult, not on children, dark scenes or side views.
+            - The head's angles are against the line from the face to the camera, fitted for a camera that
+              spans `long_side_fov_deg` (67 unless set) along the tile's longer side. On 432 faces of
+              FairFace turned to places up to 35 degrees off the middle, with each view's own value, they
+              changed by 2.2 degrees in the median and 7.3 at the 90th percentile (with 67 for views of 79
+              to 121 degrees: 3.4 and 8.1; MediaPipe's own angles: 10.8 and 18.0).
+            - On rendered heads, whole views of 1280 x 720, yaw was off by 1.9 and 5.9 degrees, and pitch by
+              3.7 and 8.5 after a fixed offset is removed: pitch reads low by 6 to 7 degrees on them. No
+              pictures of real children with known angles were available.
+            - A wrong field of view, for a face 20 degrees to the side: a camera of 49 degrees taken as 67
+              is 2.1 degrees off in yaw and gives 73 % of the distance; one of 95 is 1.4 degrees off and
+              gives 159 %. The distance also assumes a face of standard size.
+            - To find your camera's value, from the focal length f in 35 mm terms of its specification, for
+              a phone's full-width video: `2 * atan(17.3 / f)`; from a 16:9 webcam's diagonal d: `2 *
+              atan(0.872 * tan(d / 2))`.
+            - `eye_horizontal` and `eye_vertical` are along and across the line between the eye's corners,
+              so a tilted head reads as an upright one. Far off the middle of the picture the eye is seen at
+              an angle: on a made eye they shift the gaze by up to 1.9 degrees 20 degrees off and 6 at 35.
+            - Do not give boxes of faces as tiles: each would be taken for a camera's whole picture.
+            - The smallest size was found on one photograph of one adult; dark scenes and side views were
+              not tested.
             - No build for Linux on ARM or for Macs with an Intel processor.
             - The result's record, under `senselab:validation`, counts: `held_frames`, instants of the rate
               at which no new frame was there and the one before was still on screen; `late_frames`,
@@ -12168,10 +13133,10 @@ class video:
         )(video, tiles)
 
     class Gaze(ConfiguredTask):
-        """Estimate where each face looks, from head pose and iris offset, and score how near that is to the
-        camera.
+        """Estimate where each face looks, from head pose and iris offset, against the line from the face to
+        the camera.
 
-        The configured, immutable task video.gaze v3 (transform): faces -> gaze.
+        The configured, immutable task video.gaze v6 (transform): faces -> gaze.
         `help(senselab.video.gaze)` says what it takes and gives and where it fails.
         """
 
@@ -12183,9 +13148,8 @@ class video:
             *,
             eye_gain_deg: float | None = None,
             eye_vertical_neutral: float | None = None,
-            sigma_deg: float | None = None,
-            target_pitch_deg: float | None = None,
-            target_yaw_deg: float | None = None,
+            head_gain: float | None = None,
+            max_head_turn_deg: float | None = None,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
@@ -12194,9 +13158,8 @@ class video:
                 {
                     "eye_gain_deg": eye_gain_deg,
                     "eye_vertical_neutral": eye_vertical_neutral,
-                    "sigma_deg": sigma_deg,
-                    "target_pitch_deg": target_pitch_deg,
-                    "target_yaw_deg": target_yaw_deg,
+                    "head_gain": head_gain,
+                    "max_head_turn_deg": max_head_turn_deg,
                 },
                 backend_params,
             )
@@ -12206,18 +13169,16 @@ class video:
             *,
             eye_gain_deg: float | None = UNSET,
             eye_vertical_neutral: float | None = UNSET,
-            sigma_deg: float | None = UNSET,
-            target_pitch_deg: float | None = UNSET,
-            target_yaw_deg: float | None = UNSET,
+            head_gain: float | None = UNSET,
+            max_head_turn_deg: float | None = UNSET,
         ) -> "video.Gaze":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
                 {
                     "eye_gain_deg": eye_gain_deg,
                     "eye_vertical_neutral": eye_vertical_neutral,
-                    "sigma_deg": sigma_deg,
-                    "target_pitch_deg": target_pitch_deg,
-                    "target_yaw_deg": target_yaw_deg,
+                    "head_gain": head_gain,
+                    "max_head_turn_deg": max_head_turn_deg,
                 },
             )
 
@@ -12265,44 +13226,64 @@ class video:
         model: ModelRef | str | None = None,
         eye_gain_deg: float | None = None,
         eye_vertical_neutral: float | None = None,
-        sigma_deg: float | None = None,
-        target_pitch_deg: float | None = None,
-        target_yaw_deg: float | None = None,
+        head_gain: float | None = None,
+        max_head_turn_deg: float | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
-        """Estimate where each face looks, from head pose and iris offset, and score how near that is to the
-        camera.
+        """Estimate where each face looks, from head pose and iris offset, against the line from the face to
+        the camera.
 
         Limits:
-            - Not calibrated to a person or a camera, and no constant is fitted: compare `toward_camera`
-              within one tile only.
+            - On 1,797 pictures of 15 adults at their laptops (MPIIFaceGaze; faces 285 pixels wide of 1280
+              in the median), whose gaze was known, off by 6.8 degrees in the median and 13.2 at the 90th
+              percentile; answering that everyone looks at the camera was off by 14.9 and 23.1. The same
+              pictures tilted by 20 and 45 degrees: 6.8 and 13.4, and 6.9 and 13.4.
+            - On rendered heads of 3 to 75 years, turned up to 45 degrees, whole views of 1280 x 720 (faces
+              found: 159 pixels wide in the median), each with its camera's field of view, off by 12.6 and
+              24.5, against 28.0 and 49.4 for always at the camera on the same faces; with the default 67
+              for their cameras of 79 to 121 degrees, 13.1 and 25.0. Only 13 % of the views had a face
+              found. No real children with known gazes were available.
+            - Gaze is read low on the rendered heads, by about 9 degrees, and not on the adults' pictures
+              (0.8 degrees high). Head pitch reads low by 6 to 7 degrees on the rendered heads. Both matter
+              for a limit such as `gaze_off_camera < 10`.
+            - Gaze up and down is weak: it changed by about a quarter of the true change on the adults'
+              pictures, gaze to the sides by about 0.6.
+            - A head turned more than `max_head_turn_deg` (45 unless set) from the camera has no gaze (NaN),
+              counted as `faces_beyond_range`; on the rendered heads that was 3 % of the faces found. A row
+              with a finite `face_x` and a NaN gaze is such a face: a share of time taken over the other
+              rows leaves out turned heads.
+            - The two eyes are read as one: eyes that point apart average toward the middle.
+            - With closed eyes the model still places the irises, so a number appears. Leave out rows with
+              closed eyes, by the columns `eyeBlinkLeft` and `eyeBlinkRight`.
+            - Not calibrated to a person or a camera: the constants are of adults' anatomy. The eye grows
+              until about 25, so expect a bias in children; it was not measured.
+            - Far faces are not found, so any share of time is one of near faces only.
+            - The field of view is `video.face_landmarks`' `long_side_fov_deg` (67 unless set). For a face
+              20 degrees to the side, a camera of 49 degrees taken as 67 moves the gaze by 1.4 degrees, one
+              of 95 by 0.9. A cropped picture or a tile of a call spans less than its camera and needs its
+              own value: a square crop of a 70-degree camera spans 43, and taken as 67 moves the gaze by 2.2
+              degrees. Find yours from the focal length f in 35 mm terms, for a phone's full-width video: `2
+              * atan(17.3 / f)`.
+            - Faces far off the middle are seen at an angle: on a made eye the gaze shifts by up to 1.9
+              degrees 20 degrees off and 6 at 35.
+            - How near counts as a look is a pipeline's rule: state the limit in degrees, such as
+              `gaze_off_camera < 10`, or measure from the person's own median over known looks, as in the
+              example.
             - Each tile is one camera's picture, from its own place and with its own lens: do not compare
               positions or sizes between tiles, and do not conclude that two people look at each other. The
               tiles share the recording's clock, but each picture came with a delay of its own, which is not
               known. A tile is not a person: several can be in it.
-            - Each tile is another camera. With a target, faces of more than one tile are refused; without
-              one, the result's record says how many tiles had a face (`tiles_with_a_face`).
-            - The target applies to every row: run the task once per person, and keep the rows of that
-              person's face, chosen by its tile and its box, as in the example. A tile can show several
-              faces. It runs no model.
-            - Do not compare people in different places by `toward_camera`: it depends on where the person
-              sits. To correct for one place, set `target_pitch_deg` and `target_yaw_deg` to the median
-              angles of that face over a stretch in which the person is known to look at the camera, as in
-              the example. The angles do not change, and a person who moves to another place needs new
-              values.
-            - With a camera above the screen, looking at the screen reads as looking down; set
-              `target_pitch_deg` for looks at the screen.
-            - The result's record, under `senselab:validation`, counts: `tiles_with_a_face`, tiles that had
-              a face: more than one is more than one camera.
+            - A tile can show several faces: keep one person's rows by the face's box. It runs no model.
+            - With a camera above the screen, looking at the screen reads as looking down.
+            - The result's record, under `senselab:validation`, counts: `faces_beyond_range`, faces given no
+              gaze, their head turned too far or their eyes read as past sideways.
 
         Args:
             faces: The faces of `video.face_landmarks`, with head pose and iris offset.
 
         Outputs:
-            gaze: An estimate of where each face looks, from its head pose and iris offset, and a score of
-                how near that is to the camera. The score, `toward_camera`, depends on where the person
-                sits: someone 20 degrees off the middle of the picture who looks at the camera scores about
-                0.6 at best.
+            gaze: An estimate of where each face looks against the line from the face to the camera, and the
+                angle between the gaze and the camera (`gaze_off_camera`).
 
         `senselab.describe("video.gaze")` has every setting, with its default and range.
 
@@ -12312,9 +13293,8 @@ class video:
             model,
             eye_gain_deg=eye_gain_deg,
             eye_vertical_neutral=eye_vertical_neutral,
-            sigma_deg=sigma_deg,
-            target_pitch_deg=target_pitch_deg,
-            target_yaw_deg=target_yaw_deg,
+            head_gain=head_gain,
+            max_head_turn_deg=max_head_turn_deg,
             backend_params=backend_params,
         )(faces)
 
@@ -12739,10 +13719,10 @@ class video:
         Limits:
             - Counted by a script of ours that ran the model on the frames themselves, at 10 a second, in 12
               videos of dancers (105 people) and 14 of pedestrians (462, labels 5 times a second): it found
-              94 and 80 % of the labeled bodies. A track went over to someone else 257 and 269 times, which
-              is for each dancer about once in 18 seconds, and for each pedestrian about once in 15 seconds.
-              People got 71 and 188 new tracks. The share of boxes that are right when each person has one
-              track (IDF1) was 75.1 and 65.6 %.
+              94 and 80 % of the labeled bodies, with 1 second shared by two pieces in place of 2. A track
+              went over to someone else 257 and 269 times, which is for each dancer about once in 18
+              seconds, and for each pedestrian about once in 15 seconds. People got 71 and 188 new tracks.
+              The share of boxes that are right when each person has one track (IDF1) was 75.1 and 65.6 %.
             - Known trackers on the boxes of a person detector, RT-DETR, in the same videos: IDF1 at most
               41.3 and 51.5 % (C-BIoU). On the labeled boxes themselves, which no detector gives, at most
               59.7 % (ByteTrack) and 68.1 % (C-BIoU), so with perfect boxes C-BIoU was better in the crowds.
@@ -12782,11 +13762,11 @@ class video:
               or leaves, and it is shorter than a piece. It took 71 seconds with loading the model, and 4
               gigabytes of an A100.
             - Counted by program on the function as packaged, in MP4 copies of the 12 videos of dancers, a
-              hard case: a dancer's number changed about once in 14 seconds (310 times). Most changes (257)
-              and nearly all of those to someone else (214 of 227) were within a piece. Where two pieces
-              meet, a number changed about 1 time in 8 (53 of 416), mostly to a new one (40). It found 94 %
-              of the labeled bodies, with an IDF1 of 72.3 %. Calm scenes longer than a piece were not
-              measured.
+              hard case: a dancer's number changed about once in 16 seconds (268 times). Most changes (230)
+              and nearly all of those to someone else (189 of 198) were within a piece. Where two pieces
+              meet, a number changed about 1 time in 11 (38 of 414), mostly to a new one (29). It found 94 %
+              of the labeled bodies, with an IDF1 of 73.9 %. In crowds of pedestrians about 1 in 3 changed
+              there (99 of 275, 56 to a new one). Calm scenes longer than a piece were not measured.
             - Masks are not kept. Someone hidden where two pieces of the video meet can get a new number.
             - Each tile is one camera's picture, from its own place and with its own lens: do not compare
               positions or sizes between tiles, and do not conclude that two people look at each other. The
@@ -13411,7 +14391,7 @@ class video:
             - `gaze_pitch` (up) and `gaze_yaw` (to the person's right) are the model's own estimate from the
               face crop, and not those of `video.gaze`. On 1,792 pictures of 15 adults at their laptops,
               whose gaze was known, they were off by 22.9 degrees in the median. To suppose that everyone
-              looks straight at the camera was off by 14.8, and `video.gaze` by 13.2. For most of these
+              looks straight at the camera was off by 14.8, and `video.gaze` by 6.8. For most of these
               people they also turned the wrong way.
             - Tested on one photograph of one adult, not on children, dark scenes or side views.
             - The default model is licensed for noncommercial research only.
@@ -13445,6 +14425,7 @@ class video:
 
 
 _audio_Align = audio.Align
+_audio_Augment = audio.Augment
 _audio_Backchannels = audio.Backchannels
 _audio_Classify = audio.Classify
 _audio_Diarize = audio.Diarize
@@ -13455,6 +14436,7 @@ _audio_Enhance = audio.Enhance
 _audio_MaskSpans = audio.MaskSpans
 _audio_NormalizeLoudness = audio.NormalizeLoudness
 _audio_Redact = audio.Redact
+_audio_Reverberate = audio.Reverberate
 _audio_SceneQuality = audio.SceneQuality
 _audio_SpeakerEnrollment = audio.SpeakerEnrollment
 _audio_SpeakerRoles = audio.SpeakerRoles
@@ -13472,7 +14454,9 @@ _labels_Membership = labels.Membership
 _labels_Overlaps = labels.Overlaps
 _metrics_AsrAgreement = metrics.AsrAgreement
 _metrics_BoxDetection = metrics.BoxDetection
+_metrics_Cca = metrics.Cca
 _metrics_Cer = metrics.Cer
+_metrics_Cka = metrics.Cka
 _metrics_Der = metrics.Der
 _metrics_Eer = metrics.Eer
 _metrics_EventDetection = metrics.EventDetection
@@ -13501,12 +14485,14 @@ _signal_GroupEmbeddings = signal.GroupEmbeddings
 _signal_Impute = signal.Impute
 _signal_Loudness = signal.Loudness
 _signal_MaskByLabel = signal.MaskByLabel
+_signal_MelFilterBank = signal.MelFilterBank
 _signal_MergeWindows = signal.MergeWindows
 _signal_Mix = signal.Mix
 _signal_NotRequested = signal.NotRequested
 _signal_Pad = signal.Pad
 _signal_Place = signal.Place
 _signal_Qc = signal.Qc
+_signal_Reduce = signal.Reduce
 _signal_Regularize = signal.Regularize
 _signal_Resample = signal.Resample
 _signal_Rescale = signal.Rescale
@@ -13514,6 +14500,7 @@ _signal_Segment = signal.Segment
 _signal_SelectEmbeddings = signal.SelectEmbeddings
 _signal_SelectRows = signal.SelectRows
 _signal_Spans = signal.Spans
+_signal_Spectrogram = signal.Spectrogram
 _signal_Spectrum = signal.Spectrum
 _signal_Stack = signal.Stack
 _signal_Summarize = signal.Summarize

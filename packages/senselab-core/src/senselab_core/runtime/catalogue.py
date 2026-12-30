@@ -53,6 +53,8 @@ UNUSED_FORMAT = "catalogue@2.5"
 """The catalogue format that added an entry's `unused`."""
 LANGUAGES_FORMAT = "catalogue@2.6"
 """The catalogue format that added an entry's `languages`."""
+WHY_DEFAULT_FORMAT = "catalogue@2.7"
+"""The catalogue format that added an entry's `why_default`."""
 
 
 class UnknownModel(KeyError):
@@ -171,6 +173,21 @@ class ModelPrecision(Frozen):
     source: tuple[ConfigSource, ...] = Field(min_length=1)
 
 
+class MoreAccurate(Frozen):
+    """A model that did better than a default: its id, the numbers of both, and where they are published."""
+
+    model: NonEmptyStr
+    measured: NonEmptyStr
+    source: str = Field(pattern=r"^https://")
+
+
+class WhyDefault(Frozen):
+    """Why a model is the default of a task, in a sentence, and the model that was measured to be more accurate."""
+
+    why: NonEmptyStr
+    more_accurate: MoreAccurate | None = None
+
+
 class CatalogueEntry(Frozen):
     """One model: its id, pinned identity, the tasks, backends and stacks that serve it, and its license.
 
@@ -178,7 +195,8 @@ class CatalogueEntry(Frozen):
     of the weights; that of the others is the sha256 of the file. `unclear` says why the terms of a model are unclear
     although its license is known. `unused` holds the patterns (`fnmatch`) of the files of a hub id's revision that no
     backend reads, which a fetch leaves out. `languages` holds the ISO 639 codes of the languages a model was made for;
-    one that states none takes those of its backend.
+    one that states none takes those of its backend. `why_default` says why it is the default of a
+    task of `default_for`.
     """
 
     id: NonEmptyStr
@@ -188,6 +206,7 @@ class CatalogueEntry(Frozen):
     stacks: tuple[NonEmptyStr, ...]
     license: License
     default_for: tuple[NonEmptyStr, ...] = ()
+    why_default: Annotated[Mapping[NonEmptyStr, WhyDefault], AfterValidator(FrozenMapping)] = FrozenMapping({})
     max_input: MaxInput | None = None
     input: ModelInput | None = None
     precision: ModelPrecision | None = None
@@ -221,6 +240,8 @@ class CatalogueEntry(Frozen):
         _ = self.ref
         if not set(self.default_for) <= set(self.tasks):
             raise ValueError(f"{self.id}: default_for {sorted(set(self.default_for) - set(self.tasks))} not in tasks")
+        if extra := sorted(set(self.why_default) - set(self.default_for)):
+            raise ValueError(f"{self.id}: why_default names {extra}, which it is not the default for")
         return self
 
 
@@ -273,6 +294,8 @@ class Catalogue(Formatted):
             raise ValueError(f"an entry's unused is a {UNUSED_FORMAT} field; declare that format")
         if any(e.languages for e in self.entries) and later_minor(self.format, LANGUAGES_FORMAT):
             raise ValueError(f"an entry's languages is a {LANGUAGES_FORMAT} field; declare that format")
+        if any(e.why_default for e in self.entries) and later_minor(self.format, WHY_DEFAULT_FORMAT):
+            raise ValueError(f"an entry's why_default is a {WHY_DEFAULT_FORMAT} field; declare that format")
         return self
 
     def batch_evidence(  # noqa: PLR0913 - every field of the configuration a run measured

@@ -18,6 +18,7 @@ from senselab_core.kernel.embedding_groups import EmbeddingGroups
 from senselab_core.kernel.formats import Formatted, FormatVerdict, check, reading
 from senselab_core.kernel.media import Video, VideoBlob
 from senselab_core.kernel.option_probabilities import OptionProbabilities
+from senselab_core.kernel.reduced_embeddings import ReducedEmbeddings
 from senselab_core.kernel.refused import Refused
 from senselab_core.kernel.results import (
     Annotation,
@@ -62,6 +63,7 @@ _FORMATTED: tuple[type[Formatted], ...] = (
     EmbeddingGroups,
     EmbeddingRows,
     LayerEmbeddings,
+    ReducedEmbeddings,
     Intervals,
     Events,
     PlainText,

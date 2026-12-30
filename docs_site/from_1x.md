@@ -38,8 +38,14 @@ largest = {(faces.label[k], faces.start_ns[k]): k for k in numpy.argsort(side)} 
 values = faces.values[sorted(largest.values())]  # a row per tile and frame, in their order
 ```
 
-The largest face can be another person from one frame to the next. With
-`backend_params={"mediapipe": {"settings": {"num_faces": 1}}}` the model of `video.face_landmarks` follows one face, as in 1.x.
+The largest face can be another person from one frame to the next. With `backend_params={"mediapipe": {"settings": {"num_faces": 1}}}`
+the model of `video.face_landmarks` follows one face, as in 1.x.
+
+The head angles of `video.face_landmarks` are not those of 1.x: they are fitted against the line from the face to the
+camera, so 0 is a face turned to the camera wherever it is in the picture. The `toward_camera` score of
+`extract_face_geometry` is gone, as it held a limit of its own. `video.gaze` gives `gaze_off_camera`, in degrees: state
+your limit, such as `gaze_off_camera < 10`. That is False, too, for a face with no gaze (NaN): none found, or a head
+turned further than `max_head_turn_deg`.
 
 `count_faces` of the scene description is the column `n_faces` of `video.face_boxes`, which also says where the faces
 are. It uses another detector, so the counts differ. The default of 2.x is Metrika's detector, which needs no permission.

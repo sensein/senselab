@@ -23,6 +23,7 @@ from senselab_worker.units import NS_PER_S
 from senselab.item_faults import init_model, per_item
 from senselab.multimodal.frame_notes import noted
 from senselab.multimodal.frames import PyAvFrames, StubFrames
+from senselab.video.tasks.face_landmarks.pose import GEOMETRY_FILE, CanonicalFace, canonical_face, fit_pose, stub_face
 from senselab.video.tile_frames import Rows, Sample, Sampling, each
 from senselab.video.tile_rows import Box, in_video
 
@@ -71,10 +72,15 @@ class Face(NamedTuple):
 
     points: numpy.ndarray
     """The mesh, `(478, 3)`, in shares of the image's sides."""
-    pose: numpy.ndarray | None
-    """The `(4, 4)` transform of the canonical face, in cm."""
     scores: Mapping[str, float]
     """The coefficient of each blendshape."""
+
+
+class Fit(NamedTuple):
+    """What a head is fitted with: the camera's field of view along the longer side, and the canonical face."""
+
+    long_side_fov_deg: float
+    face: CanonicalFace
 
 
 class Tracker(Protocol):
@@ -93,27 +99,22 @@ class Tracker(Protocol):
         ...
 
 
-def head_angles(pose: numpy.ndarray) -> numpy.ndarray:
-    """Return pitch (up), yaw (to the person's right) and roll (to their right) in degrees of a `(4, 4)` transform."""
-    r = pose[:3, :3]
-    pitch = -numpy.arctan2(r[2, 1], r[2, 2])
-    yaw = -numpy.arctan2(-r[2, 0], numpy.hypot(r[2, 1], r[2, 2]))
-    return numpy.degrees([pitch, yaw, numpy.arctan2(r[1, 0], r[0, 0])])
-
-
 def eye_offset(points: numpy.ndarray) -> Pair:
-    """Return how far the irises are to the image's right of and below the middle of their eyes, in eye widths.
+    """Return how far the irises are along and across their eyes from the middle of the corners, in eye widths.
 
-    `points` are the mesh in pixels. It is the mean over the eyes whose corners are apart; NaN when none are.
+    `points` are the mesh in pixels. Along is from the corner on an upright face's image left toward the other one,
+    across is toward the chin. Both eyes' offsets are summed and divided by their summed widths, corner to corner.
+    NaN when no eye's corners are apart.
     """
-    found = []
+    along = across = width = 0.0
     for iris, left, right in EYES:
-        width = points[right, 0] - points[left, 0]
-        if width != 0:
-            middle = (points[left, :2] + points[right, :2]) / 2
-            found.append(((points[iris, 0] - points[left, 0]) / width - 0.5, (points[iris, 1] - middle[1]) / width))
-    across, down = numpy.mean(found, axis=0) if found else (numpy.nan, numpy.nan)
-    return float(across), float(down)
+        line = points[right, :2] - points[left, :2]
+        length = float(numpy.linalg.norm(line))
+        if not length:
+            continue
+        (ux, uy), (dx, dy) = line / length, points[iris, :2] - (points[left, :2] + points[right, :2]) / 2
+        along, across, width = along + dx * ux + dy * uy, across + dy * ux - dx * uy, width + length
+    return (float(along / width), float(across / width)) if width else (numpy.nan, numpy.nan)
 
 
 def mouth_aspect(points: numpy.ndarray) -> float:
@@ -129,10 +130,11 @@ def thinned(pixels: numpy.ndarray, width: int) -> numpy.ndarray:
     return pixels[::stride, ::stride].mean(axis=2) / numpy.iinfo(pixels.dtype).max
 
 
-def rows_of(faces: Sequence[Face], counted: int, motion: float, region: Box) -> list[list[float]]:
+def rows_of(faces: Sequence[Face], counted: int, motion: float, region: Box, fit: Fit) -> list[list[float]]:
     """Return the rows of `COLUMNS` of a tile, `region` in the video, with `faces` measured and `counted` found.
 
-    The rows are in the model's order. With no face measured, the one row has the counts and the motion alone.
+    The rows are in the model's order. With no face measured, the one row has the counts and the motion alone. The
+    tile is the camera's picture that `fit` fits the heads in.
 
     Raises:
         ValueError: when the model's mesh or blendshapes are not the ones the columns name.
@@ -140,18 +142,18 @@ def rows_of(faces: Sequence[Face], counted: int, motion: float, region: Box) -> 
     n_faces = float(max(counted, len(faces)))
     if not faces:
         return [[0.0, n_faces, motion] + [numpy.nan] * len(MEASURES)]
-    return [[1.0, n_faces, motion, *_measures(face, region)] for face in faces]
+    return [[1.0, n_faces, motion, *_measures(face, region, fit)] for face in faces]
 
 
-def _measures(face: Face, region: Box) -> list[float]:
-    points, pose, scores = face
+def _measures(face: Face, region: Box, fit: Fit) -> list[float]:
+    points, scores = face
     if points.shape != (MESH, 3) or set(scores) != set(BLENDSHAPES):
         raise ValueError(f"the model gave a mesh of {points.shape} and the blendshapes {sorted(scores)}")
-    angles, place = (numpy.full(3, numpy.nan),) * 2 if pose is None else (head_angles(pose), pose[:3, 3])
+    head = fit_pose(points[:, :2] * region[2:], region[2:], fit.long_side_fov_deg, fit.face)
     pixels = in_video(points[:, :2], (1, 1), region)
     corner = pixels.min(axis=0)
     box = [*corner, *(pixels.max(axis=0) - corner)]
-    row = [*angles, *place, *box, *eye_offset(pixels), mouth_aspect(pixels), *(scores[n] for n in BLENDSHAPES)]
+    row = [*head, *box, *eye_offset(pixels), mouth_aspect(pixels), *(scores[n] for n in BLENDSHAPES)]
     return [float(v) for v in row]
 
 
@@ -164,7 +166,7 @@ class StubTracker:
             return []
         rng = numpy.random.default_rng(int.from_bytes(hashlib.sha256(pixels.tobytes()).digest()[:8], "big"))
         scores = dict(zip(BLENDSHAPES, rng.random(len(BLENDSHAPES)).tolist(), strict=True))
-        return [Face(rng.random((MESH, 3)), numpy.eye(4), scores)]
+        return [Face(rng.random((MESH, 3)), scores)]
 
     def count(self, pixels: numpy.ndarray) -> int:
         """Return 1, or 0 for a black tile."""
@@ -176,6 +178,8 @@ class StubTracker:
 
 class StubModel:
     """The fake stack's model."""
+
+    face = stub_face()
 
     def tracker(self, settings: Mapping[str, Any]) -> Tracker:  # noqa: ARG002 - as `Landmarker.tracker`
         """Return a new stub tracker."""
@@ -191,14 +195,12 @@ class _LandmarkerTracker:
     def detect(self, pixels: numpy.ndarray, time_ms: int) -> list[Face]:
         """Return the faces the landmarker finds."""
         found = self._landmarker.detect_for_video(self._image(numpy.ascontiguousarray(pixels)), time_ms)
-        poses = found.facial_transformation_matrixes or [None] * len(found.face_landmarks)
         return [
             Face(
                 numpy.array([(p.x, p.y, p.z) for p in mesh], dtype=numpy.float64),
-                None if pose is None else numpy.asarray(pose, dtype=numpy.float64),
                 {c.category_name: c.score for c in shapes},
             )
-            for mesh, pose, shapes in zip(found.face_landmarks, poses, found.face_blendshapes, strict=True)
+            for mesh, shapes in zip(found.face_landmarks, found.face_blendshapes, strict=True)
         ]
 
     def count(self, pixels: numpy.ndarray) -> int:
@@ -261,6 +263,8 @@ class Landmarker:
 
         self._path = huggingface_hub.hf_hub_download(model["id"], MODEL_FILE, revision=model["identity"])
         check_precision(computed(self._path), dtype, str(model["id"]))
+        with zipfile.ZipFile(self._path) as bundle:
+            self.face = canonical_face(bundle.read(GEOMETRY_FILE))
 
     def tracker(self, settings: Mapping[str, Any]) -> Tracker:
         """Return a new landmarker in video mode under `settings`; it smooths its values only for `num_faces` 1."""
@@ -275,7 +279,6 @@ class Landmarker:
             min_face_presence_confidence=settings["min_face_presence_confidence"],
             min_tracking_confidence=settings["min_tracking_confidence"],
             output_face_blendshapes=True,
-            output_facial_transformation_matrixes=True,
         )
         with zipfile.ZipFile(self._path) as bundle:
             finder = vision.FaceDetectorOptions(
@@ -337,7 +340,8 @@ class _Tracks:
             self._last_ms = max(round(1000 * sample.start_ns / NS_PER_S), self._last_ms + 1)
         faces = self._held[key].detect(pixels, self._last_ms)
         counted = self._held[key].count(pixels)
-        self.rows.add(*rows_of(faces, counted, self._motion(key, sample.at, pixels), sample.region))
+        fit = Fit(self._settings["long_side_fov_deg"], self._model.face)
+        self.rows.add(*rows_of(faces, counted, self._motion(key, sample.at, pixels), sample.region, fit))
         if counted > (self._settings["num_faces"] or PROPOSED):
             self.over.add(sample.start_ns)
         if sample.last:
