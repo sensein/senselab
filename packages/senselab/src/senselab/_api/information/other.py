@@ -119,8 +119,7 @@ ABOUT: dict[str, About] = {
             "transformers": "The same model through transformers, without a server.",
             "clairic": (
                 "Cloudflare's Clairic (27B), an extraction model asked for a list of values per category. It runs "
-                "the code of its own repository at the pinned commit. Words listed under two categories are one "
-                "span, under the higher score."
+                "the code of its own repository at the pinned commit."
             ),
             "clairic-flash": "Cloudflare's Clairic Flash (9B), asked the same way, in less memory.",
         },
