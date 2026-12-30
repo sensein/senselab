@@ -26,6 +26,8 @@ MODEL_ID = f"https://raw.githubusercontent.com/Junhua-Liao/LR-ASD/{_COMMIT}/weig
     env=Env.isolated("torch-face"),
     models=(MODEL_ID,),
     devices=("cuda", "cpu"),
+    audio_channels=1,
+    audio_rate=16_000,
     precision={"cuda": "float32/tf32-conv", "cpu": "float32"},
 )
 class LrAsd:

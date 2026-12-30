@@ -9,8 +9,8 @@ from senselab_core.kernel.declare import MODEL_RATE, BackendSpec
 from senselab_core.kernel.signals import Audio, ChannelInfo, RegularGroup
 from senselab_core.kernel.wire import wire_form
 from senselab_core.runtime.call import packaged
-from senselab_core.testing.contracts import probe_request, stub_worker
-from senselab_core.testing.wire_inputs import AUDIO_RATE, WIRE_INPUTS
+from senselab_core.testing.contracts import contract_items, probe_request, stub_worker
+from senselab_core.testing.wire_inputs import AUDIO_RATE
 
 REGISTRY = packaged().registry
 LISTENERS = [
@@ -43,8 +43,11 @@ def test_a_worker_refuses_the_audio_its_backend_does_not_declare(backend: Backen
     ports = backend.inputs_for(task)
     given = {f"{c}x{r}": (c, r) for c in (1, 2) for r in (AUDIO_RATE, 2 * AUDIO_RATE)}
     items = [
-        {"id": i, "inputs": {p: _sound(*form) if t == "Audio" else WIRE_INPUTS[t](i, p) for p, t in ports.items()}}
-        for i, form in given.items()
+        {
+            **item,
+            "inputs": {p: _sound(*given[item["id"]]) if ports[p] == "Audio" else v for p, v in item["inputs"].items()},
+        }
+        for item in contract_items(task, tuple(given), backend)
     ]
     with stub_worker(backend, tmp_path) as worker:
         results = dict(zip(given, worker.run(items, probe_request(task, backend)), strict=True))

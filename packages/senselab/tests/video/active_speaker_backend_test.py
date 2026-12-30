@@ -6,6 +6,7 @@ import numpy
 import pytest
 from senselab._api.packaged import CATALOGUE
 from senselab.video.tasks.active_speaker import lr_asd as worker
+from senselab.video.tasks.active_speaker.features import resize
 from senselab.video.tasks.active_speaker.lr_asd_backend import MODEL_ID
 from senselab.video.tile_rows import rows_wire
 from senselab_core.kernel.declare import REGISTRY
@@ -38,7 +39,8 @@ def _audio(seconds: float, rate: int = 16_000, channels: int = 1) -> dict[str, A
 def _faces(video: dict[str, Any], rows: list[tuple[int, int, list[float], float]]) -> dict[str, Any]:
     spans = [(start, end) for start, end, _, _ in rows]
     values = [[*box, track] for _, _, box, track in rows]
-    return rows_wire(["face"] * len(rows), spans, COLUMNS, values, video["anchor"]["clock_id"], STEP)
+    held: dict[str, Any] = rows_wire(["face"] * len(rows), spans, COLUMNS, values, video["anchor"]["clock_id"], STEP)
+    return held
 
 
 def _item(video: dict[str, Any], faces: dict[str, Any], audio: dict[str, Any], item_id: str = "a") -> dict[str, Any]:
@@ -196,8 +198,8 @@ def test_audio_of_another_form_is_refused(audio: dict[str, Any], said: str) -> N
 
 @logic
 def test_the_resize_gives_bytes_at_the_size_asked() -> None:
-    """Torch bilinear without antialiasing, rounded to bytes, as the original's `cv2.resize` would."""
-    resized = worker.resize(numpy.full((10, 10), 7.0), (224, 224))
+    """A picture of one value keeps it, at the size asked, in bytes."""
+    resized = resize(numpy.full((10, 10), 7.0), (224, 224))
     assert resized.shape == (224, 224) and resized.dtype == numpy.uint8 and numpy.all(resized == 7)
 
 

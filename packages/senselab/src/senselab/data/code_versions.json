@@ -226,7 +226,7 @@
         "senselab.video.tasks.active_speaker.api": "50ef2bc12aee18606b286d02aba6403373ad2e807da6657620edf1b7b3efa297",
         "senselab.video.tasks.active_speaker.features": "e69d76254f5929b59ec21e6460c8b113b67e3ae0d20108ac62a397e89dd02a6a",
         "senselab.video.tasks.active_speaker.lr_asd": "470c00ed0bc4bf3df1526714827d5c2b45e415d68b5bc558cd229a2953ed7b0a",
-        "senselab.video.tasks.active_speaker.lr_asd_backend": "9e43231f9af3ee0f7d53c24ba0f0cf97133a7921c3e449dfecebdf28733d56fb",
+        "senselab.video.tasks.active_speaker.lr_asd_backend": "928c919100c6e0df5924cbf14b8fd1829b18c72d706eed44297e0eb3ef5e99f9",
         "senselab.video.tasks.active_speaker.network": "5e1c4f119a73acb2b7f2e840c8482a1ac231d2b3d8834c12ee0f5388ff056bec",
         "senselab.video.tasks.active_speaker.settings": "57152d433fd673e900461afe860bff6511f0a571673fcf591bc53b60798fffd7",
         "senselab.video.tasks.body_pose.api": "ca75e64f36361d5884ba32a975eb18379d67ba9a42d693284b8c9b5617a6493f",
