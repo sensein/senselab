@@ -226,6 +226,17 @@ entries:
     source: nvidia/diar_sortformer_4spk-v1 README.md at 2617bffbd820aa29d8f1fb6ab6f9ed7f0adbc996 (license cc-by-nc-4.0)
     verified: {date: 2026-12-15, how: hf-card}
     gated: false
+- id: nvidia/diar_streaming_sortformer_4spk-v2
+  revision: 84edd514b8ef68004c10086918cd62f2148cbd59
+  tasks: [audio.diarize]
+  backends: [sortformer]
+  stacks: [nemo]
+  default_for: []
+  license:
+    expression: CC-BY-4.0
+    source: nvidia/diar_streaming_sortformer_4spk-v2 README.md at 84edd514b8ef68004c10086918cd62f2148cbd59 (license cc-by-4.0)
+    verified: {date: 2026-12-29, how: hf-card}
+    gated: false
 - id: nvidia/canary-qwen-2.5b
   revision: b1469e1bba1cfe140205529c79c434ca47180960
   tasks: [audio.speech_to_text]

@@ -1,0 +1,13 @@
+# The defaults of the backend `sortformer` of `audio.diarize`.
+# Derivations: specs/20261030-140022-senselab-2x-api/config-derivations.md, under this file's path.
+# How a streaming model reads a recording, in model frames of 80 ms. Each value is that of the "very high latency"
+# configuration of the card of nvidia/diar_streaming_sortformer_4spk-v2, the one for recorded files.
+# Frames of each chunk, and frames after it that the model sees with it.
+chunk_len: 340
+chunk_right_context: 40
+# Frames of the latest chunks that the model keeps in its queue.
+fifo_len: 40
+# Frames moved from the queue into the speaker cache at a time.
+spkcache_update_period: 300
+# Frames the speaker cache holds, the model's memory of the voices it has heard.
+spkcache_len: 188

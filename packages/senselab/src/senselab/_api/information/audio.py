@@ -224,16 +224,20 @@ ABOUT: dict[str, About] = {
             "result's record, under `senselab:validation`, has two counts over all windows of 10 seconds: "
             "`window_voices`, and those too short to help find the speakers (`window_voices_not_grouped`). They count "
             "voices per window, not people: one person is counted again in each window, and windows overlap.",
-            "Sortformer tells at most four speakers apart. The record has `at_speaker_limit` when it found four, as "
-            "there may be more.",
+            "Sortformer tells at most four speakers apart. With more, some of them are given the label of another, "
+            "and the record may have `at_speaker_limit`.",
+            "The streaming model of Sortformer reads a long recording in chunks of about 27 seconds and remembers the "
+            "voices between them, so it takes longer recordings than version 1, which reads a recording whole and "
+            "runs out of memory on long ones.",
             "How many speakers there are depends on settings of the backends, such as `speaker_penalty` of "
             "pyannote and `onset` of Sortformer. Their effect on children, disordered voices, recordings at home, and "
             "languages other than English was not measured.",
         ),
         backends={
             "pyannote": "pyannote community-1, the default: any number of speakers; the model is gated on the Hub.",
-            "sortformer": "NVIDIA Sortformer: up to four speakers, overlapping turns, no speaker-count hints; "
-            "the model is not for commercial use.",
+            "sortformer": "NVIDIA Sortformer: up to four speakers, overlapping turns, no speaker-count hints. "
+            "`nvidia/diar_streaming_sortformer_4spk-v2` needs no sign-up and allows commercial use (CC-BY-4.0); "
+            "`nvidia/diar_sortformer_4spk-v1` does not.",
         },
     ),
     "audio.speaker_roles": About(

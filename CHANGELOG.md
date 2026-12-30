@@ -8,6 +8,7 @@
 
 #### 🚀 Enhancement
 
+- `audio.diarize` (2.x) has a second Sortformer model, `nvidia/diar_streaming_sortformer_4spk-v2`, which needs no sign-up and allows commercial use (CC-BY-4.0). It reads a long recording chunk by chunk, so it takes recordings on which version 1 runs out of memory, and tells at most four speakers apart. The default does not change ([#1294](https://github.com/sensein/senselab/issues/1294)).
 - `audio.speaker_roles` (2.x) finds when a child and when an adult is heard, as spans with a score, where both can be heard at once. A label is a type of voice, never a person. The default model is whisper-child-adult, which 1.x has; VTC 2.1 tells the child who wears the recorder, other children, men, and women apart, and is refused until you accept its terms, which forbid commercial use ([#798](https://github.com/sensein/senselab/issues/798)).
 - `video.match_boxes` (2.x) gives each measure of a face or a person the track of its box, by place and time, when the tool that measured and the one that found the followed boxes are not the same. Where two boxes fit alike it gives none, and the record says how often ([#885](https://github.com/sensein/senselab/issues/885)).
 - `metrics.tracking` (2.x) scores a tracker against labeled people: IDF1, how often a track goes over to another person, how often a person gets a new track, and how many boxes get none. `sl.evaluation.compare` takes it ([#1239](https://github.com/sensein/senselab/issues/1239)).

@@ -34,7 +34,11 @@ FACE_MODELS = (
 )
 ENHANCE_MODEL = "speechbrain/sepformer-wham16k-enhancement"
 SCENE_QUALITY_MODEL = "pyannote/brouhaha"
-NEMO_MODELS = ("nvidia/diar_sortformer_4spk-v1", "nvidia/canary-qwen-2.5b")
+NEMO_MODELS = (
+    "nvidia/diar_sortformer_4spk-v1",
+    "nvidia/diar_streaming_sortformer_4spk-v2",
+    "nvidia/canary-qwen-2.5b",
+)
 NEMO_TOKENIZER = "Qwen/Qwen3-1.7B"
 TURN_TAKING_MODEL, BACKCHANNEL_MODEL = "maai-kyoto/vap_en_kyoto", "maai-kyoto/vap_bc_en"
 JAPANESE_SPLITTER = "nagisa==0.2.11/nagisa/data/nagisa_v001.model"
