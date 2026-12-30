@@ -20,9 +20,6 @@ from senselab.video.tasks.body_pose.boxes import State, crop_of, handled, warped
 
 WORKER_MODULE = "senselab.video.tasks.body_pose.movenet"
 BACKEND = "movenet"
-MODEL_ID = (
-    "https://www.kaggle.com/api/v1/models/google/movenet/TfLite/singlepose-thunder-tflite-float16/1/download/4.tflite"
-)
 POINTS = rtmw.POINTS[:17]
 """The model's points, in its order: COCO's 17."""
 COLUMNS = {f"{point}_{field}": unit for point in POINTS for field, unit in {"x": "px", "y": "px", "score": "1"}.items()}

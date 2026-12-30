@@ -5,9 +5,13 @@ from senselab_core.kernel.declare import BackendParams, Env
 
 from senselab.video.backend import tile_backend
 from senselab.video.tasks.body_pose.boxes import BOXES
-from senselab.video.tasks.body_pose.movenet import MODEL_ID, WORKER_MODULE
+from senselab.video.tasks.body_pose.movenet import WORKER_MODULE
 from senselab.video.tasks.body_pose.rtmw import WORKER_MODULE as POINTS_MODULE
 from senselab.video.tasks.body_pose.settings import SETTINGS_SOURCE, MovenetSettings, packaged_movenet
+
+MODEL_ID = (
+    "https://www.kaggle.com/api/v1/models/google/movenet/TfLite/singlepose-thunder-tflite-float16/1/download/4.tflite"
+)
 
 
 class MovenetParams(BackendParams):

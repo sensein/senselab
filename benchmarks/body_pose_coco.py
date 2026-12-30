@@ -5,7 +5,8 @@ r"""Compare the backends of `video.body_pose` with the labeled people of COCO va
 
 Runs in the env `body-pose` with `packages/senselab/src` and `packages/senselab-worker/src` on the path. The labels are
 those of COCO-WholeBody, which are for research and non-commercial use only. `--set` gives every setting of
-the backend; the packaged ones are in `video/data/body_pose.yaml`. It prints numbers, and keeps the poses with `--keep`:
+the backend; the packaged ones are in `video/data/body_pose.yaml`. `movenet` also needs `--model` with the URL of its
+file. It prints numbers, and keeps the poses with `--keep`:
 
 - OKS, COCO's likeness of two poses, of the 17 points of the body, 0 to 1, over all people and by group. The size is
   the root of the labeled area, `overlap` the largest overlap of the box with another person's, as intersection over
@@ -59,7 +60,8 @@ def start(backend: str, settings: dict[str, float], images: Path) -> None:
     module = importlib.import_module(f"senselab.video.tasks.body_pose.{backend}")
     names = module.POINTS
     whole = importlib.import_module("senselab.video.tasks.body_pose.rtmw").POINTS
-    model = {"source": "url" if "://" in module.MODEL_ID else "hf", "id": module.MODEL_ID, "identity": Held["commit"]}
+    name = Held.get("model") or module.MODEL_ID
+    model = {"source": "url" if "://" in name else "hf", "id": name, "identity": Held["commit"]}
     state = module.load({"model": model, "device": "cpu", "dtype": "float32"})
     first = 1 if "pose_score" in module.COLUMNS else 0
     Held.update(module=module, state=state, settings=settings, images=zipfile.ZipFile(images), first=first)
@@ -183,6 +185,7 @@ def main() -> None:
     parser.add_argument(
         "--commit", required=True, help="the backend's model: its 40-hex commit, or the sha256 of a file at a URL"
     )
+    parser.add_argument("--model", help="the model's id or URL; `movenet` needs it, the others name their own")
     parser.add_argument("--images", type=Path, required=True)
     parser.add_argument("--labels", type=Path, required=True)
     parser.add_argument("--set", action="append", required=True, metavar="KEY=VALUE", help="a setting")
@@ -194,6 +197,7 @@ def main() -> None:
     args = parser.parse_args()
     settings = {key: json.loads(value) for key, value in (one.split("=") for one in args.set)}
     Held["commit"] = args.commit
+    Held["model"] = args.model
     everyone, labeled = people_of(args.labels, args.half)
     given = (args.backend, settings, args.images)
     with ProcessPoolExecutor(args.processes, initializer=start, initargs=given) as pool:

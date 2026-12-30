@@ -17,7 +17,7 @@ from senselab._api.call import ApiError
 from senselab._api.describe import describe
 from senselab._api.packaged import CATALOGUE
 from senselab.multimodal.frames import StubFrames
-from senselab.video.tasks.body_pose import mediapipe, movenet, rtmw
+from senselab.video.tasks.body_pose import mediapipe, movenet, movenet_backend, rtmw
 from senselab.video.tasks.body_pose.boxes import LEFT_OUT, LONG_ROWS, NO_FRAME, NOT_SQUARE, crop_of, posed
 from senselab.video.tasks.body_pose.settings import packaged_mediapipe, packaged_movenet, packaged_rtmw
 from senselab.video.tile_rows import BOX, rows_wire
@@ -209,7 +209,7 @@ def test_the_model_of_a_call_that_names_none_is_movenet() -> None:
     """Google's file, pinned by its digest; its license is not refused."""
     entry = CATALOGUE.default("video.body_pose")
     assert entry.backends == ("movenet",) and license_class(entry.license, entry.unclear) is None
-    assert entry.id == movenet.MODEL_ID and entry.ref.source == "url" and len(entry.revision) == 64
+    assert entry.id == movenet_backend.MODEL_ID and entry.ref.source == "url" and len(entry.revision) == 64
 
 
 class _Interpreter:
@@ -259,7 +259,7 @@ def test_movenet_loads_the_kept_file_of_its_digest_and_gives_it_bytes(
     cv2.warpAffine = lambda pixels, matrix, size, **_: numpy.zeros((size[1], size[0], 3), numpy.uint8)  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "cv2", cv2)
     monkeypatch.setitem(sys.modules, "ai_edge_litert.interpreter", library)
-    model = {"source": "url", "id": movenet.MODEL_ID, "identity": sha256}
+    model = {"source": "url", "id": movenet_backend.MODEL_ID, "identity": sha256}
     state = movenet.load({"model": model, "device": "cpu", "dtype": "float32"})
     corners = numpy.array([[0.0, 0.0], [9.0, 0.0], [0.0, 9.0]])
     found = state.model.look(numpy.zeros((9, 9, 3), numpy.uint8), corners)
