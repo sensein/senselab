@@ -61,6 +61,7 @@ or measured (what to measure).
   reject each deviation the implementer listed, with the reason.
 - Tests: targeted, serial, never `-n`, never `uv sync`, never full suites. A local run is evidence only in a venv
   without `STALE VENV`; otherwise rely on CI.
-- Write the review to `${BRIEF_DIR}/task-${TASK_ID}-review.md`: findings ranked, each with a quoted `file:line`,
-  severity (blocking / important / nit) and a concrete fix. Reply with only `Spec: pass|fail`,
-  `Quality: approved|changes-needed` and one line per blocking or important finding. Be terse.
+- Write the review to `${BRIEF_DIR}/task-${TASK_ID}-review.md`: findings ranked and labeled fix now, detect and park,
+  park, or nit, as "Fix, detect, or park" in `${SPEC_DIR}/engineering.md` defines them. The first two have a quoted
+  `file:line`, a concrete failure and a fix; the others are one short list. Reply with only `Spec: pass|fail`,
+  `Quality: approved|changes-needed` and one line per finding of the first two. Be terse.

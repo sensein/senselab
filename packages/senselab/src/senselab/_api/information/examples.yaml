@@ -36,6 +36,13 @@ audio.word_consensus: |
   times = {word: span for word, who, span in zip(agreement.word, agreement.recognizer, agreement.span) if who == 1}
   for i in numpy.flatnonzero(agreement.agreement == 1):
       print(words[i].text, times[i], agreement.start_spread_s[i])
+labels.membership: |
+  import senselab as sl
+
+  scores = sl.text.classify("a fine day, then rain").outputs["scores"]
+  print(scores)  # one row per label, with its score
+  top = sl.labels.membership(scores).outputs["labels"]
+  print(top)  # the top label, with its score
 text.decide: |
   import senselab as sl
 

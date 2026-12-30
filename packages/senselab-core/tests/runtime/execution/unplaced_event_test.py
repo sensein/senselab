@@ -29,7 +29,8 @@ from senselab_core.runtime.execution.executor import (
 )
 from senselab_core.runtime.execution.providers import open_worker
 from senselab_core.runtime.execution.records import add_plan_entity
-from senselab_core.runtime.execution.results import Output, ReplyNote, ResultSet, read_results
+from senselab_core.runtime.execution.results import Output, ResultSet, read_results
+from senselab_core.runtime.execution.step_notes import ReplyNote, StepLanguageNote
 from senselab_core.runtime.licenses import license_record
 from senselab_core.runtime.planner import Plan, plan
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -352,6 +353,61 @@ def test_explain_shows_the_reason_an_unplaced_event_carries() -> None:
     reason = Unplaced(segment=3, backend="mms", fault="content", message="no character")
     line = _event_line(_event("unplaced", unplaced=reason))
     assert line.endswith("segment 3 left unplaced by mms (content): no character")
+
+
+def _two_plan(first: str, second: str) -> tuple[Plan, dict[str, Any]]:
+    graph = Graph(
+        inputs={"first": "list[json]", "second": "list[json]"},
+        nodes=(
+            TaskNode(id="a", task=NOTING.name, task_version="1"),
+            TaskNode(id="b", task=NOTING.name, task_version="1"),
+        ),
+        edges=(
+            Edge(source="input.first", target="a.text", kind="map"),
+            Edge(source="input.second", target="b.text", kind="map"),
+        ),
+        outputs={"value": "b.value"},
+    )
+    records = [Record(id="r1", inputs={"first": ValueInput(value=first), "second": ValueInput(value=second)})]
+    placed = plan(graph, RecordSet(records), config=RunConfig(), execution=POOL_PROFILE, inputs=None)
+    return placed, {bind_input(name, "json", text)[0]: text for name, text in (("first", first), ("second", second))}
+
+
+@pytest.mark.logic
+def test_language_notes_name_each_step_that_has_one(tmp_path: Path) -> None:
+    """A run's language notes name each step, with its notes, and none for a step without one."""
+    placed, values = _two_plan("spoken", "heard")
+    _, events = _run(placed, values, tmp_path)
+    results = read_results(placed, events, lambda *_: None)
+    assert results.language_notes == [
+        StepLanguageNote(
+            "r1", "a", (0,), NOTING.name, (LanguageNote(backend="noting", language_from="assumed", languages=("en",)),)
+        ),
+        StepLanguageNote(
+            "r1", "b", (0,), NOTING.name, (LanguageNote(backend="noting", language_from="detected", languages=("fr",)),)
+        ),
+    ]
+    placed, values = _two_plan("fine", "fine")
+    _, events = _run(placed, values, tmp_path, "clean")
+    assert read_results(placed, events, lambda *_: None).language_notes == []
+
+
+@pytest.mark.contract
+def test_language_notes_are_there_when_a_step_is_served_from_the_store(tmp_path: Path) -> None:
+    """A `cache_hit` carries the language note of the result it serves, as a `finished` does."""
+    placed, values = _two_plan("spoken", "fine")
+    for name, kind in (("first", "finished"), ("second", "cache_hit")):
+        _, events = _run(placed, values, tmp_path, name)
+        assert [e.kind for e in events if e.kind == kind and e.language] == [kind]
+        assert read_results(placed, events, lambda *_: None).language_notes == [
+            StepLanguageNote(
+                "r1",
+                "a",
+                (0,),
+                NOTING.name,
+                (LanguageNote(backend="noting", language_from="assumed", languages=("en",)),),
+            )
+        ]
 
 
 @pytest.mark.contract

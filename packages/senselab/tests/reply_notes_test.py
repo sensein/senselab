@@ -7,7 +7,7 @@ from senselab.audio.tasks.segment_times import CROWDED, DOUBTFUL, UNHEARD, UNORD
 from senselab.audio.tasks.speaker_diarization.pyannote import NOT_GROUPED, WINDOW_VOICES
 from senselab.audio.tasks.speaker_diarization.sortformer import AT_SPEAKER_LIMIT, PERIOD_NOT_USED, SETTINGS_NOT_USED
 from senselab.audio.tasks.speaker_roles.windows import VOICE_WITHOUT_SOUND
-from senselab.audio.tasks.speech_to_text.whisper_frontend import CUT_OFF
+from senselab.audio.tasks.speech_to_text.whisper_frontend import CUT_OFF, FILLED_END, FILLED_START
 from senselab.text.tasks.pii_spans.engine import TWO_CATEGORIES
 from senselab.video.tasks.face_landmarks.mediapipe import OVER
 from senselab_core.runtime.call import packaged
@@ -20,6 +20,8 @@ import senselab as sl
     ("task", "count"),
     [
         ("audio.speech_to_text", CUT_OFF),
+        ("audio.speech_to_text", FILLED_START),
+        ("audio.speech_to_text", FILLED_END),
         *(("audio.speech_to_text", count) for count in (DOUBTFUL, CROWDED, UNORDERED, UNHEARD)),
         ("audio.align", CHANGED),
         ("audio.embeddings", SHORTER_THAN_TRAINING),
