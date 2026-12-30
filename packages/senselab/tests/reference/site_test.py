@@ -23,7 +23,7 @@ from senselab.metrics.tasks import _agreement
 from senselab.reference import _catalog, _site, _specs
 from senselab.video.tasks.face_embeddings import sface
 from senselab.video.tasks.face_landmarks import mediapipe
-from senselab.video.tasks.facial_affect import pyfeat
+from senselab.video.tasks.facial_affect import emotieff, pyfeat
 from senselab.video.tasks.frame_metrics import pyav as frame_metrics
 from senselab.video.tasks.sample_frames import pyav as sample_frames
 from senselab.video.tasks.tiles import opencv
@@ -223,12 +223,16 @@ def test_columns_a_task_declares_in_code_are_the_tables_of_its_outputs() -> None
         ("video.tiles", "layout", "opencv"): opencv.LAYOUT_COLUMNS,
         ("video.face_embeddings", "faces", "sface"): sface.COLUMNS,
         ("video.face_landmarks", "faces", "mediapipe"): mediapipe.COLUMNS,
+        ("video.facial_affect", "affect", "emotieff"): emotieff.COLUMNS,
         ("video.facial_affect", "affect", "pyfeat"): pyfeat.COLUMNS,
         ("metrics.asr_agreement", "recording", "numpy-asr-agreement"): _agreement.MEASURES,
         ("metrics.asr_agreement", "by_span", "numpy-asr-agreement"): _agreement.MEASURES,
     }
+    tables: dict[tuple[str, str], dict[str, dict[str, str]]] = {}
     for (task, port, backend), columns in declared.items():
-        assert _entries()[task]["outputs"][port]["columns"] == {backend: dict(columns)}, (task, port)
+        tables.setdefault((task, port), {})[backend] = dict(columns)
+    for (task, port), expected in tables.items():
+        assert _entries()[task]["outputs"][port]["columns"] == expected, (task, port)
 
 
 @pytest.mark.contract

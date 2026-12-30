@@ -1,1 +1,1 @@
-"""`video.facial_affect`: the `pyfeat` backend."""
+"""`video.facial_affect`: the backends `pyfeat` and `emotieff`."""

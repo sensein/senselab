@@ -48,13 +48,35 @@ class CrisperWhisperParams(BackendParams):
     confidence: bool = Field(
         default=True, description="Give each word a confidence. False saves the time that takes and gives none."
     )
+    cut_repeats: bool = Field(
+        default=True,
+        description=(
+            "Whether a text that reaches `max_new_tokens` by repeating one piece is cut to one copy of it, and what "
+            "follows in the window of 30 s written anew. A text that ends by itself is never cut. False refuses such "
+            "a recording, as any that reaches the limit, unless `accept_cut_off` is True. The run counts the copies "
+            "removed, and where. After a cut the model can write parts of words that nobody said."
+        ),
+    )
+    copies_to_cut: int = Field(
+        default=SETTINGS["copies_to_cut"],
+        ge=2,
+        description="How many copies of a piece on end start the cut of `cut_repeats`.",
+    )
+    decode_again: bool = Field(
+        default=True,
+        description=(
+            "Whether a window of 30 s is decoded again when its text seems too short: under 0.5 words per second of "
+            "at least 5 s of speech, or an end before the speech ends. The first case draws words at random, from a "
+            "fixed seed. False keeps the first text. The run counts the windows whose text is from a second decode."
+        ),
+    )
     min_language_probability: LanguageProbability = SETTINGS["min_language_probability"]
 
 
 @backend(
     task="audio.speech_to_text",
     name="crisperwhisper",
-    version="5",
+    version="6",
     audio_channels=1,
     audio_rate=EXPECTED_RATE,
     stack="crisperwhisper",

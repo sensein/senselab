@@ -747,34 +747,61 @@ ABOUT: dict[str, About] = {
         },
         outputs={
             "affect": Output(
-                measures="Seven emotions, valence, arousal, 20 facial action units, head pose and gaze of each "
-                "face in each tile, with the number of faces found (`n_faces`).",
-                units=f"{_NS} on the video's clock; probabilities that sum to 1, valence and arousal from -1 to 1, "
-                "action units from 0 to 1, degrees, boxes in pixels of the upright frame.",
+                measures="Emotions, valence, and arousal of each face in each tile, with the number of faces found "
+                "(`n_faces`). `pyfeat` also gives 20 facial action units, head pose, and gaze.",
+                units=f"{_NS} on the video's clock; probabilities that sum to 1, valence and arousal from -1 to 1 "
+                "(`emotieff`: about), action units from 0 to 1, degrees, boxes in pixels of the upright frame.",
                 resolution="One row per face, tile and analyzed frame: 2 frames a second unless you set `fps`, or "
                 "every frame of a slower video.",
-                columns={"pyfeat": "senselab.video.tasks.facial_affect.pyfeat:COLUMNS"},
+                columns={
+                    "pyfeat": "senselab.video.tasks.facial_affect.pyfeat:COLUMNS",
+                    "emotieff": "senselab.video.tasks.facial_affect.emotieff:COLUMNS",
+                },
             )
         },
         use="Scoring the facial expression of each face over a call.",
         limits=(
-            "Scores what a face shows, as raters labeled other faces; it does not measure what a person feels.",
-            "Small faces are missed: one photograph, at five places in a tile of 480 pixels, was always found when "
-            "the face was 17 pixels wide (3.5 % of the tile's width), and never at 13.",
+            "Scores a face's expression as raters would label it, not what a person feels. It is no diagnosis.",
+            "`emotieff` differs from `pyfeat` in giving an eighth emotion, `contempt`, and no action units, head pose, "
+            "or gaze, on faces found by another detector.",
+            "`emotieff`, on AffectNet's validation photos from the web, mostly of adults, as published by others and "
+            "not measured by senselab: its authors give 61.9 % of 8 emotions right "
+            "(https://github.com/sb-ai-lab/EmotiEffLib), and an independent audit 67.5 % on 4,000 of them, with a "
+            "concordance correlation of 0.58 for `valence` and 0.59 for `arousal` (https://arxiv.org/abs/2610.08279). "
+            "Each emotion has the same number of photos there, so always answering one is right 12.5 % of the time. "
+            "These are on that set's own face crops, not on the boxes found here; accuracy with them was not measured.",
+            "`emotieff` and children: the same audit gives 63.7 % of 7 emotions on posed photos of children aged 2 to "
+            "8 (CAFE). On spontaneous video of children (LIRIS-CSE), five such models, this one among them, reached "
+            "0.30 to 0.46, where always giving the most frequent answer reaches 0.34. For infants and toddlers, one "
+            "study of home video used a related EfficientNet-B0 with a changed output layer and reports an F1 of 0.54 "
+            "over children and adults together, not split by age, with wrongly found faces removed by hand "
+            "(https://eprints.whiterose.ac.uk/id/eprint/240736/).",
+            "`emotieff` is refused until you allow it: its repository states Apache-2.0, but it was trained on "
+            "AffectNet, whose agreement allows non-commercial research only, and on VGGFace2. To allow it: put "
+            "`https://raw.githubusercontent.com/sb-ai-lab/EmotiEffLib/8de2d590c5d6174cd6c381848db64da54daff46f/"
+            "models/affectnet_emotions/onnx/enet_b0_8_va_mtl.onnx` in "
+            "`sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={...})))`.",
+            "`emotieff` gives the numbers of EmotiEffLib's own code: on 30 public portraits of adults, probabilities, "
+            "`valence`, and `arousal` differed from it by less than 0.000001 on a CPU and 0.001 on a GPU.",
+            "`pyfeat` is licensed for noncommercial research only. It is the default.",
+            "Small faces are missed by `pyfeat`: one photograph, at five places in a tile of 480 pixels, was always "
+            "found when the face was 17 pixels wide (3.5 % of the tile's width), and never at 13.",
             "`n_faces` is the number of faces the model could find: 1 does not mean that one person is in view.",
             _TWO_PEOPLE,
             _CAMERAS,
-            "By the model's card, AU20 does not work (F1 0.057), and AU06 and AU15 are weak.",
-            "`gaze_pitch` (up) and `gaze_yaw` (to the person's right) are the model's own estimate from the face crop, "
-            "and not those of `video.gaze`. On 1,792 pictures of 15 adults at their laptops, whose gaze was known, "
-            "they were off by 22.9 degrees in the median. To suppose that everyone looks straight at the camera was "
-            "off by 14.8, and `video.gaze` by 6.8. For most of these people they also turned the wrong way.",
+            "`pyfeat`: by the model's card, AU20 does not work (F1 0.057), and AU06 and AU15 are weak.",
+            "`pyfeat`: `gaze_pitch` (up) and `gaze_yaw` (to the person's right) are the model's own estimate from the "
+            "face crop, and not those of `video.gaze`. On 1,792 pictures of 15 adults at their laptops, whose gaze was "
+            "known, they were off by 22.9 degrees in the median. To suppose that everyone looks straight at the camera "
+            "was off by 14.8, and `video.gaze` by 6.8. For most of these people they also turned the wrong way.",
             _UNTESTED,
-            "The default model is licensed for noncommercial research only.",
-            "On another device an action unit can differ by a few hundredths in rare frames.",
-            "The license of the face detector, RetinaFace, is unclear. A plan lists it.",
+            "`pyfeat`: on another device an action unit can differ by a few hundredths in rare frames.",
+            "`pyfeat`: the license of its face detector, RetinaFace, is unclear. A plan lists it.",
         ),
-        backends={"pyfeat": "The only backend: py-feat's model, on a GPU of at least 2.2 GB, else on the CPU."},
+        backends={
+            "pyfeat": "The default: py-feat's model, on a GPU of at least 2.2 GB, else on the CPU.",
+            "emotieff": "EmotiEffLib's `enet_b0_8_va_mtl`, 16 MB, on Metrika's face boxes, on a GPU or the CPU.",
+        },
         example=CODE_EXAMPLES["video.facial_affect"],
     ),
 }

@@ -53,6 +53,7 @@ DECLARED = {
     "video.localize_events/glimmer": {"cuda": "bfloat16"},
     "video.describe_scene/transformers": {"cuda": "bfloat16", "mps": FULL, "cpu": FULL},
     "video.describe_scene/vllm": {"cuda": "bfloat16"},
+    "video.facial_affect/emotieff": CONV,
     "video.facial_affect/pyfeat": CONV,
     "video.body_pose/mediapipe": {"cpu": FULL},
     "video.body_pose/movenet": {"cpu": FULL},

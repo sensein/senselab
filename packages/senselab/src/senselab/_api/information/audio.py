@@ -44,6 +44,15 @@ ABOUT: dict[str, About] = {
         use="Transcripts feed language measures (word counts, vocabulary, content), word-level timing for speaking "
         "and pause measures, and the private-information pipeline.",
         limits=(
+            "`qwen-asr` keeps what it writes, repeats that the model made up too. Its backend param "
+            "`cut_repeats=True` cuts 20 or more copies on end to one, which also shortens real repeats, as in "
+            "stuttering and syllable tasks. `crisperwhisper` cuts only where its text would otherwise run into "
+            "`max_new_tokens`, from 40 copies on (`copies_to_cut`); a text that ends by itself keeps all of them. Its"
+            " `cut_repeats=False` turns the cut off: a recording on which it writes one syllable on and on until the "
+            "limit is then refused, unless `accept_cut_off=True`. `crisperwhisper` also decodes slow speech a second "
+            "time, unless `decode_again=False`. The run counts the repeats removed and the windows decoded again, and"
+            " says where, in the provenance (`senselab:validation`). A model can also leave out repeats by itself, "
+            "which nothing counts. Children and people who stutter were not tested.",
             "Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and `signal.resample`.",
             "Accuracy falls with noise, overlapping talkers, distant microphones and accents or ages unlike the "
             "model's training data; check a sample by hand before relying on it.",

@@ -313,7 +313,7 @@ def test_py_feat_finds_the_video_decoder_it_imports_and_its_env_does_not_have(mo
     worker.stand_in_for_torchcodec()
     assert hasattr(importlib.import_module("torchcodec.decoders"), "VideoDecoder")
     assert importlib.util.find_spec("torchcodec") is not None
-    [backend] = REGISTRY.backends(TASK)
+    [backend] = [b for b in REGISTRY.backends(TASK) if b.name == "pyfeat"]
     assert "torchcodec" not in packaged_lock_records("senselab")(backend)
 
 
@@ -334,7 +334,7 @@ def test_the_task_states_the_rate_used_when_none_is_given() -> None:
 @logic
 def test_the_task_the_backend_and_its_models_are_declared() -> None:
     """`pyfeat` runs two pinned models; neither license grants commercial use, and neither is gated."""
-    [backend] = REGISTRY.backends(TASK)
+    [backend] = [b for b in REGISTRY.backends(TASK) if b.name == "pyfeat"]
     assert (backend.name, backend.env.name, backend.devices) == ("pyfeat", "pyfeat", ("cuda", "cpu"))
     entry = CATALOGUE.default(TASK)
     assert backend.models == (entry.id,) and entry.license.commercial_use == "no"
@@ -348,7 +348,7 @@ def test_the_task_the_backend_and_its_models_are_declared() -> None:
 @logic
 def test_a_gpu_with_less_memory_than_the_measured_peak_is_not_used() -> None:
     """The backend declares its packaged figure, a file it reads: a smaller card leaves the worker on the CPU."""
-    [backend] = REGISTRY.backends(TASK)
+    [backend] = [b for b in REGISTRY.backends(TASK) if b.name == "pyfeat"]
     assert "data/device_memory/facial_affect_pyfeat.yaml" in backend.data_sources
     need = backend.device_memory_bytes
     assert need == 2118189056
