@@ -3,7 +3,9 @@
 import os
 import sys
 from collections.abc import Callable, Iterator
+from http import HTTPStatus
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from senselab_core.runtime.profiles import ExecutionProfile
@@ -22,7 +24,8 @@ def real_worker(site_profile: Callable[..., ExecutionProfile]) -> Iterator[RealW
 def hub_not_asked_for_access(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     """Let a test without real models plan a run of a model behind a sign-up, whose work a stand-in does."""
     if request.node.get_closest_marker("model") is None:
-        monkeypatch.setattr("senselab_core.runtime.downloads.hub_lets", lambda _: True)
+        reply = SimpleNamespace(status_code=HTTPStatus.OK)
+        monkeypatch.setattr("huggingface_hub.get_session", lambda: SimpleNamespace(get=lambda *_, **__: reply))
 
 
 @pytest.fixture(autouse=True)
