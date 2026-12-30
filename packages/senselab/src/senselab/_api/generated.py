@@ -104,10 +104,13 @@ import senselab.video.tasks.match_boxes
 import senselab.video.tasks.face_embeddings.api
 import senselab.video.tasks.face_embeddings.sface_backend
 import senselab.video.tasks.face_boxes.api
+import senselab.video.tasks.face_boxes.metrika_backend
 import senselab.video.tasks.face_boxes.mediapipe_backend
+import senselab.video.tasks.face_boxes.retinaface_backend
 import senselab.video.tasks.face_boxes.yunet_backend
 import senselab.video.tasks.body_pose.api
 import senselab.video.tasks.body_pose.mediapipe_backend
+import senselab.video.tasks.body_pose.movenet_backend
 import senselab.video.tasks.body_pose.rtmw_backend
 import senselab.video.tasks.facial_affect.api
 import senselab.video.tasks.facial_affect.pyfeat_backend
@@ -130,6 +133,8 @@ import senselab.text.tasks.conversation.disfluencies
 import senselab.text.tasks.conversation.turn_markers
 import senselab.text.tasks.classify.api
 import senselab.text.tasks.classify.transformers_backend
+import senselab.text.tasks.decide.api
+import senselab.text.tasks.decide.clef_backend
 import senselab.text.tasks.valence
 
 from collections.abc import Mapping
@@ -139,6 +144,7 @@ from senselab.labels.tasks.check_rules import Rule
 from senselab.signal.tasks.qc import QcMeasure
 from senselab.signal.tasks.spectrum import Measure
 from senselab.signal.tasks.summarize import Stat
+from senselab.text.tasks.decide.questions import Question
 from senselab.text.tasks.pii_spans.profile import PiiProfile
 from senselab.video.tasks.describe_scene.api import ScenePrompt
 from senselab.video.tasks.frame_metrics.api import Bars, CameraOff, NearBlack
@@ -294,9 +300,9 @@ class audio:
               speech and children who are native speakers of English were not tried, so give `language` when
               you know it.
             - On cuda, `transformers`, `qwen-asr` and `canary-qwen` may not be reproducible: another run may
-              answer the same input differently, which was not measured.
+              answer the same input differently, by how much is not known.
             - On mps, `crisperwhisper` may not be reproducible: another run may answer the same input
-              differently, which was not measured.
+              differently, by how much is not known.
             - `results.reply_notes` counts what was left out of the model's replies, or changed in them:
               `cut_off_windows`, windows whose text ended at `max_new_tokens`, so the rest is missing.
             - The result's record, under `senselab:validation`, counts: `doubtful_times`, places where a
@@ -588,11 +594,24 @@ class audio:
               10 seconds: `window_voices`, and those too short to help find the speakers
               (`window_voices_not_grouped`). They count voices per window, not people: one person is counted
               again in each window, and windows overlap.
-            - Sortformer tells at most four speakers apart. The record has `at_speaker_limit` when it found
-              four, as there may be more.
+            - Sortformer tells at most four speakers apart. With more, some of them are given the label of
+              another, and the record may have `at_speaker_limit`.
+            - The streaming model of Sortformer reads a long recording in chunks of about 27 seconds and
+              remembers the voices between them, so it takes longer recordings than version 1, which reads a
+              recording whole and runs out of memory on long ones.
+            - On a CPU (8 cores of a Xeon Platinum 8462Y+), the streaming model took 94 seconds per hour of
+              sound, after loading, and 1.9 GiB of memory on one recording of 3 minutes, and gave the turns
+              it gave on a GPU.
             - How many speakers there are depends on settings of the backends, such as `speaker_penalty` of
               pyannote and `onset` of Sortformer. Their effect on children, disordered voices, recordings at
               home, and languages other than English was not measured.
+            - The result's record, under `senselab:validation`, counts: `window_voices`, pyannote's voices
+              over all windows of 10 seconds: not people; `window_voices_not_grouped`, those of
+              `window_voices` too short to help find the speakers; `at_speaker_limit`, 1 when Sortformer
+              found four speakers, the most it can, so there may be more; `streaming_settings_not_used`,
+              streaming settings changed for Sortformer version 1, which uses none of them;
+              `update_period_not_used`, 1 when `spkcache_update_period` was past the values that differ in
+              effect, and acted as the nearer end of them.
 
         Args:
             audio: The speech of one or more people, one channel.
@@ -9366,8 +9385,8 @@ class text:
             - The rules, word lists and sentence-final marks are for English. A transcript that names no
               language is read as English, which the run says; `rules` refuses one in another language, and
               `vllm` until `lexicon` gives its lists.
-            - On cuda, `vllm` may not be reproducible: another run may answer the same input differently,
-              which was not measured.
+            - On cuda, `vllm` may not be reproducible: another run may answer the same input differently, by
+              how much is not known.
             - `results.reply_notes` counts what was left out of the model's replies, or changed in them:
               `invalid_replies`, replies that were not the answer asked for, whose utterances have no act;
               `cut_off`, those of them that ended at the token limit.
@@ -9778,6 +9797,149 @@ class text:
             overlap_tokens=overlap_tokens,
             backend_params=backend_params,
         )(text)
+
+    class Decide(ConfiguredTask):
+        """Answer typed questions about a text, or about several named texts, with a probability for each
+        answer.
+
+        The configured, immutable task text.decide v1 (transform): texts -> probabilities, answers, levels, size.
+        `help(senselab.text.decide)` says what it takes and gives and where it fails.
+        """
+
+        name = "text.decide"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            questions: tuple[Question, ...],
+            names: tuple[str, ...] | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "questions": questions,
+                    "names": names,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            questions: tuple[Question, ...] = UNSET,
+            names: tuple[str, ...] | None = UNSET,
+        ) -> "text.Decide":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "questions": questions,
+                    "names": names,
+                },
+            )
+
+        def call(
+            self,
+            texts: object,
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "texts": texts,
+                },
+            )
+
+        def __call__(
+            self,
+            texts: object,
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "texts": texts,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("text.decide")
+    def decide(
+        texts: object,
+        *,
+        model: ModelRef | str | None = None,
+        questions: tuple[Question, ...],
+        names: tuple[str, ...] | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Answer typed questions about a text, or about several named texts, with a probability for each
+        answer.
+
+        Limits:
+            - Nothing is decided and no reason is given: the model writes no text.
+            - The probabilities were not measured on speech transcripts. Measure them on texts whose answers
+              you know before a rule reads them.
+            - All questions are answered together: another question, or another order, can change the
+              probabilities.
+            - An input over 16,384 tokens, texts and questions together, is refused and never cut. To take
+              more, give `backend_params={"clef": {"max_input_tokens": 32768}}` (`"clef-flash"` for the
+              other); how well a longer text is answered is not known.
+            - The wording of a question matters. Asked whether a text holds a name, address, or phone
+              number, both models said yes to a text where each was replaced by a placeholder such as
+              `[NAME]`. Told that placeholders do not count, they said no, but also when the name was left
+              in beside the other placeholders. This was one short text: do not take a low probability as a
+              sign that nothing personal is left.
+            - Needs a GPU with about 62 GB (`clef`) or 23 GB (`clef-flash`) of memory; they were run on an
+              H100. A higher `max_input_tokens` needs more.
+            - A text asked again mostly gets the same numbers. Clef gave the same ones for five texts in two
+              runs, and Clef Flash in three; in another run of Clef Flash they moved by up to 0.0009.
+            - The model cards state no languages, so none is refused. How well a text that is not English is
+              answered was not measured: single texts in Spanish, Chinese, and Icelandic got an answer, and
+              nobody checked it.
+            - Text that holds instructions to the model can change its answers. A text with one of the
+              model's control tokens, such as `<|im_end|>`, is refused.
+            - On cuda, `clef-flash` is not reproducible: probabilities up to 0.0009 apart in one of several
+              runs.
+            - On cuda, `clef` may not be reproducible: another run may answer the same input differently, by
+              how much is not known.
+
+        Args:
+            texts: The text the questions are about, in a list of one; or several texts, such as an original
+                and its masked copy, with a name for each in `names`.
+
+        Outputs:
+            probabilities: How probable each option is as the answer to its question. Those of a question
+                sum to 1.
+            answers: The most probable option of each question. Options that share the highest probability
+                are a row each, so a question with two rows has no single answer.
+            levels: The `expected_level` of each `score`: the mean of its levels weighted by their
+                probabilities. Without a `score` there are no rows.
+            size: The tokens of the texts, the tokens of the whole input, and the most that are taken.
+
+        `senselab.describe("text.decide")` has every setting, with its default and range.
+
+        Run `text.Decide` on the inputs: exactly `text.Decide(model, **params)(...)`.
+        """
+        return _text_Decide(
+            model,
+            questions=questions,
+            names=names,
+            backend_params=backend_params,
+        )(texts)
 
     class Valence(ConfiguredTask):
         """Reduce each scored span of a text to one signed number: its positive less its negative score, in
@@ -10351,7 +10513,7 @@ class video:
             - Muse Glimmer comes with a use policy besides its license: read the model's entry in the
               catalogue first.
             - On cuda, `vllm` and `glimmer` may not be reproducible: another run may answer the same input
-              differently, which was not measured.
+              differently, by how much is not known.
             - `results.reply_notes` counts what was left out of the model's replies, or changed in them:
               `unparsed`, replies that could not be read, so events may be missing; `salvaged`, replies cut
               off in their list, of which the whole events were kept; `cut_off`, replies that did not end by
@@ -10814,9 +10976,9 @@ class video:
             - On cuda, `transformers` with `deterministic=False` is not reproducible: 10 of 16 frames,
               chosen as hard to decide, did not get one reply in four runs.
             - On mps, `transformers` may not be reproducible: another run may answer the same input
-              differently, which was not measured.
-            - On cuda, `vllm` may not be reproducible: another run may answer the same input differently,
-              which was not measured.
+              differently, by how much is not known.
+            - On cuda, `vllm` may not be reproducible: another run may answer the same input differently, by
+              how much is not known.
             - `results.reply_notes` counts what was left out of the model's replies, or changed in them:
               `invalid_replies`, replies that were no valid description; `repaired`, frames whose second
               reply, a correction, was taken; `cut_off`, replies that ended at `max_new_tokens`.
@@ -11812,26 +11974,46 @@ class video:
 
         Limits:
             - `n_faces` is the number of faces the detector found: people who turn away or stand far off are
-              not in it. Of one portrait, `yunet` found faces from 30 pixels high in a picture 960 wide,
-              from 22 in an upright one, none at 10 or 20.
-            - Found in 4,469 labeled pictures of Open Images V7 (4,812 faces, 1,347 of them of children), by
-              the height of the face in pixels, below 32, to 64, to 128, to 256, and above: `mediapipe` 6,
-              48, 76, 84, and 81 %, with 447 boxes where no face is labeled; `yunet` at its
-              `score_threshold` of 0.6 51, 76, 86, 88, and 90 %, with 1,072; `yunet` at 0.8 29, 65, 77, 82,
-              and 85 %, with 352. Some of these boxes are faces that nobody labeled. Children's faces were
-              found as often as adults'. Of faces cut by the border of the picture, from 64 pixels high,
-              `mediapipe` found 36 %, `yunet` 63 % at 0.6 and 52 % at 0.8.
-            - For small, distant, or turned-away faces take YuNet: give its line of the table of models as
-              `model=`. In 25 videos of dancers, whose faces are small and often turned away, `mediapipe`
-              gave the least usable tracks in `video.track`: 8,471 new tracks in 40,488 boxes, where `yunet`
-              gave 3,874 in 50,127 at 0.8, and 8,059 in 91,633 at 0.6.
+              not in it.
+            - The default is the most widely usable detector, not the most accurate: Metrika's has the
+              Apache 2.0 license, asks for no sign-up or permission, and runs on an ordinary computer. For
+              more small and turned faces with fewer wrong boxes, take `retinaface` (RetinaFace with a
+              ResNet-50): give its line of the table of models as `model=`.
+            - COCO val2017, 5,000 pictures, faces found by height in pixels (below 32, 32 to 64, from 32),
+              and wrong boxes per 100 pictures: Metrika 82, 95, and 96 %, with 10; RetinaFace 91, 99, and 99
+              %, with 2; `mediapipe` 60, 94, and 94 %, with 11; `yunet` at 0.8 72, 93, and 93 %, with 1.
+              From 32 pixels at 10 wrong boxes per 100 pictures, WIDER FACE (12,662 faces): Metrika 73,
+              RetinaFace 90, `yunet` 82, `mediapipe` 57 %; Open Images (4,627 faces): Metrika 80, RetinaFace
+              87, `yunet` 81, `mediapipe` 75 %.
+            - Read those figures with their training pictures in mind: Metrika was trained on Open Images,
+              on a part it does not name, so its Open Images figure may be too good; RetinaFace and YuNet
+              were trained on the training part of WIDER FACE. COCO was not used by either Metrika or
+              RetinaFace as far as is known. The figures are of single pictures, not of video, and were made
+              with our own scripts, which search and merge boxes a little differently from senselab;
+              senselab reads a tile at 960 pixels wide at most.
+            - `metrika` shrinks each tile to 640 pixels on its longer side before it searches it: a face 32
+              pixels high in a 1920 x 1080 video reaches the network at about 11 pixels. The COCO pictures
+              are at most 640 wide, so its 82 % below 32 pixels does not carry over to larger video.
+              `face_height_read`, in pixels of the tile, does not show this, and with `parts: 1` a larger
+              `tile_width` does not help. For small faces set `backend_params={"settings": {"parts": 2}}`:
+              on COCO it found 97 % of the faces below 32 pixels instead of 82 %, with 37.7 wrong boxes per
+              100 pictures instead of 10.4.
+            - Time for one picture, on 8 CPU cores and on an H100: `metrika` 8 and 4 ms, `retinaface` 193
+              and 12 ms. `metrika` and `retinaface` install torch, several GB on Linux, and have no build
+              for Macs with an Intel processor.
+            - `yunet` finds more small faces than `metrika` too: at 0.6, its packaged threshold, 93 % of the
+              COCO faces below 32 pixels, with 8.5 wrong boxes per 100 pictures. In 25 videos of dancers,
+              whose faces are small and often turned away, `mediapipe` gave the least usable tracks in
+              `video.track`: 8,471 new tracks in 40,488 boxes, where `yunet` gave 3,874 in 50,127 at 0.8,
+              and 8,059 in 91,633 at 0.6. `metrika` and `retinaface` were not compared on tracks.
             - A low `score_threshold` keeps more true faces and more wrong boxes. `signal.select_rows` drops
               rows by `face_score` later; a face that was not found cannot be brought back.
-            - In both backends two boxes that share more than 0.3 of the area they cover together
-              (`face_overlap`) are taken for one face, and in `mediapipe` a box of which more than 0.6 lies
-              in another (`face_share`) too: a face in front of a much larger one can be left out. `n_faces`
-              does not say so. With `yunet`, a face close to the camera, higher than 480 pixels, can also
-              hide one in front of it: a row whose `face_height_read` is well above 480 is worth a look.
+            - In every backend two boxes that share more than 0.3 of the area they cover together
+              (`face_overlap`) are taken for one face, and in `metrika`, `retinaface`, and `mediapipe` a box
+              of which more than 0.6 lies in another (`face_share`) too: a face in front of a much larger
+              one can be left out. `n_faces` does not say so. With `yunet`, a face close to the camera,
+              higher than 480 pixels, can also hide one in front of it: a row whose `face_height_read` is
+              well above 480 is worth a look.
             - A face on a poster, a screen or a photograph in the room is a face, and a box need not be a
               face: look at `face_score`.
             - Nothing says who a face is, and the order of the rows says nothing about it.
@@ -11839,9 +12021,9 @@ class video:
               positions or sizes between tiles, and do not conclude that two people look at each other. The
               tiles share the recording's clock, but each picture came with a delay of its own, which is not
               known. A tile is not a person: several can be in it.
-            - `yunet` is refused until you allow it. Its file has the MIT license, but it was trained on
-              WIDER FACE, pictures with non-commercial terms. `mediapipe` has the Apache 2.0 license, was
-              trained on pictures whose people agreed, and runs without a permission.
+            - `retinaface` and `yunet` are refused until you allow them. Nobody states terms for the weights
+              of `retinaface`; YuNet's file has the MIT license; both were trained on WIDER FACE, pictures
+              with non-commercial terms.
             - The result's record, under `senselab:validation`, counts: `held_frames`, instants of the rate
               at which no new frame was there and the one before was still on screen; `late_frames`,
               instants whose frame may be one too late, by the rounding of the frame times; `passed_over`,
@@ -11854,9 +12036,10 @@ class video:
                 the whole frame.
 
         Outputs:
-            faces: Each face found in each tile: its box, the detector's score, and the places of the eyes
-                and the nose, with the number of faces found (`n_faces`). `yunet` also gives the corners of
-                the mouth, `mediapipe` its middle and the ears.
+            faces: Each face found in each tile: its box and the detector's score, with the number of faces
+                found (`n_faces`). `retinaface` also gives the eyes, the nose, and the corners of the mouth;
+                `yunet` the same; `mediapipe` the eyes, the nose, the middle of the mouth, and the ears;
+                `metrika`, the default, gives no points.
 
         `senselab.describe("video.face_boxes")` has every setting, with its default and range.
 
@@ -11958,30 +12141,39 @@ class video:
         """Measure where the joints of the person in each box are: named points in pixels, each with a score.
 
         Limits:
-            - `mediapipe` needs the head up in the picture. Where the body lies across it or is upside down,
-              or the video is turned without saying so, its points are wrong while its scores stay high: for
-              500 upright people of COCO the likeness to the labels, OKS, fell from 0.70 to 0.16, 0.11, and
-              0.19 when the picture was turned by 90, 180, and 270 degrees, with middle scores of 0.96 or
-              more. Lying is no trouble in itself: drawn infants on their backs with the head up gave 0.94.
-              Use `rtmw` for the others: it fell least, from 0.92 to 0.90, 0.77, and 0.90, so upside down it
-              is worse too.
+            - `movenet` and `mediapipe` need the head up in the picture. Where the body lies across it or is
+              upside down, or the video is turned without saying so, their points are wrong. For 500 upright
+              people of COCO the likeness to the labels, OKS, fell from 0.81 to 0.46, 0.28, and 0.45 with
+              `movenet` when the picture was turned by 90, 180, and 270 degrees, and from 0.70 to 0.16,
+              0.11, and 0.19 with `mediapipe`. The middle score of `movenet` fell too, from 0.53 to 0.26,
+              0.13, and 0.25; that of `mediapipe` stayed at 0.96 or more. Lying is no trouble in itself:
+              drawn infants on their backs with the head up gave 0.94 with both. Use `rtmw` for the others:
+              it fell least, from 0.92 to 0.90, 0.77, and 0.90.
+            - The default, `movenet`, is the one most people can use: its license is not refused, it needs
+              no sign-up, and it runs on an ordinary computer. It is not the most accurate: `rtmw` came much
+              closer to the labels.
+            - Google's model card of `movenet` names pictures from YouTube among those it was trained on,
+              and states no terms for them.
             - Every box gets a pose, also a box with nobody in it. Boxes that a finder got wrong give wrong
               poses.
-            - Several people: where they overlap, a point can be on the other person. With the boxes of
-              labeled public pictures (COCO val2017), the pose was more like another labeled person's for 14
-              % of the people whose boxes overlap by more than a fifth with `mediapipe`, and for 4.5 % with
-              `rtmw`.
+            - Several people: where they overlap, a point can be on the other person. The model card of
+              `movenet` says that it is not for pictures of several people. With the boxes of labeled public
+              pictures (COCO val2017), the pose was more like another labeled person's for 16 % of the
+              people whose boxes overlap by more than a fifth with `movenet`, for 14 % with `mediapipe`, and
+              for 4.5 % with `rtmw`.
             - Hidden limbs get a place too, and it is a guess. The points that people had marked as hidden
-              were off by 18 % of the box in the middle case with `mediapipe`, against 3 % for those in
-              view; with `rtmw` by 4 % against 1.3 %. The scores do not tell them apart well: `mediapipe`
-              gave the hidden ones 0.98 and the others 1.00.
-            - Small people are measured less well. On COCO's scale from 0 to 1, `mediapipe` reached 0.52 for
-              everybody and 0.38 for people under 100 pixels high, and `rtmw` 0.87 and 0.83.
+              were off by 10 % of the box in the middle case with `movenet`, against 2 % for those in view;
+              with `mediapipe` by 18 % against 3 %, and with `rtmw` by 4 % against 1.3 %. The scores tell
+              them apart only in part: `movenet` gave the hidden ones 0.24 and the others 0.52, `mediapipe`
+              0.98 and 1.00.
+            - Small people are measured less well. On COCO's scale from 0 to 1, `movenet` reached 0.69 for
+              everybody and 0.59 for people under 100 pixels high, `mediapipe` 0.52 and 0.38, and `rtmw`
+              0.87 and 0.83.
             - Hardly tested on young children: 12 babies and toddlers and 79 older children of COCO were
               measured about as well as adults of like size. Not tested on people with a movement disorder,
               in a wheelchair, or with a prosthesis.
-            - The scores of `rtmw` are no probabilities, and those of neither backend are fitted to how
-              often a point is right.
+            - The scores of no backend are fitted to how often a point is right, and each has a scale of its
+              own.
             - The meters of `mediapipe` are the model's guess from one picture, not a measurement, and were
               not tested.
             - Each frame is measured on its own, so points shake from frame to frame. Smooth the series
@@ -12223,6 +12415,7 @@ _signal_Synchronize = signal.Synchronize
 _signal_TrackMovement = signal.TrackMovement
 _signal_Windows = signal.Windows
 _text_Classify = text.Classify
+_text_Decide = text.Decide
 _text_DialogueActs = text.DialogueActs
 _text_Disfluencies = text.Disfluencies
 _text_PiiSpans = text.PiiSpans

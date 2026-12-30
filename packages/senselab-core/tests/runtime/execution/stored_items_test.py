@@ -13,7 +13,6 @@ from senselab_core.kernel.declare import TaskSpec
 from senselab_core.kernel.graph import Graph
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.time import ClockFrame, TimeAnchor
-from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.call import InputMismatch, InputUnreadable, RunConfig
 from senselab_core.runtime.compare import RunConfigFile
 from senselab_core.runtime.datasets import RecordSet
@@ -100,8 +99,7 @@ def _plan(tmp_path: Path, spec: TaskSpec, inputs: Inputs, policy: str = "close")
 
 def _outputs(results: ResultSet) -> list[Any]:
     assert not results.failures, results.failures
-    held = [o.outputs["made"] for _, o in results if isinstance(o, Output)]
-    return [from_wire_form(v) if isinstance(v, Mapping) else v for v in held]
+    return [o.outputs["made"] for _, o in results if isinstance(o, Output)]
 
 
 def _items(made: StoredInput) -> dict[str, StoredInput]:

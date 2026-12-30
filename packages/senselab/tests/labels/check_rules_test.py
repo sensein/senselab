@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import numpy
 import pytest
@@ -447,7 +447,7 @@ def test_the_answer_sends_each_recording_of_a_run_down_its_branch(
     assert not results.failures, results.failures
     found = {record.id: output.outputs for record, output in results if isinstance(output, Output)}
     assert {name: held["answer"] for name, held in found.items()} == {"loud": True, "quiet": False}
-    made = {name: from_wire_form(cast(dict[str, Any], held["series"])) for name, held in found.items()}
+    made = {name: held["series"] for name, held in found.items()}
     assert {n: a.sampling_rate for n, a in made.items() if isinstance(a, Audio)} == {"loud": 4000, "quiet": 16000}
     assert len(results.table("evidence")) == 2
 

@@ -27,8 +27,20 @@ from senselab_core.testing.contracts import contract_items
 pytestmark = pytest.mark.logic
 
 ROOT = Path(__file__).resolve().parents[4]
-LICENSED = {"maai-kyoto/vap_en_kyoto", "j-hartmann/emotion-english-distilroberta-base", "coml/VTC-2"}
+LICENSED = {
+    "akhaliq/RetinaFace-R50",
+    "maai-kyoto/vap_en_kyoto",
+    "j-hartmann/emotion-english-distilroberta-base",
+    "coml/VTC-2",
+}
 """The models of the catalogue whose authors state no license."""
+
+
+@pytest.fixture(autouse=True)
+def _outside_a_job(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The tests start tools however little time is left of the Slurm job they run in."""
+    for name in ("SLURM_JOB_END_TIME", "SLURM_JOB_ID"):
+        monkeypatch.delenv(name, raising=False)
 
 
 def _module() -> ModuleType:
@@ -495,6 +507,15 @@ def test_a_list_of_embeddings_has_that_of_the_recording_and_that_of_clean() -> N
     assert len(bound.inputs["embeddings"].value) == 2  # noqa: PLR2004 - its own and that of `clean`
     assert script._bound(GIVEN["b"], ports, types, made) is None
     assert script._without(made, GIVEN) == {"b": "audio.embeddings"}
+
+
+def test_a_tool_that_takes_a_list_of_texts_is_given_each_text_as_a_list_of_one() -> None:
+    """It is tried on the texts, as a tool that takes one text is."""
+    decide = next(t for t in TOOLS if t.task == "text.decide")
+    assert tools.kind_of(ROOT, decide) == "text"
+    [record] = from_records([{"id": "a", "inputs": {tools.RECORDING: "Yes."}}]).records()
+    bound = script._bound(record, tools.sources(ROOT, decide), tools.types_of(decide), {})
+    assert [text.content for text in bound.inputs["texts"].value] == ["Yes."]
 
 
 def test_a_check_the_machine_disturbed_leaves_no_record(

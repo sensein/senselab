@@ -17,6 +17,7 @@ from senselab._api.facade import plan_map
 from senselab._api.packaged import register
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import BackendSpec, Env, Registry, TaskParams, TaskSpec, list_item
+from senselab_core.kernel.option_probabilities import OptionProbabilities
 from senselab_core.kernel.signals import PlainText
 from senselab_core.kernel.wire import from_wire_form, json_form
 from senselab_core.runtime.call import Packaged, takes, use_packaged
@@ -255,10 +256,12 @@ def test_a_list_input_given_otherwise_is_refused_by_task_and_input(task: TaskSpe
     kind = list_item(task.inputs[port])
     given = _inputs(task, "a")
     one = given[port][0]
+    nothing_asked = OptionProbabilities(question=(), option=(), probability=[])
+    other = nothing_asked if isinstance(one, PlainText) else PlainText(content="x")
     for wrong, said in (
         ([], "an empty list"),
         (one, f"one {type(one).__name__}"),
-        ([one, PlainText(content="x")], "PlainText"),
+        ([one, other], type(other).__name__),
     ):
         with pytest.raises(ApiError) as refused:
             configured(**{**given, port: wrong})

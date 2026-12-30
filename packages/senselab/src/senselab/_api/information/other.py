@@ -261,6 +261,67 @@ ABOUT: dict[str, About] = {
             "strictly. `request.max_reply_tokens` there takes the place of `max_new_tokens`.",
         },
     ),
+    "text.decide": About(
+        questions=("private-information", "what-was-said"),
+        inputs={
+            "texts": "The text the questions are about, in a list of one; or several texts, such as an original and "
+            "its masked copy, with a name for each in `names`.",
+        },
+        outputs={
+            "probabilities": Output(
+                measures="How probable each option is as the answer to its question. Those of a question sum to 1.",
+                units="Probabilities from 0 to 1, as the model gives them. Whether they are calibrated for your "
+                "questions is not known.",
+                resolution="One row per question and option.",
+            ),
+            "answers": Output(
+                measures="The most probable option of each question. Options that share the highest probability are a "
+                "row each, so a question with two rows has no single answer.",
+                units="Probabilities from 0 to 1.",
+                resolution="One row per question, more on a tie.",
+            ),
+            "levels": Output(
+                measures="The `expected_level` of each `score`: the mean of its levels weighted by their "
+                "probabilities. Without a `score` there are no rows.",
+                units="Levels, counted from 0 for the first one given. The rows are about no time.",
+                resolution="One row per question of the type `score`.",
+            ),
+            "size": Output(
+                measures="The tokens of the texts, the tokens of the whole input, and the most that are taken.",
+                units="Tokens of the model. The row is about no time.",
+                resolution="One row.",
+            ),
+        },
+        use="Asking closed questions about a transcript: whether something personal is left in it, which topic it is "
+        "about, how severe a complaint is. The threshold and what follows from it are yours.",
+        limits=(
+            "Nothing is decided and no reason is given: the model writes no text.",
+            "The probabilities were not measured on speech transcripts. Measure them on texts whose answers you know "
+            "before a rule reads them.",
+            "All questions are answered together: another question, or another order, can change the probabilities.",
+            "An input over 16,384 tokens, texts and questions together, is refused and never cut. To take more, give "
+            '`backend_params={"clef": {"max_input_tokens": 32768}}` (`"clef-flash"` for the other); how well a longer '
+            "text is answered is not known.",
+            "The wording of a question matters. Asked whether a text holds a name, address, or phone number, both "
+            "models said yes to a text where each was replaced by a placeholder such as `[NAME]`. Told that "
+            "placeholders do not count, they said no, but also when the name was left in beside the other "
+            "placeholders. This was one short text: do not take a low probability as a sign that nothing personal is "
+            "left.",
+            "Needs a GPU with about 62 GB (`clef`) or 23 GB (`clef-flash`) of memory; they were run on an H100. A "
+            "higher `max_input_tokens` needs more.",
+            "A text asked again mostly gets the same numbers. Clef gave the same ones for five texts in two runs, and "
+            "Clef Flash in three; in another run of Clef Flash they moved by up to 0.0009.",
+            "The model cards state no languages, so none is refused. How well a text that is not English is answered "
+            "was not measured: single texts in Spanish, Chinese, and Icelandic got an answer, and nobody checked it.",
+            "Text that holds instructions to the model can change its answers. A text with one of the model's control "
+            "tokens, such as `<|im_end|>`, is refused.",
+        ),
+        backends={
+            "clef": "Clef (27B), the default.",
+            "clef-flash": "Clef Flash (9B): faster, and less memory.",
+        },
+        example=CODE_EXAMPLES["text.decide"],
+    ),
     "text.classify": About(
         questions=("emotion-and-affect",),
         inputs={
@@ -468,14 +529,17 @@ ABOUT: dict[str, About] = {
         },
         outputs={
             "faces": Output(
-                measures="Each face found in each tile: its box, the detector's score, and the places of the eyes and "
-                "the nose, with the number of faces found (`n_faces`). `yunet` also gives the corners of the mouth, "
-                "`mediapipe` its middle and the ears.",
+                measures="Each face found in each tile: its box and the detector's score, with the number of faces "
+                "found (`n_faces`). `retinaface` also gives the eyes, the nose, and the corners of the mouth; `yunet` "
+                "the same; `mediapipe` the eyes, the nose, the middle of the mouth, and the ears; `metrika`, the "
+                "default, gives no points.",
                 units=f"{_NS} on the video's clock; boxes and points in pixels of the upright frame; scores without a "
                 "unit; `face_height_read` in pixels of the picture the face was found in.",
                 resolution="One row per face, tile and analyzed frame: 2 frames a second unless you set `fps`, or "
                 "every frame of a slower video. A tile without a face is one row.",
                 columns={
+                    "metrika": "senselab.video.tasks.face_boxes.metrika:COLUMNS",
+                    "retinaface": "senselab.video.tasks.face_boxes.retinaface:COLUMNS",
                     "yunet": "senselab.video.tasks.face_embeddings.sface:COLUMNS",
                     "mediapipe": "senselab.video.tasks.face_boxes.mediapipe:COLUMNS",
                 },
@@ -484,40 +548,61 @@ ABOUT: dict[str, About] = {
         use="Counting the faces in view over time, and saying where they are. It does not say who they are or what "
         "they show.",
         limits=(
-            "`n_faces` is the number of faces the detector found: people who turn away or stand far off are not in it. "
-            "Of one portrait, `yunet` found faces from 30 pixels high in a picture 960 wide, from 22 in an upright "
-            "one, none at 10 or 20.",
-            "Found in 4,469 labeled pictures of Open Images V7 (4,812 faces, 1,347 of them of children), by the height "
-            "of the face in pixels, below 32, to 64, to 128, to 256, and above: `mediapipe` 6, 48, 76, 84, and 81 %, "
-            "with 447 boxes where no face is labeled; `yunet` at its `score_threshold` of 0.6 51, 76, 86, 88, and "
-            "90 %, with 1,072; `yunet` at 0.8 29, 65, 77, 82, and 85 %, with 352. Some of these boxes are faces that "
-            "nobody labeled. Children's faces were found as often as adults'. Of faces cut by the border of the "
-            "picture, from 64 pixels high, `mediapipe` found 36 %, `yunet` 63 % at 0.6 and 52 % at 0.8.",
-            "For small, distant, or turned-away faces take YuNet: give its line of the table of models as `model=`. "
-            "In 25 videos of dancers, whose faces are small and often turned away, `mediapipe` gave the least usable "
-            "tracks in `video.track`: 8,471 new tracks in 40,488 boxes, where `yunet` gave 3,874 in 50,127 at 0.8, "
-            "and 8,059 in 91,633 at 0.6.",
+            "`n_faces` is the number of faces the detector found: people who turn away or stand far off are not in it.",
+            "The default is the most widely usable detector, not the most accurate: Metrika's has the Apache 2.0 "
+            "license, asks for no sign-up or permission, and runs on an ordinary computer. For more small and turned "
+            "faces with fewer wrong boxes, take `retinaface` (RetinaFace with a ResNet-50): give its line of the table "
+            "of models as `model=`.",
+            "COCO val2017, 5,000 pictures, faces found by height in pixels (below 32, 32 to 64, from 32), and wrong "
+            "boxes per 100 pictures: Metrika 82, 95, and 96 %, with 10; RetinaFace 91, 99, and 99 %, with 2; "
+            "`mediapipe` 60, 94, and 94 %, with 11; `yunet` at 0.8 72, 93, and 93 %, with 1. From 32 pixels at 10 "
+            "wrong boxes per 100 pictures, WIDER FACE (12,662 faces): Metrika 73, RetinaFace 90, `yunet` 82, "
+            "`mediapipe` 57 %; Open Images (4,627 faces): Metrika 80, RetinaFace 87, `yunet` 81, `mediapipe` 75 %.",
+            "Read those figures with their training pictures in mind: Metrika was trained on Open Images, on a part "
+            "it does not name, so its Open Images figure may be too good; RetinaFace and YuNet were trained on the "
+            "training part of WIDER FACE. COCO was not used by either Metrika or RetinaFace as far as is known. The "
+            "figures are of single pictures, not of video, and were made with our own scripts, which search and "
+            "merge boxes a little differently from senselab; senselab reads a tile at 960 pixels wide at most.",
+            "`metrika` shrinks each tile to 640 pixels on its longer side before it searches it: a face 32 pixels high "
+            "in a 1920 x 1080 video reaches the network at about 11 pixels. The COCO pictures are at most 640 wide, so "
+            "its 82 % below 32 pixels does not carry over to larger video. `face_height_read`, in pixels of the tile, "
+            "does not show this, and with `parts: 1` a larger `tile_width` does not help. For small faces set "
+            '`backend_params={"settings": {"parts": 2}}`: on COCO it found 97 % of the faces below 32 pixels instead '
+            "of 82 %, with 37.7 wrong boxes per 100 pictures instead of 10.4.",
+            "Time for one picture, on 8 CPU cores and on an H100: `metrika` 8 and 4 ms, `retinaface` 193 and 12 ms. "
+            "`metrika` and `retinaface` install torch, several GB on Linux, and have no build for Macs with an Intel "
+            "processor.",
+            "`yunet` finds more small faces than `metrika` too: at 0.6, its packaged threshold, 93 % of the COCO faces "
+            "below 32 pixels, with 8.5 wrong boxes per 100 pictures. In 25 videos of dancers, whose faces are small "
+            "and often turned away, `mediapipe` gave the least usable tracks in `video.track`: 8,471 new tracks in "
+            "40,488 boxes, where `yunet` gave 3,874 in 50,127 at 0.8, and 8,059 in 91,633 at 0.6. `metrika` and "
+            "`retinaface` were not compared on tracks.",
             "A low `score_threshold` keeps more true faces and more wrong boxes. `signal.select_rows` drops rows by "
             "`face_score` later; a face that was not found cannot be brought back.",
-            "In both backends two boxes that share more than 0.3 of the area they cover together (`face_overlap`) are"
-            " taken for one face, and in `mediapipe` a box of which more than 0.6 lies in another (`face_share`) too:"
-            " a face in front of a much larger one can be left out. `n_faces` does not say so. With `yunet`, a face "
-            "close to the camera, higher than 480 pixels, can also hide one in front of it: a row whose "
-            "`face_height_read` is well above 480 is worth a look.",
+            "In every backend two boxes that share more than 0.3 of the area they cover together (`face_overlap`) are"
+            " taken for one face, and in `metrika`, `retinaface`, and `mediapipe` a box of which more than 0.6 lies "
+            "in another (`face_share`) too: a face in front of a much larger one can be left out. `n_faces` does not "
+            "say so. With `yunet`, a face close to the camera, higher than 480 pixels, can also hide one in front of "
+            "it: a row whose `face_height_read` is well above 480 is worth a look.",
             "A face on a poster, a screen or a photograph in the room is a face, and a box need not be a face: look at "
             "`face_score`.",
             "Nothing says who a face is, and the order of the rows says nothing about it.",
             _CAMERAS,
-            "`yunet` is refused until you allow it. Its file has the MIT license, but it was trained on WIDER FACE, "
-            "pictures with non-commercial terms. `mediapipe` has the Apache 2.0 license, was trained on pictures "
-            "whose people agreed, and runs without a permission.",
+            "`retinaface` and `yunet` are refused until you allow them. Nobody states terms for the weights of "
+            "`retinaface`; YuNet's file has the MIT license; both were trained on WIDER FACE, pictures with "
+            "non-commercial terms.",
         ),
         backends={
-            "mediapipe": "The default: MediaPipe's full-range face detector, on the CPU, in the tile whole and in 2 x"
-            " 2 overlapping parts (`parts`). It is made for faces within about 5 meters, asks for no permission, and "
-            "does not run on Linux on ARM.",
+            "metrika": "The default: Metrika's FaceDetector Medium, on a GPU or the CPU. Apache 2.0, no permission; "
+            "boxes and scores, no points.",
+            "retinaface": "RetinaFace with a ResNet-50, on a GPU or the CPU, and slower on a CPU. It finds more small "
+            "and turned faces with fewer wrong boxes, gives five points, and asks for your permission.",
+            "mediapipe": "MediaPipe's full-range face detector, on the CPU, in the tile whole and in 2 x 2 "
+            "overlapping parts (`parts`). It is made for faces within about 5 meters, asks for no permission, gives "
+            "the ears too, and does not run on Linux on ARM.",
             "yunet": "OpenCV's YuNet, on the CPU, as in `video.face_embeddings`. It finds more small and distant "
-            "faces, and more of those cut by the border, and asks for your permission.",
+            "faces than `metrika` and `mediapipe` (on COCO below 32 pixels, 93 % at its threshold of 0.6), and asks "
+            "for your permission.",
         },
         example=CODE_EXAMPLES["video.face_boxes"],
     ),
@@ -610,42 +695,52 @@ ABOUT: dict[str, About] = {
                 resolution="The rows given, in their order, each measured in the first frame that starts in it.",
                 columns={
                     "mediapipe": "senselab.video.tasks.body_pose.mediapipe:COLUMNS",
+                    "movenet": "senselab.video.tasks.body_pose.movenet:COLUMNS",
                     "rtmw": "senselab.video.tasks.body_pose.rtmw:COLUMNS",
                 },
             )
         },
         use="Following how a person moves, sits, or holds the arms, as series over time.",
         limits=(
-            "`mediapipe` needs the head up in the picture. Where the body lies across it or is upside down, or the "
-            "video is turned without saying so, its points are wrong while its scores stay high: for 500 upright "
-            "people of COCO the likeness to the labels, OKS, fell from 0.70 to 0.16, 0.11, and 0.19 when the picture "
-            "was turned by 90, 180, and 270 degrees, with middle scores of 0.96 or more. Lying is no trouble "
-            "in itself: drawn infants on their backs with the head up gave 0.94. Use `rtmw` for the others: it fell "
-            "least, from 0.92 to 0.90, 0.77, and 0.90, so upside down it is worse too.",
+            "`movenet` and `mediapipe` need the head up in the picture. Where the body lies across it or is upside "
+            "down, or the video is turned without saying so, their points are wrong. For 500 upright people of COCO "
+            "the likeness to the labels, OKS, fell from 0.81 to 0.46, 0.28, and 0.45 with `movenet` when the picture "
+            "was turned by 90, 180, and 270 degrees, and from 0.70 to 0.16, 0.11, and 0.19 with `mediapipe`. The "
+            "middle score of `movenet` fell too, from 0.53 to 0.26, 0.13, and 0.25; that of `mediapipe` stayed at 0.96 "
+            "or more. Lying is no trouble in itself: drawn infants on their backs with the head up gave 0.94 with "
+            "both. Use `rtmw` for the others: it fell least, from 0.92 to 0.90, 0.77, and 0.90.",
+            "The default, `movenet`, is the one most people can use: its license is not refused, it needs no sign-up, "
+            "and it runs on an ordinary computer. It is not the most accurate: `rtmw` came much closer to the labels.",
+            "Google's model card of `movenet` names pictures from YouTube among those it was trained on, and states no "
+            "terms for them.",
             "Every box gets a pose, also a box with nobody in it. Boxes that a finder got wrong give wrong poses.",
-            "Several people: where they overlap, a point can be on the other person. With the boxes of labeled public "
-            "pictures (COCO val2017), the pose was more like another labeled person's for 14 % of the people whose "
-            "boxes overlap by more than a fifth with `mediapipe`, and for 4.5 % with `rtmw`.",
+            "Several people: where they overlap, a point can be on the other person. The model card of `movenet` says "
+            "that it is not for pictures of several people. With the boxes of labeled public pictures (COCO val2017), "
+            "the pose was more like another labeled person's for 16 % of the people whose boxes overlap by more than a "
+            "fifth with `movenet`, for 14 % with `mediapipe`, and for 4.5 % with `rtmw`.",
             "Hidden limbs get a place too, and it is a guess. The points that people had marked as hidden were off by "
-            "18 % of the box in the middle case with `mediapipe`, against 3 % for those in view; with `rtmw` by 4 % "
-            "against 1.3 %. The scores do not tell them apart well: `mediapipe` gave the hidden ones 0.98 and the "
-            "others 1.00.",
-            "Small people are measured less well. On COCO's scale from 0 to 1, `mediapipe` reached 0.52 for everybody "
-            "and 0.38 for people under 100 pixels high, and `rtmw` 0.87 and 0.83.",
+            "10 % of the box in the middle case with `movenet`, against 2 % for those in view; with `mediapipe` by "
+            "18 % against 3 %, and with `rtmw` by 4 % against 1.3 %. The scores tell them apart only in part: "
+            "`movenet` gave the hidden ones 0.24 and the others 0.52, `mediapipe` 0.98 and 1.00.",
+            "Small people are measured less well. On COCO's scale from 0 to 1, `movenet` reached 0.69 for everybody "
+            "and 0.59 for people under 100 pixels high, `mediapipe` 0.52 and 0.38, and `rtmw` 0.87 and 0.83.",
             "Hardly tested on young children: 12 babies and toddlers and 79 older children of COCO were measured about "
             "as well as adults of like size. Not tested on people with a movement disorder, in a wheelchair, or with a "
             "prosthesis.",
-            "The scores of `rtmw` are no probabilities, and those of neither backend are fitted to how often a point "
-            "is right.",
+            "The scores of no backend are fitted to how often a point is right, and each has a scale of its own.",
             "The meters of `mediapipe` are the model's guess from one picture, not a measurement, and were not tested.",
             "Each frame is measured on its own, so points shake from frame to frame. Smooth the series before you take "
             "a speed from them.",
         ),
         backends={
-            "mediapipe": "33 points of the body, also in meters, by the network of Google's Pose Landmarker. Wrong, "
-            "with high scores, where the head is not up in the picture: use `rtmw` there.",
-            "rtmw": "133 points of body, feet, face, and hands, and closer to the labels than `mediapipe`. Refused "
-            "until you allow it: labels it was trained on are for research and non-commercial use only.",
+            "movenet": "The default, and the fastest: 17 points of the body in 2D, without feet, hands, or face, by "
+            "Google's MoveNet Thunder, Google's own file with 16-bit weights, fetched from Kaggle without sign-up.",
+            "mediapipe": "33 points of the body, by the network of Google's Pose Landmarker. Choose it for the heels, "
+            "the tips of the feet, and a guess of the depth. Its scores stay high where it is wrong.",
+            "rtmw": "133 points of body, feet, face, and hands, and the closest to the labels. Choose it for hands, "
+            "face, or toes, and for people who overlap or are not upright. It is about ten times slower than "
+            "`movenet`. Refused until you allow it: labels it was trained on are for research and non-commercial use "
+            "only.",
         },
         example=CODE_EXAMPLES["video.body_pose"],
     ),
