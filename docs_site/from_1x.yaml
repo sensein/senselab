@@ -56,12 +56,12 @@ rows:
   1x: compute_cca
   tasks: [metrics.cca]
   status: partial
-  note: Two sets of embeddings of the same items, in the same order; rows missing or with a NaN in either set are left out. A constant dimension is dropped, and the mean is over the smaller rank after centering, not the smaller dimension count as in 1.x. Refused when either rank reaches one less than the number of items, since every correlation is then 1 by construction; when the ranks sum to more than that, a note counts the correlations that are 1 by construction.
+  note: Two lists of embeddings of the same items, in the same order; a pair with an absent or missing member is left out. With `standardize=False` 1.x did not center, so a shift of every value changed the result; here each dimension is always centered. A constant dimension is dropped, and the mean is over the smaller rank after centering, not the smaller dimension count as in 1.x. Refused when either rank reaches one less than the number of items, since every correlation is then 1 by construction; when the ranks sum to more than that, a note counts the correlations that are 1 by construction.
 - area: Representation similarity
   1x: compute_cka
   tasks: [metrics.cka]
   status: partial
-  note: Two sets of embeddings of the same items, in the same order; rows missing or with a NaN in either set are left out. The kernel is a param, `linear` or `rbf`. The RBF width is `threshold`, its squared width being `threshold` squared times the median squared distance, as in 1.x, and the regularization 1.x added to the Gram diagonal is not carried. Standardization is off by default (1.x standardized by default), so a rotation leaves the value unchanged.
+  note: Two lists of embeddings of the same items, in the same order; a pair with an absent or missing member is left out. The kernel is a param, `linear` or `rbf`. The RBF width, `threshold` in 1.x, is `rbf_width`, so its squared width is `rbf_width` squared times the median squared distance, as in 1.x, and the regularization 1.x added to the Gram diagonal is not carried. It is the plain, biased estimator, as in 1.x, and takes three or more items. Standardization is off by default (1.x standardized by default), so a rotation leaves the value unchanged.
 - area: Representation similarity
   1x: compute_cosine_similarity
   tasks: [audio.speaker_similarity]
@@ -314,6 +314,7 @@ rows:
   1x: dynamic_range_normalize
   tasks: []
   status: not planned yet
+  note: 'Nothing in 2.x replaces it: audio.normalize_loudness applies one gain to the whole recording and does not change the dynamic range.'
 - area: Health acoustics
   1x: centred_cosine_similarity
   tasks: [audio.embedding_mean, audio.embedding_centre, audio.speaker_similarity]
@@ -387,10 +388,14 @@ rows:
   status: planned
 - area: Preprocessing
   1x: loudness normalization
-  tasks: []
-  in_2x: audio.normalize_loudness
-  status: planned
-  note: signal.filter and signal.rescale are new in 2.x.
+  tasks: [signal.loudness, audio.normalize_loudness]
+  status: renamed or merged
+  note: signal.loudness measures integrated loudness in LUFS after ITU-R BS.1770-4; audio.normalize_loudness applies one gain to a target you give. signal.filter and signal.rescale are new in 2.x.
+- area: Preprocessing
+  1x: compute_normalized_cross_correlation
+  tasks: [signal.synchrony]
+  status: partial
+  note: signal.synchrony gives the Pearson correlation, with the mean removed, at each lag, not the raw correlation over the energies; one channel, one clock, one rate, and NaN for a constant series.
 - area: Preprocessing
   1x: propose_spans and span grouping
   tasks: [signal.activity, signal.spans]

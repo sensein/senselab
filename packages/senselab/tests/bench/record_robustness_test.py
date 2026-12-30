@@ -72,6 +72,7 @@ def test_every_tool_has_a_source_for_each_input_and_can_be_configured(tool: Tool
             one = read.removeprefix("list[").rstrip("]")
             taken = {
                 "Embedded": ("Embedding", "EmbeddingRows"),
+                "LabelScores": ("Intervals", "TextSpans"),
                 "RegularSeries": ("RegularSeries", "RegularRecording"),
                 "Text": ("PlainText", "Transcript"),
             }.get(one, (one,))
@@ -145,8 +146,9 @@ def test_a_model_without_a_stated_license_is_left_out_with_whatever_it_feeds() -
     """The others run, also those for research alone; a task the settings name is not tried."""
     out = {t: why for t in TOOLS if (why := tools.left_out(ROOT, t))}
     assert {t.model for t in out if t.model} == LICENSED
-    assert {t.task for t in out if t.model is None} == {"audio.turn_taking_events", "signal.detect_peaks"}
-    assert all("state no license" in why for t, why in out.items() if t.task != "signal.detect_peaks")
+    named = {"metrics.cca", "metrics.cka", "signal.detect_peaks"}
+    assert {t.task for t in out if t.model is None} == {"audio.turn_taking_events", *named}
+    assert all("state no license" in why for t, why in out.items() if t.task not in named)
 
 
 def test_the_models_a_backend_loads_beside_its_own_count_for_the_license() -> None:

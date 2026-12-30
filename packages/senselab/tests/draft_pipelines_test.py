@@ -51,8 +51,8 @@ def test_settings_reach_the_pipelines_inside(tmp_path: Path) -> None:
     assert {"pad_s": 0.25, "fill": "bleep", "bleep_hz": 1000.0}.items() <= dict(redact.params).items()
     result = toned(video)
     assert {name: origin.step for name, origin in result.origins.items()} == {
-        "audio": "speech_pii__redact",
-        "masked": "speech_pii__redact",
+        "audio": "speech_pii__mask",
+        "masked": "speech_pii__mask",
         "voice": "voice_activity__spans",
     }
 

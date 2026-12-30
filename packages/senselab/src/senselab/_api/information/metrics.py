@@ -330,9 +330,10 @@ ABOUT: dict[str, About] = {
     "metrics.cca": About(
         questions=("evaluating-models",),
         inputs={
-            "first": "Embeddings of the same items, one row for each, in the order given.",
-            "second": "Embeddings of the same items, in the same order, and the same number of rows; a different "
-            "space and number of dimensions than `first` are allowed.",
+            "first": "A list of embeddings of the items, each one `Embedding` or many as `EmbeddingRows`, all of one "
+            "space; the rows are read in order, an absent value being one row.",
+            "second": "A list of embeddings of the same items, in the same order, with the same number of rows; a "
+            "different space and number of dimensions than `first` are allowed.",
         },
         outputs=_metric(
             "The mean of the squared canonical correlations of the two sets, over the smaller of the two ranks "
@@ -350,9 +351,11 @@ ABOUT: dict[str, About] = {
             "to more than `n - 1`, at least the excess over `n - 1` correlations are 1 by construction; the result "
             "carries a note, `correlations_that_are_1_by_construction`, counting them, and the value is lifted by "
             "them.",
-            "A row missing or with a NaN in either set is left out, and a dimension constant over the items, or a "
-            "sum of others, adds no correlation. A set with no varying dimension is refused. The result counts only "
-            "the items scored in both sets.",
+            "Unrelated sets do not give 0: they give about the larger of the two ranks divided by `n - 1`, such as "
+            "0.48 for 400 items of 192 dimensions.",
+            "A pair with an absent or missing member is left out and counted, `pairs_left_out`. A dimension "
+            "constant over the items, or a sum of others, up to float32 rounding, adds no correlation. A set with "
+            "no varying dimension is refused. The result counts only the pairs scored.",
             "The value grows with the ranks fitted, so compare sets with the same number of items and the same ranks.",
         ),
         backends={"numpy-cca": _METRIC_ONLY},
@@ -360,13 +363,14 @@ ABOUT: dict[str, About] = {
     "metrics.cka": About(
         questions=("evaluating-models",),
         inputs={
-            "first": "Embeddings of the same items, one row for each, in the order given.",
-            "second": "Embeddings of the same items, in the same order, and the same number of rows; a different "
-            "space and number of dimensions than `first` are allowed.",
+            "first": "A list of embeddings of the items, each one `Embedding` or many as `EmbeddingRows`, all of one "
+            "space; the rows are read in order, an absent value being one row.",
+            "second": "A list of embeddings of the same items, in the same order, with the same number of rows; a "
+            "different space and number of dimensions than `first` are allowed.",
         },
         outputs=_metric(
             "Centered kernel alignment of the two sets: how alike their rows sit against each other, by a linear "
-            "dot product or an RBF kernel whose squared width is `threshold` squared times the median squared "
+            "dot product or an RBF kernel whose squared width is `rbf_width` squared times the median squared "
             "distance between rows.",
             "A fraction from 0 to 1; 1 is the same pattern of rows against each other.",
         ),
@@ -375,15 +379,15 @@ ABOUT: dict[str, About] = {
             "A high value means the items are alike or apart in the same pattern, not that the rows themselves are "
             "alike: with `standardize` off, a rotation of one set leaves the value unchanged, and the sets need not "
             "agree on any single item.",
-            "The RBF value depends on `threshold` and on the spread of the rows; report both. With "
+            "The RBF value depends on `rbf_width` and on the spread of the rows; report both. With "
             "`standardize` on, a rotation changes the value.",
-            "A row missing or with a NaN in either set is left out, and a dimension constant over the items "
-            "carries no value. A set with no varying dimension is refused. The result counts only the items scored "
-            "in both sets.",
-            "The estimate is biased upward with few items and many dimensions: with 10 items and 32 dimensions, "
-            "two independent random sets give about 0.80, and with 200 items and 32 dimensions about 0.14. It is "
-            "not refused there, since the value is not 1 by construction, but compare sets on the same number of "
-            "items and dimensions.",
+            "A pair with an absent or missing member is left out and counted, `pairs_left_out`, and a dimension "
+            "constant over the items carries no value. A set with no varying dimension, and fewer than three pairs, "
+            "are refused. The result counts only the pairs scored.",
+            "This is the plain, biased estimator, not the debiased one, so unrelated sets do not give 0: with 32 "
+            "dimensions, two independent normal sets give about 0.77 at 10 items (5th to 95th percentile 0.69 to "
+            "0.84, over 2,000 draws) and about 0.14 at 200. Compare sets on the same number of items and "
+            "dimensions.",
         ),
         backends={"numpy-cka": _METRIC_ONLY},
     ),

@@ -15,6 +15,22 @@ ROUNDING = float(numpy.finfo(numpy.float32).eps)
 zero, or of a centre, is rounding noise and has no direction."""
 
 
+def rank_of(singular: numpy.ndarray, shape: tuple[int, ...]) -> int:
+    """Return the rank of a matrix of `shape` with the singular values `singular`.
+
+    A singular value counts when it is over `max(shape) * ROUNDING` times the largest: float32 components that are
+    exactly of rank r, such as with a column that is a sum of others, leave further values up to about that size
+    (the default tolerance of `numpy.linalg.matrix_rank`, at float32 precision).
+    """
+    return int(numpy.count_nonzero(singular > singular.max(initial=0.0) * max(shape) * ROUNDING))
+
+
+def varying_columns(values: numpy.ndarray) -> numpy.ndarray:
+    """Return which columns of `values` vary: range over `ROUNDING` times the column's largest magnitude."""
+    varies: numpy.ndarray = numpy.ptp(values, axis=0) > ROUNDING * numpy.abs(values).max(axis=0)
+    return varies
+
+
 def one_space(embeddings: Sequence[Embedded | Absent], what: str) -> str:
     """Return the space the `what` (a plural noun) share, the absent ones aside.
 
@@ -35,6 +51,27 @@ def one_space(embeddings: Sequence[Embedded | Absent], what: str) -> str:
     return first.space
 
 
+def stacked(
+    embeddings: Sequence[Embedded | Absent], what: str
+) -> tuple[numpy.ndarray, tuple[str | None, ...], numpy.ndarray, numpy.ndarray]:
+    """Return every row of the `what` in order, its cause (None where it has a vector), and its value and row there.
+
+    An `Absent` is one row of NaN, with its cause.
+
+    Raises:
+        ContentFault: as `one_space`.
+    """
+    one_space(embeddings, what)
+    sample = next(e.vectors for e in embeddings if not isinstance(e, Absent))
+    gap = numpy.full((1, sample.shape[1]), numpy.nan, dtype=sample.dtype)
+    causes = [(e.cause,) if isinstance(e, Absent) else e.missing for e in embeddings]
+    vectors = numpy.concatenate([gap if isinstance(e, Absent) else e.vectors for e in embeddings])
+    counts = [len(rows) for rows in causes]
+    source = numpy.repeat(numpy.arange(len(counts)), counts)
+    row = numpy.concatenate([numpy.arange(count) for count in counts])
+    return vectors, tuple(cause for rows in causes for cause in rows), source, row
+
+
 def rows_of(embeddings: Sequence[Embedded | Absent], what: str) -> tuple[numpy.ndarray, numpy.ndarray, numpy.ndarray]:
     """Return the embeddings of the `what` as the rows of one matrix, and the place of each: its value and row there.
 
@@ -43,18 +80,13 @@ def rows_of(embeddings: Sequence[Embedded | Absent], what: str) -> tuple[numpy.n
     Raises:
         ContentFault: as `one_space`, or there is no embedding in any of them.
     """
-    one_space(embeddings, what)
-    missing = [() if isinstance(e, Absent) else e.missing for e in embeddings]
-    causes = [cause for rows in missing for cause in rows]
-    here = numpy.array([cause is None for cause in causes], dtype=bool)
+    vectors, every, source, row = stacked(embeddings, what)
+    here = numpy.array([cause is None for cause in every], dtype=bool)
     if not here.any():
+        causes = [cause for e in embeddings if not isinstance(e, Absent) for cause in e.missing]
         counted = ", ".join(f"{cause} {n}" for cause, n in Counter(causes).items())
         why = f"every row is missing ({counted})" if counted else "there are no rows"
         absent = Counter(e.cause for e in embeddings if isinstance(e, Absent))
         why += "; absent as a whole: " * bool(absent) + ", ".join(f"{cause} {n}" for cause, n in absent.items())
         raise ContentFault(f"no {what} in the list of {len(embeddings)}: {why}")
-    counts = [len(rows) for rows in missing]
-    source = numpy.repeat(numpy.arange(len(counts)), counts)
-    row = numpy.concatenate([numpy.arange(count) for count in counts])
-    vectors = numpy.concatenate([e.vectors for e in embeddings if not isinstance(e, Absent)])
     return vectors[here], source[here], row[here]

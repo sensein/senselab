@@ -5,8 +5,9 @@ from typing import Any
 import numpy
 import pytest
 from senselab.metrics.tasks import cca, cka
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import REGISTRY
-from senselab_core.kernel.results import EmbeddingRows, Metric
+from senselab_core.kernel.results import Embedding, EmbeddingRows, Metric
 from senselab_core.kernel.wire import from_wire_form
 from senselab_core.runtime.licenses import packaged_lock_records
 from senselab_core.testing.contracts import contract_cases
@@ -26,18 +27,24 @@ def rows(vectors: Any, space: str = "first") -> EmbeddingRows:  # noqa: ANN401 -
     )
 
 
+def listed(given: Any) -> list[Any]:  # noqa: ANN401 - one value or a list of them
+    """Return `given` as the list a port takes."""
+    return given if isinstance(given, list) else [given]
+
+
 def run(
     module: Any,  # noqa: ANN401 - a worker module
-    first: EmbeddingRows,
-    second: EmbeddingRows,
+    first: Any,  # noqa: ANN401 - `EmbeddingRows`, or a list of embeddings
+    second: Any,  # noqa: ANN401
     params: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Return the raw result of `module.handle` on `first` and `second`."""
-    [result] = module.handle(module.load({}), [{"id": "a", "inputs": {"first": first, "second": second}}], params or {})
+    inputs = {"first": listed(first), "second": listed(second)}
+    [result] = module.handle(module.load({}), [{"id": "a", "inputs": inputs}], params or {})
     return result  # type: ignore[no-any-return]
 
 
-def score(module: Any, first: EmbeddingRows, second: EmbeddingRows, params: dict[str, Any] | None = None) -> Metric:  # noqa: ANN401
+def score(module: Any, first: Any, second: Any, params: dict[str, Any] | None = None) -> Metric:  # noqa: ANN401
     """Return the `Metric` of `module.handle` on `first` and `second`."""
     result = run(module, first, second, params)
     assert "outputs" in result, result
@@ -46,7 +53,7 @@ def score(module: Any, first: EmbeddingRows, second: EmbeddingRows, params: dict
     return metric
 
 
-def fault(module: Any, first: EmbeddingRows, second: EmbeddingRows) -> Exception:  # noqa: ANN401
+def fault(module: Any, first: Any, second: Any) -> Exception:  # noqa: ANN401
     """Return the error of `module.handle` on `first` and `second`."""
     return run(module, first, second)["error"]  # type: ignore[no-any-return]
 
@@ -225,20 +232,121 @@ def test_rbf_cka_of_a_near_copy_is_high() -> None:
     assert score(cka, first, second, {"kernel": "rbf"}).value > 0.8
 
 
-@pytest.mark.logic
-def test_cka_of_independent_sets_is_high_with_few_items_and_many_dimensions() -> None:
-    """The biased estimate: independent random sets with 10 items and 32 dimensions give about 0.80, not near 0."""
-    rng = numpy.random.default_rng(12)
-    first, second = rows(rng.standard_normal((10, 32))), rows(rng.standard_normal((10, 32)), "second")
-    assert score(cka, first, second).value == pytest.approx(0.80, abs=0.01)
+def independent_cka(items: int, seeds: int) -> numpy.ndarray:
+    """Return linear CKA of `seeds` pairs of independent normal sets of `items` rows and 32 dimensions."""
+    params = cka.CkaParams()
+    draws = (numpy.random.default_rng(seed).standard_normal((2, items, 32)) for seed in range(seeds))
+    return numpy.array([cka.alignment(first, second, params) for first, second in draws])
 
 
 @pytest.mark.logic
-def test_cka_of_independent_sets_falls_with_more_items() -> None:
-    """The same independent sets with 200 items and 32 dimensions give about 0.14, far below the 10-item value."""
-    rng = numpy.random.default_rng(17)
-    first, second = rows(rng.standard_normal((200, 32))), rows(rng.standard_normal((200, 32)), "second")
-    assert score(cka, first, second).value == pytest.approx(0.14, abs=0.01)
+def test_cka_of_independent_sets_is_high_with_few_items_and_falls_with_more() -> None:
+    """The biased estimate: independent sets of 32 dimensions give about 0.77 at 10 items and 0.14 at 200."""
+    few, many = independent_cka(10, 200), independent_cka(200, 20)
+    assert numpy.median(few) == pytest.approx(0.77, abs=0.03)
+    assert numpy.quantile(few, [0.05, 0.95]) == pytest.approx([0.69, 0.84], abs=0.03)
+    assert numpy.median(many) == pytest.approx(0.14, abs=0.02)
+
+
+@pytest.mark.logic
+def test_cca_of_unrelated_sets_is_about_the_larger_rank_over_items_less_one() -> None:
+    """The chance level: 400 items of 192 dimensions a side give about 192 / 399."""
+    rng = numpy.random.default_rng(20)
+    first, second = rows(rng.standard_normal((400, 192))), rows(rng.standard_normal((400, 192)), "second")
+    assert score(cca, first, second).value == pytest.approx(192 / 399, abs=0.02)
+
+
+def single_precision(vectors: numpy.ndarray, space: str = "first") -> EmbeddingRows:
+    """Return `vectors` as float32 `EmbeddingRows`."""
+    values = numpy.asarray(vectors, dtype=numpy.float32)
+    return EmbeddingRows(vectors=values, missing=(None,) * len(values), space=space)
+
+
+@pytest.mark.logic
+def test_sum_dimensions_of_float32_vectors_add_no_rank() -> None:
+    """Two float32 sets of one 3-dimensional structure, each with three sum columns, have value 1."""
+    rng = numpy.random.default_rng(21)
+    base = rng.standard_normal((40, 3)).astype(numpy.float32)
+    turn = rng.standard_normal((3, 3)).astype(numpy.float32)
+
+    def widened(three: numpy.ndarray) -> numpy.ndarray:
+        a, b, c = three.T
+        return numpy.column_stack([a, b, c, a + b, b + c, a + c])
+
+    first, second = single_precision(widened(base)), single_precision(widened(base @ turn), "second")
+    assert first.vectors.dtype == numpy.float32
+    assert score(cca, first, second).value == pytest.approx(1.0, abs=1e-5)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("dtype", [numpy.float32, numpy.float64])
+@pytest.mark.parametrize("standardize", [True, False])
+def test_a_column_constant_up_to_rounding_is_dropped(dtype: type, standardize: bool) -> None:
+    """A column of 0.1, with every third value one step away, is constant and changes no value."""
+    rng = numpy.random.default_rng(22)
+    base: numpy.ndarray = rng.standard_normal((2, 30, 3)).astype(dtype)
+    near: numpy.ndarray = numpy.full(30, 0.1, dtype=dtype)
+    near[::3] = numpy.nextafter(near[::3], dtype(1))
+    sets = [numpy.column_stack([values, near]) for values in base]
+    for module in (cca, cka):
+        given = [EmbeddingRows(vectors=v, missing=(None,) * 30, space=str(n)) for n, v in enumerate(sets)]
+        plain = [EmbeddingRows(vectors=v, missing=(None,) * 30, space=str(n)) for n, v in enumerate(base)]
+        params = {"standardize": standardize}
+        assert score(module, given[0], given[1], params).value == pytest.approx(
+            score(module, plain[0], plain[1], params).value, abs=1e-6
+        )
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("params", [{}, {"kernel": "rbf"}])
+def test_cka_of_two_items_is_refused(params: dict[str, Any]) -> None:
+    """Two items give 1 whatever they hold, so CKA takes three or more."""
+    first, second = rows([[1.0, 2.0], [3.0, 7.0]]), rows([[5.0], [2.0]], "second")
+    error = run(cka, first, second, params)["error"]
+    assert isinstance(error, ContentFault) and "at least 3" in str(error)
+
+
+def vector(values: list[float], space: str = "first") -> Embedding:
+    """Return `values` as one `Embedding`."""
+    return Embedding(vector=numpy.array(values), space=space)
+
+
+ABSENT = Absent(cause_class="content", cause="too-short")
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("module", [cca, cka])
+def test_lists_of_embeddings_pair_in_order_and_leave_out_the_absent_and_missing(module: Any) -> None:  # noqa: ANN401
+    """Six pairs, one with an absent first and one with a missing second, score as the other four."""
+    first = [vector([1.0]), vector([9.0]), vector([2.0]), ABSENT, vector([3.0]), vector([4.0])]
+    second = [rows([[1.0], None, [3.0], [8.0], [2.0], [4.0]], "second")]
+    result = run(module, first, second)
+    assert "outputs" in result, result
+    metric = from_wire_form(result["outputs"]["metric"])
+    assert isinstance(metric, Metric)
+    assert metric.items == 4
+    assert metric.value == pytest.approx(0.64, abs=1e-9)
+    [note] = result["notes"]
+    assert note["counts"]["pairs_left_out"] == 2
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("module", [cca, cka])
+def test_two_spaces_inside_one_set_are_refused(module: Any) -> None:  # noqa: ANN401
+    """The embeddings of one set share a space."""
+    first = [vector([1.0]), vector([2.0], "other"), vector([3.0])]
+    second = [vector([1.0]), vector([2.0]), vector([3.0])]
+    error = fault(module, first, second)
+    assert isinstance(error, ContentFault) and "other" in str(error)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("module", [cca, cka])
+def test_a_set_that_is_wholly_absent_gives_an_absent_metric(module: Any) -> None:  # noqa: ANN401
+    """With no embedding in a set there is no metric."""
+    result = run(module, [ABSENT, ABSENT], [vector([1.0]), vector([2.0])])
+    assert "outputs" in result, result
+    assert from_wire_form(result["outputs"]["metric"]) == ABSENT
 
 
 @pytest.mark.logic
@@ -262,16 +370,16 @@ def test_linear_cka_with_few_dimensions_matches_the_gram_value() -> None:
 
 
 @pytest.mark.logic
-def test_rbf_cka_uses_threshold_squared_times_the_median_squared_distance() -> None:
-    """The width is `threshold` squared times the median of the squared distances, the diagonal included."""
+def test_rbf_cka_uses_rbf_width_squared_times_the_median_squared_distance() -> None:
+    """The squared width is `rbf_width` squared times the median of the squared distances, the diagonal included."""
     rng = numpy.random.default_rng(16)
     first_values, second_values = rng.standard_normal((12, 3)), rng.standard_normal((12, 4))
-    threshold = 2.0
+    width = 2.0
 
     def expected(values: numpy.ndarray) -> numpy.ndarray:
         dot: numpy.ndarray = values @ values.T
         distances: numpy.ndarray = -2.0 * dot + numpy.diag(dot)[:, None] + numpy.diag(dot)[None, :]
-        gram: numpy.ndarray = numpy.exp(-distances / (2.0 * threshold**2 * numpy.median(distances)))
+        gram: numpy.ndarray = numpy.exp(-distances / (2.0 * width**2 * numpy.median(distances)))
         centering: numpy.ndarray = numpy.eye(len(values)) - numpy.ones((len(values), len(values))) / len(values)
         centered: numpy.ndarray = centering @ gram @ centering
         return centered
@@ -279,7 +387,7 @@ def test_rbf_cka_uses_threshold_squared_times_the_median_squared_distance() -> N
     grams = [expected(values) for values in (first_values, second_values)]
     wanted = float((grams[0] * grams[1]).sum() / (numpy.linalg.norm(grams[0]) * numpy.linalg.norm(grams[1])))
     assert score(
-        cka, rows(first_values), rows(second_values, "second"), {"kernel": "rbf", "threshold": threshold}
+        cka, rows(first_values), rows(second_values, "second"), {"kernel": "rbf", "rbf_width": width}
     ).value == pytest.approx(wanted, abs=1e-12)
 
 

@@ -1,4 +1,4 @@
-"""`metrics.cca`: the mean of the squared canonical correlations of two sets of `EmbeddingRows`.
+"""`metrics.cca`: the mean of the squared canonical correlations of two sets of embeddings.
 
 The two sets hold the same items, one row for each, in the same order; their spaces and numbers of dimensions may
 differ. Each dimension is centered, and scaled to unit variance where `standardize` is on. The canonical correlations
@@ -14,12 +14,15 @@ from typing import Any
 
 import numpy
 from pydantic import Field
+from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import TaskParams, backend, task
-from senselab_core.kernel.results import EmbeddingRows, Metric
+from senselab_core.kernel.results import Embedded, Metric
 from senselab_worker.faults import ContentFault
 from senselab_worker.notes import validation
 
+from senselab.absences import absence_of_all
 from senselab.metrics.tasks import _paired, _worker
+from senselab.signal.tasks.embedding_checks import rank_of
 
 WORKER_MODULE = "senselab.metrics.tasks.cca"
 load = _worker.load
@@ -39,13 +42,11 @@ class CcaParams(TaskParams):
     name="metrics.cca",
     version="1",
     kind="transform",
-    input_forms={
-        "first": "senselab.metrics.tasks.forms:scored_rows",
-        "second": "senselab.metrics.tasks.forms:scored_rows",
-    },
+    **_paired.DECLARED,
     other_counts={
         "correlations_that_are_1_by_construction": "canonical correlations that are 1 by construction, because the "
         "two ranks sum to more than one less than the number of items",
+        "pairs_left_out": "pairs left out because a member is absent or missing",
     },
 )
 class Cca:
@@ -56,7 +57,7 @@ class Cca:
     `correlations_that_are_1_by_construction`; there is no note when none is forced.
     """
 
-    inputs = {"first": EmbeddingRows, "second": EmbeddingRows}
+    inputs = {"first": list[Embedded], "second": list[Embedded]}
     outputs = {"metric": Metric}
     Params = CcaParams
 
@@ -69,7 +70,7 @@ class NumpyCca:
 def _basis(values: numpy.ndarray) -> numpy.ndarray:
     """Return the orthonormal basis of the column space of `values`, one column per direction it varies in."""
     left, singular, _ = numpy.linalg.svd(values, full_matrices=False)
-    return left[:, singular > singular[0] * 1e-10] if singular.size else left[:, :0]
+    return left[:, : rank_of(singular, values.shape)]
 
 
 def _bases(first: numpy.ndarray, second: numpy.ndarray, standardize: bool) -> tuple[numpy.ndarray, numpy.ndarray]:
@@ -109,20 +110,30 @@ def canonical_correlations(first: numpy.ndarray, second: numpy.ndarray, standard
 
 
 def _notes(inputs: Mapping[str, Any], params: CcaParams) -> list[dict[str, Any]]:
-    """Return the note counting correlations that are 1 by construction, when any are forced."""
-    first, second = _paired.paired(inputs["first"], inputs["second"])
+    """Return the note counting the pairs left out and the correlations that are 1 by construction, when any."""
+    if _absence(inputs):
+        return []
+    first, second, left_out = _paired.paired(inputs["first"], inputs["second"])
     left, right = _bases(first, second, params.standardize)
     forced = _forced(len(first), left.shape[1], right.shape[1])
-    return [validation("metrics.cca", {"correlations_that_are_1_by_construction": forced})] if forced else []
+    counts = {"pairs_left_out": left_out, "correlations_that_are_1_by_construction": forced}
+    said = {name: n for name, n in counts.items() if n}
+    return [validation("metrics.cca", said)] if said else []
 
 
-def score(inputs: Mapping[str, Any], params: CcaParams) -> Metric:
-    """Return the `metrics.cca` of `inputs["second"]` against `inputs["first"]`.
+def _absence(inputs: Mapping[str, Any]) -> Absent | None:
+    return absence_of_all(inputs["first"]) or absence_of_all(inputs["second"])
+
+
+def score(inputs: Mapping[str, Any], params: CcaParams) -> Metric | Absent:
+    """Return the `metrics.cca` of `inputs["second"]` against `inputs["first"]`, or why a set has none.
 
     Raises:
         ContentFault: as `_paired.paired` and `canonical_correlations`.
     """
-    first, second = _paired.paired(inputs["first"], inputs["second"])
+    if absent := _absence(inputs):
+        return absent
+    first, second, _ = _paired.paired(inputs["first"], inputs["second"])
     return Metric(
         name="cca",
         value=canonical_correlations(first, second, params.standardize),

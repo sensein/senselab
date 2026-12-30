@@ -93,6 +93,9 @@ def test_a_task_of_clocked_inputs_declares_their_agreement_or_compares_no_clock(
         for port, found in reads.items()
     }
     named = set().union(*(seen[p] for p in (agreeing or seen)))
+    if agreeing:  # recordings keep their own names; the runtime checks that their live clock is one
+        recorded = {found.clocks.recording for values in reads.values() for found in values} - {None}
+        named = {"recording" if n in recorded else n for n in named}
     assert (len(named) == 1) == bool(agreeing), (spec.name, named)
 
 

@@ -31,6 +31,8 @@ from senselab._api.modules import DECLARATION_MODULES
 OUTPUT = Path(__file__).resolve().parents[1] / "packages" / "senselab" / "src" / "senselab" / "_api" / "generated.py"
 DOC_WIDTH = 100
 """The characters of a line of a generated docstring, before its indent."""
+LINE_WIDTH = 120
+"""The line length of `ruff format`, past which it wraps an import."""
 RESERVED = frozenset({"self", "model", "backend_params"})
 _SCALARS = (bool, int, float, str)
 
@@ -43,7 +45,13 @@ class _Imports:
         self.names.setdefault(module, set()).add(name)
 
     def lines(self) -> list[str]:
-        return [f"from {m} import {', '.join(sorted(n))}" for m, n in sorted(self.names.items())]
+        found = []
+        for module, names in sorted(self.names.items()):
+            line = f"from {module} import {', '.join(sorted(names))}"
+            if len(line) > LINE_WIDTH:
+                line = f"from {module} import (\n" + "".join(f"    {n},\n" for n in sorted(names)) + ")"
+            found.append(line)
+        return found
 
 
 def _annotation(t: object, imports: _Imports) -> str:  # noqa: PLR0911 - one return per annotation form
