@@ -20,7 +20,7 @@ from senselab.audio.tasks.speech_to_text.token_confidence import (
     merge_confidence_blocks,
     spelled_confidences,
 )
-from senselab.audio.tasks.speech_to_text.whisper_frontend import MIN_INPUT_NS, cut_off_message
+from senselab.audio.tasks.speech_to_text.whisper_frontend import FILLED_END, FILLED_START, MIN_INPUT_NS, cut_off_message
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.signals import Audio
 from senselab_core.kernel.wire import from_wire_form, wire_form
@@ -285,6 +285,188 @@ def test_words_without_a_confidence_are_counted() -> None:
         counts = [n.get("counts", {}) for n in out.get("notes", [])]
         noted = [c["words_without_confidence"] for c in counts if "words_without_confidence" in c]
         assert noted == ([len(words)] if words else []) and bool(words) == (level == "word")
+
+
+class _MissingTimes:
+    """A pipeline whose chunks omit the first start and the last end, as the model may."""
+
+    feature_extractor = hf.StubPipeline.feature_extractor
+    model = hf.StubPipeline.model
+
+    def __call__(self, inputs: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - as the transformers pipeline
+        return [
+            {
+                "text": " hello there.",
+                "chunks": [
+                    {"text": " hello", "timestamp": (None, 0.5)},
+                    {"text": " there.", "timestamp": (0.5, None)},
+                ],
+            }
+            for _ in inputs
+        ]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("level", ["word", "segment"])
+def test_missing_starts_and_ends_are_counted_and_the_times_do_not_change(level: str) -> None:
+    """A start and an end the pipeline did not give are filled in, and the note counts both."""
+    item = {"id": "a", "inputs": {"audio": _audio(16000)}}
+    [out] = hf.handle(hf.State(_MissingTimes(), 16000, WHISPER_FRAME_NS), [item], {**PARAMS, "timestamps": level})
+    segments = out["outputs"]["transcript"]["segments"]
+    spans = [c["span"] for c in segments[0].get("children") or segments]
+    assert [(s["start_ns"], s["end_ns"]) for s in spans] == [(0, 500_000_000), (500_000_000, 1_000_000_000)]
+    assert {"backend": "transformers", "counts": {FILLED_START: 1, FILLED_END: 1}} in out.get("notes", [])
+
+
+@pytest.mark.logic
+def test_no_missing_time_adds_no_filled_note() -> None:
+    """The stub times every chunk, so no filled count is added at any level."""
+    item = {"id": "a", "inputs": {"audio": _audio()}}
+    for level in ("word", "segment", "none"):
+        [out] = _run([item], {**PARAMS, "timestamps": level})
+        assert all(
+            FILLED_START not in n.get("counts", {}) and FILLED_END not in n.get("counts", {})
+            for n in out.get("notes", [])
+        )
+
+
+@pytest.mark.logic
+def test_missing_times_at_none_level_are_not_counted() -> None:
+    """`none` gives no times at all, so nothing is filled in to count."""
+    item = {"id": "a", "inputs": {"audio": _audio(16000)}}
+    [out] = hf.handle(hf.State(_MissingTimes(), 16000, WHISPER_FRAME_NS), [item], {**PARAMS, "timestamps": "none"})
+    assert all(
+        FILLED_START not in n.get("counts", {}) and FILLED_END not in n.get("counts", {}) for n in out.get("notes", [])
+    )
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("level", ["word", "segment"])
+def test_a_chunk_with_no_start_and_no_end_is_counted_for_both(level: str) -> None:
+    """One chunk with neither time is one filled start and one filled end, at either timed level."""
+
+    class _BothMissing:
+        feature_extractor = hf.StubPipeline.feature_extractor
+        model = hf.StubPipeline.model
+
+        def __call__(self, inputs: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - as the transformers pipeline
+            return [{"text": " hello", "chunks": [{"text": " hello", "timestamp": (None, None)}]} for _ in inputs]
+
+    item = {"id": "a", "inputs": {"audio": _audio(16000)}}
+    [out] = hf.handle(hf.State(_BothMissing(), 16000, WHISPER_FRAME_NS), [item], {**PARAMS, "timestamps": level})
+    segments = out["outputs"]["transcript"]["segments"]
+    spans = [c["span"] for c in segments[0].get("children") or segments]
+    assert [(s["start_ns"], s["end_ns"]) for s in spans] == [(0, 1_000_000_000)]
+    assert {"backend": "transformers", "counts": {FILLED_START: 1, FILLED_END: 1}} in out.get("notes", [])
+
+
+@pytest.mark.logic
+def test_an_end_reported_past_the_audio_is_cut_not_filled() -> None:
+    """A reported end past the recording is cut to its end, not counted as filled in."""
+
+    class _PastEnd:
+        feature_extractor = hf.StubPipeline.feature_extractor
+        model = hf.StubPipeline.model
+
+        def __call__(self, inputs: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - as the transformers pipeline
+            return [{"text": " hello", "chunks": [{"text": " hello", "timestamp": (0.0, 9.0)}]} for _ in inputs]
+
+    item = {"id": "a", "inputs": {"audio": _audio(16000)}}
+    [out] = hf.handle(hf.State(_PastEnd(), 16000, WHISPER_FRAME_NS), [item], PARAMS)
+    (word,) = out["outputs"]["transcript"]["segments"][0]["children"]
+    assert (word["span"]["start_ns"], word["span"]["end_ns"]) == (0, 1_000_000_000)
+    assert all(
+        FILLED_START not in n.get("counts", {}) and FILLED_END not in n.get("counts", {}) for n in out.get("notes", [])
+    )
+
+
+@pytest.mark.logic
+def test_a_missing_end_on_a_piece_is_counted_for_each_piece() -> None:
+    """An end the pipeline omits on each piece is filled to that piece's end and counted for each piece."""
+
+    class _PieceEnds:
+        feature_extractor = hf.StubPipeline.feature_extractor
+        model = hf.StubPipeline.model
+
+        def __call__(self, inputs: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - as the transformers pipeline
+            return [{"text": " word", "chunks": [{"text": " word", "timestamp": (0.0, None)}]} for _ in inputs]
+
+    [out] = hf.handle(
+        hf.State(_PieceEnds(), 16000, WHISPER_FRAME_NS),
+        [{"id": "a", "inputs": {"audio": _long(50, 24)}}],
+        {**PARAMS, "language": "en", "timestamps": "word"},
+    )
+    words = out["outputs"]["transcript"]["segments"][0]["children"]
+    assert len(words) == 2 and words[-1]["span"]["end_ns"] == 50 * 10**9 and words[0]["span"]["end_ns"] < 50 * 10**9
+    assert {"backend": "transformers", "counts": {FILLED_END: 2}} in out.get("notes", [])
+
+
+@pytest.mark.logic
+def test_a_chunk_timed_with_no_duration_at_segment_level_is_not_filled() -> None:
+    """A chunk with both times reported, however degenerate, is not counted as filled in."""
+
+    class _NoDuration:
+        feature_extractor = hf.StubPipeline.feature_extractor
+        model = hf.StubPipeline.model
+
+        def __call__(self, inputs: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - as the transformers pipeline
+            return [{"text": " a", "chunks": [{"text": " a", "timestamp": (0.5, 0.5)}]} for _ in inputs]
+
+    item = {"id": "a", "inputs": {"audio": _audio(16000)}}
+    [out] = hf.handle(hf.State(_NoDuration(), 16000, WHISPER_FRAME_NS), [item], {**PARAMS, "timestamps": "segment"})
+    assert all(
+        FILLED_START not in n.get("counts", {}) and FILLED_END not in n.get("counts", {}) for n in out.get("notes", [])
+    )
+
+
+@pytest.mark.logic
+def test_a_chunk_with_no_text_and_no_time_is_not_counted() -> None:
+    """A chunk with no text is dropped, so its missing times are not filled in to count."""
+
+    class _EmptyChunk:
+        feature_extractor = hf.StubPipeline.feature_extractor
+        model = hf.StubPipeline.model
+
+        def __call__(self, inputs: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - as the transformers pipeline
+            return [
+                {
+                    "text": " hi",
+                    "chunks": [
+                        {"text": "  ", "timestamp": (None, None)},
+                        {"text": " hi", "timestamp": (0.0, 0.5)},
+                    ],
+                }
+                for _ in inputs
+            ]
+
+    item = {"id": "a", "inputs": {"audio": _audio(16000)}}
+    [out] = hf.handle(hf.State(_EmptyChunk(), 16000, WHISPER_FRAME_NS), [item], PARAMS)
+    (word,) = out["outputs"]["transcript"]["segments"][0]["children"]
+    assert (word["span"]["start_ns"], word["span"]["end_ns"]) == (0, 500_000_000)
+    assert all(
+        FILLED_START not in n.get("counts", {}) and FILLED_END not in n.get("counts", {}) for n in out.get("notes", [])
+    )
+
+
+@pytest.mark.logic
+def test_a_missing_start_on_a_later_piece_is_counted() -> None:
+    """Each piece is timed on its own: a start the pipeline omits on either piece is filled in and counted."""
+
+    class _PieceStarts:
+        feature_extractor = hf.StubPipeline.feature_extractor
+        model = hf.StubPipeline.model
+
+        def __call__(self, inputs: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - as the transformers pipeline
+            return [{"text": " word", "chunks": [{"text": " word", "timestamp": (None, 1.0)}]} for _ in inputs]
+
+    [out] = hf.handle(
+        hf.State(_PieceStarts(), 16000, WHISPER_FRAME_NS),
+        [{"id": "a", "inputs": {"audio": _long(50, 24)}}],
+        {**PARAMS, "language": "en", "timestamps": "word"},
+    )
+    words = out["outputs"]["transcript"]["segments"][0]["children"]
+    assert len(words) == 2 and words[0]["span"]["start_ns"] == 0 and words[1]["span"]["start_ns"] > 0
+    assert {"backend": "transformers", "counts": {FILLED_START: 2}} in out.get("notes", [])
 
 
 @pytest.mark.logic

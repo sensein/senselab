@@ -47,7 +47,11 @@ class SpeechToTextParams(TaskParams):
     kind="transform",
     replaces=("speech_to_text",),
     data_sources=_PROFILE,
-    reply_changes={"cut_off_windows": "windows whose text ended at `max_new_tokens`, so the rest is missing"},
+    reply_changes={
+        "cut_off_windows": "windows whose text ended at `max_new_tokens`, so the rest is missing",
+        "filled_in_starts": "starts the model did not report, filled in by senselab",
+        "filled_in_ends": "ends the model did not report, filled in by senselab",
+    },
     other_counts={
         "doubtful_times": "places where a time cannot be right, of the three kinds that follow",
         "crowded_segments": "segments too short for their text",
