@@ -48,6 +48,7 @@ for_children:
 - signal.stack
 - signal.summarize
 - signal.synchronize
+- signal.synchrony
 - signal.track_movement
 - signal.windows
 - text.decide
