@@ -1,5 +1,5 @@
 """Where anyone is speaking in a conversation of two people."""
-# runs-on: cpu, needs HF_TOKEN
+# runs-on: cpu
 
 from pathlib import Path
 

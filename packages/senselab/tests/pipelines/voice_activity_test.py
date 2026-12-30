@@ -9,7 +9,8 @@ import pytest
 import soundfile
 from senselab._api.packaged import CATALOGUE
 from senselab.audio.tasks.speaker_diarization import pyannote as diarization_worker
-from senselab.audio.tasks.speaker_diarization.pyannote import EXPECTED_RATE, MODEL_ID
+from senselab.audio.tasks.speaker_diarization.pyannote import EXPECTED_RATE
+from senselab.audio.tasks.speaker_diarization.sortformer import STREAMING_MODEL_ID as MODEL_ID
 from senselab.pipelines import voice_activity
 from senselab.signal.tasks import channels as channels_worker
 from senselab.signal.tasks import resample as resample_worker
@@ -96,7 +97,7 @@ def test_defaults_declared_per_member() -> None:
     assert (default.id, len(default.revision)) == (
         MODEL_ID,
         40,
-    ) and MODEL_ID == "pyannote/speaker-diarization-community-1"
+    ) and MODEL_ID == "nvidia/diar_streaming_sortformer_4spk-v2"
 
 
 @pytest.mark.logic

@@ -1,4 +1,21 @@
 # The multi-line code examples the docs pages show, by task name, a comparison and a check of tools, and the packaged pipeline's template.
+audio.diarize: |
+  from huggingface_hub import hf_hub_download
+
+  import senselab as sl
+
+  audio = hf_hub_download(
+      "sensein/senselab-examples",
+      "audio/conversation_two_speakers.flac",
+      repo_type="dataset",
+      revision="427e01a65937e8b0996a038afb9178a8ea3b8332",
+  )
+  turns = sl.audio.diarize(audio).outputs["turns"]
+  print(turns.label, turns.start_ns, turns.end_ns)
+
+  # More than four speakers, or a known number of them: name the pyannote model, which needs a sign-up.
+  pyannote = "pyannote/speaker-diarization-community-1@3533c8cf8e369892e6b79ff1bf80f7b0286a54ee"
+  turns = sl.audio.diarize(audio, model=pyannote, num_speakers=2).outputs["turns"]
 audio.embedding_mean: |
   import senselab as sl
 
@@ -286,7 +303,7 @@ signal.select_rows: |
 
   # By label: the turns of one speaker, as the default model names them.
   turns = sl.audio.diarize("rec.wav").outputs["turns"]
-  mine = sl.signal.select_rows(turns, labels=["SPEAKER_00"]).outputs["rows"]
+  mine = sl.signal.select_rows(turns, labels=["speaker_0"]).outputs["rows"]
 
   # By a number that names a thing, such as a person's track, in rows that have such a column. Its unit is "1".
   second = sl.signal.SelectRows(column="track", op="==", value=2, unit="1")

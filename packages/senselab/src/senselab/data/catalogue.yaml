@@ -39,10 +39,7 @@ entries:
   tasks: [audio.diarize]
   backends: [pyannote]
   stacks: [pyannote]
-  default_for: [audio.diarize]
-  why_default:
-    audio.diarize:
-      why: Its license, CC-BY-4.0, allows commercial use, and it runs on a CPU, an NVIDIA GPU, or an Apple GPU; `nvidia/diar_streaming_sortformer_4spk-v2` (CC-BY-4.0, at most four speakers) is not behind a sign-up.
+  default_for: []
   license:
     expression: CC-BY-4.0
     source: pyannote/speaker-diarization-community-1 README.md at 3533c8cf8e369892e6b79ff1bf80f7b0286a54ee
@@ -276,7 +273,10 @@ entries:
   tasks: [audio.diarize]
   backends: [sortformer]
   stacks: [nemo]
-  default_for: []
+  default_for: [audio.diarize]
+  why_default:
+    audio.diarize:
+      why: Its license is CC-BY-4.0, it needs no sign-up, and it runs on a CPU or an NVIDIA GPU. `pyannote/speaker-diarization-community-1` tells apart more than four speakers and takes a known number of speakers, so name it for more than four speakers or when you know how many there are.
   license:
     expression: CC-BY-4.0
     source: nvidia/diar_streaming_sortformer_4spk-v2 README.md at 84edd514b8ef68004c10086918cd62f2148cbd59 (license cc-by-4.0)
