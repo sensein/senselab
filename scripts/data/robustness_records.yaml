@@ -41,6 +41,7 @@ for_children:
 - signal.crop
 - signal.detect_peaks
 - signal.envelope
+- signal.event_rhythm
 - signal.filter
 - signal.impute
 - signal.loudness
@@ -263,6 +264,8 @@ ports:
   metrics.eer.trials: made
   video.localize_events.audio: sound
   video.body_pose.boxes: made
+  video.kinematics.poses: made
+  video.kinematics.spans: made
   video.face_boxes.tiles: tiles
   video.face_landmarks.tiles: tiles
   video.facial_affect.tiles: tiles

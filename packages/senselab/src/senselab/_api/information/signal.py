@@ -980,5 +980,33 @@ ABOUT: dict[str, About] = {
         ),
         backends={"numpy": "The only backend: gains with a raised-cosine ramp, no model."},
     ),
+    "signal.event_rhythm": About(
+        questions=("preparing-recordings",),
+        inputs={
+            "spans": "The events as spans, such as coughs or syllables: the start of each is an event time.",
+        },
+        outputs={
+            "intervals": Output(
+                measures="The interval between the starts of two events in time order.",
+                units=f"{_NS}; `interval_s` in `s` and `near_median` as 1 or 0.",
+                resolution="One row per interval.",
+            ),
+            "summary": Output(
+                measures="How many events, their rate per minute, and the median, IQR and near-median share of the "
+                "intervals between their starts.",
+                units="`count`, `rate_per_min` in `1/min`, times in `s` and a share.",
+                resolution="One row.",
+            ),
+        },
+        use="How often events occur and how steady their spacing is, such as coughs, syllables or breaths.",
+        limits=(
+            "The rate is over `observed_s`, the length of the stretch looked at; without it the rate is missing, "
+            "never over the time between the first and the last event.",
+            "With fewer than two events there is no interval: the median, IQR and near-median share are missing, "
+            "not 0.",
+            "`tolerance_s` has no default; state how far from the median counts as near.",
+        ),
+        backends=_NO_MODEL,
+    ),
 }
 """What each `signal.*` task gives you, by task name."""
