@@ -967,7 +967,8 @@ PIPELINES: dict[str, PipelineAbout] = {
             "Empty `gaps` and `overlaps` do not say that nothing is left: they hold what the diarizer heard, and it "
             "misses speech too.",
             "The diarizer is `nvidia/diar_streaming_sortformer_4spk-v2`: anyone can download it, and commercial use "
-            "is allowed. It was chosen for that, not as the best. `diarize_model` names another, as "
+            "is allowed. It was chosen for that, not as the best. It tells at most four people apart; what it does "
+            "with more was not measured here. `diarize_model` names another, as "
             "`pyannote/speaker-diarization-community-1`, which needs a sign-up: accept its terms on the Hugging Face "
             "Hub and give your token as `HF_TOKEN`, or the run stops before any work.",
             "The two diarizers in four recordings of two meetings (78 minutes, four people): Sortformer silenced 41 % "
