@@ -242,7 +242,6 @@ def test_speech_that_was_not_written_is_listed_whole_and_masked_as_set(which: st
         all(graph.outputs[port] == f"unwritten.{port}" for port in ("gaps", "overlaps"))
         and nodes["unwritten"].params["margin_s"] == 0.5
     )
-    assert nodes["turns"].backend_params == {"pyannote": {"exclusive": False}}
     assert (graph.outputs["audio"], graph.outputs["masked"]) == ("mask.audio", "mask.masked")
     read = {e.source for e in graph.edges if e.target == "mask.spans"}
     assert read == {"redact.masked", *(f"unwritten.{port}" for port in masks)}
@@ -251,7 +250,10 @@ def test_speech_that_was_not_written_is_listed_whole_and_masked_as_set(which: st
 
 @pytest.mark.logic
 def test_another_diarizer_is_named_by_a_setting() -> None:
-    """The turns come from the model of `diarize_model` at its pinned revision, by default one without a sign-up."""
+    """The turns come from the model of `diarize_model` at its pinned revision, by default one without a sign-up.
+
+    pyannote is told to keep the speech of several people at once, which Sortformer gives without a setting.
+    """
     packaged = speech_pii.packaged_settings()["diarize_model"]
     other = "pyannote/speaker-diarization-community-1"
 
@@ -262,6 +264,7 @@ def test_another_diarizer_is_named_by_a_setting() -> None:
     assert str(turns().model) == f"{packaged}@{CATALOGUE.entry(packaged).revision}"
     assert not CATALOGUE.entry(packaged).license.gated
     assert str(turns(diarize_model=other).model) == f"{other}@{CATALOGUE.entry(other).revision}"
+    assert turns(diarize_model=other).backend_params == {"pyannote": {"exclusive": False}}
 
 
 @pytest.mark.logic
