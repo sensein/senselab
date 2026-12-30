@@ -1,1 +1,1 @@
-"""`audio.diarize`: the `pyannote` backend."""
+"""`audio.diarize`: the `pyannote` and `sortformer` backends."""

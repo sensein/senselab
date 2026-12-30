@@ -17,10 +17,10 @@ Every task is called the same way: inputs first, then params by keyword, then op
 import senselab as sl
 
 transcript = sl.audio.speech_to_text("interview.wav", language="en").outputs["transcript"]
-turns = sl.audio.diarize("interview.wav", num_speakers=2).outputs["turns"]
+turns = sl.audio.diarize("interview.wav").outputs["turns"]
 ```
 
-These two download their models on first use; `audio.diarize`'s default model is gated (see [Install](install.html)).
+These two download their models on first use, and neither needs a sign-up.
 
 Both of these models take mono audio at 16 kHz. Bring another recording to that form first:
 
