@@ -8,6 +8,10 @@
 
     python benchmarks/name_finders.py run gemma --out DIR --profile FILE
 
+   The documents go to the finder `--batch` at a time, and each row's seconds are its batch's time over its size.
+   For the time of a text, run a sample into a directory of its own, with an empty `SENSELAB_CACHE`, on every finder:
+   `run gemma --out TIMES --documents 300`, then `report --out TIMES --documents 300`.
+
 3. Report on the saved spans, each finder alone and each pair of finders together:
 
     python benchmarks/name_finders.py report --out DIR
@@ -19,6 +23,9 @@ meetings of the AMI corpus whose named entities people marked. An AMI transcript
 speaker, in pieces of about `PIECE_WORDS` words, and comes twice: as written (`ami`) and in lower case without
 punctuation (`ami-plain`). A mention of a person counts only for its words that start with a capital and are no role
 (`ROLE_WORDS`); `documents` prints the mentions this rule drops or trims.
+
+The summary gives the share of the names, and of the other labeled details, that were found, and the share of
+the marked letters and digits that no label holds. Its baseline marks each capitalized word and each number.
 
 A labeled span is missed when the marks, of any category, leave one of its letters or digits uncovered. A mark is
 false when it touches no labeled span. A document that failed has no marks. Intervals resample documents of `gretel`
@@ -41,22 +48,24 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from senselab._api.call import ApiError
 from senselab.evaluation import compare
 from senselab.text.tasks.pii_spans.clairic import FLASH_MODEL_ID, MODEL_ID, REVIEWED_COMMITS
 from senselab_core.kernel.results import Metric
 from senselab_core.kernel.signals import PlainText
-from senselab_core.runtime.execution.executor import NoProgress, QueueHeld
+from senselab_core.runtime.execution.executor import FaultRecord
+from senselab_core.runtime.execution.results import NotRun
 from senselab_core.runtime.fetch import DataManifest, default_cache_root, fetch
 from senselab_core.runtime.profiles import ExecutionProfile
 
 import senselab as sl
 
 HERE = Path(__file__).resolve().parent
-STOPS = (ApiError, QueueHeld, NoProgress)
-"""The errors that end a run, but for an `ApiError` whose code is one of `TEXT_FAULTS`."""
-TEXT_FAULTS = ("content_fault", "resource_fault")
-"""The codes of a fault of one text: what the backend says of it, or the memory or time it needed."""
+TEXT_FAULTS = ("content", "resource")
+"""The classes of a fault of one text: what the backend says of it, or the memory or time it needed."""
+BATCH = 100
+"""Documents a call holds: a stopped run asks at most this many again."""
+BASELINE = "baseline: capitals and digits"
+_BASELINE_MARK = re.compile(r"\b(?:[A-Z][\w']*|\w*\d\w*)")
 FINDERS: dict[str, str | None] = {
     "gemma": None,
     "clairic": f"{MODEL_ID}@{min(REVIEWED_COMMITS[MODEL_ID])}",
@@ -305,39 +314,82 @@ def documents(files: Mapping[str, Path]) -> list[Document]:
     return found
 
 
-def answered(document: str, find: Callable[[], Any]) -> dict[str, Any]:
-    """Return the row of `document`: the spans `find` returns, or the error it raises.
+def answered(ids: Sequence[str], find: Callable[[], Sequence[Any]]) -> list[dict[str, Any]]:
+    """Return a row for each of the documents `ids` from what `find` gives for each: its spans, or its fault.
 
     Raises:
-        ApiError, QueueHeld, NoProgress: the call or the pool is at fault, so every later document would fail alike.
+        RuntimeError: a document was not answered for a cause that is not its text's, so every later one would fail
+            alike.
     """
-    row: dict[str, Any] = {"id": document, "spans": []}
     start = time.monotonic()
-    try:
-        made = find()
-        row["spans"] = [[int(a), int(b), str(c)] for a, b, c in zip(made.start, made.end, made.label, strict=True)]
-    except Exception as error:  # noqa: BLE001 - a failed document is a result of the comparison
-        text_fault = isinstance(error, ApiError) and error.envelope.code in TEXT_FAULTS
-        if isinstance(error, STOPS) and not text_fault:
-            raise
-        row["error"] = f"{type(error).__name__}: {error}"[:300]
-    row["seconds"] = round(time.monotonic() - start, 2)
-    return row
+    given = find()
+    seconds = round((time.monotonic() - start) / len(ids), 2)
+    rows = []
+    for document, made in zip(ids, given, strict=True):
+        row: dict[str, Any] = {"id": document, "spans": []}
+        if isinstance(made, FaultRecord) and made.fault in TEXT_FAULTS and not made.load:
+            row["error"] = f"{made.fault}: {made.message}"[:300]
+        elif isinstance(made, (FaultRecord, NotRun)):
+            raise RuntimeError(f"{document} was not answered: {made}")
+        else:
+            row["spans"] = [[int(a), int(b), str(c)] for a, b, c in zip(made.start, made.end, made.label, strict=True)]
+        rows.append({**row, "seconds": seconds})
+    return rows
 
 
-def run(finder: str, found: Sequence[Document], out: Path, profile: ExecutionProfile | None) -> None:
+def _given(task: Any, batch: Sequence[Document]) -> list[Any]:  # noqa: ANN401 - a configured `text.pii_spans`
+    """Return the spans `task` marks in each document of `batch`, or what it gave instead."""
+    records = [{"id": d.id, "inputs": {"text": PlainText(content=d.text)}} for d in batch]
+    found = {
+        r.id: getattr(made, "outputs", {}).get("spans", made) for r, made in task.map(sl.Dataset.from_records(records))
+    }
+    return [found[d.id] for d in batch]
+
+
+def run(
+    finder: str, found: Sequence[Document], out: Path, profile: ExecutionProfile | None, *, batch: int = BATCH
+) -> None:
     """Append to `out/finder.jsonl` the spans `finder` marks in each document that has none there yet."""
     out.mkdir(parents=True, exist_ok=True)
     path = out / f"{finder}.jsonl"
     done = {row["id"] for row in saved_rows(path)}
-    model = FINDERS[finder]
+    pending = [d for d in found if d.id not in done]
     with path.open("a", encoding="utf-8") as lines, sl.use(execution=profile):
-        for number, document in enumerate(d for d in found if d.id not in done):
-            text = PlainText(content=document.text)
-            row = answered(document.id, lambda: sl.text.pii_spans(text, model=model).outputs["spans"])
-            print(json.dumps(row), file=lines, flush=True)
-            if number % 25 == 0:
-                print(finder, number, document.id, row["seconds"], row.get("error", ""), flush=True)
+        task = sl.text.PiiSpans(model=FINDERS[finder])
+        for first in range(0, len(pending), batch):
+            held = pending[first : first + batch]
+            rows = answered([d.id for d in held], lambda: _given(task, held))
+            print("".join(json.dumps(row) + "\n" for row in rows), end="", file=lines, flush=True)
+            failed = sum("error" in row for row in rows)
+            print(finder, first + len(held), "of", len(pending), rows[0]["seconds"], "failed", failed, flush=True)
+
+
+def sampled(found: Sequence[Document], count: int | None) -> list[Document]:
+    """Return `count` of the documents, taken by the digest of their ids; all of them with None."""
+    if count is None:
+        return list(found)
+    by_id = {d.id: d for d in found}
+    return [by_id[i] for i in _by_digest(list(by_id))[:count]]
+
+
+def _baseline(text: str) -> list[Label]:
+    return [(m.start(), m.end(), "OTHER") for m in _BASELINE_MARK.finditer(text)]
+
+
+def _found_share(*, names: bool) -> Callable[[Any, Any], Metric]:
+    def metric(reference: Any, marks: Any) -> Metric:  # noqa: ANN401 - the values given to `compare`
+        held = counts(reference["text"], reference["labels"], marks)[0]
+        lost = [m for c, m in held if (c == "PERSON") is names]
+        return _ratio(f"found_{names}", "fraction", len(lost) - sum(lost), len(lost))
+
+    return metric
+
+
+def _wrong_share(reference: Any, marks: Any) -> Metric:  # noqa: ANN401 - the values given to `compare`
+    text = reference["text"]
+    marked = {i for start, end, _ in marks for i in range(start, end) if text[i].isalnum()}
+    labeled = {i for start, end, _ in reference["labels"] for i in range(start, end)}
+    return _ratio("wrong", "fraction", len(marked - labeled), len(marked))
 
 
 def missed(category: str) -> Callable[[Any, Any], Metric]:
@@ -402,6 +454,32 @@ def table(found: Sequence[Document], saved: Mapping[str, Mapping[str, Mapping[st
     return "\n".join(lines) + "\n"
 
 
+def summary(found: Sequence[Document], saved: Mapping[str, Mapping[str, Mapping[str, Any]]], name: str) -> str:
+    """Return the summary of one set: each finder with all its documents, and the baseline."""
+    held = [d for d in found if d.set == name]
+    tools = {
+        f: {d.id: rows[d.id]["spans"] for d in held} for f, rows in saved.items() if all(d.id in rows for d in held)
+    }
+    tools[BASELINE] = {d.id: _baseline(d.text) for d in held}
+    records = sl.Dataset.from_records([{"id": d.id, "sidecar": {"unit": d.unit}} for d in held])
+    references = {d.id: {"text": d.text, "labels": d.labels} for d in held}
+    scored = [
+        {row.tool: row.own for row in compare(tools, records, metric, references, group="unit").scores}
+        for metric in (_found_share(names=True), _found_share(names=False), _wrong_share)
+    ]
+    labels = Counter("names" if c == "PERSON" else "others" for d in held for *_, c in d.labels)
+    lines = [
+        f"## {name}: {len(held)} documents, {labels['names']} names, {labels['others']} other details",
+        "",
+        "| finder | names found % | other details found % | marked text that is wrong % |",
+        "|---|---|---|---|",
+    ]
+    for tool in tools:
+        cells = ["-" if s[tool].value is None else f"{100 * s[tool].value:.1f}" for s in scored]
+        lines.append(f"| {tool} | {' | '.join(cells)} |")
+    return "\n".join(lines) + "\n"
+
+
 def _cell(estimate: Any, scale: float, total: int = 0) -> str:  # noqa: ANN401 - an `Estimate` of `compare`
     """Return a value of `compare`, the labels behind a share, and its interval if it has one."""
     if estimate.value is None:
@@ -415,7 +493,8 @@ def report(found: Sequence[Document], out: Path) -> str:
     """Return the tables of every set, and each finder's time, failures and peak GPU memory."""
     saved = {f: {r["id"]: r for r in saved_rows(out / f"{f}.jsonl")} for f in FINDERS}
     saved = {f: rows for f, rows in saved.items() if rows}
-    parts = [table(found, saved, name) for name in ("ami", "ami-plain", "gretel")]
+    names = [n for n in ("ami", "ami-plain", "gretel") if any(d.set == n for d in found)]
+    parts = [summary(found, saved, name) for name in names] + [table(found, saved, name) for name in names]
     parts.append("| finder | documents | failed | seconds per document, median | hours | peak MiB |")
     parts.append("|---|---|---|---|---|---|")
     for finder, rows in saved.items():
@@ -448,15 +527,18 @@ def main(given: Sequence[str] | None = None) -> None:
     running = steps.add_parser("run", help="mark the documents with one finder")
     running.add_argument("finder", choices=FINDERS)
     running.add_argument("--profile", type=Path, help="an execution profile file; else the packaged default")
+    running.add_argument("--batch", type=int, default=BATCH, help="documents a call holds")
     reporting = steps.add_parser("report", help="compare the saved spans")
     for step in (running, reporting):
         step.add_argument("--out", type=Path, required=True)
+        step.add_argument("--documents", type=int, help="a sample of this many documents; else all")
     args = parser.parse_args(given)
     found = documents(_files())
     if args.step == "run":
-        run(args.finder, found, args.out, ExecutionProfile.load(args.profile) if args.profile else None)
+        profile = ExecutionProfile.load(args.profile) if args.profile else None
+        run(args.finder, sampled(found, args.documents), args.out, profile, batch=args.batch)
     elif args.step == "report":
-        print(report(found, args.out))
+        print(report(sampled(found, args.documents), args.out))
     elif args.step == "sample":
         print(sample(found, args.count))
 

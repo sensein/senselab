@@ -3,13 +3,15 @@
 import importlib.util
 import sys
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
+from typing import Any
 
 import pytest
 from senselab._api.call import ApiError
 from senselab.text.tasks.pii_spans.clairic import REVIEWED_COMMITS
 from senselab_core.kernel.identity import ModelRef
-from senselab_core.runtime.execution.executor import NoProgress, QueueHeld
+from senselab_core.runtime.execution.executor import FaultRecord
+from senselab_core.runtime.execution.results import NotRun
 
 pytestmark = pytest.mark.logic
 
@@ -26,6 +28,12 @@ def _module() -> ModuleType:
 
 
 bench = _module()
+
+
+def _fault(kind: str, load: bool = False) -> FaultRecord:
+    return FaultRecord(
+        fault=kind, type="ContentFault", message="the answer was cut off", gap=False, charged=False, load=load
+    )
 
 
 def test_a_role_is_no_name_and_a_name_keeps_only_its_own_words() -> None:
@@ -89,29 +97,55 @@ def test_a_refused_call_stops_the_run_and_saves_no_row(tmp_path: Path, monkeypat
     """A wrong call is not saved as a failed document, which a later run would skip."""
     monkeypatch.setitem(bench.FINDERS, "clairic", "Cloudflare/clairic")
     with pytest.raises(ApiError, match="explicit revision"):
-        bench.run("clairic", [bench.Document("ami", "d", "u", "text", [])], tmp_path, None)
+        bench.run("clairic", [bench.Document("ami", "d", "u", "text", [])], tmp_path, None, batch=1)
     assert not bench.saved_rows(tmp_path / "clairic.jsonl")
 
 
-def test_a_pool_that_stopped_stops_the_run_and_a_failed_text_is_a_row() -> None:
-    """A held or stalled pool fails every later text alike; an error of one text is its result."""
-
-    def stalled() -> None:
-        raise NoProgress(1.0, ("gpu",))
-
-    def broke() -> None:
-        raise ValueError("one text")
-
-    with pytest.raises(NoProgress):
-        bench.answered("d", stalled)
-    assert QueueHeld in bench.STOPS
-    assert bench.answered("d", broke)["error"] == "ValueError: one text"
+def test_a_batch_is_one_row_per_document_and_each_takes_its_share_of_the_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A fault of one text is its row, without the text; the time of the batch is shared out."""
+    monkeypatch.setattr(bench.time, "monotonic", iter([10.0, 16.0]).__next__)
+    spans = SimpleNamespace(start=[0], end=[4], label=["PERSON"])
+    fault = _fault("content")
+    assert bench.answered(["a", "b"], lambda: [spans, fault]) == [
+        {"id": "a", "spans": [[0, 4, "PERSON"]], "seconds": 3.0},
+        {"id": "b", "spans": [], "error": "content: the answer was cut off", "seconds": 3.0},
+    ]
 
 
-def test_a_fault_of_one_text_is_its_row_though_the_api_raises_it() -> None:
-    """The API raises a fault of one text as an `ApiError`, which is a result of the comparison."""
+@pytest.mark.parametrize(
+    "given",
+    [_fault("infrastructure"), _fault("resource", load=True), NotRun(kind="pending")],
+    ids=["infrastructure", "load", "not-run"],
+)
+def test_what_is_not_a_fault_of_the_text_stops_the_run_and_saves_no_row(given: object) -> None:
+    """A failed worker or load would fail every later document, which a later run must ask again."""
+    with pytest.raises(RuntimeError, match="d"):
+        bench.answered(["d"], lambda: [given])
 
-    def overlapping() -> None:
-        raise ApiError("content_fault", "spans overlap", "replace the input")
 
-    assert bench.answered("d", overlapping)["error"] == "ApiError: spans overlap"
+def test_a_run_asks_the_documents_not_yet_saved_in_batches(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each batch is one call, so the time between calls is not counted for every text."""
+    (tmp_path / "gemma.jsonl").write_text('{"id": "d0", "spans": []}\n', encoding="utf-8")
+    asked: list[list[str]] = []
+
+    def given(task: object, batch: list[Any]) -> list[Any]:
+        asked.append([d.id for d in batch])
+        return [SimpleNamespace(start=[], end=[], label=[])] * len(batch)
+
+    monkeypatch.setattr(bench, "_given", given)
+    documents = [bench.Document("ami", f"d{i}", "u", "text", []) for i in range(4)]
+    bench.run("gemma", documents, tmp_path, None, batch=2)
+    assert asked == [["d1", "d2"], ["d3"]]
+    assert [row["id"] for row in bench.saved_rows(tmp_path / "gemma.jsonl")] == ["d0", "d1", "d2", "d3"]
+
+
+def test_found_names_other_details_and_the_wrong_share_of_the_marks_are_told_with_a_baseline() -> None:
+    """A share of letters and digits; the baseline marks capitalized words and numbers."""
+    text = "Dana paid 500 to the Bank"
+    labels = [(0, 4, "PERSON"), (10, 13, "ID")]
+    found = [bench.Document("ami", "d0", "m0", text, labels)]
+    saved = {"gemma": {"d0": {"spans": [[0, 4, "PERSON"], [21, 25, "ORGANIZATION"]]}}}
+    lines = bench.summary(found, saved, "ami").splitlines()
+    assert "| gemma | 100.0 | 0.0 | 50.0 |" in lines
+    assert f"| {bench.BASELINE} | 100.0 | 100.0 | 36.4 |" in lines
+    assert bench.sampled(found * 1, 1) == found
