@@ -21,6 +21,7 @@ import senselab.video.tasks.face_boxes.mediapipe_backend
 import senselab.video.tasks.face_boxes.yunet_backend  # noqa: F401 - these declare the backends
 import senselab.video.tasks.face_embeddings.sface_backend  # noqa: F401 - as above
 from facial_analysis_env_test import MARK_1X, ONE_X_MODULE, ROOT, VARIABLE, _given_to, _in_env, _params, _python
+from senselab.video.tasks.face_boxes.mediapipe_backend import MediapipeBoxesSettings
 from senselab.video.tasks.face_boxes.settings import packaged_settings as boxes_settings
 from senselab.video.tasks.face_embeddings.settings import packaged_settings
 from senselab.video.tile_rows import BOX, rows_wire
@@ -152,7 +153,7 @@ def look(_, pixels):
         vectors["tile"] = state.model.embed(pixels, ours[0])
         row["tile_height"] = round(float(ours[0].placed[3]), 1)
     if ours and small:
-        row["overlap"] = round(sface.overlap(ours[0], close), 3)
+        row["overlap"] = round(float(sface.overlap(ours[0].placed, close.placed)), 3)
         row["points_apart"] = round(float(abs(ours[0].placed[4:] - close.placed[4:]).max()), 1)
     units = {name: sface.unit(vector) for name, vector in vectors.items()}
     for one, other in (("copy", "tile_by_copy"), ("copy", "tile"), ("tile_by_copy", "tile")):
@@ -491,7 +492,7 @@ def test_the_face_boxes_are_the_faces_that_are_embedded(real_worker: RealWorkers
 
 @pytest.mark.env
 @pytest.mark.parametrize("shape", SIZES)
-def test_the_default_detector_finds_a_face_from_far_to_close(
+def test_mediapipes_detector_finds_a_face_from_far_to_close(
     shape: str, real_worker: RealWorkers, draw: Callable[..., Path], record_property: Callable[[str, object], None]
 ) -> None:
     """MediaPipe's detector gives one face a height, with its points in its box; what it finds is printed.
@@ -502,7 +503,7 @@ def test_the_default_detector_finds_a_face_from_far_to_close(
     path = draw((across, down), [f"{height}:{across // 2}:{down // 2}" for height in heights])
     items = [{"id": i, "inputs": _inputs(path, len(heights), [(0, 0, across, down)])} for i in ("a", "b")]
     given = {**_params("video.face_boxes"), "fps": str(FPS)}
-    given["backend_params"] = {"settings": boxes_settings().model_dump(mode="json")}
+    given["backend_params"] = {"settings": boxes_settings(MediapipeBoxesSettings).model_dump(mode="json")}
     results = real_worker("video.face_boxes", "mediapipe").run(items, given)
     assert all("outputs" in r for r in results), [r.get("error") for r in results]
     faces, twin = (from_wire_form(r["outputs"]["faces"]) for r in results)
