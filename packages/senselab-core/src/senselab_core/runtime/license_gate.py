@@ -2,8 +2,8 @@
 
 `judge` reads one backend's tool and models under a policy; `plan_refusals` does so for each node of a placed plan, and
 `refuse` raises what it found. A model is `non-commercial` when its license forbids commercial use, and `unknown` when
-it has no license record or its terms are unclear. A backend is `non-commercial` when a package of its env forbids
-commercial use.
+it has no license record, its terms are unclear, or its license sets conditions on use. A backend is `non-commercial`
+when a package of its env forbids commercial use.
 """
 
 from collections.abc import Iterable, Mapping
@@ -25,6 +25,7 @@ from senselab_core.runtime.licenses import (
     LicenseRefused,
     allow_line,
     license_class,
+    sets_conditions,
 )
 from senselab_core.runtime.placement import companion_models, companion_subject
 from senselab_core.runtime.revision import card_license
@@ -119,7 +120,13 @@ def judge_models(
             accepted[each.ref.id] = entry
         elif kind is not None:
             stated = f"{_stated(each, unclear)}. Terms: {terms_of(each.ref)}"
-            why = f"{subject} has {'unclear' if kind == UNKNOWN else kind} terms: {stated}"
+            if kind != UNKNOWN:
+                held = f"{kind} terms"
+            elif unclear is None and each.license is not None and sets_conditions(each.license.expression):
+                held = "conditions on use"
+            else:
+                held = "unclear terms"
+            why = f"{subject} has {held}: {stated}"
             refused.append(Refusal(each.ref.id, why))
             continue
         if policy.names_ids and (each.license is not None or entry is None):

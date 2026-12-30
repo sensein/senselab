@@ -21,7 +21,7 @@ from senselab_core.kernel.declare import BackendParams, BackendSpec, Registry, U
 from senselab_core.kernel.graph import NodePath, TaskNode, split
 from senselab_core.kernel.graph import order as graph_order
 from senselab_core.kernel.identity import ResolvedModel
-from senselab_core.kernel.leaves import leaf_graph
+from senselab_core.kernel.leaves import given_types, leaf_graph
 from senselab_core.kernel.license import License, LicenseConflict, LicenseSet
 from senselab_core.kernel.plan import LogicalPlan
 from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry
@@ -145,7 +145,9 @@ def place_nodes(
     here = None if profile.substrate.kind == "slurm" else hardware
     placed: dict[NodePath, Placement] = {}
     fallbacks: list[tuple[str, BackendSpec, int, int]] = []
-    for node in leaf_graph(plan.graph).nodes:
+    leaves = leaf_graph(plan.graph)
+    given = given_types(leaves, registry)
+    for node in leaves.nodes:
         spec = registry.spec(node.task)
         try:
             placement = resolve_execution(
@@ -156,6 +158,7 @@ def place_nodes(
                 registry,
                 catalogue,
                 functools.partial(_params, node.node),
+                given[node.id],
             )
             precision_of(placement.backend, plan.models[node.id], placement.device, catalogue)
         except (NoBackend, NoDevice, PrecisionUnknown) as err:

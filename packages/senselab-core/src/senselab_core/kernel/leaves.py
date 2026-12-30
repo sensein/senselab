@@ -1,8 +1,9 @@
 """A graph with its pipelines, routes and loops inlined, and the nodes of a pipeline that run beside it."""
 
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import replace
 
+from senselab_core.kernel.declare import Registry, list_item
 from senselab_core.kernel.graph import (
     INPUT,
     LOOP_OUTPUTS,
@@ -41,6 +42,49 @@ def leaf_graph(graph: Graph) -> LeafGraph:
     """
     nodes, edges, outputs, loops = _inlined(graph, "")
     return LeafGraph(graph.inputs, tuple(nodes), tuple(edges), outputs, loops)
+
+
+def given_types(graph: LeafGraph, registry: Registry) -> dict[str, dict[str, str]]:
+    """Return the type each wired input port of each node of `graph` is given, by node path and port.
+
+    It is what the edge carries, which can be narrower than the port's declared type: a `Video` into a `Sequenced`
+    port. An output declared `like` an input has the type that input is given. A port given values of more than one type
+    is left out.
+    """
+    outputs: dict[str, dict[str, str]] = {INPUT: dict(graph.inputs)}
+    given: dict[str, dict[str, str]] = {}
+    for node_id in order(graph):
+        [spec] = [registry.spec(n.task) for n in graph.nodes if n.id == node_id]
+        edges = [e for e in graph.edges if split(e.target)[0] == node_id]
+        ports = {split(e.target)[1]: _one(_carried(f, outputs) for f in edges if f.target == e.target) for e in edges}
+        given[node_id] = {port: kind for port, kind in ports.items() if kind is not None}
+        outputs[node_id] = dict(spec.outputs)
+        for output, port in spec.like.items():
+            kind = given[node_id].get(port)
+            if kind is not None and spec.outputs[output] == spec.inputs[port]:
+                outputs[node_id][output] = kind
+            elif kind is not None and spec.outputs[output] == list_item(spec.inputs[port]):
+                outputs[node_id][output] = list_item(kind) or kind
+            elif kind is not None and list_item(kind) is None:
+                outputs[node_id][output] = f"list[{kind}]"
+    return given
+
+
+def _one(kinds: Iterable[str | None]) -> str | None:
+    """Return the one kind of `kinds`; None for several."""
+    found = set(kinds)
+    return found.pop() if len(found) == 1 else None
+
+
+def _carried(edge: LeafEdge, outputs: dict[str, dict[str, str]]) -> str | None:
+    """Return the type `edge` brings from its source in `outputs`: an element for `map`, a list for `gather`."""
+    node, port = split(edge.source)
+    kind: str | None = outputs[node][port]
+    if edge.kind == "map":
+        kind = list_item(str(kind))
+    elif edge.kind == "gather":
+        kind = f"list[{kind}]"
+    return kind if kind is None or edge.position is None else f"list[{kind}]"
 
 
 def through(outer: Edge | LeafEdge, into: LeafEdge, source: str) -> LeafEdge:
