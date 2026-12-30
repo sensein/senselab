@@ -1,0 +1,21 @@
+format: active-speaker-settings@2.0
+# What each key means is said by its field in video/tasks/active_speaker/settings.py.
+sample_rate: 16000
+winlen_s: 0.025
+winstep_s: 0.010
+numcep: 13
+numfilt: 26
+lowfreq_hz: 0.0
+highfreq_hz:
+preemphasis: 0.97
+nfft: 512
+lifter: 22
+crop_scale: 0.40
+median_kernel: 13
+pad_value: 110
+crop_size: 224
+center_crop_size: 112
+video_fps: 25
+audio_frames_per_second: 100
+audio_frames_per_video_frame: 4
+durations_s: [1, 2, 3, 4, 5, 6]

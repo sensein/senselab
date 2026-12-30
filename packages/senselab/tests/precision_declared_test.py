@@ -64,6 +64,7 @@ DECLARED = {
     "video.face_boxes/yunet": {"cpu": FULL},
     "video.face_landmarks/mediapipe": {"cpu": FULL},
     "video.face_embeddings/sface": {"cpu": FULL},
+    "video.active_speaker/lr-asd": CONV,
 }
 """What each backend runs its model in: a change here changes results, and needs a new backend version."""
 

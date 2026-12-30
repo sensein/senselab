@@ -5723,3 +5723,83 @@ CPU and 1.9 GB with the GPU, the same for 100 and 1000 frames.
 Equality with EmotiEffLib 1.1.1 (job 35288241): its torch engine on the crops of the boxes that the backend reported,
 on 30 public NASA portraits (`face_people.yaml`), gave the same top emotion on all 30. The largest difference of a
 probability, `valence` or `arousal` was 7e-7 on the CPU and 6.2e-4 on the A100.
+
+## packages/senselab/src/senselab/data/active_speaker.yaml
+
+### sample_rate
+
+16 000 Hz: the rate at which `Columbia_test.py` of LR-ASD at commit 1b6dcd2d8fc2895683de6508ec6294ec47d388ca reads the
+sound. The model was trained on features at it. None of the numbers of this file was fitted here.
+
+### winlen_s
+
+0.025 s, as that script calls `python_speech_features.mfcc`.
+
+### winstep_s
+
+0.010 s, as the same call sets it: 100 rows of features a second.
+
+### numcep
+
+13, as the same call sets it. It is the width of the network's input.
+
+### numfilt
+
+26. The default of `python_speech_features.mfcc`, which that call leaves unset.
+
+### lowfreq_hz
+
+0 Hz. The default of `python_speech_features.mfcc`, which that call leaves unset.
+
+### highfreq_hz
+
+Empty: half the sampling rate. The default of `python_speech_features.mfcc`, which that call leaves unset.
+
+### preemphasis
+
+0.97. The default of `python_speech_features.mfcc`, which that call leaves unset.
+
+### nfft
+
+512, the smallest power of two that holds a window of 400 samples, as `python_speech_features` picks it.
+
+### lifter
+
+22. The default of `python_speech_features.mfcc`, which that call leaves unset.
+
+### crop_scale
+
+0.40: how far that script grows the box of a face, as a part of its half size, before it cuts the crop.
+
+### median_kernel
+
+13 frames: the median filter that script puts over the size and center of a face's boxes.
+
+### pad_value
+
+110, the gray that script puts where the crop leaves the picture.
+
+### crop_size
+
+224 pixels: the side to which that script resizes the crop.
+
+### center_crop_size
+
+112 pixels: the middle part of that crop which the network is given.
+
+### video_fps
+
+25 pictures a second: the rate to which that script brings a video, and at which the network was trained.
+
+### audio_frames_per_second
+
+100 rows of features a second, from `winstep_s`.
+
+### audio_frames_per_video_frame
+
+4, from the two rates before it. The network joins four rows of sound to each picture.
+
+### durations_s
+
+1 to 6 s. The script scores each track in pieces of each of these lengths and averages the scores. It writes some
+lengths more than once, but in a Python set, so each counts once there too.
