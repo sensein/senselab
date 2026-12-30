@@ -275,6 +275,31 @@ ABOUT: dict[str, About] = {
         ),
         backends=_NO_MODEL,
     ),
+    "signal.loudness": About(
+        questions=("how-the-voice-sounds", "recording-quality"),
+        inputs={"audio": "The audio to measure, one or more channels."},
+        outputs={
+            "loudness": Output(
+                measures="The integrated loudness of the whole recording, K-weighted and gated as in ITU-R BS.1770-4.",
+                units="LUFS; NaN when the recording has no loudness.",
+                resolution="One row over the whole recording.",
+            )
+        },
+        use="Comparing recordings by loudness, and checking one against a target such as -23 LUFS.",
+        limits=(
+            "A recording shorter than 400 ms, silent, or with no block over -70 LUFS has no loudness: NaN.",
+            "Loudness in LUFS is relative to full scale, not a sound pressure level.",
+            "Channel order is not read from the file: up to three channels weigh 1 each, and more need "
+            "`channel_weights`.",
+            "It measures the whole recording, not momentary or short-term loudness, loudness range, or true peak.",
+            "The sampling rate must be above 3364 Hz. The standard prints its filters at 48 kHz; the gain at lower "
+            "rates is higher by up to 0.5 dB at 8 kHz and 0.15 dB at 16 kHz, so noise up to 3.6 kHz reads 0.2 to "
+            "0.3 LU high at 8 kHz and 0.1 LU at 16 kHz.",
+            "The same sound in two channels reads 3 LU louder than in one: the standard sums the channels' power.",
+            "The whole recording is held in memory: 10 minutes of 48 kHz stereo needs about 0.9 GB.",
+        ),
+        backends=_NO_MODEL,
+    ),
     "signal.windows": About(
         questions=("preparing-recordings", "events-in-video"),
         inputs={

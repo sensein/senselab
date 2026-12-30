@@ -16,6 +16,7 @@ for_children:
 - audio.classify
 - audio.enhance
 - audio.mask_spans
+- audio.normalize_loudness
 - audio.redact
 - audio.scene_quality
 - audio.speech_to_text
@@ -40,6 +41,7 @@ for_children:
 - signal.envelope
 - signal.filter
 - signal.impute
+- signal.loudness
 - signal.mix
 - signal.pad
 - signal.qc
