@@ -168,7 +168,7 @@ def _tiny() -> dict[str, Any]:
 def test_the_network_loads_only_weights_that_are_exactly_its_own(tmp_path: Path) -> None:
     """A missing or an unexpected key is refused; the right file gives the same numbers as its source."""
     torch = pytest.importorskip("torch")
-    from safetensors.torch import save_file
+    save_file = pytest.importorskip("safetensors.torch").save_file
     from senselab.audio.tasks.vocal_affect import network
 
     architecture = {
