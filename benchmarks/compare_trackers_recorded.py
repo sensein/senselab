@@ -13,9 +13,9 @@ are done. No picture is read.
 `dancetrack`: the labeled bodies of the 25 validation videos of DanceTrack (CC BY 4.0), dancers who overlap.
 `personpath22`: the labeled bodies of the 98 test videos of PersonPath22 (CC BY-NC 4.0), at the labels' own 5 a second.
 
-For each rate it prints a line per tracker: how often a track went over to another person, how often a person got a new
-track, how many boxes got none, and IDF1, the share of boxes that are right when each person has one track. The trackers
-are set as in `compare_trackers.py`.
+For each rate it compares the trackers with `sl.evaluation.compare`, and prints a line for each: how often a track went
+over to another person, how often a person got a new track, how many boxes got none, and IDF1, the share of boxes that
+are right when each person has one track. The trackers are set as in `compare_trackers.py`.
 """
 
 import argparse
@@ -36,8 +36,11 @@ from typing import Any, NamedTuple
 import compare_trackers
 import numpy
 from scipy.optimize import linear_sum_assignment
+from senselab.metrics.tasks._boxes import column
 from senselab_core.kernel.declare import REGISTRY
 from senselab_core.kernel.results import Intervals
+
+import senselab as sl
 
 NS = 1_000_000_000
 HUB = "https://huggingface.co/datasets/"
@@ -50,6 +53,8 @@ FILES = {
     "splits.parquet": f"{PERSONPATH}/splits.parquet",
 }
 COLUMNS = {"x": "px", "y": "px", "width": "px", "height": "px", "score": "1"}
+ITSELF = 0.99
+"""The least overlap of a tracker's box with a labeled one: the trackers are given the labeled boxes themselves."""
 SAME = 0.5
 """The least overlap of a detector's box with a labeled one for it to be that person's, as MOT17 counts."""
 NOBODY, UNKNOWN = -1, -2
@@ -190,14 +195,17 @@ def rows_at(clip: Clip, want: float) -> tuple[Intervals, numpy.ndarray, float]:
     return Intervals(start_ns=start, **ends, values=numpy.array(values, dtype=float), **names), numpy.array(who), rate
 
 
-def right(who: numpy.ndarray, found: numpy.ndarray) -> tuple[float, int]:
-    """Return how many boxes are right when each person has the one track that suits all best, and those that count."""
-    known, given = who > NOBODY, ~numpy.isnan(found)
-    people, person = numpy.unique(who[known & given], return_inverse=True)
-    tracks, track = numpy.unique(found[known & given], return_inverse=True)
-    shared = numpy.zeros((len(people), len(tracks)))
-    numpy.add.at(shared, (person, track), 1)
-    return float(shared[linear_sum_assignment(-shared)].sum()), int(known.sum() + (given & (who > UNKNOWN)).sum())
+def with_column(rows: Intervals, name: str, values: numpy.ndarray) -> Intervals:
+    """Return `rows` with one more column."""
+    names = {"value_names": (*rows.value_names, name), "value_units": (*rows.value_units, "1")}
+    return rows.model_copy(update=names | {"values": numpy.column_stack([rows.values, values])})
+
+
+def labels(rows: Intervals, who: numpy.ndarray) -> Intervals:
+    """Return the boxes that are somebody's, with whose they are, and which of them are to be ignored."""
+    boxes = numpy.where((who == NOBODY)[:, None], numpy.nan, rows.values)
+    known = with_column(rows.model_copy(update={"values": boxes}), "person", numpy.where(who > NOBODY, who, numpy.nan))
+    return with_column(known, "ignore", (who == UNKNOWN).astype(float))
 
 
 def trackers() -> dict[str, compare_trackers.Tracker]:
@@ -209,21 +217,29 @@ def trackers() -> dict[str, compare_trackers.Tracker]:
     return known | {f"video.track, margin {m}": compare_trackers.ours(m) for m in MARGINS}
 
 
-def count(job: tuple[str, float, Clip]) -> numpy.ndarray:
-    """Return the swaps, the breaks, the boxes without a track, `right`, and the seconds of a tracker on a clip."""
+def tracks(job: tuple[str, float, Clip]) -> tuple[Intervals, float]:
+    """Return the boxes of one clip with the tracks of one tracker, and the seconds it took."""
     name, want, clip = job
-    rows, who, rate = rows_at(clip, want)
+    rows, _, rate = rows_at(clip, want)
     tracker, begun = trackers()[name], perf_counter()
     found = tracker(rows, rate)
     spent = perf_counter() - begun
-    return numpy.array(
-        [
-            *compare_trackers.made.swaps_and_breaks(who, found),
-            int(numpy.isnan(found[who > NOBODY]).sum()),
-            *right(who, found),
-            spent,
-        ]
-    )
+    return with_column(rows, "track", found), spent
+
+
+def scored(known: list[Intervals], found: dict[str, list[Intervals]]) -> dict[str, list[float]]:
+    """Return for each tracker its swaps, its breaks, the boxes without a track, and IDF1 in percent."""
+    ids = [f"clip {k}" for k in range(len(known))]
+    recordings = sl.Dataset.from_records([{"id": i, "inputs": {"payload": i}} for i in ids])
+    tools = {name: dict(zip(ids, given, strict=True)) for name, given in found.items()}
+    boxes = sum(int(numpy.isfinite(column(one, "person", "the count")).sum()) for one in known)
+    values: dict[str, list[float]] = {name: [] for name in found}
+    for measure in ("swaps", "breaks", "without_track", "idf1"):
+        metric = sl.metrics.Tracking(measure=measure, min_overlap=ITSELF)
+        references = dict(zip(ids, known, strict=True))
+        for row in sl.evaluation.compare(tools, recordings, metric=metric, references=references).scores:
+            values[row.tool].append(100 * row.own.value if measure == "idf1" else round(row.own.value * boxes))
+    return values
 
 
 def ran(name: str) -> dict[str, Any]:
@@ -237,7 +253,7 @@ def ran(name: str) -> dict[str, Any]:
     return {"tool": name, "task": ours, **versions, "settings": {"margin": float(margin)}}
 
 
-def saved(clips: list[Clip], totals: dict[str, numpy.ndarray]) -> dict[str, Any]:
+def saved(clips: list[Clip], scores_of: dict[str, list[float]], seconds: dict[str, float]) -> dict[str, Any]:
     """Return the counts of one rate as `scripts/record_comparison.py` reads them."""
     lower = ("tracks that went over to another person", "times a person got a new track", "boxes without a track")
     measures = [{"name": name, "better": "lower"} for name in lower] + [{"name": "IDF1, in %", "better": "higher"}]
@@ -245,18 +261,15 @@ def saved(clips: list[Clip], totals: dict[str, numpy.ndarray]) -> dict[str, Any]
     scores = [
         {
             "tool": name,
-            "values": [
-                {"value": float(value), "reason": "none was computed"}
-                for value in (*total[:3], 200 * total[3] / total[4])
-            ],
+            "values": [{"value": float(value), "reason": "none was computed"} for value in values],
             "ended": {"scored": len(clips)},
-            "compute_s": float(total[5]),
+            "compute_s": seconds[name],
             "computed": len(clips),
         }
-        for name, total in totals.items()
+        for name, values in scores_of.items()
     ]
     table = {"recordings": len(clips), "people": people, "measures": measures, "scores": scores}
-    return {"senselab": version("senselab"), "tools": [ran(name) for name in totals], "table": table}
+    return {"senselab": version("senselab"), "tools": [ran(name) for name in scores_of], "table": table}
 
 
 def main() -> None:
@@ -278,24 +291,16 @@ def main() -> None:
     with ProcessPoolExecutor(asked.processes) as pool:
         for want in asked.fps:
             print(f"{asked.set}, about {want:g} a second, {len(clips)} videos", flush=True)
-            totals: dict[str, numpy.ndarray] = {}
+            found, seconds = {}, {}
             for name in asked.only:
-                total = totals[name] = numpy.sum(list(pool.map(count, [(name, want, clip) for clip in clips])), axis=0)
-                swaps, breaks, without = (int(n) for n in total[:3])
-                print(
-                    json.dumps(
-                        {
-                            "tracker": name,
-                            "swaps": swaps,
-                            "breaks": breaks,
-                            "without_a_track": without,
-                            "idf1": round(200 * total[3] / total[4], 1),
-                        }
-                    ),
-                    flush=True,
-                )
+                made = list(pool.map(tracks, [(name, want, clip) for clip in clips]))
+                found[name], seconds[name] = [rows for rows, _ in made], sum(spent for _, spent in made)
+            values = scored([labels(*rows_at(clip, want)[:2]) for clip in clips], found)
+            for name, (swaps, breaks, without, idf1) in values.items():
+                said = {"swaps": swaps, "breaks": breaks, "without_a_track": without, "idf1": round(idf1, 1)}
+                print(json.dumps({"tracker": name} | said), flush=True)
             if asked.save:
-                asked.save.write_text(json.dumps(saved(clips, totals)), encoding="utf-8")
+                asked.save.write_text(json.dumps(saved(clips, values, seconds)), encoding="utf-8")
 
 
 if __name__ == "__main__":

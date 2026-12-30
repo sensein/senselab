@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from senselab_core.kernel import plan as kernel_plan
 from senselab_core.kernel._base import thawed
 from senselab_core.kernel.absent import UNFITTED, Absent
+from senselab_core.kernel.built import BuiltWith
 from senselab_core.kernel.dataset import CONTAINER_SOUND, DATA_LOSS, Dataset, IgnoredReason, InputManifest
 from senselab_core.kernel.dataset_profile import FITTED_SLICE, DatasetProfile
 from senselab_core.kernel.declare import Registry, TaskSpec, list_item
@@ -143,10 +144,10 @@ def check_runnable(graph: Graph) -> None:
     That is a route or loop not at the root or one `leaf_graph` refuses, a pipeline in a pipeline or one reading
     its input by other than a plain edge or passing it through, an `input_absent` mode, a task's `fill` absent mode,
     an element split of any but the one shape run (one `map` edge, from a list port of a node not split per element),
-    a gather over a per-element node not itself split over a list, a pipeline whose nodes read a per-record input
-    beside a node split less than it (`_check_hoisted`), the reads `_check_groups` refuses, a route whose splits
-    do not pair (`_check_routes`), and a loop `_check_loops` refuses. A pipeline's, route's and loop's nodes are checked
-    inlined (`leaf_graph`).
+    a gather over a per-element node not itself split over a list that reads several split nodes, a pipeline whose
+    nodes read a per-record input beside a node split less than it (`_check_hoisted`), the reads
+    `_check_groups` refuses, a route whose splits do not pair (`_check_routes`), and a loop `_check_loops` refuses. A
+    pipeline's, route's and loop's nodes are checked inlined (`leaf_graph`).
 
     Raises:
         NotRunYet: naming the first such construct.
@@ -170,8 +171,12 @@ def check_runnable(graph: Graph) -> None:
         target, source = split(e.target)[0], split(e.source)[0]
         if e.kind == "collect" and source == INPUT:
             raise NotRunYet(target, f"a collect of graph input {e.source}")
-        if e.kind == "gather" and any(map(element_axis, axes.get(source, ()))) and source not in element_splits:
-            raise NotRunYet(target, f"a gather over {e.source}, a per-element node not itself split over a list")
+        while e.kind == "gather" and any(map(element_axis, axes.get(source, ()))) and source not in element_splits:
+            read = {split(f.source)[0] for f in flat.edges if split(f.target)[0] == source}
+            stateful = [n for n in read if n == INPUT or axes[n]]
+            if len(stateful) > 1:
+                raise NotRunYet(target, f"a gather over {source}, a per-element node that reads several split nodes")
+            [source] = stateful
     _check_groups(graph, axes)
     _check_hoisted(graph, axes)
     _check_routes(graph, flat, axes)
@@ -378,7 +383,7 @@ def one_node_graph(call: TaskCall, registry: Registry, *, every_port: bool = Fal
         model=call.model,
     )
     outputs = {port: f"{CALL_NODE}.{port}" for port in spec.outputs}
-    return Graph(inputs=inputs, nodes=(node,), edges=edges, outputs=outputs)
+    return Graph(inputs=inputs, nodes=(node,), edges=edges, outputs=outputs, built=BuiltWith(name=spec.name))
 
 
 def _completed(graph: Graph, registry: Registry) -> Graph:
@@ -619,8 +624,7 @@ class Plan:
     (`overrides`) and the site's placement hook (`hook`, a callable or its `module:callable` path) are not part of its
     identity either; the pool's `Placer` resolves them with the profile's. A plan made on a session or with a store
     holds its result store (`store`) and run root (`run_root`), which `run`, `explain` and `placement_request` use by
-    default (`roots`). `without` says, by a node's path, how to run without the node (`BuiltWith`); a plan read from
-    disk has none.
+    default (`roots`). `without` says how to run without a node, by its path (`BuiltWith`); a read plan has none.
     """
 
     logical: LogicalPlan
