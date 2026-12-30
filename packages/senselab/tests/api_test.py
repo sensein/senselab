@@ -468,6 +468,7 @@ def test_tasks_filters_by_accepted_type() -> None:
         "version": "1",
         "kind": "fit",
         "inputs": {"first": "Audio", "second": "Audio"},
+        "optional": [],
         "outputs": {"events": "Events"},
     }
 
@@ -1018,7 +1019,7 @@ def test_boxes_from_a_detector_are_given_as_an_array() -> None:
 
 
 @pytest.mark.logic
-@pytest.mark.parametrize("name", ["face_boxes", "face_embeddings", "face_landmarks", "facial_affect", "track_people"])
+@pytest.mark.parametrize("name", ["face_boxes", "face_embeddings", "track_people"])
 def test_a_call_without_tiles_is_refused_with_an_example_of_both_ways(name: str) -> None:
     """The example runs on a video of one camera first, and on a call by its tiles second."""
     with pytest.raises(ApiError, match="missing a required argument: 'tiles'") as refused:

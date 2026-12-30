@@ -1,10 +1,12 @@
 """What the `text`, `labels`, `multimodal` and `video` tasks and the packaged pipelines tell you."""
 
+from senselab._api.information.shared import CAMERAS, NS, TILES_IN
 from senselab._api.information.types import CODE_EXAMPLES, About, Output, PipelineAbout
 
-_NS = "`start_ns`/`end_ns`, integer nanoseconds"
 _FACES_IN = "The video that shows the faces."
-_TILES_IN = "Where to look and when: the output of `video.tiles`, or any spans of the video to look at the whole frame."
+_TILES_OR_FRAME = (
+    f"Without it, the whole frame is one tile: right for one camera, wrong for a recorded call. {TILES_IN}"
+)
 _FRAMES = "senselab.video.tasks.frame_metrics.pyav"
 
 
@@ -64,11 +66,6 @@ _TWO_PEOPLE = (
     "Several faces in a tile are several rows, in no order that says who is who; to take one, choose by its box. "
     "Do not join the rows of `video.face_landmarks` and `video.facial_affect` by tile and time alone there: each has "
     "the boxes of its own model."
-)
-_CAMERAS = (
-    "Each tile is one camera's picture, from its own place and with its own lens: do not compare positions or sizes "
-    "between tiles, and do not conclude that two people look at each other. The tiles share the recording's clock, but "
-    "each picture came with a delay of its own, which is not known. A tile is not a person: several can be in it."
 )
 _FACES_TOGETHER = (
     "Faces that overlap can be given as one: two boxes that share more than 0.3 of the area they cover together, the "
@@ -217,8 +214,8 @@ ABOUT: dict[str, About] = {
         questions=("events-in-video",),
         inputs={
             "video": "The clip to search: a video, or a part of one, short enough for the model.",
-            "audio": "The sound of the whole video, from `multimodal.demux`, made one channel at the model's rate. "
-            "An `Absent` one sends the video alone. `glimmer` does not use it.",
+            "audio": "Without it, the video goes alone. The sound of the whole video, from `multimodal.demux`, "
+            "made one channel at the model's rate. `glimmer` does not use it.",
         },
         outputs={
             "segments": Output(
@@ -386,7 +383,7 @@ ABOUT: dict[str, About] = {
             "frames": Output(
                 measures="The still frames chosen: one at each scene cut and one per interval between them, with the "
                 "color-histogram distance to the frame compared before it.",
-                units=f"{_NS} on the video's clock; the distance from 0 to 1.",
+                units=f"{NS} on the video's clock; the distance from 0 to 1.",
                 resolution="Frame by frame: each row runs from its frame to the next.",
                 columns={"pyav": "senselab.video.tasks.sample_frames.pyav:COLUMNS"},
             )
@@ -409,13 +406,13 @@ ABOUT: dict[str, About] = {
         outputs={
             "measures": Output(
                 measures="Light, contrast, sharpness, color, dark area and letterbox or pillarbox bars of each frame.",
-                units=f"{_NS} on the video's clock; the columns are unitless.",
+                units=f"{NS} on the video's clock; the columns are unitless.",
                 resolution="One row per frame taken: every frame, or at the `fps` given.",
                 columns={"pyav": f"{_FRAMES}:COLUMNS"},
             ),
             "tiles": Output(
                 measures="For each participant tile you give, its dark area and whether its camera is off.",
-                units=f"{_NS} on the video's clock; a fraction, and 1 or 0.",
+                units=f"{NS} on the video's clock; a fraction, and 1 or 0.",
                 resolution="One row per frame and tile.",
                 columns={"pyav": f"{_FRAMES}:TILE_COLUMNS"},
             ),
@@ -441,13 +438,13 @@ ABOUT: dict[str, About] = {
             "scene": Output(
                 measures="The visible environment of one frame of a recorded call: number of tiles, cameras on and "
                 "people visible, layout, and whether other people or distractions are seen.",
-                units=f"{_NS} on the video's clock; counts, and flags of 1 or 0.",
+                units=f"{NS} on the video's clock; counts, and flags of 1 or 0.",
                 resolution="One row for the one frame described.",
             ),
             "tiles": Output(
                 measures="Per participant tile: camera on, people visible, setting, background, lighting, head "
                 "framing and distractions.",
-                units=f"{_NS} on the video's clock; counts, and flags of 1 or 0.",
+                units=f"{NS} on the video's clock; counts, and flags of 1 or 0.",
                 resolution="One row per tile of the frame.",
             ),
             "notes": Output(
@@ -502,14 +499,14 @@ ABOUT: dict[str, About] = {
             "tiles": Output(
                 measures="Where each participant's tile is in a recorded video call, where its name label is, and "
                 "which rule found it.",
-                units=f"{_NS} on the video's clock; boxes in pixels of the upright frame; a confidence from 0 to 1.",
+                units=f"{NS} on the video's clock; boxes in pixels of the upright frame; a confidence from 0 to 1.",
                 resolution="One row per tile, over the whole video.",
                 columns={"opencv": "senselab.video.tasks.tiles.opencv:TILE_COLUMNS"},
             ),
             "layout": Output(
                 measures="When the call shows these tiles (`reference`), some of them (`subset`) or another layout "
                 "(`different`).",
-                units=f"{_NS} on the video's clock; counts.",
+                units=f"{NS} on the video's clock; counts.",
                 resolution="One row per run of sampled frames; a change is timed to the sample that first shows it.",
                 columns={"opencv": "senselab.video.tasks.tiles.opencv:LAYOUT_COLUMNS"},
             ),
@@ -518,7 +515,7 @@ ABOUT: dict[str, About] = {
         limits=(
             "For calls recorded in gallery view with fixed tiles: a row of `layout` that is not `reference` marks "
             "where the tiles do not hold.",
-            _CAMERAS,
+            CAMERAS,
             "When no tile is found, the whole frame is one tile with confidence 0. Look at the tiles before you use "
             "them.",
             "The settings come from senselab 1.x and are not fitted.",
@@ -529,7 +526,7 @@ ABOUT: dict[str, About] = {
         questions=("events-in-video",),
         inputs={
             "video": _FACES_IN,
-            "tiles": _TILES_IN,
+            "tiles": TILES_IN,
         },
         outputs={
             "faces": Output(
@@ -537,7 +534,7 @@ ABOUT: dict[str, About] = {
                 "found (`n_faces`). `retinaface` also gives the eyes, the nose, and the corners of the mouth; `yunet` "
                 "the same; `mediapipe` the eyes, the nose, the middle of the mouth, and the ears; `metrika`, the "
                 "default, gives no points.",
-                units=f"{_NS} on the video's clock; boxes and points in pixels of the upright frame; scores without a "
+                units=f"{NS} on the video's clock; boxes and points in pixels of the upright frame; scores without a "
                 "unit; `face_height_read` in pixels of the picture the face was found in.",
                 resolution="One row per face, tile and analyzed frame: 2 frames a second unless you set `fps`, or "
                 "every frame of a slower video. A tile without a face is one row.",
@@ -591,7 +588,7 @@ ABOUT: dict[str, About] = {
             "A face on a poster, a screen or a photograph in the room is a face, and a box need not be a face: look at "
             "`face_score`.",
             "Nothing says who a face is, and the order of the rows says nothing about it.",
-            _CAMERAS,
+            CAMERAS,
             "`retinaface` and `yunet` are refused until you allow them. Nobody states terms for the weights of "
             "`retinaface`; YuNet's file has the MIT license; both were trained on WIDER FACE, pictures with "
             "non-commercial terms.",
@@ -614,13 +611,13 @@ ABOUT: dict[str, About] = {
         questions=("emotion-and-affect", "events-in-video"),
         inputs={
             "video": _FACES_IN,
-            "tiles": _TILES_IN,
+            "tiles": _TILES_OR_FRAME,
         },
         outputs={
             "faces": Output(
                 measures="Head pose and position, iris offset, mouth opening, movement and 52 expression scores of "
                 "each face in each tile, with the number of faces the model could find (`n_faces`).",
-                units=f"{_NS} on the video's clock; degrees, cm, pixels of the upright frame, and ratios or "
+                units=f"{NS} on the video's clock; degrees, cm, pixels of the upright frame, and ratios or "
                 "scores without a unit.",
                 resolution="One row per face, tile and analyzed frame: 8 frames a second unless you set `fps`, or "
                 "every frame of a slower video.",
@@ -638,7 +635,7 @@ ABOUT: dict[str, About] = {
             "measures over time, which assumes one person in the tile. The result's record counts the frames of a "
             "tile with more faces than the limit (`frames_over_num_faces`).",
             _TWO_PEOPLE,
-            _CAMERAS,
+            CAMERAS,
             "The head's position, in cm from the camera (right in the image, up, and negative in front), and its "
             "angles are estimates for an assumed camera and a face of standard size. A head that keeps facing the "
             "camera reads as turned about 5 degrees for each 10 degrees it is off the middle of the picture: compare "
@@ -659,7 +656,7 @@ ABOUT: dict[str, About] = {
                 measures="An estimate of where each face looks, from its head pose and iris offset, and a score of "
                 "how near that is to the camera. The score, `toward_camera`, depends on where the person sits: someone "
                 "20 degrees off the middle of the picture who looks at the camera scores about 0.6 at best.",
-                units=f"{_NS} on the video's clock; degrees up and to the person's right; a score from 0 to 1; "
+                units=f"{NS} on the video's clock; degrees up and to the person's right; a score from 0 to 1; "
                 "the face's box in pixels of the upright video, as `video.face_landmarks` gives it.",
                 resolution="The rows of `video.face_landmarks`.",
             )
@@ -668,7 +665,7 @@ ABOUT: dict[str, About] = {
         limits=(
             "Not calibrated to a person or a camera, and no constant is fitted: compare `toward_camera` within one "
             "tile only.",
-            _CAMERAS,
+            CAMERAS,
             "Each tile is another camera. With a target, faces of more than one tile are refused; without one, the "
             "result's record says how many tiles had a face (`tiles_with_a_face`).",
             "The target applies to every row: run the task once per person, and keep the rows of that person's face, "
@@ -694,7 +691,7 @@ ABOUT: dict[str, About] = {
         outputs={
             "poses": Output(
                 measures="The rows given, with the place of each named point of the body and the model's score for it.",
-                units=f"{_NS} on the video's clock; places in pixels of the upright frame; scores without a unit; the "
+                units=f"{NS} on the video's clock; places in pixels of the upright frame; scores without a unit; the "
                 "`_world_` columns of `mediapipe` in meters from the middle of the hips.",
                 resolution="The rows given, in their order, each measured in the first frame that starts in it.",
                 columns={
@@ -758,14 +755,14 @@ ABOUT: dict[str, About] = {
         outputs={
             "boxes": Output(
                 measures="The rows given, with the number of each box's track in the column `track`.",
-                units=f"{_NS} on the video's clock; `track` without a unit; the other columns as they were given.",
+                units=f"{NS} on the video's clock; `track` without a unit; the other columns as they were given.",
                 resolution="The rows given, in their order. A row without a box has no track (NaN). The numbers start "
                 "again in each recording.",
             ),
             "tracks": Output(
                 measures="Each track: the number of its boxes, the longest time without one, and whether it ended "
                 "because two people could be exchanged (`ended_unclear`).",
-                units=f"{_NS} on the video's clock; `longest_gap` in s; the rest without a unit.",
+                units=f"{NS} on the video's clock; `longest_gap` in s; the rest without a unit.",
                 resolution="One row per track, from its first box to the end of its last.",
             ),
         },
@@ -813,7 +810,7 @@ ABOUT: dict[str, About] = {
             "rows": Output(
                 measures="The rows given, with the track of the box that each belongs to (`track`), how much the two "
                 "boxes overlap (`track_overlap`), and how much the next best ones do (`track_next_overlap`).",
-                units=f"{_NS} on the video's clock; the three without a unit; the other columns as they were given.",
+                units=f"{NS} on the video's clock; the three without a unit; the other columns as they were given.",
                 resolution="The rows given, in their order. A row that fits no box, or two alike, has no track (NaN).",
             )
         },
@@ -841,13 +838,13 @@ ABOUT: dict[str, About] = {
         questions=("events-in-video",),
         inputs={
             "video": _FACES_IN,
-            "tiles": _TILES_IN,
+            "tiles": TILES_IN,
         },
         outputs={
             "faces": Output(
                 measures="Each face found in each tile: its box, the detector's score, and the places of the eyes, the "
                 "nose and the corners of the mouth, with the number of faces found (`n_faces`).",
-                units=f"{_NS} on the video's clock; boxes and points in pixels of the upright frame; scores without a "
+                units=f"{NS} on the video's clock; boxes and points in pixels of the upright frame; scores without a "
                 "unit; `face_height_read` in pixels of the picture the face was found in.",
                 resolution="One row per face, tile and analyzed frame: 2 frames a second unless you set `fps`, or "
                 "every frame of a slower video. A tile without a face is one row.",
@@ -900,13 +897,13 @@ ABOUT: dict[str, About] = {
         questions=("emotion-and-affect",),
         inputs={
             "video": _FACES_IN,
-            "tiles": _TILES_IN,
+            "tiles": _TILES_OR_FRAME,
         },
         outputs={
             "affect": Output(
                 measures="Seven emotions, valence, arousal, 20 facial action units, head pose and gaze of each "
                 "face in each tile, with the number of faces found (`n_faces`).",
-                units=f"{_NS} on the video's clock; probabilities that sum to 1, valence and arousal from -1 to 1, "
+                units=f"{NS} on the video's clock; probabilities that sum to 1, valence and arousal from -1 to 1, "
                 "action units from 0 to 1, degrees, boxes in pixels of the upright frame.",
                 resolution="One row per face, tile and analyzed frame: 2 frames a second unless you set `fps`, or "
                 "every frame of a slower video.",
@@ -920,7 +917,7 @@ ABOUT: dict[str, About] = {
             "the face was 17 pixels wide (3.5 % of the tile's width), and never at 13.",
             "`n_faces` is the number of faces the model could find: 1 does not mean that one person is in view.",
             _TWO_PEOPLE,
-            _CAMERAS,
+            CAMERAS,
             "By the model's card, AU20 does not work (F1 0.057), and AU06 and AU15 are weak.",
             "`gaze_pitch` (up) and `gaze_yaw` (to the person's right) are the model's own estimate from the face crop, "
             "and not those of `video.gaze`. On 1,792 pictures of 15 adults at their laptops, whose gaze was known, "

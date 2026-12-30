@@ -135,7 +135,68 @@ def test_the_table_of_tracks_says_how_each_was_joined_and_ended() -> None:
     assert _column(tracks, "track") == [1, 2] and _column(tracks, "boxes") == [7, 6]
     assert _column(tracks, "longest_gap") == [STEP / 1e9, 0] and _column(tracks, "joins") == [1, 0]
     assert _column(tracks, "ended_unclear") == [0, 1]
+    numpy.testing.assert_array_equal(_column(tracks, "lowest_join_overlap"), [1, numpy.nan])
     assert tracks.start_ns.tolist() == [0, 0] and tracks.end_ns.tolist() == [8 * STEP, 6 * STEP]
+
+
+def _numbers_of(rows: Intervals) -> list[tuple[int, float, int]]:
+    """Return the frame, the left side of the box, and the number of each box."""
+    found = zip(rows.start_ns.tolist(), _column(rows, "person_x"), _column(rows, "track"))
+    return [(start // STEP, x, int(track)) for start, x, track in found]
+
+
+@logic
+def test_a_brief_second_track_does_not_take_the_number_of_a_long_one() -> None:
+    """The long one fits worse in each frame; the other is in the last two of the five shared frames alone."""
+
+    def people(piece: int, i: int) -> list[Person]:
+        if piece:
+            return [_at(0, 0.0)]
+        long = Person(0, (0.0, 0.25, 0.2125, 0.5), 0.5)
+        return [long, _at(1, 0.0)] if i >= 13 else [long]
+
+    follower = _Follower(people)
+    rows, _ = _run(follower, 18, [(0, 18)], piece_s=10 / AVI_FPS, shared_s=5 / AVI_FPS)
+    assert {t for at, _, t in _numbers_of(rows) if at >= 15} == {1}
+    assert _column(_tracks(follower), "ended_unclear") == [0, 1]
+    numpy.testing.assert_allclose(_column(_tracks(follower), "lowest_join_overlap"), [0.85, numpy.nan])
+
+
+@logic
+def test_people_who_cross_in_the_shared_frames_keep_their_numbers() -> None:
+    """They meet between the two shared frames, and the next piece numbers them the other way round."""
+    lefts = [0.0, 0.0, 0.0, 0.0, 0.25, 0.5, 0.75, 0.75]
+
+    def people(piece: int, i: int) -> list[Person]:
+        left = lefts[4 * piece + i]
+        return [_at(piece, left), _at(1 - piece, 0.75 - left)]
+
+    rows, _ = _run(_Follower(people), 8, [(0, 8)])
+    for at, x, track in _numbers_of(rows):
+        assert x == 8 + 16 * (lefts[at] if track == 1 else 0.75 - lefts[at])
+
+
+@logic
+def test_one_who_leaves_as_another_enters_passes_no_number_on() -> None:
+    """One is in the shared frames 4 and 5, the other in 5 and on, in the same place but for a part."""
+
+    def people(piece: int, i: int) -> list[Person]:
+        at = 4 * piece + i
+        return ([_at(0, 0.0)] if at <= 4 else []) + ([_at(1, 0.1)] if at >= 5 else [])
+
+    follower = _Follower(people)
+    rows, _ = _run(follower, 8, [(0, 8)])
+    assert {(at >= 5, t) for at, _, t in _numbers_of(rows)} == {(False, 1), (True, 2)}
+    assert _column(_tracks(follower), "ended_unclear") == [0, 0]
+
+
+@logic
+def test_a_rate_with_one_frame_or_none_in_the_shared_seconds_still_shares_two_frames() -> None:
+    """Who never left keeps the number."""
+    follower = _Follower(lambda *_: [_at(0, 0.0)])
+    rows, note = _run(follower, 6, [(0, 6)], piece_s=0.5 / AVI_FPS, shared_s=0.25 / AVI_FPS)
+    assert follower.pieces == [3] * 4 and note["counts"]["joined"] == 3
+    assert set(_column(rows, "track")) == {1.0} and len(rows.start_ns) == 6
 
 
 @logic

@@ -139,6 +139,11 @@ def test_every_task_and_pipeline_says_what_its_ports_hold_and_when_to_pick_each_
         about = ABOUT[spec.name]
         assert set(about.inputs) == set(spec.inputs) and set(about.outputs) == set(spec.outputs), spec.name
         assert set(about.backends) == {b.name for b in PACKAGED_REGISTRY.backends(spec.name)}, spec.name
+        for port in spec.optional:
+            assert about.inputs[port].startswith("Without it, "), (
+                f"{spec.name} does not say what it does without {port}"
+            )
+            assert _entries()[spec.name]["inputs"][port]["given_as"].startswith("May be left out. Without it, ")
     for pipeline in senselab.packaged_pipelines():
         assert set(PIPELINES[pipeline["name"]].outputs) == set(pipeline["outputs"])
     assert set(PIPELINES) == {p["name"] for p in senselab.packaged_pipelines()}
@@ -165,8 +170,9 @@ def test_describe_and_help_say_what_a_task_does_takes_gives_and_where_it_fails(n
     limits = " ".join(["Limits:", *(f"- {limit}" for limit in described["limits"])])
     assert shown.startswith(" ".join([*described["description"].split("\n\n")[0].split(), limits]))
     for port, meaning in about.inputs.items():
-        assert meaning and described["inputs"]["properties"][port]["description"].startswith(meaning)
-        assert f"{port}: {meaning}" in shown
+        said = f"{'May be left out. ' if port in PACKAGED_REGISTRY.spec(name).optional else ''}{meaning}"
+        assert meaning and described["inputs"]["properties"][port]["description"].startswith(said)
+        assert f"{port}: {said}" in shown
     for port, output in about.outputs.items():
         said = described["outputs"]["properties"][port]["description"]
         assert output.measures in said and output.units in said and output.resolution in said

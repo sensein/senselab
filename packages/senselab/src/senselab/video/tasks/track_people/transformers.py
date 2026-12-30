@@ -29,8 +29,14 @@ COLUMNS = {
     **dict.fromkeys(("person_x", "person_y", "person_width", "person_height"), "px"),
 }
 """The columns of `people` and their units."""
-TRACKS = {"track": "1", "boxes": "1", "longest_gap": "s", "joins": "1", "ended_unclear": "1"}
+TRACKS = {
+    **dict.fromkeys(("track", "boxes"), "1"),
+    "longest_gap": "s",
+    **dict.fromkeys(("joins", "lowest_join_overlap", "ended_unclear"), "1"),
+}
 """The columns of `tracks` and their units."""
+LEAST_SHARED = 2
+"""The frames that two pieces share at least, however few the rate takes: the model follows across them."""
 _INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
 
 
@@ -235,11 +241,14 @@ def _boxes(people: Sequence[Person]) -> numpy.ndarray:
     return numpy.array([p.box for p in people]).reshape(-1, 4)
 
 
-def same_people(before: Sequence[Sequence[Person]], after: Sequence[Sequence[Person]], least: float) -> dict[int, int]:
-    """Return the number in `before` of each number of `after` that is the same person.
+def same_people(
+    before: Sequence[Sequence[Person]], after: Sequence[Sequence[Person]], least: float
+) -> dict[int, tuple[int, float]]:
+    """Return, for each number of `after` that is a person of `before`, that person's number and their mean overlap.
 
-    Both are the people of the same frames. Two are one person when their boxes overlap by `least` as a mean over the
-    frames that the one in `before` is in; the pair that overlaps most is taken first, and each person once.
+    Both are the people of the same frames. Two can be one person when their boxes overlap by `least` as a mean over the
+    frames that the one in `before` is in; the pair with the largest overlap summed over the frames is taken first, and
+    each person once.
     """
     seen: dict[int, int] = {}
     sums: dict[tuple[int, int], float] = {}
@@ -250,11 +259,13 @@ def same_people(before: Sequence[Sequence[Person]], after: Sequence[Sequence[Per
             for j, other in enumerate(others):
                 pair = (one.number, other.number)
                 sums[pair] = sums.get(pair, 0.0) + float(share[i, j])
-    named: dict[int, int] = {}
-    for (old, new), total in sorted(sums.items(), key=lambda item: (-item[1] / seen[item[0][0]], item[0])):
-        if total / seen[old] >= least and new not in named and old not in named.values():
-            named[new] = old
-    return named
+    joins: dict[int, tuple[int, float]] = {}
+    taken: set[int] = set()
+    for (old, new), total in sorted(sums.items(), key=lambda item: (-item[1], item[0])):
+        if (mean := total / seen[old]) >= least and new not in joins and old not in taken:
+            joins[new] = old, mean
+            taken.add(old)
+    return joins
 
 
 def _numbers(frames: Iterable[Sequence[Person]]) -> set[int]:
@@ -286,8 +297,8 @@ class Pieces:
         self.people: dict[int, list[Person]] = {}
         """By sample, those in it."""
         self.counts = {"pieces": 0, "joined": 0, "not_joined": 0}
-        self._joins: dict[int, int] = {}
-        """By number, the joins of each person who has one."""
+        self._joins: dict[int, list[float]] = {}
+        """By number, the overlap of each join of a person who has one."""
         self._unclear: set[int] = set()
         """The people of the last shared frames of a piece who were not found again in the next one."""
 
@@ -297,7 +308,7 @@ class Pieces:
         if tile.frames and (sample.at != tile.last + 1 or sample.region != self.regions[tile.samples[-1]]):
             self._follow(tile)
             tile = self._tiles[sample.place.tile] = _Tile()
-        elif tile.frames and sample.start_ns - tile.starts[0] >= self._piece + self._shared:
+        elif len(tile.frames) > LEAST_SHARED and sample.start_ns - tile.starts[0] >= self._piece + self._shared:
             self._follow(tile)
         tile.last = sample.at
         tile.samples.append(len(self.regions))
@@ -315,14 +326,15 @@ class Pieces:
         found = self._follower.follow(tile.frames, self._prompt, self._settings["least_part"])
         found = [[p for p, held in zip(people, with_box(_boxes(people)), strict=True) if held] for people in found]
         shared = len(tile.before)
-        named = same_people(tile.before, found[:shared], self._settings["join_overlap"])
+        joins = same_people(tile.before, found[:shared], self._settings["join_overlap"])
+        named = {new: old for new, (old, _) in joins.items()}
         lost, new = _numbers(tile.before) - set(named.values()), _numbers(found[:shared]) - set(named)
         self.counts["pieces"] += 1
         self.counts["joined"] += len(named)
         self.counts["not_joined"] += len(lost) + len(new)
         self._unclear |= lost
-        for number in named.values():
-            self._joins[number] = self._joins.get(number, 0) + 1
+        for old, overlap in joins.values():
+            self._joins.setdefault(old, []).append(overlap)
         for people in found:
             for person in people:
                 if person.number not in named:
@@ -330,7 +342,7 @@ class Pieces:
                     named[person.number] = self._numbers
         found = [[person._replace(number=named[person.number]) for person in people] for people in found]
         self.people |= dict(zip(tile.samples[shared:], found[shared:], strict=True))
-        kept = numpy.searchsorted(tile.starts, tile.starts[0] + self._piece)
+        kept = min(numpy.searchsorted(tile.starts, tile.starts[0] + self._piece), max(len(found) - LEAST_SHARED, 0))
         tile.before = found[kept:]
         del tile.samples[:kept], tile.starts[:kept], tile.frames[:kept]
 
@@ -345,7 +357,9 @@ class Pieces:
         for number, held in sorted(samples.items()):
             seen = spans[held]
             gap = max(0, int((seen[1:, 0] - seen[:-1, 1]).max(initial=0)))
-            rows.append([number, len(held), gap / NS_PER_S, self._joins.get(number, 0), number in self._unclear])
+            joins = self._joins.get(number, [])
+            lowest = min(joins, default=numpy.nan)
+            rows.append([number, len(held), gap / NS_PER_S, len(joins), lowest, number in self._unclear])
             times = numpy.vstack([times, [seen[0, 0], seen[-1, 1]]])
             names.append(found.tiles[held[0]])
         return rows_wire(names, times, TRACKS, numpy.array(rows, dtype=float).ravel(), clock_id, found.step_ns)

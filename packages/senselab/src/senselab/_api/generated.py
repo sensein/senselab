@@ -23,6 +23,7 @@ import senselab.signal.tasks.merge_windows
 import senselab.signal.tasks.envelope
 import senselab.signal.tasks.windows
 import senselab.signal.tasks.windows_pyav_backend
+import senselab.signal.tasks.segment
 import senselab.signal.tasks.spectrum
 import senselab.signal.tasks.above_background
 import senselab.signal.tasks.activity
@@ -5269,7 +5270,7 @@ class metrics:
         """Measure how far a `secondary` recognizer's transcript agrees with the `primary` one, without a
         reference.
 
-        The configured, immutable task metrics.asr_agreement v2 (transform): primary, secondary, spans -> recording, by_span.
+        The configured, immutable task metrics.asr_agreement v3 (transform): primary, secondary, spans -> recording, by_span.
         `help(senselab.metrics.asr_agreement)` says what it takes and gives and where it fails.
         """
 
@@ -5279,7 +5280,6 @@ class metrics:
             self,
             model: ModelRef | str | None = None,
             *,
-            resolution: Literal["recording", "spans"] = "recording",
             filler_words: tuple[str, ...] = UNSET,
             low_confidence_threshold: float = UNSET,
             backend_params: Mapping[str, Any] | None = None,
@@ -5288,7 +5288,6 @@ class metrics:
             super().__init__(
                 model,
                 {
-                    "resolution": resolution,
                     "filler_words": filler_words,
                     "low_confidence_threshold": low_confidence_threshold,
                 },
@@ -5298,14 +5297,12 @@ class metrics:
         def with_params(
             self,
             *,
-            resolution: Literal["recording", "spans"] = UNSET,
             filler_words: tuple[str, ...] = UNSET,
             low_confidence_threshold: float = UNSET,
         ) -> "metrics.AsrAgreement":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
                 {
-                    "resolution": resolution,
                     "filler_words": filler_words,
                     "low_confidence_threshold": low_confidence_threshold,
                 },
@@ -5315,7 +5312,7 @@ class metrics:
             self,
             primary: Transcript | str | PathLike[str],
             secondary: Transcript | str | PathLike[str],
-            spans: Intervals | Absent | str | PathLike[str],
+            spans: Intervals | str | PathLike[str] | None = None,
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
             return self._call(
@@ -5330,7 +5327,7 @@ class metrics:
             self,
             primary: Transcript | str | PathLike[str],
             secondary: Transcript | str | PathLike[str],
-            spans: Intervals | Absent | str | PathLike[str],
+            spans: Intervals | str | PathLike[str] | None = None,
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
             return self._run(
@@ -5360,10 +5357,9 @@ class metrics:
     def asr_agreement(
         primary: Transcript | str | PathLike[str],
         secondary: Transcript | str | PathLike[str],
-        spans: Intervals | Absent | str | PathLike[str],
+        spans: Intervals | str | PathLike[str] | None = None,
         *,
         model: ModelRef | str | None = None,
-        resolution: Literal["recording", "spans"] = "recording",
         filler_words: tuple[str, ...] = UNSET,
         low_confidence_threshold: float = UNSET,
         backend_params: Mapping[str, Any] | None = None,
@@ -5381,8 +5377,8 @@ class metrics:
         Args:
             primary: The transcript whose words are counted.
             secondary: The transcript of another recognizer of the same recording.
-            spans: The spans to measure one by one, such as speaker turns; read only when `resolution` is
-                `spans`.
+            spans: May be left out. Without it, the whole recording is measured (`recording`). The spans to
+                measure one by one (`by_span`), such as speaker turns.
 
         Outputs:
             recording: The word count of each transcript, the primary scored against the secondary
@@ -5399,7 +5395,6 @@ class metrics:
         """
         return _metrics_AsrAgreement(
             model,
-            resolution=resolution,
             filler_words=filler_words,
             low_confidence_threshold=low_confidence_threshold,
             backend_params=backend_params,
@@ -7449,6 +7444,133 @@ class signal:
             backend_params=backend_params,
         )(series)
 
+    class Segment(ConfiguredTask):
+        """Pieces of a regular series of at most `max_s`, cut at pauses, as intervals on its clock.
+
+        The configured, immutable task signal.segment v1 (transform): series -> segments.
+        `help(senselab.signal.segment)` says what it takes and gives and where it fails.
+        """
+
+        name = "signal.segment"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            max_s: float,
+            threshold: float,
+            min_pause_s: float = 0.2,
+            frame_s: float = 0.02,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "max_s": max_s,
+                    "threshold": threshold,
+                    "min_pause_s": min_pause_s,
+                    "frame_s": frame_s,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            max_s: float = UNSET,
+            threshold: float = UNSET,
+            min_pause_s: float = UNSET,
+            frame_s: float = UNSET,
+        ) -> "signal.Segment":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "max_s": max_s,
+                    "threshold": threshold,
+                    "min_pause_s": min_pause_s,
+                    "frame_s": frame_s,
+                },
+            )
+
+        def call(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "series": series,
+                },
+            )
+
+        def __call__(
+            self,
+            series: RegularSeries | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "series": series,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("signal.segment")
+    def segment(
+        series: RegularSeries | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        max_s: float,
+        threshold: float,
+        min_pause_s: float = 0.2,
+        frame_s: float = 0.02,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Pieces of a regular series of at most `max_s`, cut at pauses, as intervals on its clock.
+
+        Limits:
+            - A pause is a run of at least `min_pause_s` with RMS level over `frame_s` below `threshold` in
+              every channel; the cut is the middle of the last pause within `max_s` of the previous cut.
+            - Where no pause fits, the cut is the quietest sample in the second half of the longest piece.
+            - `threshold` is in the series' units, so it depends on the recording's gain.
+            - A series with no samples, or a `max_s` shorter than one sample, is refused.
+            - The result's record, under `senselab:validation`, counts: `forced_cuts`, cuts at the quietest
+              point in a stretch without a pause that fits, where no pause fit in the longest piece.
+
+        Args:
+            series: The sound or other evenly sampled series to divide.
+
+        Outputs:
+            segments: Pieces of at most `max_s`, covering the series in order.
+
+        `senselab.describe("signal.segment")` has every setting, with its default and range.
+
+        Run `signal.Segment` on the inputs: exactly `signal.Segment(model, **params)(...)`.
+        """
+        return _signal_Segment(
+            model,
+            max_s=max_s,
+            threshold=threshold,
+            min_pause_s=min_pause_s,
+            frame_s=frame_s,
+            backend_params=backend_params,
+        )(series)
+
     class Spectrum(ConfiguredTask):
         """Spectral measures of each window of a regularly sampled series, as value columns of the windows.
 
@@ -7728,7 +7850,7 @@ class signal:
     class Activity(ConfiguredTask):
         """The spans where a one-channel regularly sampled track is up, with hysteresis.
 
-        The configured, immutable task signal.activity v5 (transform): series -> spans.
+        The configured, immutable task signal.activity v5 (transform): series, floor -> spans.
         `help(senselab.signal.activity)` says what it takes and gives and where it fails.
         """
 
@@ -7785,22 +7907,26 @@ class signal:
         def call(
             self,
             series: RegularSeries | str | PathLike[str],
+            floor: RegularSeries | str | PathLike[str] | None = None,
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
             return self._call(
                 {
                     "series": series,
+                    "floor": floor,
                 },
             )
 
         def __call__(
             self,
             series: RegularSeries | str | PathLike[str],
+            floor: RegularSeries | str | PathLike[str] | None = None,
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
             return self._run(
                 {
                     "series": series,
+                    "floor": floor,
                 },
             )
 
@@ -7822,6 +7948,7 @@ class signal:
     @checked("signal.activity")
     def activity(
         series: RegularSeries | str | PathLike[str],
+        floor: RegularSeries | str | PathLike[str] | None = None,
         *,
         model: ModelRef | str | None = None,
         on_level: float,
@@ -7846,6 +7973,9 @@ class signal:
 
         Args:
             series: The track to search, one channel, such as a level.
+            floor: May be left out. Without it, the floor is that of the track itself. The track whose
+                `floor_percentile` is the floor, in the same units, for levels that are `relative`: the
+                level of the whole recording for one part of it, or a group of channels for each of them.
 
         Outputs:
             spans: Where a level track (such as an envelope in dB) is above a threshold, with hysteresis,
@@ -7865,13 +7995,13 @@ class signal:
             min_duration_s=min_duration_s,
             min_gap_s=min_gap_s,
             backend_params=backend_params,
-        )(series)
+        )(series, floor)
 
     class BackgroundLevel(ConfiguredTask):
         """How loud a recording is when nothing happens: the quietest stretch of `window_s` in each channel of
         its level.
 
-        The configured, immutable task signal.background_level v2 (transform): series -> background.
+        The configured, immutable task signal.background_level v2 (transform): series, leave_out -> background.
         `help(senselab.signal.background_level)` says what it takes and gives and where it fails.
         """
 
@@ -7908,22 +8038,26 @@ class signal:
         def call(
             self,
             series: RegularSeries | str | PathLike[str],
+            leave_out: Intervals | str | PathLike[str] | None = None,
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
             return self._call(
                 {
                     "series": series,
+                    "leave_out": leave_out,
                 },
             )
 
         def __call__(
             self,
             series: RegularSeries | str | PathLike[str],
+            leave_out: Intervals | str | PathLike[str] | None = None,
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
             return self._run(
                 {
                     "series": series,
+                    "leave_out": leave_out,
                 },
             )
 
@@ -7945,6 +8079,7 @@ class signal:
     @checked("signal.background_level")
     def background_level(
         series: RegularSeries | str | PathLike[str],
+        leave_out: Intervals | str | PathLike[str] | None = None,
         *,
         model: ModelRef | str | None = None,
         window_s: float,
@@ -7972,6 +8107,8 @@ class signal:
 
         Args:
             series: A level track, such as `signal.envelope` gives with `rms` and `dbfs`.
+            leave_out: May be left out. Without it, the whole track is searched. Spans to stay out of, such
+                as those of speech.
 
         Outputs:
             background: The quietest stretch of each channel of a level track: where it is, its mean level,
@@ -7985,7 +8122,7 @@ class signal:
             model,
             window_s=window_s,
             backend_params=backend_params,
-        )(series)
+        )(series, leave_out)
 
     class TrackMovement(ConfiguredTask):
         """How far one channel of a track moves up and down within each span, and between which values.
@@ -11182,7 +11319,7 @@ class video:
         def call(
             self,
             video: Video | str | PathLike[str],
-            audio: Audio | Absent | str | PathLike[str],
+            audio: Audio | Absent | str | PathLike[str] | None = None,
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
             return self._call(
@@ -11195,7 +11332,7 @@ class video:
         def __call__(
             self,
             video: Video | str | PathLike[str],
-            audio: Audio | Absent | str | PathLike[str],
+            audio: Audio | Absent | str | PathLike[str] | None = None,
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
             return self._run(
@@ -11223,7 +11360,7 @@ class video:
     @checked("video.localize_events")
     def localize_events(
         video: Video | str | PathLike[str],
-        audio: Audio | Absent | str | PathLike[str],
+        audio: Audio | Absent | str | PathLike[str] | None = None,
         *,
         model: ModelRef | str | None = None,
         instruction: str,
@@ -11311,8 +11448,8 @@ class video:
 
         Args:
             video: The clip to search: a video, or a part of one, short enough for the model.
-            audio: The sound of the whole video, from `multimodal.demux`, made one channel at the model's
-                rate. An `Absent` one sends the video alone. `glimmer` does not use it.
+            audio: May be left out. Without it, the video goes alone. The sound of the whole video, from
+                `multimodal.demux`, made one channel at the model's rate. `glimmer` does not use it.
 
         Outputs:
             segments: Experimental, not for event times: the events of a label set you give that a
@@ -11931,7 +12068,7 @@ class video:
         def call(
             self,
             video: Video | str | PathLike[str],
-            tiles: Intervals | str | PathLike[str],
+            tiles: Intervals | str | PathLike[str] | None = None,
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
             return self._call(
@@ -11944,7 +12081,7 @@ class video:
         def __call__(
             self,
             video: Video | str | PathLike[str],
-            tiles: Intervals | str | PathLike[str],
+            tiles: Intervals | str | PathLike[str] | None = None,
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
             return self._run(
@@ -11972,7 +12109,7 @@ class video:
     @checked("video.face_landmarks")
     def face_landmarks(
         video: Video | str | PathLike[str],
-        tiles: Intervals | str | PathLike[str],
+        tiles: Intervals | str | PathLike[str] | None = None,
         *,
         model: ModelRef | str | None = None,
         fps: int | float | str | None = None,
@@ -12012,8 +12149,9 @@ class video:
 
         Args:
             video: The video that shows the faces.
-            tiles: Where to look and when: the output of `video.tiles`, or any spans of the video to look at
-                the whole frame.
+            tiles: May be left out. Without it, the whole frame is one tile: right for one camera, wrong for
+                a recorded call. Where to look and when: the output of `video.tiles`, or any spans of the
+                video to look at the whole frame.
 
         Outputs:
             faces: Head pose and position, iris offset, mouth opening, movement and 52 expression scores of
@@ -12599,11 +12737,11 @@ class video:
         number.
 
         Limits:
-            - It is strong with few people, also where they dance, cross, and leave and come back, and weak
-              in crowds. Counted at 10 frames a second in 12 videos of dancers (105 people) and 14 of
-              pedestrians (462, labels 5 times a second): it found 94 and 80 % of the labeled bodies, a
-              track went over to someone else 257 and 269 times, and people got 71 and 188 new tracks. The
-              share of boxes that are right when each person has one track (IDF1) was 75.1 and 65.6 %.
+            - Counted at 10 frames a second in 12 videos of dancers (105 people) and 14 of pedestrians (462,
+              labels 5 times a second): it found 94 and 80 % of the labeled bodies. A track went over to
+              someone else 257 and 269 times, which is for each dancer about once in 18 seconds, and for
+              each pedestrian about once in 15 seconds. People got 71 and 188 new tracks. The share of boxes
+              that are right when each person has one track (IDF1) was 75.1 and 65.6 %.
             - Known trackers on the boxes of a person detector, RT-DETR, in the same videos: IDF1 at most
               41.3 and 51.5 % (C-BIoU). On the labeled boxes themselves, which no detector gives, at most
               59.7 % (ByteTrack) and 68.1 % (C-BIoU), so with perfect boxes C-BIoU was better in the crowds.
@@ -12611,7 +12749,8 @@ class video:
               pedestrians had the same number again. After the end of a piece someone who comes back always
               has a new one.
             - A track that goes over to someone else shows nowhere. Look at the video before you use a track
-              for one person, first where `ended_unclear` is 1 or people overlap.
+              for one person, first where `ended_unclear` is 1, `lowest_join_overlap` is near
+              `join_overlap`, or people overlap.
             - It also finds people whom nobody labeled, such as those who watch in the background, and it
               misses small ones in a crowd.
             - The box is around what is seen of the person: smaller behind a table, larger with an arm
@@ -12621,24 +12760,38 @@ class video:
               gigabytes in crowds, where PyTorch set aside up to 38 gigabytes of a card that had them. Ten
               minutes with up to 24 people took 20 minutes, and never more than 6 gigabytes. A longer
               `piece_s` finds more of those who come back and takes more of both.
+            - The frames of a piece are held in ordinary memory, for each tile: 11 seconds, which is about
+              0.6 gigabytes for a 16:9 tile at 10 frames a second, and more in proportion at a higher `fps`
+              (1.8 gigabytes at 30). A tile under 1792 pixels wide takes less.
+            - If the GPU runs out of memory, follow shorter pieces: `backend_params={"settings": {"piece_s":
+              5}}`. Fewer of those who come back then keep their number.
             - A cut within a tile is not looked for, and a track can go over it. `video.sample_frames` finds
               cuts; give each shot as a tile with a name of its own.
             - Children were not measured in videos. In 2,100 pictures of Open Images V7 it found 94 % of
               1,004 labeled children and 96 % of 1,593 adults.
-            - Refused until you allow it, as the license of SAM 3 is its own: research and commercial use,
-              but no military, weapons, nuclear, or espionage use, and a publication names SAM 3.
+            - Refused until you allow it, in the class `unknown`, as the license of SAM 3 sets conditions on
+              use. It allows research and commercial use; you must follow the laws that apply, privacy and
+              data protection laws among them, and trade controls; no military, weapons, nuclear, or
+              espionage use; no reverse engineering; a publication names SAM 3.
               `sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"facebook/sam3"})))` allows it.
             - On a public test video of this repository (5 seconds: a filmed laptop screen with a video call
               of seven adults), it found the 7 people of a hand count, each with one number in all 52 frames
               looked at. `video.face_boxes` with `video.track` gave 7 tracks there, one from 1.7 seconds on.
-              It is one short, easy scene: nobody crosses or leaves. It took 71 seconds with loading the
-              model, and 4 gigabytes of an A100.
+              It is one short, easy scene: nobody crosses or leaves, and it is shorter than a piece, so no
+              two were joined. It took 71 seconds with loading the model, and 4 gigabytes of an A100.
             - Masks are not kept: the output has boxes. Someone hidden where two pieces of the video meet
               can get a new number.
             - Each tile is one camera's picture, from its own place and with its own lens: do not compare
               positions or sizes between tiles, and do not conclude that two people look at each other. The
               tiles share the recording's clock, but each picture came with a delay of its own, which is not
               known. A tile is not a person: several can be in it.
+            - The result's record, under `senselab:validation`, counts: `held_frames`, instants of the rate
+              at which no new frame was there and the one before was still on screen; `late_frames`,
+              instants whose frame may be one too late, by the rounding of the frame times; `passed_over`,
+              instants that a frame is just too early for, so that the next one was taken; `covered_ns`,
+              nanoseconds that the frames read cover; `pieces`, stretches of a tile that were followed in
+              one go; `joined`, people of one piece who have the same number in the next; `not_joined`,
+              people in the shared frames of one of two pieces who fit nobody of the other.
 
         Args:
             video: The video that shows the people.
@@ -12650,7 +12803,8 @@ class video:
                 what is seen of the person, and how sure the model is, with the number of people found
                 (`n_people`).
             tracks: Each number: how many boxes it has, the longest time without one, how many `joins` of
-                two pieces of the video it goes over, and whether nobody in the next piece fit
+                two pieces of the video it goes over, the lowest overlap of those joins
+                (`lowest_join_overlap`, NaN without one), and whether nobody in the next piece fit
                 (`ended_unclear`).
 
         `senselab.describe("video.track_people")` has every setting, with its default and range.
@@ -13183,7 +13337,7 @@ class video:
         def call(
             self,
             video: Video | str | PathLike[str],
-            tiles: Intervals | str | PathLike[str],
+            tiles: Intervals | str | PathLike[str] | None = None,
         ) -> TaskCall:
             """Return the validated call of this task on the inputs."""
             return self._call(
@@ -13196,7 +13350,7 @@ class video:
         def __call__(
             self,
             video: Video | str | PathLike[str],
-            tiles: Intervals | str | PathLike[str],
+            tiles: Intervals | str | PathLike[str] | None = None,
         ) -> Result:
             """Run this task on the inputs on a warm pool and return its one result."""
             return self._run(
@@ -13224,7 +13378,7 @@ class video:
     @checked("video.facial_affect")
     def facial_affect(
         video: Video | str | PathLike[str],
-        tiles: Intervals | str | PathLike[str],
+        tiles: Intervals | str | PathLike[str] | None = None,
         *,
         model: ModelRef | str | None = None,
         fps: int | float | str | None = None,
@@ -13264,8 +13418,9 @@ class video:
 
         Args:
             video: The video that shows the faces.
-            tiles: Where to look and when: the output of `video.tiles`, or any spans of the video to look at
-                the whole frame.
+            tiles: May be left out. Without it, the whole frame is one tile: right for one camera, wrong for
+                a recorded call. Where to look and when: the output of `video.tiles`, or any spans of the
+                video to look at the whole frame.
 
         Outputs:
             affect: Seven emotions, valence, arousal, 20 facial action units, head pose and gaze of each
@@ -13348,6 +13503,7 @@ _signal_Qc = signal.Qc
 _signal_Regularize = signal.Regularize
 _signal_Resample = signal.Resample
 _signal_Rescale = signal.Rescale
+_signal_Segment = signal.Segment
 _signal_SelectEmbeddings = signal.SelectEmbeddings
 _signal_SelectRows = signal.SelectRows
 _signal_Spans = signal.Spans

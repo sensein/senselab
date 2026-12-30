@@ -15,6 +15,7 @@ from senselab_core.testing.wire_inputs import WIRE_INPUTS
 
 CLOCK_AGNOSTIC = {
     "labels.check_rules": "reads each measure's rows alone; its evidence is untimed",
+    "signal.activity": "takes one level from the floor track, whose times it does not read",
     "signal.place": "maps each element's own clock onto the spans'",
     "signal.merge_windows": "maps each window's elements from their own clocks onto the windows'",
     "video.localize_events": "cuts the audio by the clip's span from the source's zero; that the audio is the clip's "

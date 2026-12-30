@@ -3155,9 +3155,14 @@ transformers takes two operations on masks from a compiled kernel that it loads 
 not a commit, and leaves both out with a log line when that fails. The worker has its own: on 40 made sets of masks and
 overlaps they gave the same as the kernel. They take 12 ms a call where the kernel takes 0.2, on an H100.
 
-The catalogue entry of `facebook/sam3` states `unclear`, so the default license policy refuses it: the SAM License
-(last updated 2025-11-19, read on 2026-12-29) is not a standard open license and forbids military, weapons, nuclear,
-and espionage use, and the Hub gates the model with manual approval (read on 2026-12-30).
+The default license policy refuses `facebook/sam3` in the class `unknown`: the SAM License (last updated 2025-11-19;
+the LICENSE at the pinned commit is that of facebookresearch/sam3, read on 2026-12-30) allows commercial use and sets
+conditions on use (applicable laws, privacy and data protection among them; Trade Controls; no military, weapons,
+nuclear, or espionage use; no reverse engineering), as the OpenRAIL licenses do, so the license table marks all of them
+`use_conditions`. The Hub gates the model with manual approval.
+
+The counts above were made while a join ranked pairs by the mean overlap; it now ranks them by the summed one, which
+differs only where two pairs compete for one person.
 
 A run of the public function on `src/tests/data_for_testing/video_48khz_stereo_16bits.mp4` (129 frames at 25 a second,
 1920 x 1080, a filmed video call of seven adults), on an A100 on 2026-12-30: 7 tracks of 52 boxes each, as a hand count
@@ -3181,7 +3186,9 @@ model ends with the piece. In pieces of 60 s it took 1,106 s and 7 GB. Lengths b
 
 ### shared_s
 
-1 s: ten frames, so that one missed frame or one wrong box decides nothing. It was not varied.
+1 s: ten frames, so that one missed frame or one wrong box decides nothing. It was not varied. Where the rate or a gap
+in the video leaves fewer than two frames in it, the last two frames of the piece are shared: with none, everyone would
+be new.
 
 ### join_overlap
 

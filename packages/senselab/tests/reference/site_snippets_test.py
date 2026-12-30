@@ -486,7 +486,7 @@ class _StandIn:
 
         def call(*args: object, **kwargs: object) -> object:
             given = dict(inspect.signature(function).bind(*args, **kwargs).arguments)
-            inputs = {port: given.pop(port) for port in spec.inputs}
+            inputs = {port: given.pop(port) for port in spec.inputs if port in given}
             return self._answered(task)(**given)._run(inputs)  # noqa: SLF001
 
         return call

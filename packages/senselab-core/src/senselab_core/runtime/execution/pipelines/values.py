@@ -111,10 +111,14 @@ for _name in (
 
 @dataclass(frozen=True, eq=False, repr=False)
 class StepValue(Unknown):
-    """An input of the pipeline, or an output of a step (`<step>.<output>`): pydra's lazy value and its name."""
+    """An input of the pipeline, or an output of a step (`<step>.<output>`): pydra's lazy value and its name.
+
+    `optional` names the input that may be left out, when the value is one.
+    """
 
     lazy: Any
     name: str
+    optional: str | None = None
 
     def __repr__(self) -> str:
         """Return what the value is and its name."""

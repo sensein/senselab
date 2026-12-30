@@ -390,7 +390,6 @@ entries:
     source: facebook/sam3 LICENSE at 3c879f39826c281e95690f02c7821c4de09afae7 (license other)
     verified: {date: 2026-12-29, how: hf-card}
     gated: true
-  unclear: the SAM License of Meta is its own, not a standard open license, and forbids military, weapons, nuclear, and espionage use; Meta gives the model to those who sign up on the Hub and whom it approves
 - id: facebook/vjepa2-vitl-fpc64-256
   revision: b3c1679b7c34d3255ef3547f27c7b226aefab26f
   tasks: [video.embeddings]
