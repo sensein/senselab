@@ -41,6 +41,8 @@ STYLE = ROOT / "docs_style"
 REPOSITORY = "https://github.com/sensein/senselab"
 GUIDES = "senselab.reference"
 """The package whose modules are pages of text, named in the menu by what they are about."""
+UNSEARCHED = {"search": {"exclude": True}}
+"""The front matter that keeps a page out of the search."""
 PRIVATE = sorted(p.stem for p in (ROOT / "packages/senselab/src/senselab/reference").glob("_[!_]*.py"))
 API = (
     *("senselab", "senselab.pipelines", GUIDES),
@@ -84,10 +86,11 @@ _ANCHOR = re.compile(r'^<h[23] id="(\S+)" markdown="1">', re.MULTILINE)
 _LINK = re.compile(r'<a href="(?P<page>[^"#]*)#(?P<name>[^"]+)">(?P<text>.*?)</a>')
 
 
-def _reference(modules: tuple[str, ...], out: Path, meta: Mapping[str, object]) -> list[str]:
+def _reference(modules: tuple[str, ...], out: Path) -> list[str]:
     """Write a markdown page for each module of `modules` and return the modules' names.
 
-    A link to an object that no page shows, such as a private base class, is written as its text.
+    A link to an object that no page shows, such as a private base class, is written as its text. The search finds the pages of text and
+    not those of code, whose field names would come before the task pages.
     """
     held = {name: pdoc.doc.Module.from_name(name) for name in pdoc.extract.walk_specs(modules)}
     texts = {_module_path(name): pdoc.render.html_module(module, held).strip() for name, module in held.items()}
@@ -102,13 +105,15 @@ def _reference(modules: tuple[str, ...], out: Path, meta: Mapping[str, object]) 
             return found[0] if found["name"] in shown.get(target, ()) else found["text"]
 
         text = f"# {_title(name)}\n\n{_LINK.sub(linked, texts[path])}\n"
-        _write(out / f"{path.removesuffix('.html')}.md", _front(text, meta))
+        _write(
+            out / f"{path.removesuffix('.html')}.md", _front(text, {} if name.startswith(f"{GUIDES}.") else UNSEARCHED)
+        )
     return list(held)
 
 
 def _menu_of_modules(modules: list[str]) -> _site.Nav:
     """Return the menu entries of the API reference: the package, its text pages, then its other modules."""
-    entries = [(_title(m).strip("`"), f"api/{_module_path(m)}") for m in modules]
+    entries = [(_title(m).strip("`").removeprefix("senselab."), f"api/{_module_path(m)}") for m in modules]
     texts = [e for e, m in zip(entries, modules, strict=True) if m.startswith(f"{GUIDES}.")]
     code = [e for e, m in zip(entries, modules, strict=True) if not m.startswith(f"{GUIDES}.")]
     return [*texts, ("Python modules", code)]
@@ -138,10 +143,9 @@ def _sources(docs: Path, pages: list[_site.Page], commit: str) -> _site.Nav:
         _write(docs / page.markdown_path, _front(page.markdown, meta | hidden))
     pdoc.render.configure(docformat="google", search=False, show_source=False, template_directory=STYLE / "reference")
     pdoc.render.env.globals["source_url"] = lambda doc: _source_url(commit, doc)
-    api = _reference(API, docs / "api", {})
-    unsearched = {"search": {"exclude": True}}
-    dev = _reference(DEV, docs / "dev", unsearched)
-    _write(docs / "dev/index.md", _front(_dev_index(dev), unsearched))
+    api = _reference(API, docs / "api")
+    dev = _reference(DEV, docs / "dev")
+    _write(docs / "dev/index.md", _front(_dev_index(dev), UNSEARCHED))
     shutil.copytree(STYLE / "assets", docs / "assets")
     return [*_menu_of_modules(api), ("Developer reference", "dev/index.html")]
 

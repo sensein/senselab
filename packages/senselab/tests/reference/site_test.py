@@ -658,13 +658,14 @@ def test_a_table_names_the_column_of_each_cell_and_marks_the_license_answers(mon
     """A phone shows a row as a card, so each cell has its column's name; an answer keeps its words."""
     table = (
         "| Model | Commercial use | Runs by default |\n|---|---|---|\n"
-        "| `a` | yes, no | refused until you allow it |\n| `b` | unknown | yes |\n"
+        "| `a` | yes, no | refused until you allow it |\n| `b` | unknown | no: non-commercial |\n"
     )
     html = _render(table, monkeypatch)
     assert all(f'data-label="{name}"' in html for name in ("Model", "Commercial use", "Runs by default"))
     assert '<span class="answer answer-yes">yes</span> <span class="answer answer-no">no</span>' in html
     assert '<span class="answer answer-no">refused until you allow it</span>' in html
     assert '<span class="answer answer-unknown">unknown</span>' in html
+    assert '<span class="answer answer-no">no: non-commercial</span>' in html
     assert "data-cards" in html and "data-cards" not in _render("| a | b |\n|---|---|\n| c | d |\n", monkeypatch)
 
 

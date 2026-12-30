@@ -30,6 +30,9 @@
 }
 
 .md-grid { max-width: 70rem; }
+.md-main__inner { margin-top: 0.4rem; }
+.md-header__source { display: none; }
+.md-content:has(.start) { max-width: 50rem; margin-inline: auto; }
 
 /* The mark that this is a draft, above every page. */
 .md-banner { color: var(--senselab-unknown); background-color: var(--senselab-unknown-bg); }
@@ -44,7 +47,8 @@
 
 /* Home page: the four places to start. */
 .md-typeset .start ul { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 1.2rem 0; padding: 0; list-style: none; }
-.md-typeset .start li { margin: 0; }
+html .md-typeset .start li, html .md-typeset .glance li { margin-inline: 0; }
+.md-typeset .start li { margin-block: 0; }
 .md-typeset .start a {
   display: block;
   padding: 0.45rem 1.1rem;
@@ -65,10 +69,10 @@
   background-color: var(--senselab-card);
 }
 .md-typeset .glance ul { margin: 0; padding: 0; list-style: none; }
-.md-typeset .glance li { margin: 0.25em 0; overflow-wrap: anywhere; }
+.md-typeset .glance li { margin-block: 0.25em; overflow-wrap: anywhere; }
 
 /* Answers about licenses, readable without color. */
-.md-typeset .answer { padding: 0.1em 0.55em; border-radius: 0.8em; font-weight: 600; white-space: nowrap; }
+.md-typeset .answer { padding: 0.1em 0.55em; border-radius: 0.8em; font-weight: 600; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .md-typeset .answer-yes { color: var(--senselab-yes); background-color: var(--senselab-yes-bg); }
 .md-typeset .answer-no { color: var(--senselab-no); background-color: var(--senselab-no-bg); }
 .md-typeset .answer-unknown { color: var(--senselab-unknown); background-color: var(--senselab-unknown-bg); }
@@ -81,9 +85,11 @@
   font-size: 0.85em;
 }
 
-.md-typeset table:not([class]) th, .md-typeset table:not([class]) td { padding: 0.6em 0.9em; }
-.md-typeset table:not([class]) td { min-width: 5rem; }
-.md-typeset table:not([class]) code { overflow-wrap: anywhere; word-break: break-word; }
+.md-typeset table:not([class]) th, .md-typeset table:not([class]) td { min-width: 3.4rem; padding: 0.6em 0.7em; }
+.md-typeset table:not([class]) td { overflow-wrap: anywhere; }
+.md-typeset table:not([class]) td:first-child { min-width: 7rem; }
+.md-typeset table:not([class]) code { overflow-wrap: anywhere; }
+.md-typeset table:not([class]) a > code { overflow-wrap: normal; word-break: normal; }
 .md-typeset details { font-size: inherit; background-color: var(--senselab-card); }
 .md-typeset details > summary { background-color: transparent; }
 
@@ -112,10 +118,12 @@
   .md-typeset table[data-cards] tr { display: block; padding: 0.5rem 0.8rem; }
   .md-typeset table[data-cards] tr + tr { border-top: 0.15rem solid var(--md-typeset-table-color); }
   .md-typeset table[data-cards] td { display: block; min-width: 0; padding: 0.25em 0; border: 0; overflow-wrap: anywhere; }
+  .md-typeset table[data-cards] td:first-child { font-weight: 600; }
   .md-typeset table[data-cards] td:empty { display: none; }
   .md-typeset table[data-cards] td::before {
     display: block;
     color: var(--md-default-fg-color--light);
+    font-weight: 400;
     font-size: 0.9em;
     content: attr(data-label);
   }

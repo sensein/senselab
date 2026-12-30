@@ -163,7 +163,8 @@ def _what_you_get(entry: Mapping[str, Any]) -> str:
         ]
         held = [f"- **Units:** {out['units']}", f"- **Time resolution:** {out['resolution']}"]
         held += [f"- **Stored as:** {stored}"] if stored else []
-        parts += [f"### `{port}` ({out['type']})", out["measures"], "\n".join(held), *columns]
+        measures = [out["measures"]] if len(entry["outputs"]) > 1 else []
+        parts += [f"### `{port}` ({out['type']})", *measures, "\n".join(held), *columns]
     return "\n\n".join(parts)
 
 

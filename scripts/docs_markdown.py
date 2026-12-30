@@ -20,7 +20,8 @@ AFTER_INLINE = 15
 _ITEM = re.compile(r" {0,3}[-*+] ")
 _ANSWERS = re.compile(r"(?:yes|no|unknown)(?:, (?:yes|no|unknown))*")
 _ANSWERED = ("commercial use", "runs by default")
-_REFUSED = "refused until you allow it"
+_REFUSED = ("refused until you allow it", "no: ")
+"""How a cell starts that says why a model does not run."""
 
 
 class _ListsAfterText(Preprocessor):
@@ -42,7 +43,7 @@ def _text(element: Element) -> str:
 def _mark(cell: Element) -> None:
     """Put each answer of `cell` in a span that says which it is."""
     said = _text(cell)
-    if said == _REFUSED:
+    if len(cell) == 0 and said.startswith(_REFUSED):
         kinds = {said: "no"}
     elif len(cell) == 0 and _ANSWERS.fullmatch(said):
         kinds = {answer: answer for answer in said.split(", ")}
