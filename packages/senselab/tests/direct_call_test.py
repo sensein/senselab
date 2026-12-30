@@ -230,7 +230,8 @@ def test_a_direct_call_is_keyed_as_the_task_is_in_a_pipeline(task: TaskSpec, wir
 def test_a_pipeline_of_one_recording_runs_over_records_with_and_without_its_optional_input(stand_ins: Registry) -> None:
     """A pipeline whose one other input may be left out runs once per record, given the records' own or None."""
     pipeline = sl.Pipeline("floored", registry=stand_ins)
-    inputs: dict[str, Any] = {p: pipeline.input(p, "PlainText") for p in ("text", "floor")}
+    text_in, floor = pipeline.input("text", "PlainText"), pipeline.input("floor", "PlainText", optional=True)
+    inputs: dict[str, Any] = {"text": text_in, "floor": floor}
     found = pipeline.add(_Declared(stand_ins.spec(FLOORED), {}, {}), id="say", **inputs)
     pipeline.output(text=found.out.text)
     text = PlainText(content="a")
