@@ -31,6 +31,13 @@ LICENSED = {"maai-kyoto/vap_en_kyoto", "j-hartmann/emotion-english-distilroberta
 """The models of the catalogue whose authors state no license."""
 
 
+@pytest.fixture(autouse=True)
+def _outside_a_job(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The tests start tools however little time is left of the Slurm job they run in."""
+    for name in ("SLURM_JOB_END_TIME", "SLURM_JOB_ID"):
+        monkeypatch.delenv(name, raising=False)
+
+
 def _module() -> ModuleType:
     spec = importlib.util.spec_from_file_location("record_robustness", ROOT / "scripts" / "record_robustness.py")
     assert spec is not None and spec.loader is not None

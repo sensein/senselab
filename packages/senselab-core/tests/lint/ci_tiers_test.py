@@ -9,7 +9,7 @@ import shlex
 import sys
 import tomllib
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -716,14 +716,52 @@ def test_a_label_call_runs_only_the_tier_its_label_adds() -> None:
         assert matrix.startswith(f"${{{{ inputs.label == 'full-matrix' && {extra} || "), name
 
 
-@pytest.mark.logic
-def test_a_label_or_retarget_call_does_not_share_a_group_with_the_code_run() -> None:
-    """A call's group carries the caller's name and the label, so no call cancels another or the code run."""
+def _group(event: str, sha: str, **run: str | int | None) -> str:
+    """The concurrency group GitHub gives a run of 2x-tests.yaml; its ``&&`` and ``||`` are Python's ``and``/``or``."""
+    pull_request = SimpleNamespace(number=run.get("number"), head=SimpleNamespace(sha=run.get("head")))
+    names = {
+        "github": SimpleNamespace(
+            workflow=run.get("workflow", "2x-tests"),
+            event_name=event,
+            sha=sha,
+            run_id=run.get("run_id"),
+            event=SimpleNamespace(pull_request=pull_request),
+        ),
+        "inputs": SimpleNamespace(label=run.get("label", "")),
+    }
     group = yaml.safe_load(WORKFLOW.read_text())["concurrency"]["group"]
-    assert group == (
-        "${{ github.workflow }}-${{ github.event.pull_request.head.sha || github.sha }}"
-        "${{ inputs.label == 'limits' && '-limits' || inputs.label == 'full-matrix' && '-full-matrix' || '' }}"
+    return re.sub(
+        r"\$\{\{(.*?)\}\}",
+        lambda m: str(eval(m[1].replace("&&", " and ").replace("||", " or ").strip(), {"__builtins__": {}}, names)),
+        group,
     )
+
+
+@pytest.mark.logic
+def test_a_push_to_a_pull_request_cancels_the_runs_of_its_older_heads() -> None:
+    """Two heads of one pull request share a group, which cancels; two pull requests do not."""
+    assert yaml.safe_load(WORKFLOW.read_text())["concurrency"]["cancel-in-progress"] is True
+    older = _group("pull_request", "merge1", number=7, head="a", run_id=1)
+    assert older == _group("pull_request", "merge2", number=7, head="b", run_id=2)
+    assert older != _group("pull_request", "merge1", number=8, head="a")
+
+
+@pytest.mark.logic
+def test_no_other_run_shares_a_group_with_a_pull_request_or_with_another() -> None:
+    """Label calls, publish and nightly calls, dispatches and merges each keep a group of their own."""
+    events: dict[str, str | int] = {"workflow": "2x-pr-events", "number": 7, "head": "a"}
+    groups = [
+        _group("pull_request", "merge", number=7, head="a"),
+        _group("pull_request", "merge", label="limits", **events),
+        _group("pull_request", "merge", label="full-matrix", **events),
+        _group("push", "a"),
+        _group("push", "b"),
+        _group("push", "a", workflow="2x-publish"),
+        _group("schedule", "a", workflow="2x-nightly-schedule"),
+        _group("workflow_dispatch", "a", run_id=1),
+        _group("workflow_dispatch", "a", run_id=2),
+    ]
+    assert len(set(groups)) == len(groups)
 
 
 @pytest.mark.logic
