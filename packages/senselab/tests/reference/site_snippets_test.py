@@ -221,8 +221,8 @@ SAMPLES = {
         label=numpy.array(["T0"] * 80),
         clock_id="sample",
         time_step_ns=1,
-        value_names=("gaze_pitch", "gaze_yaw", "toward_camera", *KEPT),
-        value_units=("deg", "deg", "1", "1", *("px",) * 4),
+        value_names=("gaze_pitch", "gaze_yaw", "gaze_off_camera", *KEPT),
+        value_units=("deg", "deg", "deg", "1", *("px",) * 4),
         values=numpy.zeros((80, 3 + len(KEPT))),
     ),
     ("signal.synchrony", "synchrony"): Intervals(
@@ -440,7 +440,8 @@ class _StandIn:
             }
 
         held = {name: answers(tool) if isinstance(tool, ConfiguredTask) else tool for name, tool in tools.items()}
-        return compare(held, recordings, settings=settings.model_copy(update={"port": None}), **given)
+        made: Comparison = compare(held, recordings, settings=settings.model_copy(update={"port": None}), **given)
+        return made
 
     def _check(self, tools: Mapping[str, Any], recordings: Any, **given: Any) -> RobustnessCheck:  # noqa: ANN401
         """Check the functions; a task is planned over the recordings, then a function stands for it."""

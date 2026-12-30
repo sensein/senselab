@@ -42,29 +42,26 @@ def served_backend(  # noqa: PLR0913 - what differs between the tasks the model 
     task: str,
     worker: str,
     *,
-    name: str = "vllm",
     version: str = "2",
-    env: str = "vllm-server",
-    model: str = MODEL_ID,
     server: ServerConfig | None = None,
     params: type[BackendParams] = BackendParams,
     data_sources: tuple[str, ...] = (),
     batch_invariant: bool = True,
     varies: tuple[Variation, ...] = (),
 ) -> Callable[[type], type]:
-    """Return the decorator that declares backend `name` of `task`: the served `model`, asked by the module `worker`.
+    """Return the decorator that declares backend `vllm` of `task`: the served model, asked by the module `worker`.
 
-    `server` is the server's configuration, by default that of `text.pii_spans`, and `env` its env. One that is not
-    `batch_invariant` is never batched by the pool: it is sent one item per request.
+    `server` is the server's configuration, by default that of `text.pii_spans`. A backend that is not `batch_invariant`
+    is never batched by the pool: it is sent one item per request.
     """
     config = server or server_config()
     return backend(
         task=task,
-        name=name,
+        name="vllm",
         version=version,
         stack="vllm",
-        env=Env.server(env),
-        models=(model,),
+        env=Env.server("vllm-server"),
+        models=(MODEL_ID,),
         params=params,
         worker=worker,
         devices=("cuda",),
@@ -80,6 +77,6 @@ def served_backend(  # noqa: PLR0913 - what differs between the tasks the model 
     )
 
 
-@served_backend("text.pii_spans", WORKER_MODULE)
+@served_backend("text.pii_spans", WORKER_MODULE, version="3")
 class Vllm:
     """The catalogue's language model answering the profile's prompt with greedy decoding; each item alone."""

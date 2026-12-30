@@ -41,6 +41,8 @@ DECLARED = {
     "audio.speaker_roles/vtc": CONV,
     "text.pii_spans/vllm": {"cuda": "bfloat16"},
     "text.pii_spans/transformers": {"cuda": "bfloat16"},
+    "text.pii_spans/clairic": {"cuda": "bfloat16"},
+    "text.pii_spans/clairic-flash": {"cuda": "bfloat16"},
     "text.decide/clef": {"cuda": "bfloat16"},
     "text.decide/clef-flash": {"cuda": "bfloat16"},
     "text.judge_masking/vllm": {"cuda": "bfloat16"},

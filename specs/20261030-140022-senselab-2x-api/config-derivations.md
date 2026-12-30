@@ -2065,6 +2065,18 @@ The device memory the server holds, in bytes, taken from the 1.x runs of the sam
 
 73 079 MiB, 76 628 885 504 bytes: the card's used memory at its peak while the transformers backend served `text.pii_spans` on an H100 of 81 559 MiB (ORCD job 34209075, the memory step; the worker's request peaks were 67.2 GB for a text of about 2 400 tokens and 65.4 GB for one sentence). The checkpoint is dequantised on load, so the figure holds for any text; a card with less is refused at placement.
 
+## packages/senselab/src/senselab/data/device_memory/pii_spans_clairic.yaml
+
+### device_memory_bytes
+
+67457 MiB, 70733791232 bytes: the card's used memory at its peak, sampled each second, while the `clairic` backend served `text.pii_spans` on an H100 of 81559 MiB over the documents of `benchmarks/name_finders.py`, up to about 300 words each, in batches and one by one (ORCD jobs 35167178 to 35265723). One sentence or one text of about 2400 tokens held less, so the figure is of a run over many texts; longer texts may need more. A card with less is refused at placement.
+
+## packages/senselab/src/senselab/data/device_memory/pii_spans_clairic_flash.yaml
+
+### device_memory_bytes
+
+26271 MiB, 27547140096 bytes: the card's used memory at its peak, sampled each second, while the `clairic-flash` backend served `text.pii_spans` on an H100 of 81559 MiB over the documents of `benchmarks/name_finders.py`, up to about 300 words each, in batches and one by one (ORCD jobs 35167178 to 35265723). One sentence or one text of about 2400 tokens held less, so the figure is of a run over many texts; longer texts may need more. A card with less is refused at placement.
+
 ## packages/senselab/src/senselab/data/device_memory/decide_clef.yaml
 
 ### device_memory_bytes
@@ -2796,6 +2808,48 @@ times, as in 1.x.
 
 160, a 1.x prior with no reason given. 1.x thinned every tile by one stride, set by the widest; here each tile has its own.
 
+### long_side_fov_deg
+
+The field of view along the longer side of a tile, so that one value holds for a picture held upright or across. 67,
+from published figures of phones' main cameras and of webcams, none of them chosen on face pictures:
+
+| Camera | Published figure | Along the longer side |
+| --- | --- | --- |
+| iPhone 13 Pro Max, main camera, video format | [67.1, what iOS reports to an app](https://developer.apple.com/forums/thread/714978) (`videoFieldOfView`, a developer's report) | 67.1 |
+| iPhone 16, main camera | [26 mm, 35 mm equivalent](https://support.apple.com/en-us/121029) | 67.3 |
+| Pixel 9, main camera | [82 degrees](https://store.google.com/us/product/pixel_9_specs), taken as diagonal; the page does not say | 69.6 |
+| Logitech C920 webcam | [78 diagonal, 70.42 horizontal](https://support.logi.com/hc/en-hk/articles/360023307294-C920-Technical-Specifications) | 70.4 |
+| Logitech Brio webcam | [90 diagonal, 82.1 horizontal; adjustable to 78 and 65](https://hub.sync.logitech.com/brio/post/brio-brio-4k-specifications-BJKhhCqWmecRhPD) | 82.1 |
+| Logitech C270 webcam | [55 diagonal](https://www.logitech.com/en-sg/products/webcams/c270-hd-webcam.html) | 48.8 |
+
+A phone's equivalent focal length f is by the diagonal of 36 x 24 mm (43.27 mm), so the long side of its 4:3 sensor is
+2 atan(17.3 / f), and a 4:3 diagonal d gives 2 atan(0.8 tan(d / 2)). A 16:9 webcam's diagonal d gives
+2 atan(0.872 tan(d / 2)). Video with stabilization crops a phone's frame further. The median of the six is 68.5; 67 is
+the one figure stated for video.
+
+A cropped picture spans less than its camera: a square crop of a 16:9 picture from a camera of 70 degrees spans
+2 atan(tan(35) 9 / 16) = 43. A wrong value, computed with the fit on the canonical face turned to the camera 20 degrees
+to the side, fitted with 67:
+
+| The camera's true value | Head yaw off by | Head pitch off by | Gaze yaw off by | Distance |
+| --- | --- | --- | --- | --- |
+| 43 | 3.3 | 1.8 | 2.2 | 65 % |
+| 49 | 2.1 | 1.2 | 1.4 | 73 % |
+| 55 | 1.2 | 0.7 | 0.8 | 81 % |
+| 75 | 0.5 | 0.4 | 0.4 | 114 % |
+| 82 | 0.9 | 0.7 | 0.6 | 128 % |
+| 95 | 1.4 | 1.1 | 0.9 | 159 % |
+| 121 | 1.9 | 1.7 | 1.2 | 252 % |
+
+On 432 faces of FairFace turned to places up to 35 degrees off the middle, the head angles changed, median and 90th
+percentile, by 2.2 and 7.3 degrees with each view's own value (79 to 121 degrees), and by 3.4 and 8.1 with 67 (before
+this setting, with 63 from top to bottom: 2.7 and 7.9). MPIIFaceGaze's cameras are of 62 to 66 degrees.
+
+MediaPipe's face geometry assumes 63 from top to bottom, and its release 0.10.33 spreads the mesh by its depth without
+turning it, so its own head angles held about half of the direction from the camera to the face. The angles are
+therefore fitted here to the points' x and y by a perspective camera, with the canonical face and weights of the pinned
+model, and given against the line to the camera.
+
 ### num_faces
 
 Unset: every face the model finds. The worker then asks for 896, the boxes that the model's detector proposes in a
@@ -2841,67 +2895,113 @@ Between the two a face was sometimes counted and not measured. A plain tile and 
 
 ## packages/senselab/src/senselab/video/data/gaze.yaml
 
-Inherited from 1.x and unfitted. The estimate is not calibrated to a person or a camera.
+The three values are made of published measures of the eye and eyelids, in mm. None is fitted to a picture, and the
+estimate is not calibrated to a person or a camera.
+
+| Symbol | Value | Meaning | Source |
+| --- | --- | --- | --- |
+| R | 13.9 | center of the eye's rotation behind the front of the cornea: mean of 15.3 (horizontal) and 12.5 (vertical) | Ohlendorf, Schaeffel, and Wahl, Ophthalmic Physiol Opt 42:376 (2022), doi 10.1111/opo.12940 |
+| I | 3.6 | iris behind the front of the cornea | the lens's front in Gullstrand's schematic eye |
+| W | 25.45 | eye width from corner to corner: 25.8 men, 25.1 women | van den Bosch, Leenders, and Mulder, Br J Ophthalmol 83:347 (1999), doi 10.1136/bjo.83.3.347 |
+| | 3.7 | pupil's middle above the inner corner | the same |
+| | 1.9, 2.0 | outer corner above the inner one, men and women | the same |
+| | 10 | outer corner behind the front of the cornea | the same |
+| | 5.84 | inner corner before the outer one | MediaPipe's canonical face |
+
+So the iris turns on a radius r = R - I = 10.3, the pupil is P = 3.7 - 1.95 / 2 = 2.725 above the middle of the two
+corners, and that middle is c = 10 - 5.84 / 2 = 7.08 behind the front of the cornea.
+
+Of the eyelid study only the abstract and the captions of its figures were read: the paper's PDF could not be fetched
+without a browser. The abstract gives the method, the 0.7 mm between men and women, and the eye's growth of 3 mm from
+about 12 to 25 years. The values of its rows in the table (25.8, 25.1, 3.7, 1.9, 2.0, and 10) are not verified against
+the paper.
+
+How far each constant moves the angle, over a plausible spread of its measure:
+
+| Measure | Spread | Constant | Angle |
+| --- | --- | --- | --- |
+| Pupil above the corners' middle | 2.725 +- 1 mm | `eye_vertical_neutral` -0.068 to -0.146 | 5.6 degrees of pitch in every row |
+| Center of rotation | 12.5 to 15.3 mm | `eye_gain_deg` 164 to 125, `head_gain` 0.61 to 0.70 | the eye's part by +16 to -12 %; 1 degree at a head turned 20 degrees |
+| Eye width | 23 to 28 mm | `eye_gain_deg` 128 to 156, `eye_vertical_neutral` -0.118 to -0.097 | the eye's part by -10 to +10 % |
+| Corners' depth | 7.08 +- 1 mm | `head_gain` 0.76 to 0.57 | 2 degrees at a head turned 20 degrees |
+
+The gaze is a unit vector with x to the picture's right, y up, and z toward the camera. With `k` the gain in radians
+(`W / r`), `n` the neutral height, `h` the head gain, `a` and `c` the iris's offset along and across the line of the eye
+corners (`eye_horizontal`, `eye_vertical`), and `e`, `u`, `f` the picture's parts of the head's line of the corners, its
+up, and its forward direction:
+
+    g_xy = k (a e + c p) + k n u + h f,   p = (e_y, -e_x)
+    pitch = asin(g_y),   yaw = atan2(-g_x, sqrt(1 - |g_xy|^2))
+
+A look with `|g_xy| >= 1` gives no value. It follows from the made eye: the iris sits at `r g` from the eye's center of
+rotation, which is `P` up and `R - c` behind the middle of the corners, so its offset in the picture is
+`P u - (R - c) f + r g`; the corners are `W e` apart. `e`, `u`, and `f` are those of the head angles of
+`video.face_landmarks`, so the eye's narrowing with the turn is taken from the pose.
+
+A tilted head is read as an upright one. On a made eye with these measures, at the middle of the picture, the largest
+error of pitch or yaw over gazes on the camera and 10 degrees off it each way, rolls of 0, 45 degrees either way, and 85,
+and 48 directions of the head's turn is:
+
+| Head turn, degrees | 0.5 | 20 | 28 | 35 | 45 | 55 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Error, degrees | 0.2 | 0.6 | 1.0 | 1.4 | 2.6 | 4.5 |
+
+Adding the head's angle to the eye's gives 0.1, 2.5, 5.2, 8.7, 16.2, and 29.2. Away from the middle of the picture the
+eye is seen at an angle and its offsets shear: up to 0.6 degrees 10 degrees off the middle, 1.9 at 20, and 6 at 35.
+
+On 1,792 pictures of 15 adults with known gazes (MPIIFaceGaze, fields of view as 63 degrees), a research script of the
+same anatomy gave 6.8 degrees in the median and 12.6 at the 90th percentile; with one radius each way (15.3 and 12.5),
+6.7 and 12.6; with 1.x's constants on the same head angles 11.3 and 20.8. Constants fitted to those pictures are not
+used: their license is non-commercial.
+
+The built tools (degrees, median and 90th percentile; MediaPipe on CPU), 67 unless said:
+
+| Pictures | Faces with a gaze | Error | At the camera, same faces |
+| --- | --- | --- | --- |
+| MPIIFaceGaze, as they are | 1,797 of 1,797 found | 6.8 / 13.2 | 14.9 / 23.1 |
+| the same, tilted 20 degrees | 1,796 | 6.8 / 13.4 | 14.8 / 23.1 |
+| the same, tilted 45 degrees | 1,792 | 6.9 / 13.4 | 14.8 / 23.1 |
+| the same, each camera's own field of view | 1,797 | 6.8 / 13.2 | 14.9 / 23.1 |
+| Rendered heads, each view's own field of view | 4,009 of 4,124 found | 12.6 / 24.5 | 28.0 / 49.4 |
+| Rendered heads | 4,015 | 13.1 / 25.0 | 28.0 / 49.4 |
+
+31,104 views were rendered; faces were found in 13.3 %, 159 px wide in the median of 1280. The faces of MPIIFaceGaze are
+285 px wide in the median. The pitch is off by +0.8 degrees in the median on the adults' pictures and -9.2 (own field of
+view) and -9.7 (67) on the rendered heads, whose head pitch reads 6.1 and 7.0 degrees low. The gaze changes by 0.28 of
+the true change up and down, and 0.62 to the sides, on the adults' pictures.
+
+By the head's turn as estimated, rendered heads with their own field of view, limit 90:
+
+| Head turn | Faces | Error | At the camera | Without gaze |
+| --- | --- | --- | --- | --- |
+| 0 to 28 | 2,466 | 12.1 / 23.3 | 20.7 / 40.7 | 0.5 % |
+| 28 to 45 | 1,593 | 13.7 / 26.6 | 37.5 / 57.4 | 2.4 % |
+| over 45 | 65 | 21.4 / 42.4 | 45.9 / 65.3 | 21.5 % |
+
+The 30 pictures of `fit_gaze_constants.py` give 7.1 / 12.8 with the packaged constants.
 
 ### eye_gain_deg
 
-60: 1.x's reasoning that the iris center moves about 0.25 of an eye width over about 15 degrees. 1.x names no source for it.
+W / r in degrees: 141.571.
 
 ### eye_vertical_neutral
 
--0.056 eye widths. 1.x's -0.10 is the near end of -0.10 to -0.17, where a level gaze sat in its development clip, the iris
-center being above the line of the corners. But 1.x divided a share of the tile's height by a share of its width, so its
-number held for that clip's tiles alone. Their size is not recorded, so 952 x 536 is assumed: 1.x's notes give it for the
-benchmark recording, not for this clip. Any 16:9 tile gives the same number, -0.10 x 536 / 952 = -0.056 in
-pixels both ways (-0.17 is -0.096). So the value is converted from 1.x's, not measured: the clip was not available to
-measure it again. Check: one photograph, its head level (within 3
-degrees), had -0.051 in a tile of 640 x 360 and -0.053 in one of 360 x 640; 1.x's formula gives -0.090 and -0.030.
+-P / W: -0.107.
 
-### sigma_deg
+### head_gain
 
-10, a 1.x prior with no reason given.
+(R - c) / r: 0.662. As the head turns, the iris, behind the corners, moves against them, so the eye's offset holds a
+share of the head's forward direction.
 
-### The direction to the face is not taken out
+### max_head_turn_deg
 
-MediaPipe 0.10.33 fits its standard face for a camera with a vertical field of view of 63 degrees
-(`face_geometry_from_landmarks_graph.cc`), moving the mesh's points outwards by their depth without turning it. So the
-head's angles hold a part of the direction from the camera to the face. Measured on one photograph and its mirror image at
-two sizes, warped as a camera that turns away from it would show it, up to 35 degrees to a side (25 at 50 degrees) and 15 up
-and down (M1, 0.10.33). The spread is over the places, in degrees; it would be 0 if the angles were those of the head to the
-line of sight:
-
-| True field of view | Slope, yaw | Slope, pitch | Yaw spread as it is | less the direction | less half of it |
-| --- | --- | --- | --- | --- | --- |
-| 50 | 0.50 to 0.55 | -0.48 to -0.63 | 26 to 28 | 34 to 35 | 4 to 8 |
-| 63 | 0.46 to 0.51 | -0.42 to -0.51 | 33 to 38 | 30 to 35 | 3 to 4 |
-| 75 | 0.44 to 0.49 | -0.26 to -0.48 | 31 to 35 | 22 to 26 | 4 to 6 |
-| 90 | 0.41 to 0.50 | -0.30 to -0.54 | 30 to 36 | 10 to 16 | 7 to 13 |
-
-Taking the whole direction out of `toward_camera` would leave as much as it removes, and half is a number from one face with
-no derivation. So nothing is taken out, and the task states the limit. The head angles of `video.facial_affect`, read from a
-crop of the face, changed by less than 4 degrees in the same views at 63 degrees, and its gaze by up to 10.
-
-A target measured at the place repairs the score for that place. The same photograph and its mirror image, 10 views at each
-place that differ by up to 1 degree, true field of view 63 degrees; medians of `toward_camera`. The own target is the
-median angles of 5 of the views, scored on the other 5:
-
-| Place | Target of the middle | Own target |
-| --- | --- | --- |
-| the middle | 0.99 to 1.00 | 0.99 to 1.00 |
-| 20 degrees to a side | 0.55 to 0.69 | 0.99 |
-| 35 degrees to a side | 0.04 to 0.28 | 0.98 to 1.00 |
-| 15 degrees up or down | 0.70 to 0.76 | 0.99 to 1.00 |
-
-The angles stay as they are, so it does not make them comparable between places, and a target from one place is wrong at
-another, as the middle's column shows. Two views of one head do not test real looks at a camera by a person who moves.
-
-### target_pitch_deg
-
-0: 1.x's score is highest for a gaze straight at the camera, and has no such parameter.
-
-### target_yaw_deg
-
-0, as `target_pitch_deg`.
+45 degrees of the head's turn from the line to the camera, yaw and pitch together. The widest limit at which, on the
+rendered heads with either field of view, every 5-degree band of estimated turn up to it has a 90th percentile below that
+of "at the camera", and no wider than the 45 degrees to which those heads are turned. In the bands the 90th percentile is
+0.44 to 0.81 of that of "at the camera" (31.0 against 68.1 at 40 to 45). Over 45 the estimates are misfits of the head's
+pose, 40 of them in 45 to 50 with a ratio of 0.61 to 0.68. A made eye is within 5 degrees up to 55. Few real pictures
+turn past 28: 8 to 21 of each set of MPIIFaceGaze, 90th percentile 17.4 to 23.0 against 24.9 to 29.3. At this limit 2.6 %
+(67) and 2.8 % (own) of the faces found on the rendered heads have no gaze, and none of MPIIFaceGaze.
 
 ## The detector of video.face_boxes
 
@@ -5354,6 +5454,12 @@ Ten seconds of one hour of stereo at 48 kHz in MP4, each read twice in a process
 | FLAC | from 3590 s | 5.4 s, 4.1 GB | 0.02 s, 62 MB | 106 of 37,500 |
 
 The whole hour takes as long and as much memory as before.
+
+## packages/senselab/src/senselab/data/task_settings/pii_spans_clairic.yaml
+
+### max_items
+
+32: the list length the model's pinned code takes as its own bound where a request states none (`MAX_LIST_ITEMS`, used for requests with images). Not measured on text. Every query up to max_items + 1 is run, for each category, so a larger value costs time and device memory; a text whose list is full fails and names max_items.
 
 ## packages/senselab/src/senselab/data/task_settings/decide_clef.yaml
 

@@ -71,7 +71,7 @@ def load(init: Mapping[str, Any]) -> State:
     """
     model = init_model(init, _INIT_KEYS, "vllm")
     if model is None:
-        return State(StubModel())
+        return State(StubModel(), "vllm")
     if init.get("server") is None:
         raise ValueError("vllm init takes the running `server` beside `model`")
     if "precision" not in model:
@@ -80,4 +80,4 @@ def load(init: Mapping[str, Any]) -> State:
         name = str(model["id"])
         config = Path(hf_hub_download(name, "config.json", revision=str(model["identity"]))).read_text("utf-8")
         check_quantized(quantized_config(json.loads(config)), False, name)
-    return State(ServerModel(init["server"]))
+    return State(ServerModel(init["server"]), "vllm")

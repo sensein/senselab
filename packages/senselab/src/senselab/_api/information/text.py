@@ -1,0 +1,258 @@
+"""What the `text` and `labels` tasks tell you."""
+
+from senselab._api.information.types import CODE_EXAMPLES, GLIMMER_POLICY, About, Output
+
+ABOUT: dict[str, About] = {
+    "text.pii_spans": About(
+        questions=("private-information",),
+        inputs={
+            "text": "The text to search, such as the text of a transcript.",
+        },
+        outputs={
+            "spans": Output(
+                measures="The stretches of a text that identify a person (names, places, dates, contact details, ID "
+                "numbers, organizations, rare conditions), each with its category and a score.",
+                units="Character offsets into the text; categories such as PERSON or LOCATION.",
+                resolution="Character-exact.",
+            )
+        },
+        use="Finding identifiers in transcripts before sharing them, and choosing what `audio.redact` removes.",
+        limits=(
+            "A language model finds most but not all identifiers; review before releasing data.",
+            "On 1,690 public texts (pieces of 38 meetings and made-up documents), Gemma 4 marked 88 to 93 % of the "
+            "names, Clairic 79 to 82 %, and Clairic Flash 50 to 81 %; of the other details, such as dates and places, "
+            "20 to 48, 20 to 37, and 12 to 30 %. Of what they marked in the meetings, 31 to 38, 5 to 6, and 23 to 26 % "
+            "was no labeled detail. Marking every capitalized word and number finds 97 to 100 % of the names in "
+            "written text, with 82 to 97 % marked wrongly, and none in lower case.",
+            "The packaged guidance is written for English and for the speech tasks it names.",
+            "Needs a GPU with about 43 GB (vLLM) or 77 GB (transformers) of memory.",
+            "The clairic backends need about 71 GB (`clairic`) or 28 GB (`clairic-flash`) of GPU memory, and `nvcc` "
+            "of a CUDA 13 toolkit named by `CUDA_HOME`; they were run on an H100.",
+            'Only text written the same way is marked again: "MARIA" is not marked where only "Maria" is found. '
+            "Names that are not English are untested, and text that holds instructions to the model can change what "
+            "it finds.",
+            "The clairic backends take up to 32 values of a category from a text, repeats included; more than 32 "
+            "names, or other values of one category, fail it. Raise the limit with "
+            '`backend_params={"clairic": {"max_items": 100}}` (`"clairic-flash"` for the other). '
+            "Every query holds the whole text, so time and memory grow with its length and with `max_items`; long "
+            "texts are not measured.",
+        ),
+        backends={
+            "vllm": "Gemma 4 31B served by vLLM, the faster choice when the GPU has room.",
+            "transformers": "The same model through transformers, without a server.",
+            "clairic": (
+                "Cloudflare's Clairic (27B), an extraction model asked for a list of values per category. It runs "
+                "the code of its own repository at the pinned commit."
+            ),
+            "clairic-flash": "Cloudflare's Clairic Flash (9B), asked the same way, in less memory.",
+        },
+    ),
+    "labels.membership": About(
+        questions=("emotion-and-affect", "recording-quality"),
+        inputs={
+            "scores": "One row per window and one score column per label, as `audio.classify` gives them, or one row "
+            "per span and label with its score, as `text.classify` gives them.",
+        },
+        outputs={
+            "labels": Output(
+                measures="The top labels of each window or span, from a classifier's scores.",
+                units="Labels with the classifier's scores: shares or sigmoid scores from 0 to 1, or "
+                "unbounded logits where the classifier gives those.",
+                resolution="One row per kept label per window or span, of the type of `scores`.",
+            )
+        },
+        use="Turning per-label scores into a readable list of what was detected where.",
+        limits=(
+            "Keeps the top `top_k` labels whatever their scores; filter low scores yourself.",
+            "Rows of `TextSpans` with the same start and end are one span; a label twice in a span is refused.",
+        ),
+        backends={"numpy": "The only backend: no model."},
+    ),
+    "labels.check_rules": About(
+        questions=("recording-quality",),
+        inputs={
+            "measures": "The measurements to judge, one set per entry of `names`, in that order.",
+        },
+        outputs={
+            "answer": Output(
+                measures="True when any rule fires, False when none does.",
+                units="A boolean.",
+                resolution="One value per call.",
+            ),
+            "evidence": Output(
+                measures="Which rules fired, and what each read. A row's label is the whole rule, such as "
+                "`loud: mean of frames.level > 0.5 [dB]`; `value` is what it read, `threshold` what that was compared "
+                "with, `fired` and `missing` are 1 or 0, and `missing_count` is how many readings were left out.",
+                units="`value` and `threshold` in the unit in brackets in the row's label, `s` for durations and none "
+                "for a `count`; the others have none.",
+                resolution="One row per rule, on no recording's clock.",
+            ),
+        },
+        use="Deciding whether a pipeline takes a step, such as asking a person to look at a recording: `answer` can be "
+        "the gate of a `route`. The rules stand in one place, where you read and change them.",
+        limits=(
+            "A `Metric`, such as `metrics.wer` gives, is not taken: write its value as one row of an `Intervals`.",
+            "A missing measure, an empty one, or a column in which nothing was measured has no value, and `if_missing` "
+            "says whether the rule fires. The exception is `count` over a measure that is there, which reads 0.",
+            "In a dB column a reading without power, as in digital silence, is left out of every statistic, `min` too. "
+            "`missing_count` says how many were, so a recording that is mostly silent is judged on the rest.",
+            "A rule in another unit than its column is refused. Two measures that share a column name and a unit, "
+            "given in another order than `names`, are not noticed.",
+            "Readings are finite or missing: an `Intervals` holds no infinite value.",
+            "A column that a measure does not carry is an error, also in a measure with no rows; so is a rule on the "
+            "spans of a measure without times, such as a single value.",
+            "Comparisons are exact, with no tolerance.",
+        ),
+        backends={"numpy": "The only backend: no model."},
+        example=CODE_EXAMPLES["labels.check_rules"],
+    ),
+    "text.judge_masking": About(
+        questions=("private-information",),
+        inputs={
+            "text": "The masked text, with a placeholder such as `[NAME]` for each thing that was masked. The original "
+            "is not needed.",
+        },
+        outputs={
+            "left": Output(
+                measures="Each place where a name, place, organization, date, contact detail, or number of somebody "
+                "is still in the text, with its kind.",
+                units="Character offsets into the text; kinds such as PERSON or LOCATION, named as in "
+                "`text.pii_spans`. With `clef` also a score, the probability that the piece holds that kind.",
+                resolution="The words found; with `clef` a piece of up to 100 words.",
+            ),
+            "reasons": Output(
+                measures="The model's reason for each row of `left`, in a few words. The words found are replaced by "
+                "`...` in it.",
+                units="Character offsets into the text; the reason is the label.",
+                resolution="The rows of `left`, in the same order. Absent with `clef`, which gives no reasons.",
+            ),
+        },
+        use="Looking for what a masking missed, before a person reads the text. It does not change the text.",
+        limits=(
+            "An empty list is no proof that nothing is left, and no row says that a text is safe to share.",
+            "The result holds what was left unmasked: `left` points at it, and a reason can hint at it or repeat a "
+            "short word of it. Keep the result as private as the text.",
+            "Ages, spans of years, and vague times can be false alarms.",
+            "Needs a GPU.",
+            GLIMMER_POLICY,
+        ),
+        backends={
+            "vllm": "Gemma 4 31B asked for a list, the default.",
+            "glimmer": "Muse Glimmer 1.5 30B asked for the same list; it reasons first and is slower.",
+            "clef": "Clef (27B) asked one question per kind about each piece: a probability and no reason.",
+        },
+        example=CODE_EXAMPLES["text.judge_masking"],
+    ),
+    "text.decide": About(
+        questions=("private-information", "what-was-said"),
+        inputs={
+            "texts": "The text the questions are about, in a list of one; or several texts, such as an original and "
+            "its masked copy, with a name for each in `names`.",
+        },
+        outputs={
+            "probabilities": Output(
+                measures="How probable each option is as the answer to its question. Those of a question sum to 1.",
+                units="Probabilities from 0 to 1, as the model gives them. Whether they are calibrated for your "
+                "questions is not known.",
+                resolution="One row per question and option.",
+            ),
+            "answers": Output(
+                measures="The most probable option of each question. Options that share the highest probability are a "
+                "row each, so a question with two rows has no single answer.",
+                units="Probabilities from 0 to 1.",
+                resolution="One row per question, more on a tie.",
+            ),
+            "levels": Output(
+                measures="The `expected_level` of each `score`: the mean of its levels weighted by their "
+                "probabilities. Without a `score` there are no rows.",
+                units="Levels, counted from 0 for the first one given. The rows are about no time.",
+                resolution="One row per question of the type `score`.",
+            ),
+            "size": Output(
+                measures="The tokens of the texts, the tokens of the whole input, and the most that are taken.",
+                units="Tokens of the model. The row is about no time.",
+                resolution="One row.",
+            ),
+        },
+        use="Asking closed questions about a transcript: whether something personal is left in it, which topic it is "
+        "about, how severe a complaint is. The threshold and what follows from it are yours.",
+        limits=(
+            "Nothing is decided and no reason is given: the model writes no text.",
+            "The probabilities were not measured on speech transcripts. Measure them on texts whose answers you know "
+            "before a rule reads them.",
+            "All questions are answered together: another question, or another order, can change the probabilities.",
+            "An input over 16,384 tokens, texts and questions together, is refused and never cut. To take more, give "
+            '`backend_params={"clef": {"max_input_tokens": 32768}}` (`"clef-flash"` for the other); how well a longer '
+            "text is answered is not known.",
+            "The wording of a question matters. Asked whether a text holds a name, address, or phone number, both "
+            "models said yes to a text where each was replaced by a placeholder such as `[NAME]`. Told that "
+            "placeholders do not count, they said no, but also when the name was left in beside the other "
+            "placeholders. This was one short text: do not take a low probability as a sign that nothing personal is "
+            "left.",
+            "Needs a GPU with about 62 GB (`clef`) or 23 GB (`clef-flash`) of memory; they were run on an H100. A "
+            "higher `max_input_tokens` needs more.",
+            "A text asked again mostly gets the same numbers. Clef gave the same ones for five texts in two runs, and "
+            "Clef Flash in three; in another run of Clef Flash they moved by up to 0.0009.",
+            "The model cards state no languages, so none is refused. How well a text that is not English is answered "
+            "was not measured: single texts in Spanish, Chinese, and Icelandic got an answer, and nobody checked it.",
+            "Text that holds instructions to the model can change its answers. A text with one of the model's control "
+            "tokens, such as `<|im_end|>`, is refused.",
+        ),
+        backends={
+            "clef": "Clef (27B), the default.",
+            "clef-flash": "Clef Flash (9B): faster, and less memory.",
+        },
+        example=CODE_EXAMPLES["text.decide"],
+    ),
+    "text.classify": About(
+        questions=("emotion-and-affect",),
+        inputs={
+            "text": "The text to score, such as an utterance.",
+        },
+        outputs={
+            "scores": Output(
+                measures="A probability for each of the model's labels (sentiment or emotion) over the text, summing "
+                "to one.",
+                units="Probabilities from 0 to 1; `start`/`end` are character offsets into the text.",
+                resolution="One row per label for the text scored.",
+            ),
+            "windows": Output(
+                measures="The same probabilities for each window of a long text.",
+                units="As `scores`.",
+                resolution="One row per window and label; a window is at most the text the model reads at once.",
+            ),
+        },
+        use="Scoring the sentiment or emotion expressed in the words of a transcript.",
+        limits=(
+            "Scores the words only, not how they sound.",
+            "The default model gives sentiment; for emotion, pick `j-hartmann/emotion-english-distilroberta-base`, "
+            "which states no license.",
+            "A text longer than the model takes (512 tokens for both packaged models) is scored in windows, or on the "
+            'first alone with `long_text="truncate"`.',
+            "Both packaged models are for English. A text in another language is refused: one with that `language`, "
+            "or a transcript that names it. With no language known the result records that English was assumed; "
+            "with a model of your own, that its languages are not known to senselab.",
+            "A model whose labels do not exclude each other is refused.",
+        ),
+        backends={"transformers": "Hugging Face sequence classifiers, on a CPU or a GPU."},
+    ),
+    "text.valence": About(
+        questions=("emotion-and-affect",),
+        inputs={
+            "scores": "Spans of a text with a score per label, positive and negative among them.",
+        },
+        outputs={
+            "valence": Output(
+                measures="The positive score less the negative score of each scored span of a text.",
+                units="From -1 to 1; `start`/`end` are character offsets into the text.",
+                resolution="One row per span of the scores given.",
+            )
+        },
+        use="One signed number per transcript, or per window of it, from `text.classify` sentiment scores.",
+        limits=(
+            "Other labels, such as neutral, do not enter the number.",
+            "Every span needs both labels; with an emotion model, name them in `positive` and `negative`.",
+        ),
+        backends={"numpy": "The only backend: a subtraction, no model."},
+    ),
+}

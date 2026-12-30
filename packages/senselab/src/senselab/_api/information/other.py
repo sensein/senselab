@@ -1,6 +1,6 @@
-"""What the `text`, `labels`, `multimodal` and `video` tasks and the packaged pipelines tell you."""
+"""What the `multimodal` and `video` tasks and the packaged pipelines tell you."""
 
-from senselab._api.information.types import CODE_EXAMPLES, About, Output, PipelineAbout
+from senselab._api.information.types import CODE_EXAMPLES, GLIMMER_POLICY, About, Output, PipelineAbout
 
 _NS = "`start_ns`/`end_ns`, integer nanoseconds"
 _FACES_IN = "The video that shows the faces."
@@ -56,9 +56,6 @@ _GLIMMER_NEEDS = (
     "environment can no longer be built, see [#995](https://github.com/sensein/senselab/issues/995)."
 )
 _ACROSS = "A segment can span a window in `failed` when `gap_s` is wider than the hole the window leaves."
-_GLIMMER_POLICY = (
-    "Muse Glimmer comes with a use policy besides its license: read the model's entry in the catalogue first."
-)
 _DRIFT = (
     "Also measured on made-up clips only: in long windows, what is seen late in a window is placed too early, by a "
     "few seconds; the packaged rate and window length were not measured for this."
@@ -88,89 +85,6 @@ _REDUCE = (
 )
 
 ABOUT: dict[str, About] = {
-    "text.pii_spans": About(
-        questions=("private-information",),
-        inputs={
-            "text": "The text to search, such as the text of a transcript.",
-        },
-        outputs={
-            "spans": Output(
-                measures="The stretches of a text that identify a person (names, places, dates, contact details, ID "
-                "numbers, organizations, rare conditions), each with its category and a score.",
-                units="Character offsets into the text; categories such as PERSON or LOCATION.",
-                resolution="Character-exact.",
-            )
-        },
-        use="Finding identifiers in transcripts before sharing them, and choosing what `audio.redact` removes.",
-        limits=(
-            "A language model finds most but not all identifiers; review before releasing data.",
-            "The packaged guidance is written for English and for the speech tasks it names.",
-            "Needs a GPU with about 43 GB (vLLM) or 77 GB (transformers) of memory.",
-        ),
-        backends={
-            "vllm": "Gemma 4 31B served by vLLM, the faster choice when the GPU has room.",
-            "transformers": "The same model through transformers, without a server.",
-        },
-    ),
-    "labels.membership": About(
-        questions=("emotion-and-affect", "recording-quality"),
-        inputs={
-            "scores": "One row per window and one score column per label, as `audio.classify` gives them, or one row "
-            "per span and label with its score, as `text.classify` gives them.",
-        },
-        outputs={
-            "labels": Output(
-                measures="The top labels of each window or span, from a classifier's scores.",
-                units="Labels with the classifier's scores: shares or sigmoid scores from 0 to 1, or "
-                "unbounded logits where the classifier gives those.",
-                resolution="One row per kept label per window or span, of the type of `scores`.",
-            )
-        },
-        use="Turning per-label scores into a readable list of what was detected where.",
-        limits=(
-            "Keeps the top `top_k` labels whatever their scores; filter low scores yourself.",
-            "Rows of `TextSpans` with the same start and end are one span; a label twice in a span is refused.",
-        ),
-        backends={"numpy": "The only backend: no model."},
-    ),
-    "labels.check_rules": About(
-        questions=("recording-quality",),
-        inputs={
-            "measures": "The measurements to judge, one set per entry of `names`, in that order.",
-        },
-        outputs={
-            "answer": Output(
-                measures="True when any rule fires, False when none does.",
-                units="A boolean.",
-                resolution="One value per call.",
-            ),
-            "evidence": Output(
-                measures="Which rules fired, and what each read. A row's label is the whole rule, such as "
-                "`loud: mean of frames.level > 0.5 [dB]`; `value` is what it read, `threshold` what that was compared "
-                "with, `fired` and `missing` are 1 or 0, and `missing_count` is how many readings were left out.",
-                units="`value` and `threshold` in the unit in brackets in the row's label, `s` for durations and none "
-                "for a `count`; the others have none.",
-                resolution="One row per rule, on no recording's clock.",
-            ),
-        },
-        use="Deciding whether a pipeline takes a step, such as asking a person to look at a recording: `answer` can be "
-        "the gate of a `route`. The rules stand in one place, where you read and change them.",
-        limits=(
-            "A `Metric`, such as `metrics.wer` gives, is not taken: write its value as one row of an `Intervals`.",
-            "A missing measure, an empty one, or a column in which nothing was measured has no value, and `if_missing` "
-            "says whether the rule fires. The exception is `count` over a measure that is there, which reads 0.",
-            "In a dB column a reading without power, as in digital silence, is left out of every statistic, `min` too. "
-            "`missing_count` says how many were, so a recording that is mostly silent is judged on the rest.",
-            "A rule in another unit than its column is refused. Two measures that share a column name and a unit, "
-            "given in another order than `names`, are not noticed.",
-            "Readings are finite or missing: an `Intervals` holds no infinite value.",
-            "A column that a measure does not carry is an error, also in a measure with no rows; so is a rule on the "
-            "spans of a measure without times, such as a single value.",
-            "Comparisons are exact, with no tolerance.",
-        ),
-        backends={"numpy": "The only backend: no model."},
-        example=CODE_EXAMPLES["labels.check_rules"],
-    ),
     "multimodal.demux": About(
         questions=("events-in-video",),
         inputs={
@@ -256,7 +170,7 @@ ABOUT: dict[str, About] = {
             _GLIMMER_COST,
             _GLIMMER_RUNS,
             _GLIMMER_NEEDS,
-            _GLIMMER_POLICY,
+            GLIMMER_POLICY,
         ),
         backends={
             "vllm": "Qwen3-Omni 30B in vLLM, in its own environment: the default. Choose it for a first look at many "
@@ -267,155 +181,6 @@ ABOUT: dict[str, About] = {
             "and `strict` do nothing here: it has a prompt of its own in `backend_params`, and always reads a reply "
             "strictly. `request.max_reply_tokens` there takes the place of `max_new_tokens`.",
         },
-    ),
-    "text.judge_masking": About(
-        questions=("private-information",),
-        inputs={
-            "text": "The masked text, with a placeholder such as `[NAME]` for each thing that was masked. The original "
-            "is not needed.",
-        },
-        outputs={
-            "left": Output(
-                measures="Each place where a name, place, organization, date, contact detail, or number of somebody "
-                "is still in the text, with its kind.",
-                units="Character offsets into the text; kinds such as PERSON or LOCATION, named as in "
-                "`text.pii_spans`. With `clef` also a score, the probability that the piece holds that kind.",
-                resolution="The words found; with `clef` a piece of up to 100 words.",
-            ),
-            "reasons": Output(
-                measures="The model's reason for each row of `left`, in a few words. The words found are replaced by "
-                "`...` in it.",
-                units="Character offsets into the text; the reason is the label.",
-                resolution="The rows of `left`, in the same order. Absent with `clef`, which gives no reasons.",
-            ),
-        },
-        use="Looking for what a masking missed, before a person reads the text. It does not change the text.",
-        limits=(
-            "An empty list is no proof that nothing is left, and no row says that a text is safe to share.",
-            "The result holds what was left unmasked: `left` points at it, and a reason can hint at it or repeat a "
-            "short word of it. Keep the result as private as the text.",
-            "Ages, spans of years, and vague times can be false alarms.",
-            "Needs a GPU.",
-            _GLIMMER_POLICY,
-        ),
-        backends={
-            "vllm": "Gemma 4 31B asked for a list, the default.",
-            "glimmer": "Muse Glimmer 1.5 30B asked for the same list; it reasons first and is slower.",
-            "clef": "Clef (27B) asked one question per kind about each piece: a probability and no reason.",
-        },
-        example=CODE_EXAMPLES["text.judge_masking"],
-    ),
-    "text.decide": About(
-        questions=("private-information", "what-was-said"),
-        inputs={
-            "texts": "The text the questions are about, in a list of one; or several texts, such as an original and "
-            "its masked copy, with a name for each in `names`.",
-        },
-        outputs={
-            "probabilities": Output(
-                measures="How probable each option is as the answer to its question. Those of a question sum to 1.",
-                units="Probabilities from 0 to 1, as the model gives them. Whether they are calibrated for your "
-                "questions is not known.",
-                resolution="One row per question and option.",
-            ),
-            "answers": Output(
-                measures="The most probable option of each question. Options that share the highest probability are a "
-                "row each, so a question with two rows has no single answer.",
-                units="Probabilities from 0 to 1.",
-                resolution="One row per question, more on a tie.",
-            ),
-            "levels": Output(
-                measures="The `expected_level` of each `score`: the mean of its levels weighted by their "
-                "probabilities. Without a `score` there are no rows.",
-                units="Levels, counted from 0 for the first one given. The rows are about no time.",
-                resolution="One row per question of the type `score`.",
-            ),
-            "size": Output(
-                measures="The tokens of the texts, the tokens of the whole input, and the most that are taken.",
-                units="Tokens of the model. The row is about no time.",
-                resolution="One row.",
-            ),
-        },
-        use="Asking closed questions about a transcript: whether something personal is left in it, which topic it is "
-        "about, how severe a complaint is. The threshold and what follows from it are yours.",
-        limits=(
-            "Nothing is decided and no reason is given: the model writes no text.",
-            "The probabilities were not measured on speech transcripts. Measure them on texts whose answers you know "
-            "before a rule reads them.",
-            "All questions are answered together: another question, or another order, can change the probabilities.",
-            "An input over 16,384 tokens, texts and questions together, is refused and never cut. To take more, give "
-            '`backend_params={"clef": {"max_input_tokens": 32768}}` (`"clef-flash"` for the other); how well a longer '
-            "text is answered is not known.",
-            "The wording of a question matters. Asked whether a text holds a name, address, or phone number, both "
-            "models said yes to a text where each was replaced by a placeholder such as `[NAME]`. Told that "
-            "placeholders do not count, they said no, but also when the name was left in beside the other "
-            "placeholders. This was one short text: do not take a low probability as a sign that nothing personal is "
-            "left.",
-            "Needs a GPU with about 62 GB (`clef`) or 23 GB (`clef-flash`) of memory; they were run on an H100. A "
-            "higher `max_input_tokens` needs more.",
-            "A text asked again mostly gets the same numbers. Clef gave the same ones for five texts in two runs, and "
-            "Clef Flash in three; in another run of Clef Flash they moved by up to 0.0009.",
-            "The model cards state no languages, so none is refused. How well a text that is not English is answered "
-            "was not measured: single texts in Spanish, Chinese, and Icelandic got an answer, and nobody checked it.",
-            "Text that holds instructions to the model can change its answers. A text with one of the model's control "
-            "tokens, such as `<|im_end|>`, is refused.",
-        ),
-        backends={
-            "clef": "Clef (27B), the default.",
-            "clef-flash": "Clef Flash (9B): faster, and less memory.",
-        },
-        example=CODE_EXAMPLES["text.decide"],
-    ),
-    "text.classify": About(
-        questions=("emotion-and-affect",),
-        inputs={
-            "text": "The text to score, such as an utterance.",
-        },
-        outputs={
-            "scores": Output(
-                measures="A probability for each of the model's labels (sentiment or emotion) over the text, summing "
-                "to one.",
-                units="Probabilities from 0 to 1; `start`/`end` are character offsets into the text.",
-                resolution="One row per label for the text scored.",
-            ),
-            "windows": Output(
-                measures="The same probabilities for each window of a long text.",
-                units="As `scores`.",
-                resolution="One row per window and label; a window is at most the text the model reads at once.",
-            ),
-        },
-        use="Scoring the sentiment or emotion expressed in the words of a transcript.",
-        limits=(
-            "Scores the words only, not how they sound.",
-            "The default model gives sentiment; for emotion, pick `j-hartmann/emotion-english-distilroberta-base`, "
-            "which states no license.",
-            "A text longer than the model takes (512 tokens for both packaged models) is scored in windows, or on the "
-            'first alone with `long_text="truncate"`.',
-            "Both packaged models are for English. A text in another language is refused: one with that `language`, "
-            "or a transcript that names it. With no language known the result records that English was assumed; "
-            "with a model of your own, that its languages are not known to senselab.",
-            "A model whose labels do not exclude each other is refused.",
-        ),
-        backends={"transformers": "Hugging Face sequence classifiers, on a CPU or a GPU."},
-    ),
-    "text.valence": About(
-        questions=("emotion-and-affect",),
-        inputs={
-            "scores": "Spans of a text with a score per label, positive and negative among them.",
-        },
-        outputs={
-            "valence": Output(
-                measures="The positive score less the negative score of each scored span of a text.",
-                units="From -1 to 1; `start`/`end` are character offsets into the text.",
-                resolution="One row per span of the scores given.",
-            )
-        },
-        use="One signed number per transcript, or per window of it, from `text.classify` sentiment scores.",
-        limits=(
-            "Other labels, such as neutral, do not enter the number.",
-            "Every span needs both labels; with an emotion model, name them in `positive` and `negative`.",
-        ),
-        backends={"numpy": "The only backend: a subtraction, no model."},
     ),
     "video.sample_frames": About(
         questions=("events-in-video", "preparing-recordings"),
@@ -669,7 +434,8 @@ ABOUT: dict[str, About] = {
         },
         use="Following head movement, blinks, mouth movement and expression of each face.",
         limits=(
-            "Small faces are neither counted nor measured: one photograph, at five places in tiles of 640 and 320 "
+            "Small faces are neither counted nor measured (13 % of the rendered ones in whole pictures of 1280 x 720 "
+            "were found at a `tile_width` of 640): one photograph, at five places in tiles of 640 and 320 "
             "pixels, was always found when the face was 12 % of the tile's longer side wide (37 of 320 pixels; 62 of "
             "640 was enough), and never below 8 %.",
             "`n_faces` is the number of faces the model could find: 1 does not mean that one person is in view.",
@@ -679,11 +445,24 @@ ABOUT: dict[str, About] = {
             "tile with more faces than the limit (`frames_over_num_faces`).",
             _TWO_PEOPLE,
             _CAMERAS,
-            "The head's position, in cm from the camera (right in the image, up, and negative in front), and its "
-            "angles are estimates for an assumed camera and a face of standard size. A head that keeps facing the "
-            "camera reads as turned about 5 degrees for each 10 degrees it is off the middle of the picture: compare "
-            "them within one tile, for a face that stays about where it is.",
-            _UNTESTED,
+            "The head's angles are against the line from the face to the camera, fitted for a camera that spans "
+            "`long_side_fov_deg` (67 unless set) along the tile's longer side. On 432 faces of FairFace turned to "
+            "places up to 35 degrees off the middle, with each view's own value, they changed by 2.2 degrees in the "
+            "median and 7.3 at the 90th percentile (with 67 for views of 79 to 121 degrees: 3.4 and 8.1; MediaPipe's "
+            "own angles: 10.8 and 18.0).",
+            "On rendered heads, whole views of 1280 x 720, yaw was off by 1.9 and 5.9 degrees, and pitch by 3.7 and "
+            "8.5 after a fixed offset is removed: pitch reads low by 6 to 7 degrees on them. No pictures of real "
+            "children with known angles were available.",
+            "A wrong field of view, for a face 20 degrees to the side: a camera of 49 degrees taken as 67 is 2.1 "
+            "degrees off in yaw and gives 73 % of the distance; one of 95 is 1.4 degrees off and gives 159 %. The "
+            "distance also assumes a face of standard size.",
+            "To find your camera's value, from the focal length f in 35 mm terms of its specification, for a phone's "
+            "full-width video: `2 * atan(17.3 / f)`; from a 16:9 webcam's diagonal d: `2 * atan(0.872 * tan(d / 2))`.",
+            "`eye_horizontal` and `eye_vertical` are along and across the line between the eye's corners, so a tilted "
+            "head reads as an upright one. Far off the middle of the picture the eye is seen at an angle: on a made "
+            "eye they shift the gaze by up to 1.9 degrees 20 degrees off and 6 at 35.",
+            "Do not give boxes of faces as tiles: each would be taken for a camera's whole picture.",
+            "The smallest size was found on one photograph of one adult; dark scenes and side views were not tested.",
             "No build for Linux on ARM or for Macs with an Intel processor.",
         ),
         backends={"mediapipe": "The only backend: Google's Face Landmarker, on the CPU."},
@@ -696,29 +475,50 @@ ABOUT: dict[str, About] = {
         },
         outputs={
             "gaze": Output(
-                measures="An estimate of where each face looks, from its head pose and iris offset, and a score of "
-                "how near that is to the camera. The score, `toward_camera`, depends on where the person sits: someone "
-                "20 degrees off the middle of the picture who looks at the camera scores about 0.6 at best.",
-                units=f"{_NS} on the video's clock; degrees up and to the person's right; a score from 0 to 1; "
-                "the face's box in pixels of the upright video, as `video.face_landmarks` gives it.",
+                measures="An estimate of where each face looks against the line from the face to the camera, and the "
+                "angle between the gaze and the camera (`gaze_off_camera`).",
+                units=f"{_NS} on the video's clock; degrees up, to the person's right and off the camera; the face's "
+                "box in pixels of the upright video, as `video.face_landmarks` gives it.",
                 resolution="The rows of `video.face_landmarks`.",
             )
         },
-        use="Ranking the moments of one face in a tile by how much it looks toward the camera.",
+        use="Measuring how far from the camera each face looks, wherever in the picture it is.",
         limits=(
-            "Not calibrated to a person or a camera, and no constant is fitted: compare `toward_camera` within one "
-            "tile only.",
+            "On 1,797 pictures of 15 adults at their laptops (MPIIFaceGaze; faces 285 pixels wide of 1280 in the "
+            "median), whose gaze was known, off by 6.8 degrees in the median and 13.2 at the 90th percentile; "
+            "answering that everyone looks at the camera was off by 14.9 and 23.1. The same pictures tilted by 20 and "
+            "45 degrees: 6.8 and 13.4, and 6.9 and 13.4.",
+            "On rendered heads of 3 to 75 years, turned up to 45 degrees, whole views of 1280 x 720 (faces found: 159 "
+            "pixels wide in the median), each with its camera's field of view, off by 12.6 and 24.5, against 28.0 and "
+            "49.4 for always at the camera on the same faces; with the default 67 for their cameras of 79 to 121 "
+            "degrees, 13.1 and 25.0. Only 13 % of the views had a face found. No real children with known gazes were "
+            "available.",
+            "Gaze is read low on the rendered heads, by about 9 degrees, and not on the adults' pictures (0.8 "
+            "degrees high). Head pitch reads low by 6 to 7 degrees on the rendered heads. Both matter for a limit "
+            "such as `gaze_off_camera < 10`.",
+            "Gaze up and down is weak: it changed by about a quarter of the true change on the adults' pictures, gaze "
+            "to the sides by about 0.6.",
+            "A head turned more than `max_head_turn_deg` (45 unless set) from the camera has no gaze (NaN), counted as "
+            "`faces_beyond_range`; on the rendered heads that was 3 % of the faces found. A row with a finite `face_x` "
+            "and a NaN gaze is such a face: a share of time taken over the other rows leaves out turned heads.",
+            "The two eyes are read as one: eyes that point apart average toward the middle.",
+            "With closed eyes the model still places the irises, so a number appears. Leave out rows with closed "
+            "eyes, by the columns `eyeBlinkLeft` and `eyeBlinkRight`.",
+            "Not calibrated to a person or a camera: the constants are of adults' anatomy. The eye grows until about "
+            "25, so expect a bias in children; it was not measured.",
+            "Far faces are not found, so any share of time is one of near faces only.",
+            "The field of view is `video.face_landmarks`' `long_side_fov_deg` (67 unless set). For a face 20 degrees "
+            "to the side, a camera of 49 degrees taken as 67 moves the gaze by 1.4 degrees, one of 95 by 0.9. A "
+            "cropped picture or a tile of a call spans less than its camera and needs its own value: a square crop of "
+            "a 70-degree camera spans 43, and taken as 67 moves the gaze by 2.2 degrees. Find yours from the focal "
+            "length f in 35 mm terms, for a phone's full-width video: `2 * atan(17.3 / f)`.",
+            "Faces far off the middle are seen at an angle: on a made eye the gaze shifts by up to 1.9 degrees 20 "
+            "degrees off and 6 at 35.",
+            "How near counts as a look is a pipeline's rule: state the limit in degrees, such as `gaze_off_camera < "
+            "10`, or measure from the person's own median over known looks, as in the example.",
             _CAMERAS,
-            "Each tile is another camera. With a target, faces of more than one tile are refused; without one, the "
-            "result's record says how many tiles had a face (`tiles_with_a_face`).",
-            "The target applies to every row: run the task once per person, and keep the rows of that person's face, "
-            "chosen by its tile and its box, as in the example. A tile can show several faces. It runs no model.",
-            "Do not compare people in different places by `toward_camera`: it depends on where the person sits. To "
-            "correct for one place, set `target_pitch_deg` and `target_yaw_deg` to the median angles of that face "
-            "over a stretch in which the person is known to look at the camera, as in the example. The angles do not "
-            "change, and a person who moves to another place needs new values.",
-            "With a camera above the screen, looking at the screen reads as looking down; set `target_pitch_deg` for "
-            "looks at the screen.",
+            "A tile can show several faces: keep one person's rows by the face's box. It runs no model.",
+            "With a camera above the screen, looking at the screen reads as looking down.",
         ),
         backends={"numpy": "The only backend: geometry, no model."},
         example=CODE_EXAMPLES["video.gaze"],
@@ -965,7 +765,7 @@ ABOUT: dict[str, About] = {
             "`gaze_pitch` (up) and `gaze_yaw` (to the person's right) are the model's own estimate from the face crop, "
             "and not those of `video.gaze`. On 1,792 pictures of 15 adults at their laptops, whose gaze was known, "
             "they were off by 22.9 degrees in the median. To suppose that everyone looks straight at the camera was "
-            "off by 14.8, and `video.gaze` by 13.2. For most of these people they also turned the wrong way.",
+            "off by 14.8, and `video.gaze` by 6.8. For most of these people they also turned the wrong way.",
             _UNTESTED,
             "The default model is licensed for noncommercial research only.",
             "On another device an action unit can differ by a few hundredths in rare frames.",
@@ -1153,7 +953,7 @@ PIPELINES: dict[str, PipelineAbout] = {
             _GLIMMER_COST,
             _GLIMMER_RUNS,
             _GLIMMER_NEEDS,
-            _GLIMMER_POLICY,
+            GLIMMER_POLICY,
             "An event that crosses the edge of two windows can come back as two.",
             "Use `localize_events` for events that are heard, or for a first look at many recordings.",
         ),
