@@ -38,7 +38,7 @@ largest = {(faces.label[k], faces.start_ns[k]): k for k in numpy.argsort(side)} 
 values = faces.values[sorted(largest.values())]  # a row per tile and frame, in their order
 ```
 
-The largest face can be another person from one frame to the next. With `backend_params={"settings": {"num_faces": 1}}`
+The largest face can be another person from one frame to the next. With `backend_params={"mediapipe": {"settings": {"num_faces": 1}}}`
 the model of `video.face_landmarks` follows one face, as in 1.x.
 
 The head angles of `video.face_landmarks` are not those of 1.x: they are fitted against the line from the face to the

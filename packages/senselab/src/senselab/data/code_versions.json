@@ -37,8 +37,8 @@
         "senselab.audio.tasks.segment_times": "45abf48d1b86335b065af138984fc7975a88dca333123cd956469a164b931a1f",
         "senselab.audio.tasks.speaker_diarization.pyannote": "d821032f5519a1becc2f1a20b7b883041463f320f09eecaa0b91aad64b897a16",
         "senselab.audio.tasks.speaker_diarization.pyannote_backend": "62ce20dcb4be30e40f3c5f760739c049293cab8bc830bae7b24ca1b75428918b",
-        "senselab.audio.tasks.speaker_diarization.sortformer": "36426920fdc03557dcb73f4370e04f90887b87ead3cabf0990f199e5ee65a5ad",
-        "senselab.audio.tasks.speaker_diarization.sortformer_backend": "5d9a4fd34a43202471c600b9c5c160dce16c5f8dbfb1c2ce65e733b584b502ed",
+        "senselab.audio.tasks.speaker_diarization.sortformer": "e2830138d01252e7f6da31272f066204b5554bb0a09d4d0b42c62b69e7409c47",
+        "senselab.audio.tasks.speaker_diarization.sortformer_backend": "ca53cf0e1a32133e1f880bad2bfffea9afcf6e573d0a0c43cfcd3d72227aa87d",
         "senselab.audio.tasks.speaker_diarization.turns": "32308ec4a4e06d0299e21832968fe8c8b56d0319f7725aa7c02eebacd9cd5a17",
         "senselab.audio.tasks.speaker_enrollment.centroid": "ba0230381f910ae2c44f26eb9b55673d0a3b5e6548947c16c5e9e77814e4c9f5",
         "senselab.audio.tasks.speaker_roles.api": "cf2719198e50edf109e21ff0686b0ae8d5314fa597f8a1d4842373185fa35ad3",
@@ -270,7 +270,7 @@
         "senselab/audio/data/speech_to_text.yaml": "a7135c1d29e58890d08b7601151977356dc820335680c286701145f149024cf2",
         "senselab/audio/data/speech_to_text_pieces.yaml": "b911f756e1573f34f6555de3e3d76fcf8a355ca5eb2e774a08db02c838dbfbba",
         "senselab/audio/data/turn_taking.yaml": "f83117534f7c7cdfff7603659eef7b8d4845397168dfeb046c6df43cab8a16fc",
-        "senselab/data/catalogue.yaml": "f09fb2d9eebd7272b5b394548c63b3db6b5d734db98df98a5eda1fcc6aa7dba0",
+        "senselab/data/catalogue.yaml": "5be03da1e0b2640aa5a377afeb269dbb66482eefa6c560ca17d2b04a9df853a7",
         "senselab/data/device_memory/decide_clef.yaml": "2c9f7e400b17b3097863eb36e5bcc45646ae9fbe24a92500d9fdfcd7f8a1fdf7",
         "senselab/data/device_memory/decide_clef_flash.yaml": "e8492c9634e3309d27a55f83e9563c636fd62e282af658c13f552268694dc359",
         "senselab/data/device_memory/describe_scene_transformers.yaml": "c1adeb1753e82faae4fe71d9b4da5c4bf5226342f710dd8a6d696c23fff1ae2e",
@@ -653,7 +653,7 @@
             ]
         },
         "audio.diarize/sortformer": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab.audio.tasks.isolated_host",
                 "senselab.audio.tasks.speaker_diarization.sortformer",
