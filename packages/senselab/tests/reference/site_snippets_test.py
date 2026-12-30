@@ -29,6 +29,7 @@ from senselab.evaluation import CompareSettings, Comparison, RobustnessCheck, ch
 from senselab.evaluation.conditions import recordings_of
 from senselab.reference import _site, _specs
 from senselab.signal.tasks.group_embeddings import GroupEmbeddingsParams, group
+from senselab.signal.tasks.synchrony import COLUMNS as SYNCHRONY_COLUMNS
 from senselab.video.tasks.body_pose import movenet as body_pose
 from senselab.video.tasks.face_boxes import mediapipe as mediapipe_boxes
 from senselab.video.tasks.face_embeddings import sface
@@ -222,6 +223,16 @@ SAMPLES = {
         value_names=("gaze_pitch", "gaze_yaw", "toward_camera", *KEPT),
         value_units=("deg", "deg", "1", "1", *("px",) * 4),
         values=numpy.zeros((80, 3 + len(KEPT))),
+    ),
+    ("signal.synchrony", "synchrony"): Intervals(
+        start_ns=[0],
+        end_ns=[1_000_000_000],
+        label=[0],
+        clock_id="sample",
+        time_step_ns=1,
+        value_names=SYNCHRONY_COLUMNS,
+        value_units=("s", "1", "1", "1", "1", "1", "1"),
+        values=numpy.zeros((1, len(SYNCHRONY_COLUMNS))),
     ),
     ("video.track", "boxes"): FOLLOWED[0],
     ("video.track", "tracks"): FOLLOWED[1],
