@@ -103,7 +103,7 @@ class Spectrogram:
     Nyquist with no band normalization (a band holding no bin is zeros, counted as `empty_mel_bands`), and `mfcc`
     takes the mel power to decibels (`10 log10`, floored at 1e-10 and 80 dB below the highest mel power in its
     channel) and a DCT-II with orthonormal scaling. Channels are not combined. Each row is a hop-wide cell centred
-    on its frame's centre, clipped to the series, on the input's clock; the window itself reaches `win_s` either
+    on its frame's centre, clipped to the series, on the input's clock; the window itself reaches half of `win_s` either
     side of the centre. A series too short to reflect the window is refused.
     """
 

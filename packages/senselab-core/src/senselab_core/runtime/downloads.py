@@ -34,6 +34,7 @@ from senselab_core.runtime.licenses import LicensePolicy
 from senselab_core.runtime.network import Offline
 from senselab_core.runtime.profiles import ExecutionProfile, packaged_profiles
 from senselab_core.runtime.retry import retry_on_transient_error
+from senselab_core.runtime.revision import hub_lets
 from senselab_core.runtime.storage import write_atomically
 
 if TYPE_CHECKING:
@@ -53,6 +54,10 @@ _NAMED = 3
 
 class NotOnThisComputer(Offline, Refused):
     """An offline run needs a model or an env that is not on this computer."""
+
+
+class NoAccess(RuntimeError, Refused):
+    """The Hub does not let the user download a model of the run, whose owner asks for a sign-up."""
 
 
 class FetchFailed(RuntimeError, Refused):
@@ -205,12 +210,54 @@ def missing_text(planned: "Plan", profile: ExecutionProfile, only: frozenset[str
 
 
 def refuse_missing(planned: "Plan", profile: ExecutionProfile, computed: Callable[[], frozenset[str]]) -> None:
-    """Raise `NotOnThisComputer` when an offline run of `planned` lacks an env, or a model of a node it computes.
+    """Refuse a run of `planned` that cannot get what the nodes it computes need.
 
     `computed` gives those nodes; it is called only when something is missing.
+
+    Raises:
+        NotOnThisComputer: the run is offline and lacks an env, or a model of such a node.
+        NoAccess: such a node downloads a model behind a sign-up, and the Hub does not let the user have it.
     """
     if missing_text(planned, profile) and (text := missing_text(planned, profile, computed())):
         raise NotOnThisComputer(f"this run is offline, and needs what is not on this computer:\n{text}")
+    _refuse_no_access(planned, profile, computed)
+
+
+def _refuse_no_access(planned: "Plan", profile: ExecutionProfile, computed: Callable[[], frozenset[str]]) -> None:
+    """Raise `NoAccess` as `refuse_missing` says; the Hub is asked only of a model that is not on this computer."""
+    unrecorded = any(placed.companions is None for placed in planned.placement.nodes.values())
+    if _hub_closed(profile) or unrecorded:  # the run itself refuses, in its own words, a plan it cannot use
+        return
+    needed: dict[ModelRef, tuple[str, ...]] = {}
+    for used in uses_of(planned):
+        for ref in used.models:
+            license_ = packaged().catalogue.license_of(ResolvedModel(ref=ref, identity=ref.ref))
+            if ref.source == "hf" and license_ is not None and license_.gated and not _is_here(ref):
+                needed[ref] = (*needed.get(ref, ()), *used.nodes)
+    if not needed:
+        return
+    only = computed()
+    refused = {ref: nodes for ref, nodes in needed.items() if only.intersection(nodes) and not hub_lets(ref.id)}
+    if not refused:
+        return
+    said = [planned.without.get(node) for nodes in refused.values() for node in nodes]
+    lines = [
+        "this run downloads what the Hugging Face Hub does not let you have. Its owner asks for a sign-up:",
+        *(
+            f"- model {ref} (used by {', '.join(repr(n) for n in nodes)}): https://huggingface.co/{ref.id}"
+            for ref, nodes in refused.items()
+        ),
+        "Sign in, accept the terms on that page, and give your access token as HF_TOKEN or by `hf auth login`.",
+        *dict.fromkeys(s for s in said if s),
+    ]
+    raise NoAccess("\n".join(lines))
+
+
+def _is_here(ref: ModelRef) -> bool:
+    try:
+        return is_there(ref)
+    except PermissionError:
+        return True
 
 
 def command(uses: Iterable[Used], profile: ExecutionProfile, policy: LicensePolicy) -> str:
@@ -540,6 +587,7 @@ def _share(path: Path, shared: os.stat_result) -> None:
 
 __all__ = [
     "FetchFailed",
+    "NoAccess",
     "FetchRecord",
     "Fetched",
     "NotOnThisComputer",
