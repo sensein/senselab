@@ -2618,6 +2618,62 @@ ways, an overlap of about 0.83 and less than `match_iou`, has confidence 0 there
 - `face_cell_aspects` 1.25 to 2.0: 1.x prior; 4:3 less 6 % to 16:9 and 12 %. It admits the 1.63 cells of one observed call
   and refuses to part two people who share one 16:9 camera, whose halves would be 0.89.
 
+## packages/senselab/src/senselab/video/data/body_pose.yaml
+
+Fitted on half of the labeled people of COCO val2017 (3,232), each in its labeled box, by `benchmarks/body_pose_coco.py`.
+OKS is COCO's likeness of a pose to the labels, 0 to 1. "Another's" is the share of people whose pose was more like
+another labeled person's. "Overlap" is people whose box shares over a fifth with another's; "low" is boxes under 100
+pixels high.
+
+### mediapipe
+
+The network alone runs, by LiteRT, without the `mediapipe` package: its Pose Landmarker always looks for the people
+itself and takes no box. On the same pictures it had no pose for about a third of the people. The package also sends
+usage reports, which the network alone does not.
+
+| `box_scale` | `looks` | OKS | Another's | Low | Overlap | Overlap, another's |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1.25 | 1 | 0.507 | 2.7 % | 0.371 | 0.385 | 10.7 % |
+| 1.25 | 2 | 0.523 | 4.0 % | 0.388 | 0.387 | 15.0 % |
+| 1.25 | 3 | 0.532 | 4.7 % | | 0.387 | 17.3 % |
+| 1.5 | 1 | 0.525 | 3.7 % | 0.407 | 0.375 | 14.7 % |
+| 1.5 | 2 | 0.537 | 5.9 % | 0.419 | 0.376 | 20.9 % |
+| 1.5 | 3 | 0.547 | 6.4 % | 0.430 | 0.381 | 21.4 % |
+
+1.25 and 2. A wider part and more looks raise the mean by up to 0.02 and go over to another person more often, which is
+the worse fault: a series over time then holds two people. The second look turns the picture so that the body is upright;
+for people who lie it raised the OKS from 0.423 to 0.452. In a video MediaPipe takes the second square from the
+points of the frame before; here it is from the same frame, since rows may be of any people and times. Given the same first square, the points equal those of the package up
+to 0.05 % of the box in the middle case, less than what a shift of the square by a tenth of a pixel changes (0.25 %).
+
+### rtmw
+
+1.25, the padding of the authors' configurations. On all 6,352 people it gave an OKS of 0.874, 0.9 % another's, and 0.834
+where people overlap (4.5 % another's); 1.0 gave 0.866, 0.8 %, 0.826, and 3.4 % on the half. The score is the lower of the
+heights of the two curves the network gives a point, which is no probability.
+
+Threads: ONNX Runtime starts one for each processor of the computer. In a job that may use fewer, those threads
+wait for each other and a person took several seconds; the worker starts as many as it may use.
+
+### turned pictures
+
+What the page says of them. OKS with the picture and its box turned counterclockwise, 95 % intervals over pictures or,
+for the drawn infants, over clips. "Upright" is 500 people of COCO val2017 by chance, one of a picture, whose trunk is
+within 45 degrees of upright; "lying" is the 158 others, one of a picture; "drawn infants" is 600 frames of the 12 clips
+of MINI-RGBD, on their backs with the head up.
+
+| Backend | People | 0 | 90 | 180 | 270 |
+| --- | --- | --- | --- | --- | --- |
+| `mediapipe` | upright | 0.704 (0.681-0.728) | 0.158 (0.146-0.171) | 0.114 (0.103-0.126) | 0.192 (0.175-0.207) |
+| `rtmw` | upright | 0.919 (0.909-0.928) | 0.899 (0.887-0.909) | 0.774 (0.752-0.795) | 0.900 (0.889-0.911) |
+| `mediapipe` | lying | 0.520 (0.479-0.562) | 0.338 (0.296-0.384) | 0.254 (0.224-0.289) | 0.450 (0.404-0.495) |
+| `rtmw` | lying | 0.882 (0.860-0.902) | 0.862 (0.834-0.886) | 0.791 (0.753-0.827) | 0.863 (0.836-0.888) |
+| `mediapipe` | drawn infants | 0.936 (0.909-0.954) | 0.220 (0.184-0.256) | 0.112 (0.065-0.172) | 0.217 (0.190-0.246) |
+| `rtmw` | drawn infants | 0.963 (0.954-0.970) | 0.964 (0.955-0.970) | 0.962 (0.950-0.970) | 0.959 (0.946-0.969) |
+
+The median score of `mediapipe` on the upright people stayed at 0.96 or more; on the drawn infants it fell from 0.99 to
+0.16 to 0.50.
+
 ## packages/senselab/src/senselab/video/data/face_landmarks.yaml
 
 Inherited from 1.x and unfitted, but for the meaning of the rate.
@@ -3199,6 +3255,22 @@ and no TF32, moved the features by about 7e-4 and changed one or two choices: AU
 clip's crops, AU14 by 0.033 in another's. The gaps between the fourth and the fifth were near 1e-5 or less. 1.x does the
 same. Were the other neighbor taken everywhere, the largest move would be 0.068 (AU05). The emotions, valence, arousal,
 gaze and head angles do not read the action units. Two runs of one env on one H100 were equal.
+
+### How well the model's gaze does
+
+py-feat's table has a `gaze_pitch` and a `gaze_yaw`. They are given as the model has them, and the page states how far off they
+are, so that people can decide (owner, 2026-12-29). They were compared with the direction from the face to the point looked at in MPIIFaceGaze (15 adults at their laptops,
+1,792 pictures drawn from it), as angles to the line from the face to the camera:
+
+| | Error, median | 90th percentile |
+| --- | --- | --- |
+| The model's gaze | 22.9 | 42.3 |
+| Everyone looks straight at the camera | 14.8 | 23.1 |
+| `video.gaze` at that date | 13.2 | 23.1 |
+
+Its rank correlation with the truth was -0.46 in yaw and -0.47 in pitch. In yaw it was negative for 12 of the 15 people, in
+pitch for 14. In a regression on the turn of the eyes in the head, the slope was -0.55 in yaw and -0.79 in pitch. On faces
+drawn by a computer, whose gaze is exact, the sign was right (slope 0.96 in yaw), so no change of sign repairs it.
 
 ## packages/senselab/src/senselab/data/env_locks/inputs.yaml (facial tasks)
 

@@ -106,6 +106,9 @@ import senselab.video.tasks.face_embeddings.sface_backend
 import senselab.video.tasks.face_boxes.api
 import senselab.video.tasks.face_boxes.mediapipe_backend
 import senselab.video.tasks.face_boxes.yunet_backend
+import senselab.video.tasks.body_pose.api
+import senselab.video.tasks.body_pose.mediapipe_backend
+import senselab.video.tasks.body_pose.rtmw_backend
 import senselab.video.tasks.facial_affect.api
 import senselab.video.tasks.facial_affect.pyfeat_backend
 import senselab.labels.tasks.membership
@@ -12011,6 +12014,151 @@ class video:
             backend_params=backend_params,
         )(video, tiles)
 
+    class BodyPose(ConfiguredTask):
+        """Measure where the joints of the person in each box are: named points in pixels, each with a score.
+
+        The configured, immutable task video.body_pose v1 (transform): video, boxes -> poses.
+        `help(senselab.video.body_pose)` says what it takes and gives and where it fails.
+        """
+
+        name = "video.body_pose"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            box: str | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "box": box,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            box: str | None = UNSET,
+        ) -> "video.BodyPose":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "box": box,
+                },
+            )
+
+        def call(
+            self,
+            video: Video | str | PathLike[str],
+            boxes: Intervals | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "video": video,
+                    "boxes": boxes,
+                },
+            )
+
+        def __call__(
+            self,
+            video: Video | str | PathLike[str],
+            boxes: Intervals | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "video": video,
+                    "boxes": boxes,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("video.body_pose")
+    def body_pose(
+        video: Video | str | PathLike[str],
+        boxes: Intervals | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        box: str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Measure where the joints of the person in each box are: named points in pixels, each with a score.
+
+        Limits:
+            - `mediapipe` needs the head up in the picture. Where the body lies across it or is upside down,
+              or the video is turned without saying so, its points are wrong while its scores stay high: for
+              500 upright people of COCO the likeness to the labels, OKS, fell from 0.70 to 0.16, 0.11, and
+              0.19 when the picture was turned by 90, 180, and 270 degrees, with middle scores of 0.96 or
+              more. Lying is no trouble in itself: drawn infants on their backs with the head up gave 0.94.
+              Use `rtmw` for the others: it fell least, from 0.92 to 0.90, 0.77, and 0.90, so upside down it
+              is worse too.
+            - Every box gets a pose, also a box with nobody in it. Boxes that a finder got wrong give wrong
+              poses.
+            - Several people: where they overlap, a point can be on the other person. With the boxes of
+              labeled public pictures (COCO val2017), the pose was more like another labeled person's for 14
+              % of the people whose boxes overlap by more than a fifth with `mediapipe`, and for 4.5 % with
+              `rtmw`.
+            - Hidden limbs get a place too, and it is a guess. The points that people had marked as hidden
+              were off by 18 % of the box in the middle case with `mediapipe`, against 3 % for those in
+              view; with `rtmw` by 4 % against 1.3 %. The scores do not tell them apart well: `mediapipe`
+              gave the hidden ones 0.98 and the others 1.00.
+            - Small people are measured less well. On COCO's scale from 0 to 1, `mediapipe` reached 0.52 for
+              everybody and 0.38 for people under 100 pixels high, and `rtmw` 0.87 and 0.83.
+            - Hardly tested on young children: 12 babies and toddlers and 79 older children of COCO were
+              measured about as well as adults of like size. Not tested on people with a movement disorder,
+              in a wheelchair, or with a prosthesis.
+            - The scores of `rtmw` are no probabilities, and those of neither backend are fitted to how
+              often a point is right.
+            - The meters of `mediapipe` are the model's guess from one picture, not a measurement, and were
+              not tested.
+            - Each frame is measured on its own, so points shake from frame to frame. Smooth the series
+              before you take a speed from them.
+            - The result's record, under `senselab:validation`, counts: `rows_of_several_frames`, rows that
+              hold several frames, of which the first was measured; `frames_not_measured`, frames in those
+              rows after the first; `rows_without_a_frame`, rows in which no frame starts, so they have no
+              pose; `boxes_in_pixels_not_square`, boxes in a video whose pixels are not square, so people
+              look squeezed or wide.
+
+        Args:
+            video: The video that shows the people.
+            boxes: Who to measure and when: a row for each person in each frame, with columns for the `x`,
+                `y`, `width`, and `height` of a box around the whole body, in pixels. They come from a tool
+                that finds people, from `video.track` over its rows, or from your own marks. The task finds
+                nobody itself.
+
+        Outputs:
+            poses: The rows given, with the place of each named point of the body and the model's score for
+                it.
+
+        `senselab.describe("video.body_pose")` has every setting, with its default and range.
+
+        Run `video.BodyPose` on the inputs: exactly `video.BodyPose(model, **params)(...)`.
+        """
+        return _video_BodyPose(
+            model,
+            box=box,
+            backend_params=backend_params,
+        )(video, boxes)
+
     class FacialAffect(ConfiguredTask):
         """Score the expression of each face in each tile of a video: emotions, valence, arousal, action units.
 
@@ -12116,7 +12264,10 @@ class video:
               known. A tile is not a person: several can be in it.
             - By the model's card, AU20 does not work (F1 0.057), and AU06 and AU15 are weak.
             - `gaze_pitch` (up) and `gaze_yaw` (to the person's right) are the model's own estimate from the
-              face crop, not checked here against a known gaze, and not those of `video.gaze`.
+              face crop, and not those of `video.gaze`. On 1,792 pictures of 15 adults at their laptops,
+              whose gaze was known, they were off by 22.9 degrees in the median. To suppose that everyone
+              looks straight at the camera was off by 14.8, and `video.gaze` by 13.2. For most of these
+              people they also turned the wrong way.
             - Tested on one photograph of one adult, not on children, dark scenes or side views.
             - The default model is licensed for noncommercial research only.
             - On another device an action unit can differ by a few hundredths in rare frames.
@@ -12225,6 +12376,7 @@ _text_PiiSpans = text.PiiSpans
 _text_TurnMarkers = text.TurnMarkers
 _text_Turns = text.Turns
 _text_Valence = text.Valence
+_video_BodyPose = video.BodyPose
 _video_DescribeScene = video.DescribeScene
 _video_Embeddings = video.Embeddings
 _video_FaceBoxes = video.FaceBoxes

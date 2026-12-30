@@ -615,6 +615,32 @@ video.face_landmarks: |
   # A recorded call: a tile per participant. Look at the tiles before you use them.
   tiles = sl.video.tiles("call.mp4").outputs["tiles"]
   faces = sl.video.face_landmarks("call.mp4", tiles).outputs["faces"]
+video.body_pose: |
+  from senselab_core.kernel.results import Intervals
+  from senselab_core.runtime.video_io import open_video
+
+  import senselab as sl
+
+  # Boxes of one person, marked by hand or found by a tool: a row for each, 0.5 s long.
+  video = open_video("home.mp4")
+  half = 500_000_000
+  boxes = Intervals(
+      start_ns=[0, half],
+      end_ns=[half, 2 * half],
+      label=["adult", "adult"],
+      clock_id=video.anchor.clock_id,
+      time_step_ns=1,
+      value_names=("x", "y", "width", "height"),
+      value_units=("px",) * 4,
+      values=[[40.0, 20.0, 180.0, 400.0], [60.0, 20.0, 180.0, 400.0]],
+  )
+  poses = sl.video.body_pose(video, boxes).outputs["poses"]
+  height = poses.values[:, poses.value_names.index("left_wrist_y")]  # in pixels from the top of the frame
+
+  # Body, feet, face, and hands, for research and non-commercial use:
+  config = sl.RunConfig(licenses=sl.LicensePolicy(accept={"Tau-J/RTMPose"}))
+  with sl.use(config=config):
+      whole = sl.video.body_pose(video, boxes, model="Tau-J/RTMPose@cd4d7095f5cfc9cfc4f46289bee91ea4a1e1d9fd").outputs["poses"]
 video.track: |
   import numpy
 
