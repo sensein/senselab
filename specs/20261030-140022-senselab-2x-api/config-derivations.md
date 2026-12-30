@@ -3172,14 +3172,16 @@ of 12 frames has 7 people; 71 s with the load of the model and 4,003 MiB of the 
 crf 12, the labels of every second frame), a change of a labeled person's number counted as at a join when the first
 frame of a new piece (11 s, 21 s, ...) lies between the two boxes compared:
 
-| | at a join | within a piece |
-|---|---|---|
-| times a person was compared | 416 | 43,292 |
-| to another person's number | 13 | 214 |
-| to a new number | 40 | 43 |
+| | at a join, before | within a piece, before | at a join | within a piece |
+|---|---|---|---|---|
+| times a person was compared | 416 | 43,292 | 414 | 43,172 |
+| to another person's number | 13 | 214 | 9 | 189 |
+| to a new number | 40 | 43 | 29 | 41 |
 
-In all 227 swaps, 83 new numbers, IDF1 72.3, 94.2 % of the labeled bodies found, 102 of 105 people found at all. 51 of
-the 257 changes within a piece came in the 0.5 s after a join. Ranking the pairs of a join by the mean overlap (commit
+"Before" is with 1 s shared and the mean overlap over all frames of the earlier piece's person (see `shared_s`): 227
+swaps, 83 new numbers, IDF1 72.3, 94.2 % of the labeled bodies found, 102 of 105 people found at all, and 51 of the 257
+changes within a piece in the 0.5 s after a join. As packaged: 198 swaps, 70 new numbers, IDF1 73.9, 93.9 %, 102 people.
+Ranking the pairs of a join by the mean overlap (commit
 1654738c3b) or by the summed one gave the same totals. The research script above, on the frames themselves, counted 257,
 71, and 75.1; the difference was not looked into.
 
@@ -3218,7 +3220,7 @@ person's:
 IDF1 on DanceTrack was 75.1, 75.7, 76.4, and 78.7. The model often finds a person of the earlier piece some frames into
 the next one, so the mean is over the frames that both are in, of which there must be two. Only the last frame or the
 last three gave more new numbers. 2 s in place of 1 has the model read 12 s for each 10. By the public function with the
-first rule, 3 s of 10 gave 31 new numbers of 411, and 2 s of 20 gave 17 of 171 on DanceTrack; both hold more frames and
+first rule, 2 s of 10 gave 40 new numbers of 414, 3 s of 10 gave 31 new numbers of 411, and 2 s of 20 gave 17 of 171 on DanceTrack; both hold more frames and
 people at a time.
 
 Where the rate or a gap

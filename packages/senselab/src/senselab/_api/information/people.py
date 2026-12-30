@@ -33,7 +33,8 @@ ABOUT: dict[str, About] = {
         limits=(
             "Counted by a script of ours that ran the model on the frames themselves, at 10 a second, in 12 videos of "
             "dancers (105 people) and 14 of pedestrians (462, labels 5 times a second): it found 94 and 80 % of the "
-            "labeled bodies. A track went over to someone else 257 and 269 times, which is for each dancer about once "
+            "labeled bodies, with 1 second shared by two pieces in place of 2. "
+            "A track went over to someone else 257 and 269 times, which is for each dancer about once "
             "in 18 seconds, and for each pedestrian about once in 15 seconds. People got 71 and 188 new tracks. The "
             "share of boxes that are right when each person has one track (IDF1) was 75.1 and 65.6 %.",
             "Known trackers on the boxes of a person detector, RT-DETR, in the same videos: IDF1 at most 41.3 and "
@@ -72,10 +73,11 @@ ABOUT: dict[str, About] = {
             "`video.track` gave 7 tracks, one from 1.7 seconds on. Nobody crosses or leaves, and it is shorter "
             "than a piece. It took 71 seconds with loading the model, and 4 gigabytes of an A100.",
             "Counted by program on the function as packaged, in MP4 copies of the 12 videos of dancers, a hard case: "
-            "a dancer's number changed about once in 14 seconds (310 times). Most changes (257) and nearly all of "
-            "those to someone else (214 of 227) were within a piece. Where two pieces meet, a number changed about 1 "
-            "time in 8 (53 of 416), mostly to a new one (40). It found 94 % of the labeled bodies, with an IDF1 of "
-            "72.3 %. Calm scenes longer than a piece were not measured.",
+            "a dancer's number changed about once in 16 seconds (268 times). Most changes (230) and nearly all of "
+            "those to someone else (189 of 198) were within a piece. Where two pieces meet, a number changed about 1 "
+            "time in 11 (38 of 414), mostly to a new one (29). It found 94 % of the labeled bodies, with an IDF1 of "
+            "73.9 %. In crowds of pedestrians about 1 in 3 changed there (99 of 275, 56 to a new one). Calm scenes "
+            "longer than a piece were not measured.",
             "Masks are not kept. Someone hidden where two pieces of the video meet can get a new number.",
             CAMERAS,
         ),
