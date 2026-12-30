@@ -154,6 +154,8 @@ def ran_flowchart(made: Mapping[str, Any], names: Mapping[str, str], title: str)
             lines.append(f"<small>{_named(str(step['model']))}</small>")
         said = under.setdefault(names[place], [])
         said += [line for line in lines if line not in said]
+    order = {place: n for n, place in enumerate(names)}
+    pairs.sort(key=lambda pair: (order[pair[1]], order[pair[0]]))
     arrows = {(box[names[a]], box[names[b]]): "" for a, b in pairs if names[a] != names[b]}
     return _drawn(f"What one run of {title} did", box, _ends(names, places), arrows, under)
 

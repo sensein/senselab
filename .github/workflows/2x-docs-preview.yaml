@@ -48,13 +48,21 @@ jobs:
     - name: Fetch the last recorded example outputs
       # From the newest successful 2x Docs Examples run of a commit of this pull request, else the newest successful
       # run of a push to the base branch; a run of another pull request, whatever its branch name, is never taken.
+      # A run of this commit that is still going is waited for, for ten minutes at most.
       # The build marks a record of another example source or dataset revision as stale and escapes every field.
       env:
         GH_TOKEN: ${{ github.token }}
         HEAD_REF: ${{ github.head_ref }}
         BASE_REF: ${{ github.base_ref || github.ref_name }}
+        SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
       run: |
+        for _ in $(seq 60); do
+          going=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow 2x-docs-examples.yaml --commit "$SOURCE_COMMIT" \
+            --json status --jq '[.[] | select(.status != "completed")] | length')
+          if [ "$going" = 0 ]; then break; fi
+          sleep 10
+        done
         run_id=""
         if [ -n "$PR_NUMBER" ]; then
           commits=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json commits --jq '.commits[].oid')

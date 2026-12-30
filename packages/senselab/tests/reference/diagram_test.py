@@ -103,8 +103,11 @@ def test_the_provenance_of_a_run_is_drawn_with_the_boxes_of_its_plan(tmp_path: P
 def test_a_box_of_a_run_names_its_model_and_a_step_that_did_not_run_has_none() -> None:
     """The model is given by the last part of its id, and a place the diagram does not name is refused."""
     step = {"task": "audio.speech_to_text", "model": 'org/Model-1.5"]', "runs": 1}
-    made = {"steps": {"mono": step}, "arrows": [["input.audio", "mono"], ["mono", "output.first"]]}
+    arrows = [["input.audio", "mono"], ["mono", "output.first"]]
+    made = {"steps": {"mono": step}, "arrows": arrows}
     drawn = ran_flowchart(made, NAMES, "demo")
     assert '"Mix<br/><small>audio.speech_to_text</small><br/><small>Model-1.5</small>"' in drawn and "Rate" not in drawn
+    turned = {**made, "arrows": arrows[::-1]}
+    assert ran_flowchart(turned, NAMES, "demo") == drawn
     with pytest.raises(ValueError, match="gone"):
         ran_flowchart({"steps": {"gone": step}, "arrows": []}, NAMES, "demo")
