@@ -43,7 +43,15 @@ from senselab_core.runtime.call import InputUnreadable, RunConfig, env_license, 
 from senselab_core.runtime.cut_files import cut
 from senselab_core.runtime.envs import EnvHandle
 from senselab_core.runtime.execution.absence import AbsentNotAccepted, check_accepted
-from senselab_core.runtime.execution.executor import AbsentRead, EntryAddress, FaultRecord, JobRef, Read, UpstreamRef
+from senselab_core.runtime.execution.executor import (
+    AbsentRead,
+    EntryAddress,
+    FaultRecord,
+    GivenRead,
+    JobRef,
+    Read,
+    UpstreamRef,
+)
 from senselab_core.runtime.execution.outputs import (
     IdentitiesMismatch,
     JobClocks,
@@ -78,15 +86,16 @@ class Upstream:
     """An input read from upstream jobs' outputs: where each element is stored, the source task and port type.
 
     A gathered input reads every ref, in order, as one list; any other reads its one ref, or its item of a list port.
-    An accepted `Absent` (`AbsentRead`) is read as itself. `outside` is whether an earlier run stored it, and a graph
-    input names it (`stored_inputs.StoredRead`).
+    An accepted `Absent` (`AbsentRead`) is read as itself, and a graph input in a list (`GivenRead`) from `Job.members`.
+    `outside` holds the refs an earlier run stored, each with its task and port type, where a graph input names it
+    (`stored_inputs.StoredRead`).
     """
 
     refs: tuple[Read, ...]
     task: str
     declared: str
     gathered: bool = False
-    outside: bool = False
+    outside: Mapping[Read, tuple[str, str]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -96,6 +105,7 @@ class Job:
     `call.inputs` holds the identity of each input; `values` holds the value of each graph input, and `upstream`
     names each input read from the result store, which `execute` resolves. `origins` names, by port, the stored output
     a value of `values` is, where that is known: the job is recorded as reading it, and uses the value as it is.
+    `members` holds the value of each graph input that a list of `upstream` names (`GivenRead`), by its identity.
     `clocks` is the job's `JobClocks`, or the fault that refuses it at formation (`job_clocks`). `language` is the
     item's (`known_language`), once it is read.
     """
@@ -105,6 +115,7 @@ class Job:
     values: Mapping[str, object]
     clocks: JobClocks | FaultRecord = field(default_factory=JobClocks)
     upstream: Mapping[str, Upstream] = field(default_factory=dict)
+    members: Mapping[InputIdentity, object] = field(default_factory=dict)
     origins: Mapping[str, UpstreamRef] = field(default_factory=dict)
     language: str | None = None
 
@@ -135,7 +146,7 @@ def job_length_ns(job: Job) -> int | None:
     lengths = [n for p, v in job.values.items() if p not in job.upstream and (n := recording_span_ns(v)) is not None]
     for up in job.upstream.values():
         for ref in () if up.gathered else up.refs:
-            if isinstance(ref, AbsentRead):
+            if not isinstance(ref, UpstreamRef):
                 continue
             if ref.length_ns is not None:
                 lengths.append(ref.length_ns)
@@ -151,7 +162,7 @@ def cut_files_of(job: Job) -> list[dict[str, object]]:
         for port, value in job.values.items()
         if port not in job.upstream
         for member in (value if isinstance(value, list) else [value])
-    ]
+    ] + list(job.members.items())
     files = [(of, v.source) for of, v in held if isinstance(v, Video)] + [
         (of, g.source)
         for of, v in held
@@ -183,7 +194,7 @@ def licenses_of(run: RunConfig, placement: Placement, call: Call) -> tuple[Licen
 
 def stale(job: Job) -> FaultRecord | None:
     """Return the content fault of a job one of whose file-backed inputs no longer matches its stamp, else None."""
-    for value in job.values.values():
+    for value in (*job.values.values(), *job.members.values()):
         for source, stamp, check in _stamped(value):
             try:
                 check(stamp, source)
@@ -231,16 +242,21 @@ def read_held_input(held: InputReader, locator: Path, identity: str) -> object:
     return value
 
 
-def _held_values(job: Job, inputs: Mapping[str, Path], held: InputReader) -> dict[str, object] | FaultRecord:
-    """Return each graph input of `job` read from its locator in `inputs`, or the gap of the first that cannot be."""
+def _held_values(
+    identities: Mapping[str, InputIdentity], inputs: Mapping[str, Path], held: InputReader
+) -> dict[str, object] | FaultRecord:
+    """Return each graph input of `inputs` read from its locator, or the gap of the first that cannot be.
+
+    Each is under its key, which `identities` gives the identity of.
+    """
     values: dict[str, object] = {}
-    for port, locator in inputs.items():
+    for key, locator in inputs.items():
         try:
-            values[port] = read_held_input(held, locator, job.call.inputs[port])
+            values[key] = read_held_input(held, locator, identities[key])
         except IdentitiesMismatch as exc:
-            return FaultRecord.gap_of(IdentitiesMismatch.__name__, f"input {port!r}: {exc}")
+            return FaultRecord.gap_of(IdentitiesMismatch.__name__, f"input {key!r}: {exc}")
         except (OSError, ValueError) as exc:
-            return FaultRecord.gap_of(InputUnreadable.__name__, f"input {port!r} cannot be read: {exc}")
+            return FaultRecord.gap_of(InputUnreadable.__name__, f"input {key!r} cannot be read: {exc}")
     return values
 
 
@@ -265,12 +281,18 @@ def as_declared(task: TaskSpec, values: Mapping[str, object]) -> dict[str, objec
     return held
 
 
-def read_inputs(
-    job: Job, inputs: Mapping[str, Path], read: PortReader, held: InputReader, policy: IdentityPolicy
+def read_inputs(  # noqa: PLR0913 - the job, where its values are held, the two readers and the policy
+    job: Job,
+    inputs: Mapping[str, Path],
+    read: PortReader,
+    held: InputReader,
+    policy: IdentityPolicy,
+    members: Mapping[InputIdentity, Path] | None = None,
 ) -> Job | FaultRecord:
     """Return `job` with every input read, in the worker that runs it, or the job's failure.
 
-    A graph input is read from its locator in `inputs` through `held` (`read_held_input`). An upstream input is one
+    A graph input is read from its locator in `inputs` through `held` (`read_held_input`), and one in a list from its
+    locator in `members`, by identity. An upstream input is one
     `read` of its ref's entry and port; a ref with an item then reads that item of the list alone (`read_element`).
     Each value read from the store must have the identity under `policy` its ref names, and carry the clocks it names.
     Every value is then `presented` on the job's clocks. A held file that cannot be read (`InputUnreadable`), an
@@ -284,12 +306,18 @@ def read_inputs(
     clocks = job.clocks
     if isinstance(clocks, FaultRecord):
         return clocks
-    values = _held_values(job, inputs, held)
+    values = _held_values(job.call.inputs, inputs, held)
     if isinstance(values, FaultRecord):
         return values
+    given = _held_values({i: i for i in members or {}}, members or {}, held)
+    if isinstance(given, FaultRecord):
+        return given
     try:
         for port, up in job.upstream.items():
-            found = [_read_upstream(port, up, ref, read, policy) for ref in up.refs]
+            found = [
+                given[ref.port_identity] if isinstance(ref, GivenRead) else _read_upstream(port, up, ref, read, policy)
+                for ref in up.refs
+            ]
             if gap := next((f for f in found if isinstance(f, FaultRecord)), None):
                 return gap
             values[port] = found if up.gathered else found[0]
@@ -303,7 +331,9 @@ def read_inputs(
     return replace(job, values=as_declared(job.call.task, values), language=language)
 
 
-def _read_upstream(port: str, up: Upstream, ref: Read, read: PortReader, policy: IdentityPolicy) -> object:
+def _read_upstream(
+    port: str, up: Upstream, ref: UpstreamRef | AbsentRead, read: PortReader, policy: IdentityPolicy
+) -> object:
     """Return the value `ref` reads for input `port`, or the gap it is (`read_inputs`).
 
     Raises:
@@ -317,11 +347,12 @@ def _read_upstream(port: str, up: Upstream, ref: Read, read: PortReader, policy:
         raise OutputTypeMismatch(f"input {port!r} reads port {ref.port!r}, which {ref.outputs} lacks") from exc
     except (OSError, ValueError) as exc:
         return FaultRecord.gap_of("UpstreamMissing", f"input {port!r} reads {ref.outputs}: {exc}")
+    task, declared = up.outside.get(ref, (up.task, up.declared))
     try:
         value = (
-            read_port(up.task, ref.port, up.declared, form)
+            read_port(task, ref.port, declared, form)
             if ref.item is None
-            else read_element(up.task, ref.port, up.declared, form, ref.item)
+            else read_element(task, ref.port, declared, form, ref.item)
         )
     except WireFormatRetired as exc:
         return FaultRecord.gap_of("WireFormatRetired", f"input {port!r} reads {ref.outputs}: {exc}")
@@ -337,7 +368,7 @@ def _read_upstream(port: str, up: Upstream, ref: Read, read: PortReader, policy:
 
 def job_decoder(job: Job) -> str | None:
     """Return the decoder a job's file-backed inputs are read by, or None when none is file-backed."""
-    return held_decoder(job.values.values())
+    return held_decoder((*job.values.values(), *job.members.values()))
 
 
 def held_decoder(values: Iterable[object]) -> str | None:

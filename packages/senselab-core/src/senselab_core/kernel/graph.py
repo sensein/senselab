@@ -1,4 +1,4 @@
-"""The graph document `graph@2.0` and its checks.
+"""The graph document `graph@2.1` and its checks.
 
 Task, pipeline, route and loop nodes are joined by plain, `map`, `gather` and `collect` edges. A graph is data:
 it is read from JSON with `graph_form.read_graph`, checked against a registry with `validate` (and against a
@@ -31,7 +31,6 @@ from senselab_core.kernel.built import Built
 from senselab_core.kernel.declare import (
     LIST_PORT,
     PORT_NAME,
-    PORT_PROTOCOLS,
     Registry,
     RetiredTask,
     TaskSpec,
@@ -42,6 +41,7 @@ from senselab_core.kernel.declare import (
 )
 from senselab_core.kernel.formats import GRAPH_FORMAT, FormatTag, Formatted
 from senselab_core.kernel.identity import Params
+from senselab_core.kernel.port_types import PORT_PROTOCOLS
 from senselab_core.kernel.refused import Refused
 
 BackendEntries = Annotated[
@@ -107,6 +107,7 @@ IssueCode = Literal[
     "output_per_element",
     "cycle",
     "unbound_input",
+    "optional_input_needed",
     "route_outputs_differ",
     "route_inputs_differ",
     "until_not_bool",
@@ -284,7 +285,8 @@ class Edge(Frozen):
 
     `map` runs the target once per element of a `list[T]` source; `gather` collects a mapped node's outputs into a
     list; `collect` edges, each with a distinct `position` from 0, together feed one `list[T]` port their sources in
-    position order.
+    position order. A `map` edge with a `position` runs the target once per element too, and shares such a port: the
+    element is a member of the list.
     """
 
     source: PortRef
@@ -293,9 +295,10 @@ class Edge(Frozen):
     position: int | None = Field(default=None, ge=0)
 
     @model_validator(mode="after")
-    def _position_iff_collect(self) -> "Edge":
-        if (self.kind == "collect") != (self.position is not None):
-            raise ValueError(f"{self.source} -> {self.target}: a collect edge has a position and no other edge has")
+    def _position_in_a_list(self) -> "Edge":
+        if self.kind != "map" and (self.kind == "collect") != (self.position is not None):
+            where = f"{self.source} -> {self.target}"
+            raise ValueError(f"{where}: a collect edge has a position, a map edge may have one, and no other edge has")
         return self
 
 
@@ -308,25 +311,27 @@ def _repeated(ids: list[str]) -> list[str]:
 
 
 def _check_bindings(edges: tuple[Edge, ...]) -> None:
-    """Refuse a port bound by several edges unless all are `collect`, with positions `0..n-1`."""
+    """Refuse a port bound by several edges unless all have positions, `0..n-1`."""
     by_port: dict[str, list[Edge]] = {}
     for e in edges:
         by_port.setdefault(e.target, []).append(e)
-    shared = sorted(t for t, es in by_port.items() if len(es) > 1 and any(e.kind != "collect" for e in es))
+    shared = sorted(t for t, es in by_port.items() if len(es) > 1 and any(e.position is None for e in es))
     if shared:
-        raise ValueError(f"ports {shared} are each bound by more than one edge; only collect edges share a port")
+        raise ValueError(
+            f"ports {shared} are each bound by more than one edge; only edges with a position share a port"
+        )
     for port, es in by_port.items():
         positions = sorted(e.position for e in es if e.position is not None)
         if positions and positions != list(range(len(es))):
-            raise ValueError(f"collect edges into {port} have positions {positions}; they are 0..{len(es) - 1}")
+            raise ValueError(f"edges into {port} have positions {positions}; they are 0..{len(es) - 1}")
 
 
 class Graph(Formatted):
-    """A `graph@2.0` document: typed inputs and their absence modes, nodes, edges and named outputs.
+    """A `graph@2.1` document: typed inputs and their absence modes, nodes, edges and named outputs.
 
     Node ids are distinct and none is `input`; an edge targets a node's input port, and a port is bound by one edge or
-    by `collect` edges only. `input_absent` gives each graph input that does not propagate an `Absent` its mode,
-    `accept`, or `drop` for a `list[T]` input.
+    by edges with a `position` only. `input_absent` gives each graph input that does not propagate an `Absent` its mode,
+    `accept`, or `drop` for a `list[T]` input. `optional` names the graph inputs that may be left out.
     """
 
     digest_excluded: ClassVar[frozenset[str]] = frozenset({"built"})
@@ -336,6 +341,7 @@ class Graph(Formatted):
     input_absent: Annotated[Mapping[PortName, AbsentMode], AfterValidator(FrozenMapping), PlainSerializer(dict)] = (
         _empty()
     )
+    optional: Annotated[tuple[PortName, ...], AfterValidator(lambda names: tuple(sorted(set(names))))] = ()
     nodes: tuple[Node, ...] = ()
     edges: tuple[Edge, ...] = ()
     outputs: Annotated[Mapping[PortName, PortRef], AfterValidator(FrozenMapping), PlainSerializer(dict)] = _empty()
@@ -352,6 +358,8 @@ class Graph(Formatted):
         if any(split(e.target)[0] == INPUT for e in self.edges):
             raise ValueError("an edge cannot target a graph input")
         _check_bindings(self.edges)
+        if unknown := sorted(set(self.optional) - set(self.inputs)):
+            raise ValueError(f"optional names {unknown[0]!r}, which is not a graph input")
         for name, mode in self.input_absent.items():
             if name not in self.inputs:
                 raise ValueError(f"input_absent names {name!r}, which is not a graph input")
@@ -396,6 +404,19 @@ def walk(graph: Graph, prefix: str = "") -> Iterator[tuple[str, Node]]:
         yield path, node
         for segment, inner in nested(node):
             yield from walk(inner, path + PATH_SEPARATOR + segment)
+
+
+def optional_ports(node: Node, registry: Registry) -> frozenset[str]:
+    """Return the input ports of `node` that may be left unbound; none for a task `registry` does not declare.
+
+    Those of a task are its `optional` ones, those of a pipeline, route or loop the inputs its graphs declare optional
+    and no graph of it declares required.
+    """
+    if isinstance(node, TaskNode):
+        return frozenset(next((s.optional for s in registry.tasks() if s.name == node.task), ()))
+    graphs = branches(node)
+    required = {p for g in graphs for p in g.inputs if p not in g.optional}
+    return frozenset(p for g in graphs for p in g.optional) - required
 
 
 def task_nodes(graph: Graph) -> tuple[TaskNode, ...]:
@@ -505,9 +526,14 @@ class LeafGraph:
 
 
 def collected(graph: Graph, port: str) -> tuple[str, ...]:
-    """Return the sources of the `collect` edges into `port` (`<node>.<port>`) in position order; empty for none."""
-    edges = sorted((e for e in graph.edges if e.target == port and e.kind == "collect"), key=lambda e: e.position or 0)
-    return tuple(e.source for e in edges)
+    """Return the sources of the edges with a position into `port` (`<node>.<port>`), in its order; empty for none.
+
+    A mapped one is `map <node>.<port>`, as each run has one element of it.
+    """
+    edges = sorted(
+        (e for e in graph.edges if e.target == port and e.position is not None), key=lambda e: e.position or 0
+    )
+    return tuple(f"map {e.source}" if e.kind == "map" else e.source for e in edges)
 
 
 class GraphIssue(Frozen):
@@ -907,7 +933,7 @@ class _Level:
         if len(types) != 1 or None in types:
             return None
         (wired,) = types
-        return f"list[{wired}]" if edges[0][1].kind == "collect" else wired
+        return f"list[{wired}]" if edges[0][1].position is not None else wired
 
     def check_edge(self, index: int, edge: Edge) -> None:
         where = f"{edge.source} -> {edge.target}"
@@ -920,8 +946,10 @@ class _Level:
         if source is None or target is None:
             return
         carried = self.carried(index, edge, source)
-        if carried is None or (edge.kind == "map" and not _accepts(carried, target)):
-            self.issue("type_mismatch", node, port, f"{where}: map needs a list of {target}, got {source}")
+        member = edge.position is not None
+        if carried is None or (edge.kind == "map" and not _accepts(f"list[{carried}]" if member else carried, target)):
+            of = "the members of its list" if member else target
+            self.issue("type_mismatch", node, port, f"{where}: map needs a list of {of}, got {source}")
             return
         drops = source_node == INPUT and self.graph.input_absent.get(source_port) == "drop"
         if drops and node in self.specs and (refusal := self.specs[node].drop_refusal(port)):
@@ -967,6 +995,24 @@ def _check_input_types(level: _Level) -> None:
             )
 
 
+def _check_optional(level: "_Level") -> None:
+    """Refuse an optional input that an output, a list or a port that needs it reads."""
+    graph = level.graph
+    for edge in graph.edges:
+        (source, name), (node, port) = split(edge.source), split(edge.target)
+        if source != INPUT or name not in graph.optional or node not in level.by_id:
+            continue
+        listed = edge.position is not None or edge.kind not in ("plain", "map")
+        if listed or port not in optional_ports(level.by_id[node], level.registry):
+            why = f"step {node!r} needs it at port {port!r}"
+            level.issue("optional_input_needed", node, port, f"input {name!r} may be left out, and {why}")
+    for output, ref in graph.outputs.items():
+        source, name = split(ref)
+        if source == INPUT and name in graph.optional:
+            why = f"output {output!r} needs it"
+            level.issue("optional_input_needed", None, output, f"input {name!r} may be left out, and {why}")
+
+
 def _validate_level(graph: Graph, registry: Registry, prefix: str, issues: list[GraphIssue]) -> dict[str, str]:
     """Append the issues of `graph`, a level nested under `prefix`, and return its output types by name."""
     level = _Level(graph, registry, prefix, issues)
@@ -980,9 +1026,11 @@ def _validate_level(graph: Graph, registry: Registry, prefix: str, issues: list[
     level.check_gates()
     bound = {e.target for e in graph.edges}
     for node_id, ports in level.inputs.items():
+        optional = optional_ports(level.by_id[node_id], registry)
         for port in ports:
-            if f"{node_id}.{port}" not in bound:
+            if f"{node_id}.{port}" not in bound and port not in optional:
                 level.issue("unbound_input", node_id, port, f"{node_id}.{port}: no edge binds this input")
+    _check_optional(level)
     found = level.output_types()
     for cycle in _cycles(graph):
         for node_id in cycle:
