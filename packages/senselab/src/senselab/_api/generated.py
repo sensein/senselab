@@ -601,11 +601,24 @@ class audio:
               10 seconds: `window_voices`, and those too short to help find the speakers
               (`window_voices_not_grouped`). They count voices per window, not people: one person is counted
               again in each window, and windows overlap.
-            - Sortformer tells at most four speakers apart. The record has `at_speaker_limit` when it found
-              four, as there may be more.
+            - Sortformer tells at most four speakers apart. With more, some of them are given the label of
+              another, and the record may have `at_speaker_limit`.
+            - The streaming model of Sortformer reads a long recording in chunks of about 27 seconds and
+              remembers the voices between them, so it takes longer recordings than version 1, which reads a
+              recording whole and runs out of memory on long ones.
+            - On a CPU (8 cores of a Xeon Platinum 8462Y+), the streaming model took 94 seconds per hour of
+              sound, after loading, and 1.9 GiB of memory on one recording of 3 minutes, and gave the turns
+              it gave on a GPU.
             - How many speakers there are depends on settings of the backends, such as `speaker_penalty` of
               pyannote and `onset` of Sortformer. Their effect on children, disordered voices, recordings at
               home, and languages other than English was not measured.
+            - The result's record, under `senselab:validation`, counts: `window_voices`, pyannote's voices
+              over all windows of 10 seconds: not people; `window_voices_not_grouped`, those of
+              `window_voices` too short to help find the speakers; `at_speaker_limit`, 1 when Sortformer
+              found four speakers, the most it can, so there may be more; `streaming_settings_not_used`,
+              streaming settings changed for Sortformer version 1, which uses none of them;
+              `update_period_not_used`, 1 when `spkcache_update_period` was past the values that differ in
+              effect, and acted as the nearer end of them.
 
         Args:
             audio: The speech of one or more people, one channel.

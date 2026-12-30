@@ -4,6 +4,8 @@ import pytest
 from senselab.audio.tasks.embeddings.common import SHORTER_THAN_TRAINING
 from senselab.audio.tasks.forced_alignment.common import CHANGED
 from senselab.audio.tasks.segment_times import CROWDED, DOUBTFUL, UNHEARD, UNORDERED
+from senselab.audio.tasks.speaker_diarization.pyannote import NOT_GROUPED, WINDOW_VOICES
+from senselab.audio.tasks.speaker_diarization.sortformer import AT_SPEAKER_LIMIT, PERIOD_NOT_USED, SETTINGS_NOT_USED
 from senselab.audio.tasks.speaker_roles.windows import VOICE_WITHOUT_SOUND
 from senselab.audio.tasks.speech_to_text.whisper_frontend import CUT_OFF
 from senselab.video.tasks.face_landmarks.mediapipe import OVER
@@ -22,6 +24,8 @@ import senselab as sl
         ("audio.embeddings", SHORTER_THAN_TRAINING),
         ("audio.speaker_roles", VOICE_WITHOUT_SOUND),
         ("video.face_landmarks", OVER),
+        *(("audio.diarize", count) for count in (WINDOW_VOICES, NOT_GROUPED, AT_SPEAKER_LIMIT)),
+        *(("audio.diarize", count) for count in (SETTINGS_NOT_USED, PERIOD_NOT_USED)),
     ],
 )
 def test_a_count_that_only_some_results_have_is_declared(task: str, count: str) -> None:

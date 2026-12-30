@@ -113,6 +113,14 @@ class DiarizeParams(TaskParams):
     replaces=("diarize",),
     data_sources=_PROFILE,
     constraints=(ParamsOrdered(low="min_speakers", high="max_speakers"),),
+    other_counts={
+        "window_voices": "pyannote's voices over all windows of 10 seconds: not people",
+        "window_voices_not_grouped": "those of `window_voices` too short to help find the speakers",
+        "at_speaker_limit": "1 when Sortformer found four speakers, the most it can, so there may be more",
+        "streaming_settings_not_used": "streaming settings changed for Sortformer version 1, which uses none of them",
+        "update_period_not_used": "1 when `spkcache_update_period` was past the values that differ in effect, and "
+        "acted as the nearer end of them",
+    },
 )
 class Diarize:
     """Find who speaks when in mono speech: speaker turns as `Intervals`, labeled by speaker, ordered by start."""
