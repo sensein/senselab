@@ -73,6 +73,18 @@ def _instant_ns(frame: int, rate: Fraction) -> int:
     return round(Fraction(frame) * NS_PER_S / rate)
 
 
+def check_inside(i: int, start_ns: int, end_ns: int, duration_ns: Fraction) -> None:
+    """Check that span `i`, `[start_ns, end_ns)`, lies inside a series of `duration_ns`.
+
+    Raises:
+        ContentFault: it starts before the series or ends after it.
+    """
+    if start_ns < 0:
+        raise ContentFault(f"span {i} starts before the series, at {start_ns} ns")
+    if end_ns > duration_ns:
+        raise ContentFault(f"span {i} ends after the series, at {end_ns} ns of {float(duration_ns)}")
+
+
 def crop_series(
     source: Any,  # noqa: ANN401
     spans: Intervals,
@@ -92,10 +104,7 @@ def crop_series(
     pad_ns = round(Fraction(pad_s) * NS_PER_S)
     clips, starts, ends = [], [], []
     for i, (start, end) in enumerate(zip(spans.start_ns.tolist(), spans.end_ns.tolist(), strict=True)):
-        if start < 0:
-            raise ContentFault(f"span {i} starts before the series, at {start} ns")
-        if end > duration_ns:
-            raise ContentFault(f"span {i} ends after the series, at {end} ns of {float(duration_ns)}")
+        check_inside(i, start, end, duration_ns)
         low = max(0, start - pad_ns)
         samples = series.samples_of(source, low, end + pad_ns, reader)
         if samples.shape[1] == 0:
