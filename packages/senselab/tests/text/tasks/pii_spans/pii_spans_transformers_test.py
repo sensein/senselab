@@ -189,11 +189,38 @@ def test_overlapping_quotes_of_one_category_merge() -> None:
 
 
 @pytest.mark.logic
-def test_overlapping_quotes_of_two_categories_are_a_content_fault() -> None:
-    """Spans of different categories over the same characters are not resolved by dropping one."""
-    completion = _answer(("Ann Lee", "PERSON", 0.8), ("Lee Park", "LOCATION", 0.9))
-    with pytest.raises(ContentFault, match="overlap"):
-        engine.parse_completion(completion, "Ann Lee Park", NAMES)
+def test_text_of_two_categories_is_one_span_of_the_highest_score_and_is_counted() -> None:
+    """A model that lists one word under two categories loses no text, and the item says how often it did."""
+
+    class Twice:
+        def generate(self, prompt: str) -> str:  # noqa: ARG002
+            return _answer(("Ann Lee", "PERSON", 0.8), ("Lee Park", "LOCATION", 0.9))
+
+    [result] = worker.handle(engine.State(Twice()), [_item("a", "Ann Lee Park")], PARAMS)
+    spans = _spans(result)
+    assert spans.start.tolist() == [0] and spans.end.tolist() == [12] and spans.label.tolist() == ["LOCATION"]
+    assert result["notes"] == [{"backend": "transformers", "counts": {"two_categories": 1}}]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    "found, joined, count",
+    [
+        ([(0, 5, "PERSON", 0.5), (3, 9, "LOCATION", 0.7), (8, 12, "ID", 0.6)], [(0, 12, "LOCATION", 0.7)], 2),
+        ([(0, 5, "PERSON", 0.5), (3, 9, "PERSON", 0.7), (8, 12, "ID", 0.9)], [(0, 12, "ID", 0.9)], 1),
+        ([(0, 9, "ID", 0.5), (2, 4, "LOCATION", 0.5)], [(0, 9, "LOCATION", 0.5)], 1),
+        ([(0, 9, "LOCATION", 0.5), (2, 4, "ID", 0.5)], [(0, 9, "LOCATION", 0.5)], 1),
+        ([(0, 5, "PERSON", 0.5), (5, 9, "ID", 0.5)], [(0, 5, "PERSON", 0.5), (5, 9, "ID", 0.5)], 0),
+    ],
+    ids=["chain", "chain-of-one-category-first", "tie", "tie-held-first", "touching"],
+)
+def test_overlapping_spans_are_joined_over_all_their_text(
+    found: list[tuple[int, int, str, float]], joined: list[tuple[int, int, str, float]], count: int
+) -> None:
+    """Nothing found is lost: the highest score names the span, the first of the categories on a tie."""
+    counts: dict[str, int] = {}
+    assert engine.joined(found, NAMES, counts) == joined
+    assert counts.get(engine.TWO_CATEGORIES, 0) == count
 
 
 @pytest.mark.logic
@@ -393,10 +420,9 @@ MADE_UP = "Zelvira Quonsett"
         _answer((f"{MADE_UP} Jr", "PERSON", 0.5)),
         _answer(("Ann", MADE_UP, 0.5)),
         _answer(("Zelvira", "PERSON", '"Quonsett"')),
-        _answer((MADE_UP, "PERSON", 0.5), ("Quonsett", "LOCATION", 0.5)),
         f'{{"spans": [{{"{MADE_UP}": 1}}]}}',
     ],
-    ids=["quote", "category", "score", "overlap", "shape"],
+    ids=["quote", "category", "score", "shape"],
 )
 def test_a_fault_holds_no_text_of_the_input_or_the_answer(completion: str) -> None:
     """A fault is stored and logged, so it says places and counts alone."""

@@ -9,7 +9,7 @@ from senselab.video.params import READ_COUNTS, TileParams
 
 @task(
     name="video.face_landmarks",
-    version="4",
+    version="6",
     kind="transform",
     constraints=(InputsAgree(ports=("video", "tiles"), property="clock_id"),),
     input_forms={"tiles": "senselab.video.tasks.forms:timed"},
@@ -42,10 +42,12 @@ class FaceLandmarks:
     The columns are `face_present`; `n_faces`, the number of faces the model could find in the tile, measured or not, so
     that 1 does not mean that one person is in view, and a row with `face_present` 0 can have some; `motion_energy` (the
     tile's mean change in brightness since its frame before, 0 to 1; missing where it has none before), the head's
-    `head_pitch` (up), `head_yaw` (to the person's right) and `head_roll` (to their right) in degrees and position
+    `head_pitch` (up), `head_yaw` (to the person's right) and `head_roll` (to their right) in degrees, against the line
+    from the face to the camera (0, 0, 0 is a face turned to the camera, wherever in the picture it is), its position
     `head_x` (to the image's right), `head_y` (up), `head_z` (negative in front) in cm from the camera, the face's box
-    in pixels of the video at the size of its first frame, as the boxes in `tiles`, the iris offset in eye widths
-    (`eye_horizontal` to the image's right, `eye_vertical` down), `mouth_aspect` (opening over width), and the model's
+    in pixels of the video at the size of its first frame, as the boxes in `tiles`, the iris offset in eye widths from
+    the middle of the eye's corners (`eye_horizontal` along the line between them, to the person's left; `eye_vertical`
+    across it, toward the chin), `mouth_aspect` (opening over width), and the model's
     52 blendshapes, 0 to 1, by their own names.
 
     The result's record, under `senselab:validation`, says how much time of the tiles was covered
@@ -63,19 +65,21 @@ class FaceLandmarks:
 
     For a call, take the tiles from `video.tiles`, and look at them before you use them.
 
-    Limit: the model neither counts nor measures a small face, so a person at the back can be missed without a sign. One
+    Limit: the model neither counts nor measures a small face, so a person at the back can be missed without a sign: of
+    rendered faces in whole pictures of 1280 x 720 it found 13 % at a `tile_width` of 640. One
     photograph, at five places in tiles of 640 and 320 pixels, was always found when the face was 12 % of the tile's
     longer side wide (37 of 320 pixels; 62 of 640 was enough), and never below 8 %.
 
-    Limit: the head's position and angles are estimates for a face of standard size and an assumed camera, whose picture
-    is the whole tile and spans 63 degrees from top to bottom. The angles hold about half of the direction from that
-    camera to the face. A head that keeps facing the camera reads as turned 5 degrees to its right for each 10 degrees
-    it is right of the middle of the picture, to its left on the left side, and 5 degrees down for each 10 above the
-    middle. Compare them within one tile, for a face that stays about where it is. The head angles of
-    `video.facial_affect` changed by less than 4 degrees in the same test, one photograph up to 35 degrees off the
-    middle.
+    The head's angles and position are fitted to the mesh points' places in the picture (not to MediaPipe's depth) by
+    a camera whose picture is the whole tile and spans `long_side_fov_deg` degrees along its longer side, the backend's
+    setting, 67 unless given. A head for which no pose fits has no angles and no position (NaN). The accuracy, and
+    what a wrong field of view costs, are on the task's page (`video.face_landmarks`).
 
-    Limit: tested on one photograph of one adult, not on children, dark scenes or side views.
+    Limit: do not give boxes of faces as `tiles`: each would be taken for the whole picture of a camera, and the
+    angles would be against the line to another camera.
+
+    Limit: the size of the smallest face was found on one photograph of one adult, and dark scenes and side views were
+    not tested.
 
     Limit: `mediapipe` has no build for Linux on ARM (aarch64) or for Macs with an Intel processor. A plan for such a
     host is accepted all the same. It fails when the env is built or its worker starts, before any video is read.

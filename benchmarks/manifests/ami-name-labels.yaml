@@ -1,0 +1,20 @@
+format: data-manifest@2.0
+name: ami-name-labels
+version: amicorpus-mirror-2026-12
+license:
+  expression: CC-BY-4.0
+  commercial_use: !!str yes
+  copyleft: none
+  attribution: true
+  gated: false
+  source: https://groups.inf.ed.ac.uk/ami/corpus/license.shtml
+  verified: {date: '2026-12-28', how: manual}
+terms: >-
+  The manual annotations of the AMI Meeting Corpus, version 1.6.2, CC BY 4.0 with attribution: the words of each
+  speaker and the named entities people marked in them. No sound. Cite Carletta (2006), "Announcing the AMI Meeting
+  Corpus".
+files:
+- path: ami_public_manual_1.6.2.zip
+  url: https://groups.inf.ed.ac.uk/ami/AMICorpusAnnotations/ami_public_manual_1.6.2.zip
+  sha256: b56e5babb2496b8795deeeda7e71178d7fbc9963f94276cf2a3f4b56ebbc9f9d
+  size: 22887865
