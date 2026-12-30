@@ -72,8 +72,9 @@ rows:
   status: planned
 - area: Diarization
   1x: child and adult speaker roles
-  tasks: []
-  status: not planned yet
+  tasks: [audio.speaker_roles]
+  status: same
+  note: Runs on a CPU too, takes recordings of any length, and hears the last part of each, which 1.x left out.
 - area: Diarization
   1x: calculate_diarization_error_rate
   tasks: [metrics.der]

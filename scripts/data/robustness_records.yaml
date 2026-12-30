@@ -59,6 +59,7 @@ not_for_children:
 - audio.embedding_mean
 - audio.embeddings
 - audio.speaker_enrollment
+- audio.speaker_roles
 - audio.speaker_similarity
 - audio.turn_taking
 - audio.turn_taking_events

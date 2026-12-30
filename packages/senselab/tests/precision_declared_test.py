@@ -37,6 +37,8 @@ DECLARED = {
     "audio.enhance/sepformer": {"cuda": "float32/tf32", "cpu": FULL},
     "audio.scene_quality/brouhaha": {"cuda": FULL, "cpu": FULL},
     "audio.turn_taking/maai": CONV,
+    "audio.speaker_roles/whisper-child-adult": CONV,
+    "audio.speaker_roles/vtc": CONV,
     "text.pii_spans/vllm": {"cuda": "bfloat16"},
     "text.pii_spans/transformers": {"cuda": "bfloat16"},
     "text.decide/clef": {"cuda": "bfloat16"},
