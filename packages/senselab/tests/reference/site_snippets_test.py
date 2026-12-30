@@ -352,7 +352,7 @@ def _write(path: Path) -> None:
     elif path.suffix in (".wav", ".flac", ""):
         _wav(path)
     else:
-        path.write_text("{}\n", encoding="utf-8")
+        path.write_text('{"events": []}\n', encoding="utf-8")
 
 
 def _tree(root: Path, code: str) -> None:

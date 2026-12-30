@@ -1,6 +1,7 @@
 """When a red square is on the screen of a made-up video, as the model of `localize_events` answers."""
 # runs-on: gpu
 
+import json
 from pathlib import Path
 
 from huggingface_hub import hf_hub_download
@@ -27,6 +28,9 @@ asked = {
 sl.use(config=sl.RunConfig(settings={"pipelines": {"localize_events": asked}}))
 results = sl.run(localize_events.build(), sl.Dataset.from_records([{"id": "clip", "inputs": {"video": Path(video)}}]))
 found = results.outputs("segments")["clip"]
+print("The model found:")
 for label, start, end in zip(found.label, found.start_ns, found.end_ns, strict=True):
     print(f"{start / 1e9:5.1f} to {end / 1e9:5.1f} s  {label}")
-print(Path(reference).read_text("utf-8"))  # the times at which it was drawn
+print("The square was drawn:")
+for event in json.loads(Path(reference).read_text("utf-8"))["events"]:
+    print(f"{event['start_s']:5.1f} to {event['end_s']:5.1f} s")

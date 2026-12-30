@@ -450,11 +450,13 @@ def example_slot(root: Path, question: str, tasks: Mapping[str, Mapping[str, Any
         f"Example (`{path.relative_to(root)}`), reading the public [{repo}](https://huggingface.co/datasets/{repo}) "
         "dataset at a pinned commit:"
     )
-    output = recorded_output(record_path(root, question, source), source, tasks)
+    record = record_path(root, question, source)
     if output_first:
+        ran, output = _recorded(record, source, tasks)
         about = (ast.get_docstring(ast.parse(source)) or "").strip()
-        return f"{about}\n\n{output}\n\n{fold('The code of this run', f'{said}{chr(10) * 2}{_code(source)}')}"
-    return f"{said}\n\n{_code(source)}\n\n{output}"
+        body = "\n\n".join(part for part in (said, _code(source), ran) if part)
+        return f"{about}\n\n{output}\n\n{fold('The code of this run', body)}"
+    return f"{said}\n\n{_code(source)}\n\n{recorded_output(record, source, tasks)}"
 
 
 def _longest_run(text: str, mark: str) -> int:
@@ -513,7 +515,13 @@ def _outdated(call: Mapping[str, Any], tasks: Mapping[str, Mapping[str, Any]]) -
 
 
 def recorded_output(path: Path, source: str, tasks: Mapping[str, Mapping[str, Any]]) -> str:
-    """Return the record at `path` of the example `source`, as this build may show it.
+    """Return the record at `path` of the example `source`: what ran, then its output, as `_recorded` gives them."""
+    ran, output = _recorded(path, source, tasks)
+    return "\n\n".join(part for part in (ran, output) if part)
+
+
+def _recorded(path: Path, source: str, tasks: Mapping[str, Mapping[str, Any]]) -> tuple[str, str]:
+    """Return what ran and the output of the record at `path` of the example `source`, as this build may show them.
 
     A record of another example source or dataset revision is stale and its output is not shown. Otherwise the output,
     with what ran: the commit run (a pull request's merge commit) and the one it was built from, the dataset revision
@@ -523,30 +531,31 @@ def recorded_output(path: Path, source: str, tasks: Mapping[str, Mapping[str, An
     text.
     """
     if not path.is_file():
-        return "_Its output has not been recorded in this build._"
+        return "", "_Its output has not been recorded in this build._"
     run = json.loads(path.read_text("utf-8"))
     if (
         run["example_sha256"] != hashlib.sha256(source.encode("utf-8")).hexdigest()
         or run["dataset"]["revision"] != EXAMPLE_DATASET[1]
     ):
-        return "_Its last recorded output is stale: it was made from another version of this example or dataset._"
+        return "", "_Its last recorded output is stale: it was made from another version of this example or dataset._"
     ci_run = run.get("ci_run")
     if ci_run and _CI_RUN.fullmatch(str(ci_run)):
         where = f"[CI run]({ci_run})"
     else:
         where = f"a run on {_text(run['platform']['system'])}"
     if run["returncode"] != 0:
-        return f"_This example failed when last run ({where}, exit {_text(run['returncode'])})._"
+        return "", f"_This example failed when last run ({where}, exit {_text(run['returncode'])})._"
     notes = list(dict.fromkeys(note for c in run["calls"] for note in _outdated(c, tasks)))
     if run["dirty"]:
         notes.append("recorded from a checkout with local modifications")
     calls = "; ".join(_call_text(c) for c in run["calls"])
-    caveat = f" **Note: {'; '.join(notes)}.**" if notes else ""
-    return (
+    note = f"**Note: {'; '.join(notes)}.**\n\n" if notes else ""
+    ran = (
         f"Output, recorded by {where} on {_text(run['started'])}: senselab {_text(run['senselab_commit'][:12])} "
         f"(built from {_text(run['source_commit'][:12])}), dataset revision {_text(run['dataset']['revision'][:12])}; "
-        f"calls: {calls}.{caveat}\n\n{_literal_block(str(run['stdout']))}"
+        f"calls: {calls}."
     )
+    return ran, f"{note}{_literal_block(str(run['stdout']))}"
 
 
 _LOCAL_LINK = re.compile(r"\]\((?![a-z]+:|[#/])")
