@@ -95,10 +95,11 @@ def test_each_backend_states_its_licence_devices_and_env_and_each_model_its_lice
             assert backend["device_memory_bytes"] == declared.device_memory_bytes
             assert backend["license"] is None or {"expression", "commercial_use", "copyleft"} <= set(backend["license"])
         assert [m["id"] for m in entry["models"]] == [m["id"] for m in senselab.models(spec.name)]
-        default = senselab.describe(spec.name)["default_model"]
+        described = senselab.describe(spec.name)
+        default = described["default_model"]
         assert entry["default_model"] == default
         assert [m["default"] for m in entry["models"]] == [
-            f"{m['id']}@{m['revision']}" == default for m in entry["models"]
+            ref == default for ref in described["call"]["model"]["allowed"]
         ]
 
 
