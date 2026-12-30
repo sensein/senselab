@@ -376,6 +376,58 @@ ABOUT: dict[str, About] = {
             "yamnet": "Google's YAMNet over the 521 AudioSet labels, in its own TensorFlow environment; CPU only.",
         },
     ),
+    "audio.vocal_affect": About(
+        questions=("emotion-and-affect",),
+        inputs={
+            "audio": "The recording to score, one channel, at 16 kHz.",
+            "spans": "Without it, the whole recording. With it, where to look: any intervals on the recording's "
+            "clock, such as the turns of `audio.diarize`.",
+        },
+        outputs={
+            "affect": Output(
+                measures="How the voice sounds, window by window: `valence` (0 very negative, 1 very positive), "
+                "`arousal` (0 very calm, 1 very active), and `dominance` (0 very weak, 1 very strong), as the model "
+                "learned them from raters' averages. `valence` and `arousal` are named as in `video.facial_affect`, "
+                "where they run from -1 to 1. A window shorter than `min_length_s` (1 second unless set), or whose "
+                "samples are all equal, is NaN.",
+                units="Numbers that are about 0 to 1 and can fall a little outside; one column each. Windows are "
+                "`start_ns`/`end_ns`, integer nanoseconds, labeled by their span, or by their number without `spans`.",
+                resolution="One row per window: with `win_length_s`, windows of that length every `hop_length_s` (half "
+                "the window when not given); without it, windows of 12 seconds, the model's longest input, that tile "
+                "each span.",
+            )
+        },
+        use="Describing how valence, arousal, and dominance heard in a voice differ between conditions or change over "
+        "a conversation, in adults who speak English, as an exploratory measure.",
+        limits=(
+            "Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and `signal.resample`.",
+            "The numbers are not measures of what a person feels, of mood, or of any clinical state. Not evaluated by "
+            "senselab.",
+            "On natural podcast speech (MSP-Podcast, test set 3 of the Odyssey 2024 challenge), the authors give a "
+            "concordance correlation (CCC) with the raters' average of 0.577 for `valence`, 0.577 for `arousal`, and "
+            "0.405 for `dominance` (multi-task model; "
+            "https://github.com/MSP-UTD/MSP-Podcast_Challenge/blob/main/Baseline_Model.pdf). "
+            "The column labels of the model's card give `arousal` and `dominance` the other way round. Raters agreed "
+            "only moderately: Krippendorff's alpha, a different measure, was 0.59, 0.61, and 0.58 on test set 3 of "
+            "MSP-Podcast 2.0 (https://arxiv.org/abs/2509.09791).",
+            "English only, and trained on podcasts. Tried on no children.",
+            "The default model is refused until you allow it: its card gives MIT, but it was trained on MSP-Podcast, "
+            "whose academic agreement allows non-commercial research only. To allow it: "
+            '`allowed = {"3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes"}`, then '
+            "`sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept=allowed)))`.",
+            "Do not read low values in speech affected by a speech or voice disorder as feelings. A sibling of this "
+            "model, which names emotions, called 69 to 82 % of the less intelligible read speech of people with "
+            'Parkinson\'s disease, cerebral palsy, ALS, or similar conditions "sad", and 49 to 74 % of the more '
+            "intelligible, against 4 % of the read speech of others (https://arxiv.org/abs/2504.16283). That study "
+            "did not test this model in the same way.",
+            "The model was trained on turns of about 3 to 11 seconds. On 614 utterances of read English of 10 seconds "
+            "or more (LibriSpeech), the values of a piece of 1 second were off from those of the utterance's first 12 "
+            "seconds by 0.06 to 0.07 in the mean, and of a piece of 2.75 seconds by 0.03 to 0.05; two utterances "
+            "differ by about 0.1. With `min_length_s` 1, turns under 1 second get no values.",
+            "It does not look for a voice: noise or music gets numbers too.",
+        ),
+        backends={"transformers": "WavLM large with three regression outputs, the default and only one."},
+    ),
     "audio.speaker_enrollment": About(
         questions=("who-is-speaking-and-when",),
         inputs={
