@@ -7,6 +7,7 @@ import pytest
 from senselab._api.describe import built_pipelines
 from senselab._api.information.diagrams import DIAGRAMS
 from senselab.reference._diagram import EACH, flowchart, provenance, ran_flowchart
+from senselab_core.kernel.dataset import Dataset
 from senselab_core.kernel.graph import Graph
 from senselab_core.kernel.signals import Audio
 
@@ -111,3 +112,48 @@ def test_a_box_of_a_run_names_its_model_and_a_step_that_did_not_run_has_none() -
     assert ran_flowchart(turned, NAMES, "demo") == drawn
     with pytest.raises(ValueError, match="gone"):
         ran_flowchart({"steps": {"gone": step}, "arrows": []}, NAMES, "demo")
+
+
+def _recordings(*sounds: numpy.ndarray) -> Dataset:
+    """A record for each of `sounds`, of id its position."""
+    return sl.Dataset.from_records(
+        [{"id": str(n), "inputs": {"audio": Audio.from_array(sound, 32000)}} for n, sound in enumerate(sounds)]
+    )
+
+
+def _sound(seed: int) -> numpy.ndarray:
+    return numpy.random.default_rng(seed).normal(scale=0.1, size=(2, 32000)).astype(numpy.float32)
+
+
+@pytest.mark.contract
+def test_a_run_answered_from_the_store_is_drawn_with_its_own_steps(tmp_path: Path) -> None:
+    """The entries were first stored by a pipeline of other step names; the run is drawn with its own."""
+    other = sl.Pipeline("other")
+    first = other.add(sl.signal.Channels(op="mean"), id="other_a", series=other.input("audio", "Audio"))
+    second = other.add(sl.signal.Resample(target_rate=16000), id="other_b", series=first.out.channels)
+    other.output(sound=second.out.series, first=first.out.channels)
+    with sl.use(store=tmp_path / "store"):
+        sl.run(other, _recordings(_sound(0))).outputs("sound")
+        results = sl.run(_pipeline(), _recordings(_sound(0)))
+        results.outputs("sound")
+        made = provenance(results)
+    assert set(made["steps"]) == {"mono", "rate"}
+    assert {place for arrow in made["arrows"] for place in arrow} == set(NAMES)
+
+
+@pytest.mark.contract
+def test_two_records_of_the_same_sound_count_as_two_runs(tmp_path: Path) -> None:
+    """The records share their entries, and each ran its own jobs."""
+    with sl.use(store=tmp_path / "store"):
+        made = provenance(sl.run(_pipeline(), _recordings(_sound(0), _sound(0))))
+    assert {place: step["runs"] for place, step in made["steps"].items()} == {"mono": 2, "rate": 2}
+
+
+@pytest.mark.logic
+def test_what_a_record_says_of_a_step_cannot_end_a_label() -> None:
+    """The task keeps the characters of a name, and the number of runs is a number."""
+    step = {"task": 'audio.diarize"]<b>', "model": None, "runs": "2"}
+    drawn = ran_flowchart({"steps": {"mono": step}, "arrows": []}, NAMES, "demo")
+    assert '"Mix<br/><small>audio.diarizeb, 2 times</small>"' in drawn
+    with pytest.raises(ValueError, match="invalid literal"):
+        ran_flowchart({"steps": {"mono": {**step, "runs": '"]'}}, "arrows": []}, NAMES, "demo")

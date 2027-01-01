@@ -59,7 +59,7 @@ jobs:
       run: |
         for _ in $(seq 60); do
           going=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow 2x-docs-examples.yaml --commit "$SOURCE_COMMIT" \
-            --json status --jq '[.[] | select(.status != "completed")] | length')
+            --json status --jq '[.[] | select(.status != "completed")] | length') || going=unknown
           if [ "$going" = 0 ]; then break; fi
           sleep 10
         done

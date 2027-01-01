@@ -113,11 +113,14 @@ def provenance(results: ResultSet) -> dict[str, Any]:
             if isinstance(node, UnrecordedNode):
                 raise ValueError(f"what made {output!r} is not all recorded: {node.reason}")
             given_as = _INPUT.fullmatch(node.name or "") if isinstance(node, SourceNode) else None
-            places.append(node.node if isinstance(node, EntryNode) else given_as and f"input.{given_as[1]}")
+            if isinstance(node, EntryNode):
+                places.append(None if node.asked is None else node.asked[0])
+            else:
+                places.append(given_as and f"input.{given_as[1]}")
         for place, node in zip(places, nodes, strict=True):
-            if place is None or not isinstance(node, EntryNode):
+            if place is None or not isinstance(node, EntryNode) or node.asked is None:
                 continue
-            ran.setdefault(place, set()).add(node.element)
+            ran.setdefault(place, set()).add(node.asked[1])
             model = node.call.model
             steps[place] = {"task": node.call.task, "model": None if model is None else model.id}
             arrows |= {(start, place): None for e in node.inputs if (start := places[e.node]) is not None}
@@ -148,8 +151,8 @@ def ran_flowchart(made: Mapping[str, Any], names: Mapping[str, str], title: str)
     for place in places:
         if (step := made["steps"].get(place)) is None:
             continue
-        times = "" if step["runs"] == 1 else f", {step['runs']} times"
-        lines = [f"<small>{step['task']}{times}</small>"]
+        times = "" if (runs := int(step["runs"])) == 1 else f", {runs} times"
+        lines = [f"<small>{_named(str(step['task']))}{times}</small>"]
         if step["model"] is not None:
             lines.append(f"<small>{_named(str(step['model']))}</small>")
         said = under.setdefault(names[place], [])
@@ -161,5 +164,5 @@ def ran_flowchart(made: Mapping[str, Any], names: Mapping[str, str], title: str)
 
 
 def _named(model: str) -> str:
-    """Return the last part of a model's id, the name people know it by, without what would end a label."""
+    """Return the last part of a model's id or a task's name, without what would end a label."""
     return re.sub(r"[^\w.+-]", "", model.rstrip("/").rsplit("/", 1)[-1])

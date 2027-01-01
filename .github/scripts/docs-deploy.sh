@@ -109,6 +109,7 @@ fi
 
 # Prints the tip of the remote branch, or nothing when the branch does not exist yet.
 fetch_tip() {
+  set -e
   if git ls-remote --exit-code --heads "$remote" "$branch" >/dev/null 2>&1; then
     git fetch --quiet --no-tags --depth=1 "$remote" "+refs/heads/$branch:refs/docs-deploy/tip" >&2
     git rev-parse refs/docs-deploy/tip
@@ -136,6 +137,7 @@ preserved_dirs() {
 
 # Builds the new root tree from tip $1 (may be empty) and prints its id.
 build_tree() {
+  set -e
   local tip=$1 name num
   rm -f "$GIT_INDEX_FILE"
   case "$mode" in

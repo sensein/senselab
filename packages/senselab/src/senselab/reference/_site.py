@@ -728,7 +728,10 @@ def _plan_and_run(root: Path, pipeline: Mapping[str, Any]) -> str:
     run = json.loads(path.read_text("utf-8")) if path.is_file() else {}
     if not run.get("provenance") or run["returncode"] != 0 or _stale(run, source):
         return plan
-    ran = _code(ran_flowchart(run["provenance"], DIAGRAMS[name], name), "mermaid")
+    try:
+        ran = _code(ran_flowchart(run["provenance"], DIAGRAMS[name], name), "mermaid")
+    except ValueError:  # the run has a step the diagram does not name
+        return plan
     return f"""<div class="side-by-side" markdown="1">
 <div markdown="1">
 

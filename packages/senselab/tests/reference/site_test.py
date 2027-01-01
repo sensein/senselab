@@ -892,7 +892,8 @@ def test_the_run_of_a_pipeline_is_drawn_beside_its_plan_while_its_record_is_curr
     example.write_text(source, encoding="utf-8")
     path = _site.record_path(tmp_path, example.stem, source)
     path.parent.mkdir(parents=True)
-    ran = {"steps": {"diarize": {"task": "audio.diarize", "model": None, "runs": 1}}, "arrows": []}
+    step = {"task": "audio.diarize", "model": None, "runs": 1}
+    ran = {"steps": {"diarize": step}, "arrows": []}
     record = {
         "example_sha256": hashlib.sha256(source.encode()).hexdigest(),
         "dataset": {"revision": EXAMPLE_DATASET[1]},
@@ -907,5 +908,6 @@ def test_the_run_of_a_pipeline_is_drawn_beside_its_plan_while_its_record_is_curr
 
     assert _site._plan_and_run(tmp_path, pipeline).count("```mermaid") == 1  # noqa: SLF001
     assert drawn().count("```mermaid") == 2 and "audio.diarize" in drawn()
-    for changed in ({"provenance": None}, {"example_sha256": "0"}, {"returncode": 1}):
+    gone = {"steps": {"gone": step}, "arrows": []}
+    for changed in ({"provenance": None}, {"example_sha256": "0"}, {"returncode": 1}, {"provenance": gone}):
         assert drawn(**changed).count("```mermaid") == 1
