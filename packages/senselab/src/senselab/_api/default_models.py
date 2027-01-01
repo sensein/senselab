@@ -63,9 +63,20 @@ def default_model(task: str, backends: Sequence[BackendSpec], catalogue: Catalog
         entry,
         said,
         sign_up=entry.license.gated,
-        needs_gpu=all(set(b.devices) == {"cuda"} for b in serving),
+        needs_gpu=gpu_use(serving) == "needed",
         refused=tuple(refused_names(serving[:1], [entry], catalogue)),
     )
+
+
+def gpu_use(backends: Iterable[BackendSpec]) -> str:
+    """Return how the `backends` of a model use a GPU: `needed`, `optional`, or `not used`.
+
+    It is needed when all of them run on an NVIDIA GPU only.
+    """
+    devices = [set(b.devices) for b in backends]
+    if devices and all(d == {"cuda"} for d in devices):
+        return "needed"
+    return "optional" if any(d - {"cpu"} for d in devices) else "not used"
 
 
 def refused_names(

@@ -17,6 +17,7 @@ from senselab._api.default_models import refused_names
 from senselab._api.describe import built_pipelines, describe, packaged_pipelines
 from senselab._api.information import ABOUT, EXAMPLE_DATASET, PIPELINES, QUESTIONS, SAMPLES, Output
 from senselab._api.information.diagrams import DIAGRAMS
+from senselab._api.model_names import choices
 from senselab._api.packaged import CATALOGUE, packaged_registry
 from senselab.reference._diagram import flowchart
 
@@ -190,15 +191,21 @@ def task_entry(name: str, registry: Registry = REGISTRY, catalogue: Catalogue | 
         "models": [
             {
                 "id": m["id"],
+                "name": m["name"],
+                "gives": m["gives"],
                 "revision": m["revision"],
                 "backends": m["backends"],
                 "license": _license(m["license"]),
                 "unclear": m["unclear"],
                 "ref": ref,
                 "default": ref == d["default_model"],
+                "gpu": choice.gpu,
+                "refused": list(choice.refused),
                 "max_input_s": _max_input_s(m["id"], models),
             }
-            for m, ref in zip(d["models"], d["call"]["model"]["allowed"], strict=True)
+            for m, ref, choice in zip(
+                d["models"], d["call"]["model"]["allowed"], choices(name, models, registry), strict=True
+            )
         ],
         "default_model": d["default_model"],
         "default_model_why": d["default_model_why"],

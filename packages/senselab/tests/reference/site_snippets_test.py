@@ -492,6 +492,7 @@ class _StandIn:
             inputs = {port: given.pop(port) for port in spec.inputs if port in given}
             return self._answered(task)(**given)._run(inputs)  # noqa: SLF001
 
+        vars(call).update(vars(function))  # its `models`
         return call
 
 

@@ -16,9 +16,9 @@ __all__ = [
 
 if TYPE_CHECKING:
     from senselab._api.generated import multimodal as _namespace
+    from senselab._api.generated import _multimodal_demux as demux
 
     Demux = _namespace.Demux
-    demux = _namespace.demux
 
 
 def __getattr__(name: str) -> Any:

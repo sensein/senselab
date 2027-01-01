@@ -27,6 +27,7 @@ from senselab_core.runtime.catalogue import Catalogue, CatalogueEntry, UnknownMo
 from senselab._api.call import ApiError, ConfiguredTask, callable_names, task_spec
 from senselab._api.default_models import default_model
 from senselab._api.facade import use
+from senselab._api.model_names import ModelRecords, models_text
 from senselab._api.pipeline import Pipeline as FunctionPipeline
 
 if TYPE_CHECKING:
@@ -297,8 +298,11 @@ def _summary(spec: TaskSpec) -> dict[str, Any]:
 def _model(entry: CatalogueEntry) -> dict[str, Any]:
     return {
         "id": entry.id,
+        "name": entry.name,
+        "gives": entry.gives,
         "revision": entry.revision,
         "tasks": list(entry.tasks),
+        "default_for": list(entry.default_for),
         "backends": list(entry.backends),
         "stacks": list(entry.stacks),
         "license": entry.license.model_dump(mode="json"),
@@ -316,13 +320,24 @@ def _companion(companion: Companion, catalogue: Catalogue) -> dict[str, Any]:
     }
 
 
-def models(task: str | None = None, catalogue: Catalogue | None = None) -> list[dict[str, Any]]:
-    """Return the catalogue's models as `{id, revision, tasks, backends, stacks, license, unclear}`, in catalogue order.
+def models(task: str | None = None, catalogue: Catalogue | None = None) -> ModelRecords:
+    """Return the models of tool `task`, or of the whole catalogue: printed, a table with the default and its reason.
 
-    With `task`, only the models serving it. `catalogue` is the packaged one when None.
+    It is a list of records `{id, name, gives, revision, tasks, default_for, backends, stacks, license, unclear}`, in
+    catalogue order. `sl.video.body_pose.models` prints the same table and has each model by its `name`, as `model=`
+    takes it. `catalogue` is the packaged one when None.
+
+    Raises:
+        ApiError: `unknown_task`, with the closest declared names.
     """
-    entries = (catalogue or packaged().catalogue).entries
-    return [_model(e) for e in entries if task is None or task in e.tasks]
+    if task is not None and catalogue is None:
+        task_spec(task)
+    found = catalogue or packaged().catalogue
+    return ModelRecords(_models(task, found), models_text(task, found))
+
+
+def _models(task: str | None, catalogue: Catalogue) -> list[dict[str, Any]]:
+    return [_model(e) for e in catalogue.entries if task is None or task in e.tasks]
 
 
 def describe(
@@ -366,7 +381,6 @@ def describe(
     spec, about = task_spec(name, registry), ABOUT.get(name)
     schema = json_schema(spec, registry)
     backends = registry.backends(name)
-    model_list = models(name, catalogue)
     found = catalogue or packaged().catalogue
     default = _default_model(name, found)
     return {
@@ -406,7 +420,7 @@ def describe(
         "callable": dict(zip(("class", "function"), callable_names(spec), strict=True)),
         "stacks": sorted({b.stack for b in backends}),
         "devices": sorted({d for b in backends for d in b.devices}),
-        "models": model_list,
+        "models": _models(name, found),
         "default_model": default,
         "default_model_why": None if (chosen := default_model(name, backends, found)) is None else chosen.text,
     }

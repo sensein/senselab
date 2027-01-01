@@ -50,6 +50,24 @@ __all__ = [
 
 if TYPE_CHECKING:
     from senselab._api.generated import metrics as _namespace
+    from senselab._api.generated import _metrics_asr_agreement as asr_agreement
+    from senselab._api.generated import _metrics_box_detection as box_detection
+    from senselab._api.generated import _metrics_cca as cca
+    from senselab._api.generated import _metrics_cer as cer
+    from senselab._api.generated import _metrics_cka as cka
+    from senselab._api.generated import _metrics_der as der
+    from senselab._api.generated import _metrics_eer as eer
+    from senselab._api.generated import _metrics_event_detection as event_detection
+    from senselab._api.generated import _metrics_expected_words as expected_words
+    from senselab._api.generated import _metrics_interval_detection as interval_detection
+    from senselab._api.generated import _metrics_mer as mer
+    from senselab._api.generated import _metrics_pose_similarity as pose_similarity
+    from senselab._api.generated import _metrics_resample_error as resample_error
+    from senselab._api.generated import _metrics_span_f1 as span_f1
+    from senselab._api.generated import _metrics_tracking as tracking
+    from senselab._api.generated import _metrics_wer as wer
+    from senselab._api.generated import _metrics_wil as wil
+    from senselab._api.generated import _metrics_wip as wip
 
     AsrAgreement = _namespace.AsrAgreement
     BoxDetection = _namespace.BoxDetection
@@ -69,24 +87,6 @@ if TYPE_CHECKING:
     Wer = _namespace.Wer
     Wil = _namespace.Wil
     Wip = _namespace.Wip
-    asr_agreement = _namespace.asr_agreement
-    box_detection = _namespace.box_detection
-    cca = _namespace.cca
-    cer = _namespace.cer
-    cka = _namespace.cka
-    der = _namespace.der
-    eer = _namespace.eer
-    event_detection = _namespace.event_detection
-    expected_words = _namespace.expected_words
-    interval_detection = _namespace.interval_detection
-    mer = _namespace.mer
-    pose_similarity = _namespace.pose_similarity
-    resample_error = _namespace.resample_error
-    span_f1 = _namespace.span_f1
-    tracking = _namespace.tracking
-    wer = _namespace.wer
-    wil = _namespace.wil
-    wip = _namespace.wip
 
 
 def __getattr__(name: str) -> Any:

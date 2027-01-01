@@ -329,8 +329,11 @@ def test_a_task_page_says_at_a_glance_what_is_refused_and_each_model_whether_it_
         assert ("**Refused until you allow it:**" in glance) is bool(entry["refused_by_default"]), name
         assert all(f"`{refused}`" in glance for refused in entry["refused_by_default"])
         for model in entry["models"]:
-            refused = model["id"] in entry["refused_by_default"]
-            assert ("refused until you allow it" in _row(page, f"`{model['ref']}`")) is refused, (name, model["ref"])
+            refused = bool(model["refused"])
+            assert set(model["refused"]) <= set(entry["refused_by_default"]) and (
+                refused or model["id"] not in entry["refused_by_default"]
+            )
+            assert ("refused until you allow it" in _row(page, f"`{model['name']}`")) is refused, (name, model["ref"])
 
 
 def _listed(menu: _site.Nav) -> list[str]:
