@@ -501,6 +501,11 @@ rows:
   status: renamed or merged
   note: The pinned weights without Ollama; a long text is refused, not cut. The question sets stay with triage.
 - area: Other
+  1x: the review of a masked transcript in triage (Gemma)
+  tasks: [text.judge_masking]
+  status: renamed or merged
+  note: It lists what is still in the masked text. Proposals to redact or release, and the verdict, stay with triage.
+- area: Other
   1x: plan_redactions and apply_redactions
   tasks: [audio.redact]
   status: renamed or merged

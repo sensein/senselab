@@ -1,7 +1,7 @@
 """What the `multimodal` and `video` tasks and the packaged pipelines tell you."""
 
 from senselab._api.information.shared import CAMERAS, NS, TILES_IN
-from senselab._api.information.types import CODE_EXAMPLES, About, Output, PipelineAbout
+from senselab._api.information.types import CODE_EXAMPLES, GLIMMER_POLICY, About, Output, PipelineAbout
 
 _FACES_IN = "The video that shows the faces."
 _TILES_OR_FRAME = (
@@ -55,9 +55,6 @@ _GLIMMER_NEEDS = (
     "environment can no longer be built, see [#995](https://github.com/sensein/senselab/issues/995)."
 )
 _ACROSS = "A segment can span a window in `failed` when `gap_s` is wider than the hole the window leaves."
-_GLIMMER_POLICY = (
-    "Muse Glimmer comes with a use policy besides its license: read the model's entry in the catalogue first."
-)
 _DRIFT = (
     "Also measured on made-up clips only: in long windows, what is seen late in a window is placed too early, by a "
     "few seconds; the packaged rate and window length were not measured for this."
@@ -167,7 +164,7 @@ ABOUT: dict[str, About] = {
             _GLIMMER_COST,
             _GLIMMER_RUNS,
             _GLIMMER_NEEDS,
-            _GLIMMER_POLICY,
+            GLIMMER_POLICY,
         ),
         backends={
             "vllm": "Qwen3-Omni 30B in vLLM, in its own environment: the default. Choose it for a first look at many "
@@ -1067,7 +1064,7 @@ PIPELINES: dict[str, PipelineAbout] = {
             _GLIMMER_COST,
             _GLIMMER_RUNS,
             _GLIMMER_NEEDS,
-            _GLIMMER_POLICY,
+            GLIMMER_POLICY,
             "An event that crosses the edge of two windows can come back as two.",
             "Use `localize_events` for events that are heard, or for a first look at many recordings.",
         ),

@@ -155,6 +155,10 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.text.tasks.classify.transformers_backend",
     "senselab.text.tasks.decide.api",
     "senselab.text.tasks.decide.clef_backend",
+    "senselab.text.tasks.judge_masking.api",
+    "senselab.text.tasks.judge_masking.language_model_backend",
+    "senselab.text.tasks.judge_masking.glimmer_backend",
+    "senselab.text.tasks.judge_masking.clef_backend",
     "senselab.text.tasks.valence",
 )
 """Importable modules whose classes are decorated as tasks and backends, in declaration order.

@@ -308,13 +308,15 @@ entries:
     gated: false
 - id: google/gemma-4-31B-it-qat-w4a16-ct
   revision: 52f3f65bc7a02d555763bc923bd1d9094898219d
-  tasks: [text.pii_spans, text.dialogue_acts]
+  tasks: [text.pii_spans, text.dialogue_acts, text.judge_masking]
   backends: [transformers, vllm]
   stacks: [transformers, vllm]
-  default_for: [text.pii_spans]
+  default_for: [text.pii_spans, text.judge_masking]
   why_default:
     text.pii_spans:
       why: Its license is Apache-2.0 and it needs no sign-up; no other model here does this task.
+    text.judge_masking:
+      why: Its license is Apache-2.0 and it needs no sign-up; no other model here does this task without an NVIDIA GPU.
   # 4-bit weights in every config group; what is not quantized, and the activations, in the config's dtype, bfloat16.
   precision:
     value: w4a16
@@ -350,7 +352,7 @@ entries:
     gated: false
 - id: Cloudflare/clef  # languages: not stated on the card
   revision: 171287b2571042abec9e7b99752aee58216b0ed0
-  tasks: [text.decide]
+  tasks: [text.decide, text.judge_masking]
   backends: [clef]
   stacks: [transformers]
   default_for: [text.decide]
@@ -515,7 +517,7 @@ entries:
     gated: false
 - id: meta-models/Muse-Glimmer-1.5-30B
   revision: 4bc2b4050e6e7ea0d989131dbe55d7eb5b1a72aa
-  tasks: [video.localize_events]
+  tasks: [video.localize_events, text.judge_masking]
   backends: [glimmer]
   stacks: [vllm]
   default_for: []

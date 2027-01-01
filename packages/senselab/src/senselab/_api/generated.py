@@ -159,6 +159,10 @@ import senselab.text.tasks.classify.api
 import senselab.text.tasks.classify.transformers_backend
 import senselab.text.tasks.decide.api
 import senselab.text.tasks.decide.clef_backend
+import senselab.text.tasks.judge_masking.api
+import senselab.text.tasks.judge_masking.language_model_backend
+import senselab.text.tasks.judge_masking.glimmer_backend
+import senselab.text.tasks.judge_masking.clef_backend
 import senselab.text.tasks.valence
 
 from collections.abc import Mapping
@@ -169,6 +173,7 @@ from senselab.signal.tasks.qc import QcMeasure
 from senselab.signal.tasks.spectrum import Measure
 from senselab.signal.tasks.summarize import Stat
 from senselab.text.tasks.decide.questions import Question
+from senselab.text.tasks.judge_masking.api import LeftKind
 from senselab.text.tasks.pii_spans.profile import PiiProfile
 from senselab.video.tasks.describe_scene.api import ScenePrompt
 from senselab.video.tasks.frame_metrics.api import Bars, CameraOff, NearBlack
@@ -12165,6 +12170,145 @@ class text:
             backend_params=backend_params,
         )(texts)
 
+    class JudgeMasking(ConfiguredTask):
+        """Find the names, places, dates, and numbers that a masking left in a text.
+
+        The configured, immutable task text.judge_masking v1 (transform): text -> left, reasons.
+        `help(senselab.text.judge_masking)` says what it takes and gives and where it fails.
+        """
+
+        name = "text.judge_masking"
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            instruction: str = UNSET,
+            kinds: tuple[LeftKind, ...] = UNSET,
+            placeholder: str = UNSET,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "instruction": instruction,
+                    "kinds": kinds,
+                    "placeholder": placeholder,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            instruction: str = UNSET,
+            kinds: tuple[LeftKind, ...] = UNSET,
+            placeholder: str = UNSET,
+        ) -> "text.JudgeMasking":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "instruction": instruction,
+                    "kinds": kinds,
+                    "placeholder": placeholder,
+                },
+            )
+
+        def call(
+            self,
+            text: Text | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "text": text,
+                },
+            )
+
+        def __call__(
+            self,
+            text: Text | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "text": text,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @staticmethod
+    @checked("text.judge_masking")
+    def judge_masking(
+        text: Text | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        instruction: str = UNSET,
+        kinds: tuple[LeftKind, ...] = UNSET,
+        placeholder: str = UNSET,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Find the names, places, dates, and numbers that a masking left in a text.
+
+        Limits:
+            - An empty list is no proof that nothing is left, and no row says that a text is safe to share.
+            - The result holds what was left unmasked: `left` points at it, and a reason can hint at it or
+              repeat a short word of it. Keep the result as private as the text.
+            - Of 216 made-up texts with one thing left in each, Gemma 4 found all 216, Muse Glimmer 1.5
+              found 211, and Clef 204; without capitals and punctuation 216, 210, and 177. None flagged the
+              same texts fully masked. Real texts were not measured.
+            - Of 24 clean made-up texts of 3,000 words or more, Gemma 4 flagged 8 and the others none.
+            - Ages, spans of years, and vague times can be false alarms.
+            - Something a model lists that looks like a placeholder, such as a name in square brackets, gets
+              no row; it is only counted, in `entries_shaped_as_placeholders`.
+            - A text can hold words written to mislead the model. It is told not to follow them, which is no
+              guarantee.
+            - Needs a GPU.
+            - Muse Glimmer comes with a use policy besides its license: read the model's entry in the
+              catalogue first.
+            - On cuda, `vllm`, `glimmer` and `clef` may not be reproducible: another run may answer the same
+              input differently, by how much is not known.
+            - The result's record, under `senselab:validation`, counts: `entries_shaped_as_placeholders`,
+              entries of the model's list that match the placeholder pattern and have no row;
+              `places_in_other_capitals`, places where something listed stands in other capitals and has no
+              row.
+
+        Args:
+            text: The masked text, with a placeholder such as `[NAME]` for each thing that was masked. The
+                original is not needed.
+
+        Outputs:
+            left: Each place where a name, place, organization, date, contact detail, or number of somebody
+                is still in the text, with its kind.
+            reasons: The model's reason for each row of `left`, in a few words. The words found are replaced
+                by `...` in it.
+
+        `senselab.describe("text.judge_masking")` has every setting, with its default and range.
+
+        Run `text.JudgeMasking` on the inputs: exactly `text.JudgeMasking(model, **params)(...)`.
+        """
+        return _text_JudgeMasking(
+            model,
+            instruction=instruction,
+            kinds=kinds,
+            placeholder=placeholder,
+            backend_params=backend_params,
+        )(text)
+
     class Valence(ConfiguredTask):
         """Reduce each scored span of a text to one signed number: its positive less its negative score, in
         [-1, 1].
@@ -15217,6 +15361,7 @@ _text_Classify = text.Classify
 _text_Decide = text.Decide
 _text_DialogueActs = text.DialogueActs
 _text_Disfluencies = text.Disfluencies
+_text_JudgeMasking = text.JudgeMasking
 _text_PiiSpans = text.PiiSpans
 _text_TurnMarkers = text.TurnMarkers
 _text_Turns = text.Turns

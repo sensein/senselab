@@ -21,13 +21,18 @@ def loaded_backend(  # noqa: PLR0913 - what differs between the backends that lo
     data_sources: tuple[str, ...],
     params: type[BackendParams] = BackendParams,
     varies: tuple[Variation, ...] = (),
+    imported: tuple[str, ...] = (),
 ) -> Callable[[type], type]:
     """Return the decorator that declares a backend of `task` that loads `model` in its worker.
 
     `worker` is a module of a package beside this one, with the task's `engine`, run in the isolated env `env` on a GPU.
+    `imported` are the modules it takes of other packages beside this one.
     """
-    package, _, module = worker.rpartition(".")
-    folder = _HERE / package.rpartition(".")[2]
+
+    def source(module: str) -> str:
+        return str(_HERE / Path(*module.removeprefix("senselab.text.tasks.").split(".")).with_suffix(".py"))
+
+    engine = f"{worker.rpartition('.')[0]}.engine"
     return backend(
         task=task,
         name=name,
@@ -38,9 +43,7 @@ def loaded_backend(  # noqa: PLR0913 - what differs between the backends that lo
         params=params,
         worker=worker,
         worker_sources={
-            worker: str(folder / f"{module}.py"),
-            f"{package}.engine": str(folder / "engine.py"),
-            "senselab.text.tasks.model_code": str(_HERE / "model_code.py"),
+            **{module: source(module) for module in (worker, engine, *imported, "senselab.text.tasks.model_code")},
             "senselab.item_faults": str(_HERE.parents[1] / "item_faults.py"),
         },
         devices=("cuda",),

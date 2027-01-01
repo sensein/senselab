@@ -1,6 +1,6 @@
 """What the `text` and `labels` tasks tell you."""
 
-from senselab._api.information.types import CODE_EXAMPLES, About, Output
+from senselab._api.information.types import CODE_EXAMPLES, GLIMMER_POLICY, About, Output
 
 ABOUT: dict[str, About] = {
     "text.pii_spans": About(
@@ -106,6 +106,50 @@ ABOUT: dict[str, About] = {
         ),
         backends={"numpy": "The only backend: no model."},
         example=CODE_EXAMPLES["labels.check_rules"],
+    ),
+    "text.judge_masking": About(
+        questions=("private-information",),
+        inputs={
+            "text": "The masked text, with a placeholder such as `[NAME]` for each thing that was masked. The original "
+            "is not needed.",
+        },
+        outputs={
+            "left": Output(
+                measures="Each place where a name, place, organization, date, contact detail, or number of somebody "
+                "is still in the text, with its kind.",
+                units="Character offsets into the text; kinds such as PERSON or LOCATION, named as in "
+                "`text.pii_spans`. With `clef` also a score, the probability that the piece holds that kind.",
+                resolution="The words found; with `clef` a piece of up to 100 words.",
+            ),
+            "reasons": Output(
+                measures="The model's reason for each row of `left`, in a few words. The words found are replaced by "
+                "`...` in it.",
+                units="Character offsets into the text; the reason is the label.",
+                resolution="The rows of `left`, in the same order. Absent with `clef`, which gives no reasons.",
+            ),
+        },
+        use="Looking for what a masking missed, before a person reads the text. It does not change the text.",
+        limits=(
+            "An empty list is no proof that nothing is left, and no row says that a text is safe to share.",
+            "The result holds what was left unmasked: `left` points at it, and a reason can hint at it or repeat a "
+            "short word of it. Keep the result as private as the text.",
+            "Of 216 made-up texts with one thing left in each, Gemma 4 found all 216, Muse Glimmer 1.5 found 211, and "
+            "Clef 204; without capitals and punctuation 216, 210, and 177. None flagged the same texts fully masked. "
+            "Real texts were not measured.",
+            "Of 24 clean made-up texts of 3,000 words or more, Gemma 4 flagged 8 and the others none.",
+            "Ages, spans of years, and vague times can be false alarms.",
+            "Something a model lists that looks like a placeholder, such as a name in square brackets, gets no row; it "
+            "is only counted, in `entries_shaped_as_placeholders`.",
+            "A text can hold words written to mislead the model. It is told not to follow them, which is no guarantee.",
+            "Needs a GPU.",
+            GLIMMER_POLICY,
+        ),
+        backends={
+            "vllm": "Gemma 4 31B asked for a list, the default.",
+            "glimmer": "Muse Glimmer 1.5 30B asked for the same list; it reasons first and is slower.",
+            "clef": "Clef (27B) asked one question per kind about each piece: a probability and no reason.",
+        },
+        example=CODE_EXAMPLES["text.judge_masking"],
     ),
     "text.decide": About(
         questions=("private-information", "what-was-said"),
