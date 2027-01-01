@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+
+{% block extrahead %}
+  {% if page.meta and page.meta.markdown %}
+    <link rel="alternate" type="text/markdown" href="{{ page.meta.markdown }}">
+  {% endif %}
+{% endblock %}
+
+{% block scripts %}
+  {% if page.meta and page.meta.diagrams %}
+    <script src="{{ 'assets/mermaid.min.js' | url }}"></script>
+  {% endif %}
+  {{ super() }}
+{% endblock %}
+
+{% block announce %}
+  <strong>Draft of senselab 2.x: no release yet.</strong>
+  Pages and tools can still change. For the released version, see the
+  <a href="https://sensein.group/senselab/">docs of senselab 1.x</a>.
+{% endblock %}
+
+{% block content %}
+  {{ super() }}
+  {% if page.meta and page.meta.markdown %}
+    <p class="as-markdown"><a href="{{ page.meta.markdown }}">This page as markdown</a></p>
+  {% endif %}
+{% endblock %}

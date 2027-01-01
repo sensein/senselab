@@ -37,6 +37,7 @@ from senselab.video.tasks.face_embeddings import sface
 from senselab.video.tasks.facial_affect import pyfeat
 from senselab.video.tasks.gaze import KEPT
 from senselab.video.tasks.track import TrackParams, tracked
+from senselab.video.tasks.track_people import transformers as people
 from senselab.video.tile_rows import BOX
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.dataset import Record
@@ -155,7 +156,8 @@ def _ran(plan: Any, records: list[Record]) -> ResultSet:  # noqa: ANN401 - a `Pl
         elif kind == "RegularSeries":
             outputs[name] = Audio.from_array(numpy.zeros((1, 8000), numpy.float32), 8000)
         else:
-            outputs[name] = _value(WIRE_INPUTS[kind]("a", port) if kind in WIRE_INPUTS else {})
+            wire = WIRE_INPUTS.get("Intervals" if kind == "Timed" else kind)  # `Timed` is intervals or events
+            outputs[name] = _value(wire("a", port) if wire else {})
     fault = FaultRecord(fault="content", type="ValueError", message="a sample fault", gap=False, charged=True)
     ids, stopped = tuple(r.id for r in records), NotRun("blocked", because=fault)
     silent = Absent(cause_class="content", cause="no-speech")
@@ -264,6 +266,9 @@ SAMPLES = {
             (("video.face_boxes", "faces"), metrika.COLUMNS),
             (("video.face_embeddings", "faces"), sface.COLUMNS),
             (("video.facial_affect", "affect"), pyfeat.COLUMNS),
+            (("video.kinematics", "measures"), {"left_elbow_angle": "deg", "left_wrist_speed": "px/s"}),
+            (("video.track_people", "people"), people.COLUMNS),
+            (("video.track_people", "tracks"), people.TRACKS),
         )
     },
 }
@@ -348,7 +353,7 @@ def _write(path: Path) -> None:
     elif path.suffix in (".wav", ".flac", ""):
         _wav(path)
     else:
-        path.write_text("{}\n", encoding="utf-8")
+        path.write_text('{"events": []}\n', encoding="utf-8")
 
 
 def _tree(root: Path, code: str) -> None:

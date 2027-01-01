@@ -63,7 +63,7 @@ def _device(task: str, card_bytes: int, *, deterministic: bool) -> str:
 def test_a_figure_that_follows_a_param_and_a_fixed_one_are_each_held_on_the_same_card() -> None:
     """`describe_scene` needs less when it is not deterministic; `facial_affect` needs its own figure either way."""
     affect, scene = "video.facial_affect", "video.describe_scene"
-    [pyfeat] = PACKAGED.registry.backends(affect)
+    [pyfeat] = [b for b in PACKAGED.registry.backends(affect) if b.name == "pyfeat"]
     [exact] = [b for b in PACKAGED.registry.backends(scene) if b.name == "transformers"]
     fixed, most = pyfeat.device_memory_bytes, exact.device_memory_bytes
     less = TransformersParams(deterministic=False).needed_device_memory(most)

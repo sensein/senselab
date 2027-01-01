@@ -142,5 +142,6 @@ def call(
         given=given,
         _lineage=_lineage,
         reply_notes=origin.reply_notes,
+        language_notes=tuple(results.language_notes),
         not_given=tuple(p for p in spec.optional if p not in inputs),
     )

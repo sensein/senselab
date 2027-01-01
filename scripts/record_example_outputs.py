@@ -31,6 +31,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from senselab_core.runtime.execution.ancestry import EntryNode
+from senselab_core.runtime.execution.results import Output, ResultSet
+
 from senselab._api.information import EXAMPLE_DATASET
 from senselab.reference._site import EXAMPLES, OUTPUTS, RUNS_ON, SOURCES, git, record_path, source_commit
 
@@ -39,8 +42,33 @@ import senselab
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def _steps(results: ResultSet) -> list[dict[str, Any]]:
+    """Return each step behind the outputs of a pipeline's run, once each, as `_child` records a call."""
+    found: list[dict[str, Any]] = []
+    made = [(name, record.id) for record, given in results if isinstance(given, Output) for name in given.outputs]
+    for output, record_id in [*made, *((name, None) for name in results.shared)]:
+        for node in results.lineage(output, record_id).nodes:
+            if not isinstance(node, EntryNode):
+                continue
+            call, model = node.call, node.call.model
+            step = {
+                "task": call.task,
+                "version": call.task_version,
+                "backend": call.backend,
+                "backend_version": call.backend_version,
+                "device": str(node.context.numerics.get("device_kind", "cpu")),
+                "env_lock": node.context.env_lock,
+                "model": None if model is None else f"{model.id}@{model.identity}",
+                "model_given": True,
+                "reused": None,
+            }
+            if step not in found:
+                found.append(step)
+    return found
+
+
 def _child(example: Path, calls_file: Path) -> None:
-    """Run `example` as `__main__`, recording each task call's resolved task, backend, device and model."""
+    """Run `example` as `__main__`, recording the task, backend, device, and model of each call and pipeline step."""
     from senselab._api import call  # noqa: PLC0415 - imported in the child process only
 
     calls: list[dict[str, Any]] = []
@@ -68,7 +96,9 @@ def _child(example: Path, calls_file: Path) -> None:
 
     call.ConfiguredTask._run = recorded  # type: ignore[method-assign]  # noqa: SLF001
     try:
-        runpy.run_path(str(example), run_name="__main__")
+        names = runpy.run_path(str(example), run_name="__main__")
+        for results in [value for value in names.values() if isinstance(value, ResultSet)]:
+            calls += [step for step in _steps(results) if step not in calls]
     finally:
         calls_file.write_text(json.dumps(calls), encoding="utf-8")
 

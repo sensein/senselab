@@ -443,6 +443,23 @@ def _detection_text() -> str:
 """
 
 
+def _boxes_text() -> str:
+    """Return the reference of `box_report` and its result."""
+    return f"""## Boxes in pictures
+
+`metrics.box_detection` scores one recording, and `compare` tools by it. `box_report` scores one tool on a dataset, with
+its average precision (from 0 to 1, higher is better), for a tool whose boxes have scores.
+
+{_api.entry("senselab.evaluation.box_report", evaluation.box_report)}
+### `BoxReport`
+
+{_api.doc(evaluation.BoxReport)}
+
+{_api.properties(evaluation.BoxReport, ("notes",))}
+
+{_api.members(evaluation.BoxReport, ("to_dict", "to_frame"))}"""
+
+
 def _band_text() -> str:
     """Return the reference of the band suggested for `signal.group_embeddings`."""
     return f"""## The band of a grouping
@@ -472,13 +489,14 @@ def evaluation_page() -> str:
 `senselab.evaluation.compare` compares tools on your own recordings, and `check_robustness` says whether they run at
 all on recordings of many kinds. `Table`, `Splits`, `classification_report` and `compare_classifiers` judge predictions
 made anywhere.
-`detection_report` scores detected events. `choose_band` suggests the setting of
-`signal.group_embeddings` from people you know.
+`detection_report` scores detected events, `box_report` boxes such as those of faces. `choose_band` suggests the
+setting of `signal.group_embeddings` from people you know.
 
 {_comparison_text()}
 {_robustness_text()}
 {_predictions_text()}
 {_detection_text()}
+{_boxes_text()}
 {_band_text()}"""
 
 

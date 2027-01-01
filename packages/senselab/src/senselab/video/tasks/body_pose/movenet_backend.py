@@ -26,7 +26,7 @@ class MovenetParams(BackendParams):
     SETTINGS_SOURCE,
     name="movenet",
     stack="body-pose",
-    imported=(BOXES, POINTS_MODULE, "senselab.url_files"),
+    imported=(BOXES, POINTS_MODULE, "senselab.url_files", "senselab.url_weights"),
     env=Env.isolated("body-pose"),
     models=(MODEL_ID,),
     devices=("cpu",),

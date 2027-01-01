@@ -506,8 +506,13 @@ def _host_devices(hardware: HardwareInfo) -> str:
 
 
 def _chosen(
-    task: TaskSpec, model_entry: CatalogueEntry | None, profile: ExecutionProfile, registry: Registry
-) -> tuple[BackendSpec, bool]:
+    task: TaskSpec,
+    model_entry: CatalogueEntry | None,
+    profile: ExecutionProfile,
+    registry: Registry,
+    given: Mapping[str, str],
+) -> tuple[BackendSpec, str]:
+    """Return the backend that runs, and why its stack does: preferred, for what it reads, or first declared."""
     served = [
         b
         for b in registry.backends(task.name)
@@ -525,7 +530,12 @@ def _chosen(
             f"no backend of task {task.name!r} serves model {model_entry.id if model_entry else None!r} on stacks "
             f"{list(wanted) or 'any'}; available: {sorted({b.stack for b in served})}"
         )
-    return candidates[0], bool(wanted)
+    if wanted:
+        return candidates[0], f"preferred by profile {profile.name!r}"
+    for backend in candidates:
+        if backend.input_types and all(given.get(port) == kind for port, kind in backend.input_types.items()):
+            return backend, f"reads {', '.join(sorted(set(backend.input_types.values())))}, which it is given"
+    return candidates[0], "first declared"
 
 
 def resolve_execution(  # noqa: PLR0913 - the brief fixes the signature and the allowlist needs the catalogue
@@ -536,11 +546,14 @@ def resolve_execution(  # noqa: PLR0913 - the brief fixes the signature and the 
     registry: Registry,
     catalogue: Catalogue,
     params_of: Callable[[BackendSpec], BackendParams] | None = None,
+    given: Mapping[str, str] | None = None,
 ) -> Placement:
     """Return where `task` runs under `profile`: backend (hence stack and env), resource class, device and partition.
 
     The first stack of `profile.stack_preferences[task.name]` with a backend serving `model_entry` wins, or the
-    first declared backend when the profile lists none. The resource class is `resource_class`'s, judged against
+    first declared backend when the profile lists none; of those, one that reads a type its declared `input_types` name
+    goes first when `given`, the types wired into the task's ports, has it: a video goes to the backend that reads
+    videos. The resource class is `resource_class`'s, judged against
     `hardware` (None when a scheduler places the worker); the device is the class's. The batch size is 1: `size`
     sizes it from an estimate where the work runs. `params_of` gives the chosen backend's params (its
     defaults when None); a card must have the memory they need (`BackendParams.needed_device_memory`).
@@ -553,7 +566,7 @@ def resolve_execution(  # noqa: PLR0913 - the brief fixes the signature and the 
     """
     if model_entry is not None:
         profile.check_source(model_entry.ref, catalogue)
-    backend, preferred = _chosen(task, model_entry, profile, registry)
+    backend, chosen_for = _chosen(task, model_entry, profile, registry, given or {})
     params = backend.params() if params_of is None else params_of(backend)
     need = params.needed_device_memory(backend.device_memory_bytes)
     chosen = resource_class(backend, profile, hardware, need_bytes=need)
@@ -578,7 +591,7 @@ def resolve_execution(  # noqa: PLR0913 - the brief fixes the signature and the 
             f"lists devices {list(profile.devices)} and resource classes {sorted(profile.resource_classes)}{here}"
         )
     name, resource = chosen
-    why = f"stack {backend.stack!r} " + (f"preferred by profile {profile.name!r}" if preferred else "first declared")
+    why = f"stack {backend.stack!r} {chosen_for}"
     return Placement(
         backend=backend,
         backend_params=params,

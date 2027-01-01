@@ -97,7 +97,8 @@ the first release: use WSL 2 there.
   input's rate, length and clock (SepFormer, in the SpeechBrain env), and `audio.scene_quality` gives a row per model
   frame with voice activity, SNR and C50 (Brouhaha, in its own env). `Video` is a container file read lazily, stamped
   and identified by its content, with the metadata of its streams and no decoded frame; `multimodal.demux` takes its
-  audio on the video's clock (PyAV, in its own env). `audio.speaker_enrollment` pools the embeddings of one speaker's recordings into one unit enrollment vector
+  audio on the video's clock (PyAV, in its own env). `video.track_people` finds the people in a video and follows each
+  one, with a number and a box in each frame (SAM 3, in the env of the video encoders, on an NVIDIA GPU, refused until you allow its license). `audio.speaker_enrollment` pools the embeddings of one speaker's recordings into one unit enrollment vector
   (called on a list of them, mapped over a dataset of one list per person, or run over a participant key in a
   pipeline), `audio.speaker_similarity` scores two embeddings by cosine, and `audio.embedding_mean` and
   `audio.embedding_centre` centre them; all run on the host and rerun no model.
@@ -116,11 +117,12 @@ the first release: use WSL 2 there.
   `labels.check_rules` applies written rules to measures and answers yes or no, with a row of evidence for each rule. Four pipelines
   are packaged: `voice_activity`, `speech_pii`, `localize_events` and `sweep_events`; the pipelines of 1.x are not ported yet.
 - The docs site is organized by the questions a recording answers. Install notes, a quick start that CI runs
-  (`docs_site/quickstart.py`), concepts and the 1.x mapping (`docs_site/from_1x.yaml`) are in `docs_site/`; the
-  question index, a page per task, the pipelines, `tasks.json`, `llms.txt` and `llms-full.txt` are generated from
+  (`docs_site/quickstart.py`), concepts and the 1.x mapping (`docs_site/from_1x.yaml`) are in `docs_site/`; a
+  page per question and per task, the pipelines, `tasks.json`, `llms.txt` and `llms-full.txt` are generated from
   the declarations, the catalogue and `senselab._api.information` (what each output measures, its units and time
   resolution, research use, limits and backend choice); then the API and developer references.
-  `scripts/build_docs.py <dir>` builds it (needs the `docs` group).
+  `scripts/build_docs.py <dir>` builds it with Zensical, in the look of `docs_style/` (needs the `docs` group), and
+  fails on a broken link or a page that loads something from another host (`scripts/docs_check.py`).
 - `scripts/release_gate.py dist --build --dev` builds the wheel and sdist of each of the three distributions and checks
   them: one version, exact pins, the tracked files and no other, and that each installs. The version is that of the last
   `v2.*` tag (`hatch_version.py`). CI also installs the wheels outside the checkout and runs them (`2x-build.yaml`).
