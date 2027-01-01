@@ -71,6 +71,8 @@ class EntryNode:
     read something else of equal content, what the execution that made it read. `left_out` is each list the job it was
     given to read nothing of, when that job runs for a group. `roundings` is how the sound of each output was rounded,
     `decoded` which stream of its container its sound was, and `cut` each file it read that ends too early.
+    `node` and `element` are of the run that first stored the entry; `asked` is the node and element of the asker's
+    job it was given to, None when the asker ran no job for it.
     """
 
     stored: Stored
@@ -88,6 +90,7 @@ class EntryNode:
     roundings: tuple[Rounding, ...] = ()
     decoded: tuple[DecodedStream, ...] = ()
     cut: tuple[CutFile, ...] = ()
+    asked: tuple[str, tuple[int, ...]] | None = None
 
 
 @dataclass(frozen=True)
@@ -237,6 +240,9 @@ class Step(Protocol):
     def left_out(self) -> Sequence[LeftOut]:
         """Return each list of the job's group it read nothing of."""
 
+    def asked(self) -> tuple[str, tuple[int, ...]] | None:
+        """Return the job's node and element, None when it is no job of a run."""
+
 
 GIVEN_TO_CALL = "a value given to the call"
 NOT_KNOWN = f"{GIVEN_TO_CALL}; no earlier result is known for it"
@@ -260,6 +266,10 @@ class GivenToCall:
     def left_out(self) -> Sequence[LeftOut]:
         """Return nothing: a call has no group."""
         return ()
+
+    def asked(self) -> None:
+        """Return None: a call is no job of a run."""
+        return None
 
 
 class Outside:
@@ -336,7 +346,7 @@ class _Walk:
             self.entries[found] = _entry(self.context, found)
         node, recorded = self.entries[found]
         if isinstance(node, EntryNode) and step is not None and not isinstance(step, Outside):
-            node = replace(node, left_out=tuple(step.left_out()))
+            node = replace(node, left_out=tuple(step.left_out()), asked=step.asked())
         self.nodes.append(node)
         if isinstance(node, EntryNode):
             first: list[Followed] = [(read, None if step is None else OUTSIDE, None) for read in recorded]

@@ -2,7 +2,7 @@
 
 Each ``docs_site/examples/<question>.py`` whose ``# runs-on:`` line matches ``--runs-on`` runs in its own process,
 which records every task call it makes from the call's own result: the task and its version, the backend and its
-version, the device and the model. ``<out>/<question>.json`` holds its stdout, exit status and stderr tail, those
+version, the device and the model. Of a pipeline's run, it also records which step read what. ``<out>/<question>.json`` holds its stdout, exit status and stderr tail, those
 calls, the sha256 of the example's source, the dataset and its revision, the commit that ran (a pull request's merge
 commit) and the one it was built from (``SOURCE_COMMIT``, else the same), whether the checkout had local
 modifications, the platform and the CI run. An example whose ``# runs-on:`` line says ``needs HF_TOKEN`` is skipped,
@@ -31,7 +31,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from senselab_core.runtime.execution.ancestry import EntryNode
+from senselab_core.runtime.execution.results import Output, ResultSet
+
 from senselab._api.information import EXAMPLE_DATASET
+from senselab.reference._diagram import provenance
 from senselab.reference._site import EXAMPLES, OUTPUTS, RUNS_ON, SOURCES, git, record_path, source_commit
 
 import senselab
@@ -39,11 +43,37 @@ import senselab
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def _steps(results: ResultSet) -> list[dict[str, Any]]:
+    """Return each step behind the outputs of a pipeline's run, once each, as `_child` records a call."""
+    found: list[dict[str, Any]] = []
+    made = [(name, record.id) for record, given in results if isinstance(given, Output) for name in given.outputs]
+    for output, record_id in [*made, *((name, None) for name in results.shared)]:
+        for node in results.lineage(output, record_id).nodes:
+            if not isinstance(node, EntryNode):
+                continue
+            call, model = node.call, node.call.model
+            step = {
+                "task": call.task,
+                "version": call.task_version,
+                "backend": call.backend,
+                "backend_version": call.backend_version,
+                "device": str(node.context.numerics.get("device_kind", "cpu")),
+                "env_lock": node.context.env_lock,
+                "model": None if model is None else f"{model.id}@{model.identity}",
+                "model_given": True,
+                "reused": None,
+            }
+            if step not in found:
+                found.append(step)
+    return found
+
+
 def _child(example: Path, calls_file: Path) -> None:
-    """Run `example` as `__main__`, recording each task call's resolved task, backend, device and model."""
+    """Run `example` as `__main__`, recording the task, backend, device, and model of each call and pipeline step."""
     from senselab._api import call  # noqa: PLC0415 - imported in the child process only
 
     calls: list[dict[str, Any]] = []
+    made: dict[str, Any] | None = None
     run = call.ConfiguredTask._run  # noqa: SLF001 - the one method every single task call returns through
 
     def recorded(self: call.ConfiguredTask, inputs: Any) -> Any:  # noqa: ANN401 - the method's own types
@@ -68,9 +98,13 @@ def _child(example: Path, calls_file: Path) -> None:
 
     call.ConfiguredTask._run = recorded  # type: ignore[method-assign]  # noqa: SLF001
     try:
-        runpy.run_path(str(example), run_name="__main__")
+        names = runpy.run_path(str(example), run_name="__main__")
+        runs = [value for value in names.values() if isinstance(value, ResultSet)]
+        for results in runs:
+            calls += [step for step in _steps(results) if step not in calls]
+        made = provenance(runs[0]) if len(runs) == 1 else None
     finally:
-        calls_file.write_text(json.dumps(calls), encoding="utf-8")
+        calls_file.write_text(json.dumps({"calls": calls, "provenance": made}), encoding="utf-8")
 
 
 def _dirty() -> bool:
@@ -97,7 +131,7 @@ def record(example: Path, out: Path, timeout_s: float, stderr_lines: int) -> dic
         returncode, stdout, stderr = done.returncode, done.stdout, done.stderr
     except subprocess.TimeoutExpired as err:
         returncode, stdout, stderr = None, str(err.stdout or ""), f"timed out after {timeout_s} s"
-    calls = json.loads(calls_file.read_text("utf-8")) if calls_file.is_file() else []
+    ran = json.loads(calls_file.read_text("utf-8")) if calls_file.is_file() else {"calls": [], "provenance": None}
     calls_file.unlink(missing_ok=True)
     repo, revision = EXAMPLE_DATASET
     return {
@@ -108,7 +142,7 @@ def record(example: Path, out: Path, timeout_s: float, stderr_lines: int) -> dic
         "returncode": returncode,
         "stdout": stdout,
         "stderr_tail": "\n".join(stderr.splitlines()[-stderr_lines:]),
-        "calls": calls,
+        **ran,
         "started": started.isoformat(timespec="seconds"),
         "seconds": round((datetime.datetime.now(datetime.UTC) - started).total_seconds(), 1),
         "senselab_commit": git(ROOT, "rev-parse", "HEAD"),

@@ -37,6 +37,7 @@ Documentation = "https://sensein.group/senselab"
 
 [project.optional-dependencies]
 torch = ["torch>=2.4", "transformers>=5.8"]
+plot = ["matplotlib>=3.8", "ipython>=8"]
 
 [project.scripts]
 senselab = "senselab.cli:main"
@@ -75,10 +76,13 @@ test = [
   "hypothesis",
   "pyld>=3",
   "scipy>=1.11",
-  "pandas"
+  "pandas",
+  "matplotlib>=3.8",
+  "ipython>=8"
 ]
 docs = [
-  "pdoc~=16.0"
+  "pdoc~=16.0",
+  "zensical~=0.1.8"
 ]
 profiling = [
   "scalene>=2.2",
@@ -92,6 +96,9 @@ benchmarks = [
 [tool.uv]
 # Exact versions held for transitive dependencies of the root distribution.
 constraint-dependencies = ["fileformats==0.22.3"]
+
+[tool.uv.dependency-groups]
+docs = { requires-python = ">=3.12" }
 
 [tool.uv.workspace]
 members = ["packages/senselab-*"]

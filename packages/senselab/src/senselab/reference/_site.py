@@ -1,8 +1,9 @@
-"""Markdown and text of the docs site: guide, question, task and pipeline pages, `llms.txt` and `llms-full.txt`.
+"""The docs site: its guide, question, task and pipeline pages, its menu, `llms.txt` and `llms-full.txt`.
 
 `pages` returns every page; `scripts/build_docs.py` renders them to HTML and writes the machine-readable files.
 """
 
+import ast
 import hashlib
 import importlib
 import json
@@ -19,18 +20,24 @@ from senselab_core.kernel.declare import REGISTRY
 from senselab_core.runtime.config import load_yaml
 from senselab_core.runtime.envs import lock_file_sha
 
+from senselab._api.describe import COUNTS_NOTE
 from senselab._api.information import EXAMPLE_DATASET
+from senselab._api.information.diagrams import DIAGRAMS
 from senselab._api.information.types import CODE_EXAMPLES
 from senselab._api.packaged import env_lock
 from senselab.reference import _comparisons, _robustness
 from senselab.reference._catalog import MODALITIES, catalogue
-from senselab.reference._render import table
+from senselab.reference._diagram import ran_flowchart
+from senselab.reference._render import fold, table
 
 SOURCES = "docs_site"
 """The checkout directory of the hand-written pages, the quick start and the question examples."""
 
 EXAMPLES = "examples"
-"""The directory under `SOURCES` holding one runnable example per question, `<question id>.py`."""
+"""The directory under `SOURCES` of the runnable examples, `<question id>.py` and `pipeline_<name>.py`."""
+
+PIPELINE_EXAMPLE = "pipeline_"
+"""What the file name of a pipeline's example starts with, before the pipeline's name."""
 
 OUTPUTS = "example_outputs"
 """The directory under `SOURCES` of the CPU examples' records, `<question id>.json`, fetched from CI."""
@@ -58,7 +65,7 @@ HAND_WRITTEN = (
     "sharing_errors",
     "from_1x",
 )
-"""The hand-written pages, by file stem, in navigation order."""
+"""The hand-written pages, by file stem."""
 
 _INCLUDE = re.compile(r"<!-- generated: ([a-z_0-9]+) -->")
 
@@ -154,23 +161,22 @@ def _what_you_get(entry: Mapping[str, Any]) -> str:
     parts = []
     for port, out in entry["outputs"].items():
         stored = ", ".join(f"`{name}` ({unit})" for name, unit in out["fields"].items())
-        columns = "\n\n".join(
-            f"Columns from the `{backend}` backend:\n\n"
-            + table(["Column", "Unit"], [(f"`{c}`", u) for c, u in cols.items()])
+        columns = [
+            fold(
+                f"{len(cols)} columns from the <code>{backend}</code> backend, with their units",
+                table(["Column", "Unit"], [(f"`{c}`", u) for c, u in cols.items()]),
+            )
             for backend, cols in out["columns"].items()
-        )
-        parts.append(
-            f"""### `{port}` ({out["type"]})
-
-{out["measures"]}
-
-- **Units:** {out["units"]}
-- **Time resolution:** {out["resolution"]}
-{f"- **Stored as:** {stored}" if stored else ""}
-
-{columns}"""
-        )
+        ]
+        held = [f"- **Units:** {out['units']}", f"- **Time resolution:** {out['resolution']}"]
+        held += [f"- **Stored as:** {stored}"] if stored else []
+        measures = [out["measures"]] if len(entry["outputs"]) > 1 else []
+        parts += [f"### `{port}` ({out['type']})", *measures, "\n".join(held), *columns]
     return "\n\n".join(parts)
+
+
+def _refused(entry: Mapping[str, Any]) -> str:
+    return ", ".join(f"`{name}`" for name in entry["refused_by_default"])
 
 
 def _choosing(entry: Mapping[str, Any]) -> str:
@@ -205,13 +211,23 @@ def _choosing(entry: Mapping[str, Any]) -> str:
         ],
     )
     models = table(
-        ["Model", "Backends", "License", "Commercial use", "Gated", "Longest input", "Default"],
+        [
+            "Model",
+            "Backends",
+            "License",
+            "Commercial use",
+            "Runs by default",
+            "Gated",
+            "Longest input",
+            "Default model",
+        ],
         [
             (
                 f"`{m['ref']}`",
                 ", ".join(m["backends"]),
                 "; ".join(filter(None, (m["license"]["expression"], m["unclear"]))),
                 m["license"]["commercial_use"],
+                "refused until you allow it" if m["id"] in entry["refused_by_default"] else "yes",
                 "yes" if m["license"]["gated"] else "no",
                 "-" if m["max_input_s"] is None else f"{m['max_input_s']:g} s",
                 "yes" if m["default"] else "",
@@ -240,10 +256,9 @@ def _choosing(entry: Mapping[str, Any]) -> str:
         *([f"{beside}\n\n{companions}"] if any(b["companions"] for b in entry["backends"]) else []),
     ]
     parts = parts if len(parts) > 1 else [backends, "This task loads no model."]
-    if names := entry["refused_by_default"]:
-        listed = ", ".join(f"`{n}`" for n in names)
+    if entry["refused_by_default"]:
         parts.append(
-            f"Refused until you allow it, for its license: {listed}. "
+            f"Refused until you allow it, for its license: {_refused(entry)}. "
             "[Licenses](../concepts.html#licenses) says why and how."
         )
     return "\n\n".join(parts)
@@ -279,66 +294,113 @@ def _api_details(entry: Mapping[str, Any]) -> str:
             if any(v["type"].startswith("list[") for v in entry["inputs"].values())
             else f" The same call as JSON, for an agent or a script: `{json.dumps(entry['example']['call'])}`."
         ),
-        f"Inputs:\n\n{inputs}",
-        f"Params. {entry['params_description']}\n\n{_param_rows(entry['params'])}",
-        f"Constraints between inputs or params:\n\n{constraints}" if constraints else "",
-        f"Backends in detail:\n\n{licenses}",
-        backend_params,
-        f"Machine-readable: [{name}.json]({name}.json) is the full JSON Schema; the [task catalogue](../tasks.json) "
+        f"### Inputs\n\n{inputs}",
+        f"### Settings\n\n{entry['params_description']}\n\n{_param_rows(entry['params'])}",
+        f"Constraints between inputs or settings:\n\n{constraints}" if constraints else "",
+        f"### Settings of one backend\n\n{backend_params}" if backend_params else "",
+        f"### Versions and licenses of the code\n\n{licenses}",
+        f"### Machine-readable\n\n[{name}.json]({name}.json) is the full JSON Schema; "
+        "the [task catalogue](../tasks.json) "
         f"holds this page's entry. Version {entry['version']}.",
     ]
     return "\n\n".join(s for s in sections if s)
 
 
+DEVICES = {"cpu": "CPU", "cuda": "NVIDIA GPU", "mps": "Apple GPU"}
+"""The name of each device, in the order a page lists them."""
+
+
+def _glance(entry: Mapping[str, Any], compared: str) -> str:
+    """Return the facts to choose a task by: where it runs, its default model with the terms, what is refused."""
+    devices = {device for b in entry["backends"] for device in b["devices"]}
+    default = [m for m in entry["models"] if m["default"]]
+    if default:
+        [model] = default
+        sign_up = "needs a sign-up" if model["license"]["gated"] else "no sign-up"
+        used = f"`{model['id']}`, {model['license']['expression']}, {sign_up}"
+        used += f"; commercial use: {model['license']['commercial_use']}"
+    else:
+        alone = any(b["companions"] for b in entry["backends"])
+        no_choice = "none to choose; a backend loads its own, listed below" if alone else "this task loads no model"
+        used = "none, so name one" if entry["models"] else no_choice
+    facts = {
+        "Runs on": ", ".join(name for device, name in DEVICES.items() if device in devices),
+        "Default model": used,
+        "Refused until you allow it": f"{_refused(entry)} ([why and how](../concepts.html#licenses))"
+        if entry["refused_by_default"]
+        else "",
+        "Compared with other tools": compared,
+        "Tried on": f"[recordings of many kinds](../runs_on.html#{_robustness.anchor(entry['name'])})",
+    }
+    listed = "\n".join(f"- **{name}:** {fact}" for name, fact in facts.items() if fact)
+    return f'<div class="glance" markdown="1">\n\n{listed}\n\n</div>'
+
+
+def question_path(question: str) -> str:
+    """Return the path of the page of the question named `question`, from the site root."""
+    return f"questions/{question}/index.html"
+
+
 def task_page(
     entry: Mapping[str, Any], questions: Mapping[str, str] | None = None, compared: Sequence[tuple[str, str]] = ()
 ) -> str:
-    """Return the markdown page of one `tasks.json` entry: what you get first, API details last.
+    """Return the markdown page of one `tasks.json` entry: what it answers and gives first, programming details last.
 
     `compared` has the name and title of each comparison the task is in.
     """
-    found = ", ".join(f"[{title}](../comparisons.html#{name})" for name, title in compared)
-    beside = f" Compared with other tools: {found}." if found else ""
+    beside = ", ".join(f"[{title}](../comparisons.html#{name})" for name, title in compared)
     asked = questions or {}
-    answers = ", ".join(f"[{asked.get(q, q)}](../index.html#{q})" for q in entry["questions"])
-    limits = "\n".join(f"- {limit}" for limit in entry["limits"])
+    answers = ", ".join(f"[{asked.get(q, q)}](../{question_path(q)})" for q in entry["questions"])
+    counts = [limit for limit in entry["limits"] if limit.startswith(COUNTS_NOTE)]
+    limits = "\n".join(f"- {limit}" for limit in entry["limits"] if limit not in counts)
+    counted = f"\n\n### What the record of a result counts\n\n- {counts[0]}" if counts else ""
+    measured = f"\n\nMeasured beside other tools on the same public data: {beside}." if beside else ""
     return f"""# `{entry["name"]}`
 
 {gives(entry)}
 
-Helps answer: {answers}
+**Helps answer:** {answers}
+
+**Used for:** {entry["research_use"]}
+
+{_glance(entry, beside)}
 
 ## What you get
 
 {_what_you_get(entry)}
 
-## What it is used for
-
-{entry["research_use"]}
-
-## Limits
-
-{limits}
-
-## Choosing a backend
-
-{_choosing(entry)}
-
-[Whether each was run, and on what](../runs_on.html#{_robustness.anchor(entry["name"])}).{beside}
-
 ## Example
 
 {_code(entry["example"]["python"])}
 
-## API details
+## Limits and accuracy
 
-{_api_details(entry)}
+{limits}{measured}
+
+<a id="choosing-a-backend"></a>
+
+## {"Choosing a model" if entry["models"] else "How it is computed"}
+
+{_choosing(entry)}
+
+<a id="api-details"></a>
+
+## Settings and programming details
+
+{_api_details(entry)}{counted}
 """
 
 
 def gives(entry: Mapping[str, Any]) -> str:
     """Return what a task gives, in plain words: what its first output measures."""
     return str(next(iter(entry["outputs"].values()))["measures"])
+
+
+_SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z`])")
+
+
+def _first_sentence(text: str) -> str:
+    return _SENTENCE.split(text, maxsplit=1)[0]
 
 
 def git(root: Path, *args: str) -> str:
@@ -377,21 +439,28 @@ def check_records(root: Path) -> None:
             raise ValueError(f"{record.relative_to(root)} is committed for an example that does not run on a GPU")
 
 
-def example_slot(root: Path, question: str, tasks: Mapping[str, Mapping[str, Any]]) -> str:
+def example_slot(root: Path, question: str, tasks: Mapping[str, Mapping[str, Any]], output_first: bool = False) -> str:
     """Return the runnable example of `question`, `SOURCES/EXAMPLES/<question>.py`, with its recorded output.
 
-    Without an example file, a note that one is being prepared. `tasks` are the catalogue entries by task name.
+    Without an example file, a note that one is being prepared. `tasks` are the catalogue entries by task name. With
+    `output_first`, the output leads and the code is under a line that opens it.
     """
     path = root / SOURCES / EXAMPLES / f"{question}.py"
     if not path.is_file():
         return "_A worked example on a public recording is being prepared._"
     source = path.read_text("utf-8")
     repo = EXAMPLE_DATASET[0]
-    return (
+    said = (
         f"Example (`{path.relative_to(root)}`), reading the public [{repo}](https://huggingface.co/datasets/{repo}) "
-        f"dataset at a pinned commit:\n\n{_code(source)}\n\n"
-        + recorded_output(record_path(root, question, source), source, tasks)
+        "dataset at a pinned commit:"
     )
+    record = record_path(root, question, source)
+    if output_first:
+        ran, output = _recorded(record, source, tasks)
+        about = (ast.get_docstring(ast.parse(source)) or "").strip()
+        body = "\n\n".join(part for part in (said, _code(source), ran) if part)
+        return f"{about}\n\n{output}\n\n{fold('The code of this run', body)}"
+    return f"{said}\n\n{_code(source)}\n\n{recorded_output(record, source, tasks)}"
 
 
 def _longest_run(text: str, mark: str) -> int:
@@ -450,7 +519,19 @@ def _outdated(call: Mapping[str, Any], tasks: Mapping[str, Mapping[str, Any]]) -
 
 
 def recorded_output(path: Path, source: str, tasks: Mapping[str, Mapping[str, Any]]) -> str:
-    """Return the record at `path` of the example `source`, as this build may show it.
+    """Return the record at `path` of the example `source`: what ran, then its output, as `_recorded` gives them."""
+    ran, output = _recorded(path, source, tasks)
+    return "\n\n".join(part for part in (ran, output) if part)
+
+
+def _stale(run: Mapping[str, Any], source: str) -> bool:
+    """Return whether the record `run` is of another example source than `source`, or of another dataset revision."""
+    made_from = hashlib.sha256(source.encode("utf-8")).hexdigest()
+    return bool(run["example_sha256"] != made_from or run["dataset"]["revision"] != EXAMPLE_DATASET[1])
+
+
+def _recorded(path: Path, source: str, tasks: Mapping[str, Mapping[str, Any]]) -> tuple[str, str]:
+    """Return what ran and the output of the record at `path` of the example `source`, as this build may show them.
 
     A record of another example source or dataset revision is stale and its output is not shown. Otherwise the output,
     with what ran: the commit run (a pull request's merge commit) and the one it was built from, the dataset revision
@@ -460,67 +541,92 @@ def recorded_output(path: Path, source: str, tasks: Mapping[str, Mapping[str, An
     text.
     """
     if not path.is_file():
-        return "_Its output has not been recorded in this build._"
+        return "", "_Its output has not been recorded in this build._"
     run = json.loads(path.read_text("utf-8"))
-    if (
-        run["example_sha256"] != hashlib.sha256(source.encode("utf-8")).hexdigest()
-        or run["dataset"]["revision"] != EXAMPLE_DATASET[1]
-    ):
-        return "_Its last recorded output is stale: it was made from another version of this example or dataset._"
+    if _stale(run, source):
+        return "", "_Its last recorded output is stale: it was made from another version of this example or dataset._"
     ci_run = run.get("ci_run")
     if ci_run and _CI_RUN.fullmatch(str(ci_run)):
         where = f"[CI run]({ci_run})"
     else:
         where = f"a run on {_text(run['platform']['system'])}"
     if run["returncode"] != 0:
-        return f"_This example failed when last run ({where}, exit {_text(run['returncode'])})._"
+        return "", f"_This example failed when last run ({where}, exit {_text(run['returncode'])})._"
     notes = list(dict.fromkeys(note for c in run["calls"] for note in _outdated(c, tasks)))
     if run["dirty"]:
         notes.append("recorded from a checkout with local modifications")
     calls = "; ".join(_call_text(c) for c in run["calls"])
-    caveat = f" **Note: {'; '.join(notes)}.**" if notes else ""
-    return (
+    note = f"**Note: {'; '.join(notes)}.**\n\n" if notes else ""
+    ran = (
         f"Output, recorded by {where} on {_text(run['started'])}: senselab {_text(run['senselab_commit'][:12])} "
         f"(built from {_text(run['source_commit'][:12])}), dataset revision {_text(run['dataset']['revision'][:12])}; "
-        f"calls: {calls}.{caveat}\n\n{_literal_block(str(run['stdout']))}"
+        f"calls: {calls}."
+    )
+    return ran, f"{note}{_literal_block(str(run['stdout']))}"
+
+
+_LOCAL_LINK = re.compile(r"\]\((?![a-z]+:|[#/])")
+
+
+def _from(up: str, markdown: str) -> str:
+    """Return `markdown`, whose links are relative to the site root, with each link prefixed by `up`."""
+    return _LOCAL_LINK.sub(f"]({up}", markdown)
+
+
+def question_page(
+    question: Mapping[str, Any],
+    document: Mapping[str, Any],
+    root: Path,
+    compared: Mapping[str, Sequence[tuple[str, str]]],
+) -> str:
+    """Return the page of one question: what senselab gives, its tasks and pipelines, comparisons and an example."""
+    tasks = {t["name"]: t for t in document["tasks"]}
+    needs = {p["name"]: p["need"] for p in document["pipelines"]}
+    primary = [t for t in question["tasks"] if tasks[t]["questions"][0] == question["id"]]
+    also = ", ".join(f"[`{t}`](tasks/{t}.html)" for t in question["tasks"] if t not in primary)
+    beside = dict(pair for t in question["tasks"] for pair in compared.get(t, ()))
+    pipelines = "\n".join(f"- [`{p}` pipeline](pipelines.html#{p}): {needs[p]}" for p in question["pipelines"])
+    rows = [(f"[`{t}`](tasks/{t}.html)", _first_sentence(gives(tasks[t]))) for t in primary]
+    listed = "\n".join(f"- [{title}](comparisons.html#{name})" for name, title in beside.items())
+    parts = [
+        f"# {question['question']}",
+        question["answer"],
+        f"## Tasks\n\n{table(['Task', 'What it gives'], rows)}",
+        f"Also useful here: {also}." if also else "",
+        f"## Ready-made pipelines\n\n{pipelines}" if pipelines else "",
+        f"## Compared on the same public data\n\n{listed}" if listed else "",
+    ]
+    up = "../" * question_path(question["id"]).count("/")
+    return "\n\n".join(
+        [
+            *(_from(up, part) for part in parts if part),
+            f"## Example\n\n{example_slot(root, question['id'], tasks)}",
+            *([_from(up, question["note"])] if question["note"] else []),
+        ]
     )
 
 
-def questions_section(document: Mapping[str, Any], root: Path) -> str:
-    """Return a section per question: what senselab gives, its tasks and pipelines, and its example."""
-    tasks = {t["name"]: t for t in document["tasks"]}
-    needs = {p["name"]: p["need"] for p in document["pipelines"]}
-    sections = []
-    for q in document["questions"]:
-        primary = [t for t in q["tasks"] if tasks[t]["questions"][0] == q["id"]]
-        supporting = [t for t in q["tasks"] if t not in primary]
-        lines = [f"- [`{t}`](tasks/{t}.html): {gives(tasks[t])}" for t in primary]
-        lines += [f"- [`{p}` pipeline](pipelines.html#{p}): {needs[p]}" for p in q["pipelines"]]
-        also = ", ".join(f"[`{t}`](tasks/{t}.html)" for t in supporting)
-        sections.append(
-            f"""<a id="{q["id"]}"></a>
-
-## {q["question"]}
-
-{q["answer"]}
-
-{chr(10).join(lines)}
-
-{f"Also useful here: {also}." if also else ""}
-
-{example_slot(root, q["id"], tasks)}"""
-            + (f"\n\n{q['note']}" if q["note"] else "")
-        )
-    return "\n\n".join(sections)
+def question_cards(document: Mapping[str, Any]) -> str:
+    """Return a card per question: the question, linked to its page, and what senselab gives."""
+    cards = "\n\n".join(
+        f'-   <a id="{q["id"]}"></a>[**{q["question"]}**]({question_path(q["id"])})\n\n'
+        f"    {_first_sentence(q['answer'])}"
+        for q in document["questions"]
+    )
+    return f'<div class="grid cards" markdown="1">\n\n{cards}\n\n</div>'
 
 
 def tasks_index(entries: Sequence[Mapping[str, Any]]) -> str:
     """Return the tasks by modality, then every task by API name."""
     sections = []
     for modality in MODALITIES:
-        rows = [(f"[`{e['name']}`](tasks/{e['name']}.html)", gives(e)) for e in entries if e["modality"] == modality]
+        rows = [
+            (f"[`{e['name']}`](tasks/{e['name']}.html)", _first_sentence(gives(e)))
+            for e in entries
+            if e["modality"] == modality
+        ]
         if rows:
-            sections.append(f"### {modality}\n\n{table(['Task', 'What it gives'], rows)}")
+            sections.append(f"### {modality.capitalize()}\n\n{table(['Task', 'What it gives'], rows)}")
     names = table(
         ["Task", "Function", "Class", "Backends"],
         [
@@ -553,8 +659,18 @@ def backends_by_device(entries: Sequence[Mapping[str, Any]]) -> str:
     return table(["Task", "Backend", "Runs in", "Devices", "GPU memory"], rows)
 
 
-def pipelines_section(document: Mapping[str, Any]) -> str:
-    """Return a section per packaged pipeline: the research need, its steps, its outputs, how to run it, its graph."""
+def first_example(entries: Sequence[Mapping[str, Any]]) -> str:
+    """Return the example of `audio.speech_to_text` on a public recording, with a line that prints the words."""
+    [entry] = [e for e in entries if e["name"] == "audio.speech_to_text"]
+    return _code(entry["example"]["python"] + "print(transcript.content)\n")
+
+
+def pipelines_section(root: Path, document: Mapping[str, Any]) -> str:
+    """Return a section per packaged pipeline: the need, its diagram, one run with its output, then what it gives.
+
+    How to run it over a folder and its limits follow, and its exact graph is under a line that opens it.
+    """
+    tasks = {t["name"]: t for t in document["tasks"]}
     asked = {q["id"]: q["question"] for q in document["questions"]}
     sections = []
     for p in document["pipelines"]:
@@ -563,8 +679,9 @@ def pipelines_section(document: Mapping[str, Any]) -> str:
             [(f"`{port}` ({o['type']})", o["measures"], o["units"]) for port, o in p["outputs"].items()],
         )
         inputs = ", ".join(f"`{port}` ({t})" for port, t in p["inputs"].items())
-        answers = ", ".join(f"[{asked[q]}](index.html#{q})" for q in p["questions"])
+        answers = ", ".join(f"[{asked[q]}]({question_path(q)})" for q in p["questions"])
         limits = "".join(f"\n- {limit}" for limit in p["limits"])
+        used = ", ".join(f"[`{t}`](tasks/{t}.html)" for t in p["tasks"])
         sections.append(
             f"""<a id="{p["name"]}"></a>
 
@@ -574,21 +691,63 @@ def pipelines_section(document: Mapping[str, Any]) -> str:
 
 {p["steps"]}
 
-Helps answer: {answers}
+{_plan_and_run(root, p)}
+
+**Tasks it uses:** {used}
+
+**Helps answer:** {answers}
+
+### One run of `{p["name"]}`
+
+{example_slot(root, f"{PIPELINE_EXAMPLE}{p['name']}", tasks, output_first=True)}
+
+### What `{p["name"]}` gives
 
 Input: {inputs}.
 
 {outputs}
 
-{f"**Limits:**{chr(10)}{limits}" if limits else ""}
+### Running `{p["name"]}` over a folder
 
 {_code(_pipeline_example(p))}
 
-The graph it builds:
+{f"### Limits of `{p['name']}`{chr(10)}{limits}" if limits else ""}
 
-{_code(p["listing"], "text")}"""
+{fold("For developers: the exact graph", _code(p["listing"], "text"))}"""
         )
     return "\n\n".join(sections)
+
+
+def _plan_and_run(root: Path, pipeline: Mapping[str, Any]) -> str:
+    """Return the diagram of `pipeline`, and beside it that of its recorded run, where a current one has provenance."""
+    name = pipeline["name"]
+    plan = _code(pipeline["diagram"], "mermaid")
+    example = root / SOURCES / EXAMPLES / f"{PIPELINE_EXAMPLE}{name}.py"
+    source = example.read_text("utf-8") if example.is_file() else ""
+    path = record_path(root, example.stem, source)
+    run = json.loads(path.read_text("utf-8")) if path.is_file() else {}
+    if not run.get("provenance") or run["returncode"] != 0 or _stale(run, source):
+        return plan
+    try:
+        ran = _code(ran_flowchart(run["provenance"], DIAGRAMS[name], name), "mermaid")
+    except ValueError:  # the run has a step the diagram does not name
+        return plan
+    return f"""<div class="side-by-side" markdown="1">
+<div markdown="1">
+
+**The plan**
+
+{plan}
+
+</div>
+<div markdown="1">
+
+**What ran**, from the provenance of the run below
+
+{ran}
+
+</div>
+</div>"""
 
 
 def _pipeline_example(pipeline: Mapping[str, Any]) -> str:
@@ -659,7 +818,7 @@ def from_1x(root: Path, entries: Sequence[Mapping[str, Any]]) -> str:
 
 
 def pages(root: Path, document: Mapping[str, Any] | None = None) -> list[Page]:
-    """Return every page: the hand-written ones under `root / SOURCES`, includes expanded, then one per task.
+    """Return every page: those written by hand under `root / SOURCES`, includes expanded, then each question and task.
 
     Raises:
         FileNotFoundError: a hand-written page is missing.
@@ -672,10 +831,11 @@ def pages(root: Path, document: Mapping[str, Any] | None = None) -> list[Page]:
     source = root / SOURCES
     includes: dict[str, Callable[[], str]] = {
         "quickstart": lambda: _code((source / "quickstart.py").read_text("utf-8")),
-        "questions": lambda: questions_section(found_document, root),
+        "question_cards": lambda: question_cards(found_document),
+        "first_example": lambda: first_example(entries),
         "tasks": lambda: tasks_index(entries),
         "backends": lambda: backends_by_device(entries),
-        "pipelines": lambda: pipelines_section(found_document),
+        "pipelines": lambda: pipelines_section(root, found_document),
         "runs_on": lambda: _robustness.runs_on(root),
         "runs_on_counts": lambda: _robustness.counts(root),
         "comparisons": lambda: _comparisons.comparisons(root),
@@ -687,10 +847,41 @@ def pages(root: Path, document: Mapping[str, Any] | None = None) -> list[Page]:
         text = expand((source / f"{stem}.md").read_text("utf-8"), includes)
         found.append(Page(f"{stem}.html", _title(text), text, _summary(text)))
     compared = _comparisons.links(root)
+    for question in found_document["questions"]:
+        text = question_page(question, found_document, root, compared)
+        found.append(Page(question_path(question["id"]), question["question"], text, _summary(text)))
     for entry in entries:
         text = task_page(entry, asked, compared.get(entry["name"], ()))
         found.append(Page(entry["page"], entry["name"], text, gives(entry)))
     return found
+
+
+Nav = list[tuple[str, "str | Nav"]]
+"""A menu: each entry's title, with the path of its page or the menu under it."""
+
+_START = ("index", "install", "quickstart", "concepts", "network", "sharing_errors", "from_1x")
+_MEASURED = ("comparisons", "runs_on")
+
+
+def navigation(found: Sequence[Page], document: Mapping[str, Any]) -> Nav:
+    """Return the menu of the pages of `pages`: each page once, a task under the first question it answers."""
+    titles = {p.path: p.title for p in found}
+
+    def guide(*stems: str) -> Nav:
+        return [(titles[f"{stem}.html"], f"{stem}.html") for stem in stems]
+
+    order = {name: n for n, name in enumerate(MODALITIES)}
+    tasks: Nav = guide("tasks")
+    for question in document["questions"]:
+        answering = [t for t in document["tasks"] if t["questions"][0] == question["id"]]
+        listed: Nav = [(t["name"], t["page"]) for t in sorted(answering, key=lambda t: order[t["modality"]])]
+        tasks.append((question["question"], [("Overview", question_path(question["id"])), *listed]))
+    return [
+        ("Start", guide(*_START)),
+        ("Tasks", tasks),
+        *guide("pipelines"),
+        ("Comparisons", guide(*_MEASURED)),
+    ]
 
 
 _MACHINE = (
@@ -709,7 +900,8 @@ _REFERENCE = (
 
 def llms_txt(found: Sequence[Page], document: Mapping[str, Any], base: str = "") -> str:
     """Return `llms.txt`: the summary, the questions with their tasks, the guide pages and each task page's markdown."""
-    guides = [p for p in found if not p.path.startswith("tasks/")]
+    guides = [p for p in found if not p.path.startswith(("tasks/", "questions/"))]
+    questions = {p.path: p for p in found if p.path.startswith("questions/")}
     tasks = {p.path: p for p in found if p.path.startswith("tasks/")}
     units = {
         t["page"]: "; ".join(f"{port}: {o['units']}" for port, o in t["outputs"].items()) for t in document["tasks"]
@@ -719,7 +911,8 @@ def llms_txt(found: Sequence[Page], document: Mapping[str, Any], base: str = "")
         return f"- [{p.title}]({base}{p.markdown_path}): {p.summary}{extra}"
 
     by_question = "\n\n".join(
-        f"### {q['question']}\n\n{q['answer']}\n\n"
+        f"### {q['question']}\n\n{_from(base, q['answer'])}\n\n"
+        f"[This question's page]({base}{questions[question_path(q['id'])].markdown_path})\n\n"
         + "\n".join(link(tasks[f"tasks/{t}.html"], f" Units: {units[f'tasks/{t}.html']}") for t in q["tasks"])
         for q in document["questions"]
     )

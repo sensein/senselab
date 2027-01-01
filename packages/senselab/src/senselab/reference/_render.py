@@ -41,6 +41,11 @@ def table(header: Sequence[str], rows: Iterable[Sequence[object]]) -> str:
     return "\n".join([f"| {' | '.join(header)} |", f"|{'---|' * len(header)}", *body])
 
 
+def fold(title: str, body: str) -> str:
+    """Return `body`, markdown, under a line that opens it."""
+    return f'<details markdown="1">\n<summary>{title}</summary>\n\n{body}\n\n</details>'
+
+
 def models_page(catalogue: Catalogue | None = None) -> str:
     """Return the model reference: each catalogue entry with its pinned revision, backends and license."""
     models = catalogue or CATALOGUE
@@ -77,7 +82,7 @@ model needs its terms accepted on the hub.
 
 ## Default models
 
-{RULE} [How to choose another](../concepts.html#default-models). "GPU" says whether the tool runs on an NVIDIA GPU
+{RULE} [How to choose another](../../../concepts.html#default-models). "GPU" says whether the tool runs on an NVIDIA GPU
 only. How long the others take on a CPU was not measured for each.
 
 {defaults_table(models)}
@@ -85,8 +90,8 @@ only. How long the others take on a CPU was not measured for each.
 ## Refused by default
 
 These models and tools ship with senselab, and a run that uses one is refused until you allow it
-([Licenses](../concepts.html#licenses) says why). The line allows it for what follows; the same `config=` allows it for
-one `sl.run`. A backend that uses two of them needs both names in one line, which the refusal gives.
+([Licenses](../../../concepts.html#licenses) says why). The line allows it for what follows; the same `config=`
+allows it for one `sl.run`. A backend that uses two of them needs both names in one line, which the refusal gives.
 
 {refused_table(entries, companion_of)}
 """

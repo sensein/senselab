@@ -1,0 +1,280 @@
+{
+    "question": "pipeline_speech_pii",
+    "example": "docs_site/examples/pipeline_speech_pii.py",
+    "example_sha256": "b64acc2a1f9105e70a3d8dc6ce0254d35085698e9808d4cc0629005e80dac97e",
+    "runs_on": "gpu",
+    "returncode": 0,
+    "stdout": "Hi, my name is [PERSON], as of Cumberland descent. Now, the Cumberland dialect is a sort of mixture of all Norse, all English, various Celtic languages like Cumberland and Pictish, things like that. And you can draw a lot of parallels between it and modern nordic languages like norwegian so we say ganyan where in english you would say go home but modern norwegian you'd say go again um so today i was going to read the a couple of entries from my diary from four or five years ago which harked back to an older time in my life when i was a lyle burn so\n  0.0 to   2.9 s  silenced: PERSON\n",
+    "stderr_tail": "",
+    "calls": [
+        {
+            "task": "audio.mask_spans",
+            "version": "1",
+            "backend": "numpy",
+            "backend_version": "1",
+            "device": "cpu",
+            "env_lock": "6c30f87dad1c9ee4461ae3a9aecf3a48da2fe19e7f8e9a0b9902bd8c7d6ed37a",
+            "model": null,
+            "model_given": true,
+            "reused": null
+        },
+        {
+            "task": "multimodal.demux",
+            "version": "2",
+            "backend": "pyav",
+            "backend_version": "4",
+            "device": "cpu",
+            "env_lock": "662150bd018008ef3948dc244198944ba57a11cb41a54b3fdd32331fecd43b99",
+            "model": null,
+            "model_given": true,
+            "reused": null
+        },
+        {
+            "task": "audio.redact",
+            "version": "3",
+            "backend": "numpy",
+            "backend_version": "3",
+            "device": "cpu",
+            "env_lock": "6c30f87dad1c9ee4461ae3a9aecf3a48da2fe19e7f8e9a0b9902bd8c7d6ed37a",
+            "model": null,
+            "model_given": true,
+            "reused": null
+        },
+        {
+            "task": "text.pii_spans",
+            "version": "1",
+            "backend": "vllm",
+            "backend_version": "3",
+            "device": "cuda",
+            "env_lock": "2964db41cc32f89a975630f6dc748583a6fc8677d41ab252281698cddab5df8a",
+            "model": "google/gemma-4-31B-it-qat-w4a16-ct@52f3f65bc7a02d555763bc923bd1d9094898219d",
+            "model_given": true,
+            "reused": null
+        },
+        {
+            "task": "audio.align",
+            "version": "1",
+            "backend": "qwen-aligner",
+            "backend_version": "6",
+            "device": "cuda",
+            "env_lock": "be9be553a5304212bb7acca897889a157b945a741ce440267f4e7643199ce565",
+            "model": "Qwen/Qwen3-ForcedAligner-0.6B@c7cbfc2048c462b0d63a45797104fc9db3ad62b7",
+            "model_given": true,
+            "reused": null
+        },
+        {
+            "task": "signal.resample",
+            "version": "5",
+            "backend": "numpy-sinc",
+            "backend_version": "5",
+            "device": "cpu",
+            "env_lock": "6c30f87dad1c9ee4461ae3a9aecf3a48da2fe19e7f8e9a0b9902bd8c7d6ed37a",
+            "model": null,
+            "model_given": true,
+            "reused": null
+        },
+        {
+            "task": "signal.channels",
+            "version": "2",
+            "backend": "numpy",
+            "backend_version": "3",
+            "device": "cpu",
+            "env_lock": "6c30f87dad1c9ee4461ae3a9aecf3a48da2fe19e7f8e9a0b9902bd8c7d6ed37a",
+            "model": null,
+            "model_given": true,
+            "reused": null
+        },
+        {
+            "task": "audio.speech_to_text",
+            "version": "1",
+            "backend": "transformers",
+            "backend_version": "13",
+            "device": "cuda",
+            "env_lock": "6c30f87dad1c9ee4461ae3a9aecf3a48da2fe19e7f8e9a0b9902bd8c7d6ed37a",
+            "model": "openai/whisper-large-v3-turbo@41f01f3fe87f28c78e2fbf8b568835947dd65ed9",
+            "model_given": true,
+            "reused": null
+        },
+        {
+            "task": "audio.unwritten_speech",
+            "version": "1",
+            "backend": "numpy",
+            "backend_version": "1",
+            "device": "cpu",
+            "env_lock": "6c30f87dad1c9ee4461ae3a9aecf3a48da2fe19e7f8e9a0b9902bd8c7d6ed37a",
+            "model": null,
+            "model_given": true,
+            "reused": null
+        },
+        {
+            "task": "audio.diarize",
+            "version": "2",
+            "backend": "sortformer",
+            "backend_version": "2",
+            "device": "cuda",
+            "env_lock": "78fb9ba1fc4e978542dafbccb0739c1dfbb85324b966c8b4ee9781c63704c414",
+            "model": "nvidia/diar_streaming_sortformer_4spk-v2@84edd514b8ef68004c10086918cd62f2148cbd59",
+            "model_given": true,
+            "reused": null
+        }
+    ],
+    "provenance": {
+        "steps": {
+            "mask": {
+                "task": "audio.mask_spans",
+                "model": null,
+                "runs": 1
+            },
+            "demux": {
+                "task": "multimodal.demux",
+                "model": null,
+                "runs": 1
+            },
+            "redact": {
+                "task": "audio.redact",
+                "model": null,
+                "runs": 1
+            },
+            "pii": {
+                "task": "text.pii_spans",
+                "model": "google/gemma-4-31B-it-qat-w4a16-ct",
+                "runs": 1
+            },
+            "align": {
+                "task": "audio.align",
+                "model": "Qwen/Qwen3-ForcedAligner-0.6B",
+                "runs": 1
+            },
+            "rate": {
+                "task": "signal.resample",
+                "model": null,
+                "runs": 1
+            },
+            "mono": {
+                "task": "signal.channels",
+                "model": null,
+                "runs": 1
+            },
+            "asr": {
+                "task": "audio.speech_to_text",
+                "model": "openai/whisper-large-v3-turbo",
+                "runs": 1
+            },
+            "unwritten": {
+                "task": "audio.unwritten_speech",
+                "model": null,
+                "runs": 1
+            },
+            "turns": {
+                "task": "audio.diarize",
+                "model": "nvidia/diar_streaming_sortformer_4spk-v2",
+                "runs": 1
+            }
+        },
+        "arrows": [
+            [
+                "demux",
+                "mask"
+            ],
+            [
+                "redact",
+                "mask"
+            ],
+            [
+                "unwritten",
+                "mask"
+            ],
+            [
+                "input.video",
+                "demux"
+            ],
+            [
+                "demux",
+                "redact"
+            ],
+            [
+                "pii",
+                "redact"
+            ],
+            [
+                "align",
+                "redact"
+            ],
+            [
+                "align",
+                "pii"
+            ],
+            [
+                "rate",
+                "align"
+            ],
+            [
+                "asr",
+                "align"
+            ],
+            [
+                "mono",
+                "rate"
+            ],
+            [
+                "demux",
+                "mono"
+            ],
+            [
+                "rate",
+                "asr"
+            ],
+            [
+                "align",
+                "unwritten"
+            ],
+            [
+                "turns",
+                "unwritten"
+            ],
+            [
+                "rate",
+                "turns"
+            ],
+            [
+                "mask",
+                "output.audio"
+            ],
+            [
+                "unwritten",
+                "output.gaps"
+            ],
+            [
+                "mask",
+                "output.masked"
+            ],
+            [
+                "unwritten",
+                "output.overlaps"
+            ],
+            [
+                "pii",
+                "output.spans"
+            ],
+            [
+                "align",
+                "output.transcript"
+            ]
+        ]
+    },
+    "started": "2026-12-30T22:32:45+00:00",
+    "seconds": 9.6,
+    "senselab_commit": "598fcbb4372d376bfcb2daca5679948c9a3b8f5d",
+    "source_commit": "598fcbb4372d376bfcb2daca5679948c9a3b8f5d",
+    "dirty": false,
+    "dataset": {
+        "repo": "sensein/senselab-examples",
+        "revision": "427e01a65937e8b0996a038afb9178a8ea3b8332"
+    },
+    "platform": {
+        "system": "Linux",
+        "machine": "x86_64",
+        "python": "3.13.18"
+    },
+    "ci_run": null
+}

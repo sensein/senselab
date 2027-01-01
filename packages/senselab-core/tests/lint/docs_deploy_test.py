@@ -6,8 +6,10 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 SCRIPT = Path(__file__).resolve().parents[4] / ".github" / "scripts" / "docs-deploy.sh"
+WORKFLOW = SCRIPT.parents[1] / "workflows" / "2x-docs-preview.yaml"
 
 pytestmark = [
     pytest.mark.logic,
@@ -232,8 +234,86 @@ def test_release_keeps_namespace_previews(origin: Path, tmp_path: Path) -> None:
     assert _show(origin, "index.html") == "release"
 
 
+def test_the_development_site_is_replaced_whole_and_is_kept_by_cleanups(origin: Path, tmp_path: Path) -> None:
+    """`dev` replaces only `2x/dev/`; no preview, cleanup, or release of the root touches it. It needs a namespace."""
+    clone = _clone(origin, tmp_path / "clone")
+    assert _deploy(clone, "--namespace", "2x", "preview", str(_site(tmp_path / "ns", "2x")), "4").returncode == 0
+    first = _site(tmp_path / "first", "first")
+    (first / "old.html").write_text("old")
+    for site in (first, _site(tmp_path / "second", "second")):
+        result = _deploy(clone, "--namespace", "2x", "dev", str(site))
+        assert result.returncode == 0, result.stderr
+    assert _show(origin, "2x/dev/index.html") == "second" and _show(origin, "2x/pr-4/index.html") == "2x"
+    assert "2x/dev/old.html" not in _tree(origin)
+
+    assert _deploy(clone, "--namespace", "2x", "cleanup").returncode == 0
+    assert _deploy(clone, "release", str(_site(tmp_path / "rel", "release"))).returncode == 0
+    names = _tree(origin)
+    assert "2x/dev/index.html" in names and "2x/pr-4/index.html" not in names
+    assert _deploy(clone, "dev", str(first)).returncode != 0
+
+
 def test_unknown_namespace_and_namespaced_release_are_refused(origin: Path, tmp_path: Path) -> None:
     """Only listed namespaces are accepted, and a release takes none."""
     clone = _clone(origin, tmp_path / "clone")
     assert _deploy(clone, "--namespace", "zz", "cleanup").returncode != 0
     assert _deploy(clone, "--namespace", "2x", "release", str(_site(tmp_path / "rel", "r"))).returncode != 0
+
+
+def _program(folder: Path, name: str, script: str) -> None:
+    folder.mkdir(exist_ok=True)
+    (folder / name).write_text(f"#!/bin/sh\n{script}\n")
+    (folder / name).chmod(0o755)
+
+
+@pytest.mark.parametrize(
+    ("failing", "args"),
+    [
+        ('[ "$1" = read-tree ] && [ $# = 2 ] && [ "$2" != --empty ]', ("preview", "site", "2")),
+        ('[ "$1" = read-tree ] && [ $# = 2 ] && [ "$2" != --empty ]', ("cleanup",)),
+        ('[ "$1" = fetch ]', ("preview", "site", "2")),
+        ('[ "$1" = ls-tree ]', ("release", "site")),
+        ('[ "$1" = ls-tree ]', ("cleanup",)),
+    ],
+    ids=["read-tree of a preview", "read-tree of a cleanup", "fetch", "listing of a release", "listing of a cleanup"],
+)
+def test_a_failed_git_read_stops_the_deploy_and_leaves_the_site(
+    origin: Path, tmp_path: Path, failing: str, args: tuple[str, ...]
+) -> None:
+    """A git command that fails while the tree is read ends the command in error, and `docs` is not pushed."""
+    clone = _clone(origin, tmp_path / "clone")
+    _site(clone / "site", "new")
+    assert _deploy(clone, "preview", str(_site(tmp_path / "pr", "pr")), "1").returncode == 0
+    _git(clone, "fetch", "--quiet", "origin", "+refs/heads/docs:refs/docs-deploy/tip")  # a tip left by a deploy
+    before = _git(origin, "rev-parse", "docs")
+    git = shutil.which("git")
+    _program(tmp_path / "bin", "git", f'if {failing}; then exit 128; fi\nexec {git} "$@"')
+    result = _deploy(clone, *args, PATH=f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}")
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert _git(origin, "rev-parse", "docs") == before
+
+
+def test_one_failed_listing_does_not_fail_the_wait_for_the_examples(tmp_path: Path) -> None:
+    """A listing that fails counts as a run still going: it is asked again."""
+    steps = yaml.safe_load(WORKFLOW.read_text("utf-8"))["jobs"]["build-and-deploy"]["steps"]
+    [script] = [s["run"] for s in steps if s.get("name") == "Fetch the last recorded example outputs"]
+    asked = tmp_path / "asked"
+    _program(
+        tmp_path / "bin",
+        "gh",
+        f'case "$*" in *--commit*) echo >>{asked}; [ "$(wc -l <{asked})" -gt 1 ] || exit 1; echo 0 ;; esac',
+    )
+    _program(tmp_path / "bin", "sleep", "exit 0")
+    env = _env(
+        PATH=f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}",
+        GITHUB_REPOSITORY="o/r",
+        SOURCE_COMMIT="c",
+        HEAD_REF="h",
+        BASE_REF="b",
+        PR_NUMBER="",
+    )
+    result = subprocess.run(
+        ["bash", "-e", "-c", script], cwd=tmp_path, env=env, capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 0, result.stderr
+    assert len(asked.read_text().splitlines()) == 2  # noqa: PLR2004

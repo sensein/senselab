@@ -28,7 +28,7 @@ from senselab_core.runtime.licenses import derive_flags
 
 from senselab._api.packaged import CATALOGUE
 from senselab.reference._catalog import catalogue
-from senselab.reference._render import table
+from senselab.reference._render import fold, table
 from senselab.reference._robustness import Public, refuse_private
 from senselab.reference._robustness_tools import manifest
 
@@ -432,16 +432,12 @@ def _section(root: Path, name: str, record: Record, facts: Facts) -> str:
         *(_table(held, facts.data[held.data], root) for held in record.tables),
         *([f"**{BY_SCRIPT}**"] if record.scored_by == "script" else []),
         "**What this does not show:**\n\n" + "\n".join(f"- {limit}" for limit in facts.limits),
-        _fold("Data", table(*_data(root, record, facts))),
-        _fold("Tools and models", table(*_tools(record, facts))),
-        *([_fold("Differences between two tools", said)] if (said := _differences(record, facts, root)) else []),
-        _fold("Time, memory, and how to make it again", _again(record, facts, root, made)),
+        fold("Data", table(*_data(root, record, facts))),
+        fold("Tools and models", table(*_tools(record, facts))),
+        *([fold("Differences between two tools", said)] if (said := _differences(record, facts, root)) else []),
+        fold("Time, memory, and how to make it again", _again(record, facts, root, made)),
     ]
     return "\n\n".join(parts)
-
-
-def _fold(title: str, body: str) -> str:
-    return f"<details>\n<summary>{title}</summary>\n\n{body}\n\n</details>"
 
 
 def _named(data: DataFacts, root: Path) -> str:
