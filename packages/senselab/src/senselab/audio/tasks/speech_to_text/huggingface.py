@@ -81,7 +81,7 @@ class TransformersParams(BackendParams):
 @backend(
     task="audio.speech_to_text",
     name="transformers",
-    version="13",
+    version="14",
     audio_channels=1,
     audio_rate=MODEL_RATE,
     stack="transformers",
@@ -260,6 +260,7 @@ def _transcribe(
         for a, b in spans
     ]
     special_ids = special_token_ids(state.pipe)
+    first_time = _first_time_token_id(state.pipe)
     with (
         _attention_without_cudnn(state.pipe),
         capture_token_confidence(state.pipe, special_token_ids=special_ids) as blocks,
@@ -291,6 +292,7 @@ def _transcribe(
             special_ids,
             time_step_ns=state.time_step_ns,
             language=given if found is None else found.language,
+            first_time_token_id=first_time,
         )
         notes = [] if found is None else [found.note("transformers")]
         without = _generates(state) * sum(w.confidence is None for s in read.segments for w in s.children)
@@ -424,14 +426,19 @@ def transcript(  # noqa: PLR0913 - the pipeline output, its level, the audio's c
     *,
     time_step_ns: int,
     language: str | None = None,
+    first_time_token_id: int | None = None,
 ) -> Transcript:
     """Return the `Transcript` of one pipeline output at the `timestamps` level, its times on a `time_step_ns` grid.
 
     `word` gives one segment spanning the audio and dividing into words, `segment` one node per timed chunk (never
     shorter than the pipeline timed it; a chunk with no duration spans the gap between its neighbours), `none` one
     untimed segment; an empty text gives no segment. Spans are in integer ns on `clock_id`. A segment alone in the
-    transcript carries `exp(avg_logprob)` as its confidence; each word carries its tokens' joint probability when
-    the captured tokens spell the pipeline's words, and none otherwise.
+    transcript carries `exp(avg_logprob)` as its confidence, `no_speech_prob` as scored, the share of the no-speech
+    token right after the start token, before the first word, and `token_entropy` as the
+    mean entropy, in nats, over the text tokens, without time or other control tokens (the time tokens are those
+    from `first_time_token_id` up); each word carries its tokens' joint probability when the
+    captured tokens spell the pipeline's words, and none otherwise. With several segments the block is the whole
+    item's, not one chunk's, so no segment carries those scores.
     """
     extent = Span(start_ns=0, end_ns=duration_ns, clock_id=clock_id)
     over = functools.partial(Transcript, extent=extent, time_step_ns=time_step_ns, language=language)
@@ -440,8 +447,12 @@ def transcript(  # noqa: PLR0913 - the pipeline output, its level, the audio's c
         return over(segments=())
     chunks = [c for c in output.get("chunks") or [] if str(c["text"]).strip()]
     mean = None if block is None or block.get("avg_logprob") is None else min(1.0, math.exp(block["avg_logprob"]))
+    no_speech = None if block is None else block.get("no_speech_prob")
+    entropy = _segment_entropy(block, special_token_ids, first_time_token_id)
     if timestamps == "none" or not chunks:
-        return over(segments=(TranscriptNode(text=text, confidence=mean),))
+        return over(
+            segments=(TranscriptNode(text=text, confidence=mean, no_speech_prob=no_speech, token_entropy=entropy),)
+        )
     timed: list[tuple[str, Span]] = []
     floor = 0
     for chunk in chunks:
@@ -451,13 +462,27 @@ def transcript(  # noqa: PLR0913 - the pipeline output, its level, the audio's c
     if timestamps == "segment":
         spans = _segment_spans([c["timestamp"] for c in chunks], clock_id, duration_ns)
         texts = [t for t, _ in timed]
+        alone = len(texts) == 1
         segments = tuple(
-            TranscriptNode(text=t, span=sp, confidence=mean if len(texts) == 1 else None) for t, sp in zip(texts, spans)
+            TranscriptNode(
+                text=t,
+                span=sp,
+                confidence=mean if alone else None,
+                no_speech_prob=no_speech if alone else None,
+                token_entropy=entropy if alone else None,
+            )
+            for t, sp in zip(texts, spans)
         )
         return over(segments=segments)
     scores = _word_scores(block, decode, special_token_ids, [t for t, _ in timed])
     words = tuple(TranscriptNode(text=t, span=s, confidence=c) for (t, s), c in zip(timed, scores))
-    return over(segments=(TranscriptNode(text=text, span=extent, confidence=mean, children=words),))
+    return over(
+        segments=(
+            TranscriptNode(
+                text=text, span=extent, confidence=mean, no_speech_prob=no_speech, token_entropy=entropy, children=words
+            ),
+        )
+    )
 
 
 def _segment_spans(stamps: Sequence[Sequence[float | None]], clock_id: str, duration_ns: int) -> list[Span]:
@@ -506,3 +531,31 @@ def _word_scores(
     if block is None or decode is None or not block.get("tokens"):
         return [None] * len(words)
     return spelled_confidences(words, block["tokens"], block["token_logprob"], decode, special_token_ids)
+
+
+def _first_time_token_id(pipe: Any) -> int | None:  # noqa: ANN401 - as above
+    """Return the id of the first time token of a Whisper pipeline, or None where it has none."""
+    config = getattr(getattr(pipe, "model", None), "generation_config", None)
+    no_timestamps = getattr(config, "no_timestamps_token_id", None)
+    return None if no_timestamps is None else no_timestamps + 1
+
+
+def _segment_entropy(
+    block: dict[str, Any] | None, special_token_ids: set[int] | None, first_time_token_id: int | None
+) -> float | None:
+    """Return the mean `token_entropy` of `block` over its text tokens, or None where there is none.
+
+    Time tokens (ids from `first_time_token_id` up) and other control tokens (`special_token_ids`) are not text.
+    """
+    if block is None:
+        return None
+    tokens, entropies = block.get("tokens") or [], block.get("token_entropy") or []
+    if len(tokens) != len(entropies):
+        return None
+    control = special_token_ids or set()
+    values = [
+        e
+        for t, e in zip(tokens, entropies)
+        if t not in control and (first_time_token_id is None or t < first_time_token_id)
+    ]
+    return sum(values) / len(values) if values else None

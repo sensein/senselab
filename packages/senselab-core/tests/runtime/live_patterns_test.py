@@ -30,7 +30,7 @@ def _values(tag: str) -> Iterator[Frozen]:
     held = samples_of(cls)
     yield from held
     if cls is Transcript:
-        yield Transcript(segments=[TranscriptNode(text="untimed")])
+        yield Transcript(segments=[TranscriptNode(text="untimed", no_speech_prob=0.1, token_entropy=0.1)])
     if cls in (Video, VideoBlob):
         clip = {"span": ClipSpan(start_ns=0, end_ns=1), "frames_root": "f" * 64}
         yield cls.model_validate({**{k: v for k, v in dict(held[0]).items() if k != "identity"}, **clip})
