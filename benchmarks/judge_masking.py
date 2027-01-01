@@ -150,11 +150,11 @@ def made_up(held: Mapping[str, Any]) -> list[dict[str, Any]]:
 
 def texts(out: Path) -> None:
     """Save every text with the task's prompt for it, and print how many there are."""
-    import yaml  # noqa: PLC0415 - the env of a language model may have none
     from senselab.text.tasks.judge_masking.engine import build_prompt  # noqa: PLC0415 - as below
     from senselab.text.tasks.judge_masking.settings import packaged  # noqa: PLC0415 - as below
+    from senselab_core.runtime.config import load_yaml  # noqa: PLC0415 - the env of a language model may have none
 
-    rows = made_up(yaml.safe_load((HERE / "judge_masking_texts.yaml").read_text("utf-8")))
+    rows = made_up(load_yaml(HERE / "judge_masking_texts.yaml", "texts to judge"))
     task = packaged()["task"]
     out.mkdir(parents=True, exist_ok=True)
     _save(out, "texts", [{**r, "prompt": build_prompt(task["instruction"], task["kinds"], r["text"])} for r in rows])
