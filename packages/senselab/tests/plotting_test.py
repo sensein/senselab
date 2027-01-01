@@ -1,6 +1,8 @@
 """`senselab.plotting` draws each kind of value on one time axis, and refuses what it cannot draw truly."""
 
+import io
 import sys
+import wave
 from collections.abc import Iterator, Sequence
 from typing import Any
 
@@ -105,8 +107,8 @@ def test_rows_at_the_same_time_get_a_line_per_label() -> None:
 
 def test_rows_are_drawn_in_the_order_of_time() -> None:
     """A table whose rows are out of order is one line forward in time."""
-    [line] = plot_aligned([table([(2, 3, "x"), (0, 1, "y")], [[2], [1]])]).axes[0].lines
-    assert line.get_xdata().tolist() == [0.5, 2.5] and line.get_ydata().tolist() == [1, 2]
+    [line] = plot_aligned([table([(1, 2, "x"), (0, 1, "y")], [[2], [1]])]).axes[0].lines
+    assert line.get_xdata().tolist() == [0.5, 1.5] and line.get_ydata().tolist() == [1, 2]
 
 
 def test_a_value_between_gaps_is_a_dot() -> None:
@@ -129,22 +131,134 @@ def test_a_long_line_keeps_its_peaks_and_its_gaps() -> None:
 WIDE = tuple(f"bin{n}" for n in range(MOST_LINES + 1))
 
 
-def test_an_image_leaves_the_time_without_rows_empty() -> None:
-    """Rows from 0 to 2 s and from 6 to 8 s stand where they are; between them the image is empty."""
-    rows = [(start, start + 1, "frame") for start in (0, 1, 6, 7)]
-    values = numpy.arange(4)[:, None] + numpy.zeros(len(WIDE))
-    axes = plot_aligned([table(rows, values, WIDE)]).axes[0]
-    shown = axes.images[0].get_array().filled(NAN)
-    assert axes.images[0].get_extent()[:2] == [0, 8] and axes.get_xlim() == (0, 8)
-    numpy.testing.assert_array_equal(shown[0], [0, 1, NAN, NAN, NAN, NAN, 2, 3])
+def test_a_repeated_label_gets_its_own_line_which_breaks_between_apart_rows(pyplot: Any) -> None:  # noqa: ANN401
+    """Two people who never share a midpoint are two lines, and neither bridges the minute without them."""
+    rows = [(0, 2, "ann"), (1.5, 3, "bo"), (60, 62, "ann"), (61, 64, "bo")]
+    axes = plot_aligned([table(rows, [[1], [5], [2], [6]])]).axes[0]
+    lines = {line.get_label(): line.get_ydata() for line in axes.lines if not line.get_label().startswith("_")}
+    assert set(lines) == {"ann a", "bo a"}
+    numpy.testing.assert_array_equal(lines["ann a"], [1, NAN, 2])
+    numpy.testing.assert_array_equal(lines["bo a"], [5, NAN, 6])
+    assert [text.get_text() for text in axes.get_legend().get_texts()] == ["ann a", "bo a"]
+
+
+def test_rows_labelled_by_number_stay_one_line() -> None:
+    """Labels that never repeat do not split a table."""
+    [line] = plot_aligned([table([(n, n + 1, str(n)) for n in range(4)], numpy.arange(4)[:, None])]).axes[0].lines
+    assert line.get_ydata().tolist() == [0, 1, 2, 3]
+
+
+def test_a_line_that_is_reduced_still_breaks_between_apart_rows() -> None:
+    """A long table with a gap does not join across it after it is reduced."""
+    rows = [(n, n + 1, "x") for n in (*range(500), *range(5000, 5500))]
+    [line] = plot_aligned([table(rows, numpy.ones((1000, 1)))], max_columns=10).axes[0].lines
+    times, values = line.get_xdata(), line.get_ydata()
+    assert times[numpy.isnan(values)].tolist() == [2750] and (numpy.diff(times) > 0).all()
+
+
+def image(axes: Any) -> tuple[list[float], numpy.ndarray]:  # noqa: ANN401 - axes
+    """Return the time edges of the image of `axes`, and the values of its first row, NaN where it is empty."""
+    mesh = axes.collections[0]
+    return mesh.get_coordinates()[0, :, 0].tolist(), numpy.ma.filled(mesh.get_array(), NAN)[0]
+
+
+@pytest.mark.parametrize(
+    ("spans", "edges", "shown"),
+    [
+        ([(0, 1), (2, 12), (13, 14)], [0, 1, 2, 12, 13, 14], [1, NAN, 2, NAN, 3]),
+        ([(0, 1), (1, 2), (6, 7)], [0, 1, 2, 6, 7], [1, 2, NAN, 3]),
+        ([(0, 2), (1, 3)], [0, 1, 2, 3], [1, 2, 2]),
+    ],
+)
+def test_an_image_draws_each_row_from_its_start_to_its_end(
+    spans: list[tuple[float, float]], edges: list[float], shown: list[float]
+) -> None:
+    """Rows of any length stand at their times, the time without rows is empty, and a later row covers."""
+    values = numpy.arange(1, len(spans) + 1)[:, None] + numpy.zeros(len(WIDE))
+    axes = plot_aligned([table([(*span, "frame") for span in spans], values, WIDE)]).axes[0]
+    drawn_edges, drawn = image(axes)
+    assert drawn_edges == edges and axes.get_xlim() == (edges[0], edges[-1])
+    numpy.testing.assert_array_equal(drawn, shown)
 
 
 def test_a_long_image_shows_the_mean_of_each_cell() -> None:
     """Four rows in two cells give two means; a missing value is left out."""
     values = numpy.array([[1.0], [3.0], [NAN], [5.0]]) + numpy.zeros(len(WIDE))
     rows = [(n, n + 1, "frame") for n in range(4)]
-    axes = plot_aligned([table(rows, values, WIDE)], max_columns=2).axes[0]
-    assert axes.images[0].get_array()[0].tolist() == [2, 5]
+    edges, shown = image(plot_aligned([table(rows, values, WIDE)], max_columns=2).axes[0])
+    assert edges == [0, 2, 4] and shown.tolist() == [2, 5]
+
+
+@pytest.mark.filterwarnings("error")
+@pytest.mark.parametrize(
+    ("unit", "values", "scale"),
+    [
+        ("FS^2", [0.0, 1e-6, 1.0, NAN], "LogNorm"),
+        ("FS^2", [0.0, 2.0, 2.0, 2.0], "LogNorm"),
+        ("FS^2", [0.0, 0.0, 0.0, 0.0], "Normalize"),
+        ("1", [-5.0, 0.0, 1.0, 2.0], "Normalize"),
+        ("Hz", [1.0, 10.0, 100.0, 1000.0], "Normalize"),
+    ],
+)
+def test_the_color_scale_is_logarithmic_for_power_only(unit: str, values: list[float], scale: str) -> None:
+    """Power is on a logarithmic scale with its true values, zeros and all; signed and other values are linear."""
+    rows = [(n, n + 1, "frame") for n in range(4)]
+    held = table(rows, numpy.array(values)[:, None] + numpy.zeros(len(WIDE)), WIDE)
+    figure = plot_aligned([held.model_copy(update={"value_units": (unit,) * len(WIDE)})])
+    figure.savefig(io.BytesIO())
+    mesh = figure.axes[0].collections[0]
+    assert type(mesh.norm).__name__ == scale
+    numpy.testing.assert_array_equal(image(figure.axes[0])[1], values)
+    if scale == "LogNorm" and 1e-6 in values:
+        assert (mesh.norm.vmin, mesh.norm.vmax) == (1e-6, 1.0)
+        colors = mesh.to_rgba(mesh.get_array()).reshape(len(WIDE), 4, 4)[0]
+        assert colors[0].tolist() == colors[1].tolist() and colors[3, 3] == 0
+
+
+@pytest.mark.parametrize("seconds", [10, 60])
+def test_words_do_not_overlap(seconds: int) -> None:
+    """Words 0.3 s apart are staggered over rows; those that fit in none are counted in the panel."""
+    nodes = tuple(
+        TranscriptNode(text=("a", "people", "everything")[n % 3], span=span(n * 0.3, (n + 1) * 0.3))
+        for n in range(round(seconds / 0.3))
+    )
+    said = Transcript(segments=(TranscriptNode(text="all", children=nodes),), extent=span(0, seconds), time_step_ns=1)
+    figure = plot_aligned([said])
+    figure.savefig(io.BytesIO())
+    [axes] = figure.axes
+    drawn = [text.get_window_extent() for text in axes.texts if text.get_visible()]
+    assert not [(a, b) for n, a in enumerate(drawn) for b in drawn[n + 1 :] if a.overlaps(b)]
+    panel = axes.get_window_extent()
+    assert all(panel.x0 - 1 <= box.x0 and box.x1 <= panel.x1 + 1 and panel.y0 <= box.y0 <= panel.y1 for box in drawn)
+    hidden = len(nodes) - len(drawn)
+    assert axes.get_title(loc="right") == ("" if not hidden else f"{hidden} words not shown")
+    assert len(drawn) == len(nodes) if seconds == 10 else len(drawn) > len(nodes) / 2
+
+
+def test_words_too_many_for_the_panel_are_counted() -> None:
+    """In a panel with room for one row, the words that would overlap are left out and the panel says so."""
+    nodes = tuple(TranscriptNode(text="everything", span=span(n * 0.1, (n + 1) * 0.1)) for n in range(100))
+    said = Transcript(segments=(TranscriptNode(text="all", children=nodes),), extent=span(0, 10), time_step_ns=1)
+    [axes] = plot_aligned([said], figsize=(4, 0.8)).axes
+    shown = sum(text.get_visible() for text in axes.texts)
+    assert 0 < shown < 100 and axes.get_title(loc="right") == f"{100 - shown} words not shown"
+
+
+def test_dollar_signs_in_data_are_drawn_as_they_are() -> None:
+    """Text between dollar signs is not read as math, wherever it is drawn."""
+    text = r"from $5_a\foo$ x"
+    said = Transcript(segments=(TranscriptNode(text=text, span=span(0, 3)),), extent=span(0, 3), time_step_ns=1)
+    measured = table([(0, 1, text), (1, 2, "bo"), (2, 3, text)], numpy.ones((3, 1)), (text,))
+    wide = table([(0, 1, "frame")], numpy.ones((1, len(WIDE))), tuple(f"{text}{n}" for n in range(len(WIDE))))
+    figure = plot_aligned({text: said, "turns": table([(0, 1, text)]), "line": measured, "image": wide})
+    figure.savefig(io.BytesIO())
+    words, bars, lines, colored = figure.axes[:4]
+    literal = text.replace("$", r"\$")
+    assert words.get_title(loc="left") == literal and words.texts[0].get_text() == text
+    assert not words.texts[0].get_parse_math()
+    assert bars.get_yticklabels()[0].get_text() == literal
+    assert lines.get_legend().get_texts()[0].get_text() == f"{literal} {literal}"
+    assert colored.get_yticklabels()[0].get_text() == f"{literal}0"
 
 
 def test_an_image_of_several_rows_at_one_time_is_refused(pyplot: Any) -> None:  # noqa: ANN401 - a module
@@ -202,5 +316,20 @@ def test_play_shows_a_player_at_the_rate_of_the_sound(capsys: pytest.CaptureFixt
     assert capsys.readouterr().out.count("Audio object") == 2
     with pytest.raises(ValueError, match="not 3"):
         play(sound(numpy.zeros((3, 4))))
+    samples: Any = [0.0]
     with pytest.raises(TypeError, match="not a list"):
-        play([0.0])
+        play(samples)
+
+
+def test_play_keeps_the_level_of_the_sound(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A quiet sound is played quiet; a sample beyond full scale is refused with what to do."""
+    display = pytest.importorskip("IPython.display")
+    played: list[Any] = []
+    monkeypatch.setattr(display, "display", played.append)
+    play(sound([0.0, 0.1, -0.05]))
+    with wave.open(io.BytesIO(played[0].data)) as held:
+        samples = numpy.frombuffer(held.readframes(held.getnframes()), dtype=numpy.int16)
+    assert numpy.abs(samples).max() / 32767 == pytest.approx(0.1, abs=1e-3)
+    with pytest.raises(ValueError, match="divide its samples by 1.5"):
+        play(sound([0.0, -1.5]))
+    assert len(played) == 1
