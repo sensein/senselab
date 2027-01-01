@@ -53,7 +53,7 @@ def test_only_opus_or_fable_reviews(reviewer: str) -> None:
 @pytest.mark.parametrize("implementer", ["Haiku 4.5, low", "GPT-9"])
 def test_implementation_runs_on_sonnet_or_its_escalation(implementer: str) -> None:
     """A haiku or unknown implementer fails."""
-    assert _fails(_body(implementer, "Opus 5.5"), "implementation runs on sonnet")
+    assert _fails(_body(implementer, "Opus 5.5"), "implementation runs on sonnet or glimmer")
 
 
 @pytest.mark.parametrize("line", ["Opus 5.5, high, escalated after two failures", "Opus 5.5, high, design"])
@@ -77,6 +77,13 @@ def test_fable_reviews_only_a_declared_high_stakes_class(stakes: str) -> None:
         assert _fails(_body("Sonnet 5.5", "Fable 1", stakes=undeclared), "high-stakes classes only")
     no_line = "\n".join(_body("Sonnet 5.5", "Fable 1").splitlines()[:2]) + "\n" + CHECKLIST
     assert _fails(no_line, "high-stakes classes only")
+
+
+def test_glimmer_implements_and_only_opus_or_fable_reviews_it() -> None:
+    """Opus reviewing a draft by Glimmer passes without `fresh`; Glimmer or sonnet reviewing it fails."""
+    assert not pr.problems(_body("Muse Glimmer 1.5", "Opus 5.5"), REQUIRED)
+    for reviewer in ("Muse Glimmer 1.5", "Sonnet 5.5"):
+        assert _fails(_body("Muse Glimmer 1.5", reviewer), "reviews run on opus")
 
 
 def test_fable_never_implements_and_never_reviews_itself() -> None:

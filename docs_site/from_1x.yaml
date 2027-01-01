@@ -225,8 +225,9 @@ rows:
   note: The praat backend; the pitch range comes from the FCPE tracker.
 - area: Voice features
   1x: speech rate, cepstral peak prominence (CPP) and period marks
-  tasks: []
-  status: planned
+  tasks: [audio.voice_features]
+  status: renamed or merged
+  note: The praat backend; speech rate and CPP are summary features, nuclei and period marks are Events.
 - area: Voice features
   1x: phonation tracks (HNR, f0, formants)
   tasks: [audio.voice_features]

@@ -79,6 +79,8 @@ OUTDATED = "Run with another version of the tool, of one that makes its inputs, 
 Public = Annotated[str, AfterValidator(refuse_private)]
 Shown = Annotated[Public, Field(pattern=r"^[\w .,()/@-]*$")]
 """Text the page shows, without a character that markdown or HTML reads."""
+Model = Annotated[Public, Field(pattern=r"^([\w .,()/@-]*|https://[\w./-]+)$")]
+"""A model's id as the page shows it: `Shown`, or an https address."""
 
 
 class Versions(Frozen):
@@ -136,7 +138,7 @@ class Recorded(Frozen):
     format: Literal["robustness-record@2.0"]
     task: Shown
     backend: Shown
-    model: Shown | None
+    model: Model | None
     versions: Versions
     commit: Annotated[str, Field(pattern=r"^[0-9a-f]{40}$")]
     date: Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")]

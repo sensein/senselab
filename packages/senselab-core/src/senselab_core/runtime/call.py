@@ -79,7 +79,7 @@ from senselab_core.runtime.revision import PROCESS_RESOLVER, Resolver
 if TYPE_CHECKING:
     from senselab_core.runtime.execution.ancestry import GivenToCall, Lineage
     from senselab_core.runtime.execution.executor import LanguageNote
-    from senselab_core.runtime.execution.results import ReplyNote
+    from senselab_core.runtime.execution.step_notes import ReplyNote, StepLanguageNote
 
 ITEM_ID = "call"
 
@@ -244,8 +244,9 @@ class Result:
     outputs. When several steps did, reading them raises a `LookupError`, and `origins[<output>]` has them. An output
     of a pipeline that is absent has no origin; `lineage` says what made it absent. `store` is the root of the result
     store that holds the outputs, and `given` what the call read of the values it was given, with the calls that gave
-    them. `reply_notes` is that of every step, one whose output is not the call's too. `not_given` names the optional
-    inputs the call left out.
+    them. `reply_notes` is that of every step, one whose output is not the call's too. `language_notes` is the
+    language note of every step that has one, named by its step. `not_given` names the optional inputs the call
+    left out.
     """
 
     outputs: dict[str, object]
@@ -254,6 +255,7 @@ class Result:
     given: "GivenToCall" = field(repr=False, compare=False)
     _lineage: "Callable[[Result, str], Lineage]" = field(repr=False, compare=False)
     reply_notes: "tuple[ReplyNote, ...]" = field(default=(), compare=False)
+    language_notes: "tuple[StepLanguageNote, ...]" = field(default=(), compare=False)
     not_given: tuple[str, ...] = ()
 
     def __getattr__(self, name: str) -> Any:  # noqa: ANN401 - an output has the type of its port

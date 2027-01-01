@@ -16,7 +16,7 @@ from senselab.video.params import READ_COUNTS, TileParams
     input_forms={"tiles": "senselab.video.tasks.forms:timed"},
 )
 class FacialAffect:
-    """Score the expression of each face in each tile of a video: emotions, valence, arousal, action units.
+    """Score the expression of each face in each tile of a video: emotions, valence, arousal, and, by backend, more.
 
     `tiles` says where to look and when: the output of `video.tiles`, or any `Intervals` on the video's clock, a row
     without columns being the whole frame. Without `tiles`, it is one tile, `T0`, for the whole video, which is
@@ -32,12 +32,19 @@ class FacialAffect:
     these rows with those of `video.face_landmarks` by tile and time alone can mix two people: each task has the boxes
     of its own model.
 
-    The columns are `face_present`, `n_faces`, the number of faces found in the tile, `face_score` (the detector's, 0 to
-    1), the box of the square crop the face was read from in pixels of the video at the size of its first frame, as the
-    boxes in `tiles`, `head_pitch` (up), `head_yaw` (to the person's right), `head_roll` (to their right), `gaze_pitch`
-    (up) and `gaze_yaw` (to the person's right) in degrees, the probabilities of seven emotions, which sum to 1,
-    `valence` and `arousal` (-1 to 1), and 20 facial action units by their FACS number, 0 to 1. They score what a face
-    shows, as raters labeled other faces; they do not measure what a person feels.
+    Every backend gives `face_present`, `n_faces`, the number of faces found in the tile, `face_score` (the detector's,
+    0 to 1), the box of the crop the face was read from in pixels of the video at the size of its first frame, as the
+    boxes in `tiles`, the probabilities of its emotions, which sum to 1, `valence` and `arousal`. They score what a face
+    shows, as raters labeled other faces; they do not measure what a person feels, and they are no diagnosis.
+
+    `pyfeat`, the default, gives `neutral`, `happy`, `sad`, `surprise`, `fear`, `disgust`, and `anger`, `valence` and
+    `arousal` from -1 to 1, `head_pitch` (up), `head_yaw` (to the person's right), `head_roll` (to their right),
+    `gaze_pitch` (up) and `gaze_yaw` (to the person's right) in degrees, and 20 facial action units by their FACS
+    number, 0 to 1. Its crop is a square around the face.
+
+    `emotieff` gives the same seven emotions and `contempt`, `valence` and `arousal`, which are about -1 to 1 and can
+    fall a little outside, and nothing else. It reads each face in the box that Metrika's face detector finds, on tiles
+    of up to 960 pixels wide.
 
     The result's record, under `senselab:validation`, says how much time of the tiles was covered
     (`covered_ns`), and how many instants of the rate have no frame of their own (`held_frames`), one that may be too
@@ -53,6 +60,12 @@ class FacialAffect:
     each picture came with a delay of its own, which is not known. A tile is not a person: several can be in it.
 
     For a call, take the tiles from `video.tiles`, and look at them before you use them.
+
+    The limits below are those of `pyfeat` unless they name `emotieff`.
+
+    Limit: `emotieff`: trained on web photos, mostly of adults. Do not rely on it for infants or toddlers.
+
+    Limit: `emotieff`: it is refused until you allow it, as it was trained on data with non-commercial terms.
 
     Limit: by the model's card, AU20 does not work (F1 0.057), and AU06 and AU15 are weak.
 

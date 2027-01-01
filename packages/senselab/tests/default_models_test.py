@@ -40,7 +40,6 @@ def test_describe_the_page_and_the_model_reference_give_one_text() -> None:
 
 SIGN_UP, REFUSED, GPU = "sign-up", "until you accept", "NVIDIA GPU"
 EXCEPTIONS = {
-    "audio.diarize": (SIGN_UP,),
     "audio.enhance": (REFUSED,),
     "audio.scene_quality": (SIGN_UP, REFUSED),
     "audio.turn_taking": (REFUSED,),
@@ -50,6 +49,7 @@ EXCEPTIONS = {
     "video.face_embeddings": (REFUSED,),
     "video.facial_affect": (REFUSED,),
     "video.localize_events": (GPU,),
+    "video.track_people": (SIGN_UP, REFUSED, GPU),
 }
 """The defaults that many people cannot use, and why; a change of this list is a decision of its own."""
 

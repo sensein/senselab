@@ -48,7 +48,7 @@ from senselab_core.runtime.site_placement import PlacementHook
 
 from senselab._api import doubtful_times, silenced, slow_tiles, voices_in_silence
 from senselab._api.call import ApiError, ConfiguredTask, reraise
-from senselab._api.languages import warn_of_run
+from senselab._api.languages import warn_of_run, warn_of_steps
 from senselab._api.pipeline import Pipeline as FunctionPipeline
 from senselab.unread import unread_windows
 
@@ -456,21 +456,25 @@ def run_once(target: FunctionPipeline, inputs: Mapping[str, object]) -> Result:
     except (InputMismatch, InputUnreadable) as err:
         said = str(err).removeprefix(f"record {ITEM_ID!r}: ")
         raise type(err)(f"pipeline {target.name!r}: {said}") from err
-    results = _ended(start(planned, current.pool, store=planned.store, values=values))
+    results = _ended(start(planned, current.pool, store=planned.store, values=values), warn_languages=False)
     if results.remark:  # a `Result` does not print it
         logger.warning(results.remark)
     return pipeline_result(planned, results, values)
 
 
-def _ended(started: Run) -> ResultSet:
+def _ended(started: Run, *, warn_languages: bool = True) -> ResultSet:
     """Wait for `started` and return its results; log what was assumed and what may be missing or wrong.
 
-    Those of a run that masks sound print how much was silenced.
+    Those of a run that masks sound print how much was silenced. With `warn_languages` false, the language notes
+    are said by step instead, as a call of a tool does.
     """
     started.wait()
     results = started.results()
     try:
-        warn_of_run(results)
+        if warn_languages:
+            warn_of_run(results)
+        else:
+            warn_of_steps(results.language_notes)
         slow_tiles.warn_of_run(started)
         doubtful_times.warn_of_run(results)
         silenced.say_of_run(results)

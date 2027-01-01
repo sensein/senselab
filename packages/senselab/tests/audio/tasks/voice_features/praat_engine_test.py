@@ -101,6 +101,15 @@ class Scripted(pr.PraatEngine):
         """The scripted `shimmer`."""
         return self._group("shimmer", {f: 0.05 for f, (g, _) in pr.SUMMARY.items() if g == "shimmer"})
 
+    def cpp(self, snd: Any, settings: pr.Settings) -> dict[str, float]:  # noqa: ANN401, ARG002
+        """The scripted `cpp`."""
+        return self._group("cpp", {f: 1.0 for f, (g, _) in pr.SUMMARY.items() if g == "cpp"})
+
+    def speech_rate(self, snd: Any, settings: pr.Settings) -> tuple[dict[str, float], numpy.ndarray, numpy.ndarray]:  # noqa: ANN401, ARG002
+        """The scripted `speech_rate`."""
+        values = self._group("speech_rate", {f: 1.0 for f, (g, _) in pr.SUMMARY.items() if g == "speech_rate"})
+        return values, numpy.array([0.1, 0.4]), numpy.array([60.0, 61.0])
+
     def _group(self, name: str, values: dict[str, float]) -> dict[str, float]:
         self.ran.append(name)
         if name in self.group_raises:
@@ -131,6 +140,18 @@ def test_the_range_is_derived_once_and_only_for_the_groups_that_read_it() -> Non
     given = pr.Settings(window_s=0.025, hop_s=0.005, f0_range_hz=(75.0, 500.0), backend=BACKEND)
     engine = Scripted()
     assert _summary(engine, ["mean_f0_hertz"], given) == {"mean_f0_hertz": 115.0} and engine.derived == 0
+
+
+@pytest.mark.logic
+def test_the_nuclei_are_those_the_summary_counted_and_are_not_measured_again() -> None:
+    """`nuclei` gives what the summary of the same samples found, once; none when the measure failed."""
+    engine = Scripted()
+    _summary(engine, ["speaking_rate"])
+    found = engine.nuclei(SAMPLES)
+    assert found is not None and found[0].tolist() == [0.1, 0.4] and engine.ran == ["speech_rate"]
+    assert engine.nuclei(SAMPLES) is None
+    failed = Scripted(group_raises={"speech_rate": pr.Undefined("silence")})
+    assert numpy.isnan(_summary(failed, ["speaking_rate"])["speaking_rate"]) and failed.nuclei(SAMPLES) is None
 
 
 @pytest.mark.logic
@@ -306,6 +327,158 @@ def test_jitter_and_shimmer_say_what_share_of_the_periods_they_left_out() -> Non
     engine = pr.PraatEngine(SimpleNamespace(praat=library, PraatError=PraatError), ScriptedFcpe())
     assert engine.jitter(None, 75.0, 500.0)["jitter_periods_left_out"] == 0.0
     assert engine.shimmer(None, 75.0, 500.0)["shimmer_periods_left_out"] == 0.5
+
+
+@pytest.mark.logic
+def test_the_cpp_window_edges_sit_at_zero_and_the_box_average_is_unpadded() -> None:
+    """The Gaussian window is 0 at its edges and 1 at its center; a width-3 average keeps its length and edges."""
+    window = pr._gaussian_window(9)
+    assert abs(window[0]) < 1e-3 and window[4] == pytest.approx(1.0)
+    assert pr._box_average(numpy.array([1.0, 2.0, 3.0, 4.0]), 3, axis=0).tolist() == [2.0, 2.0, 3.0, 3.5]
+
+
+@pytest.mark.logic
+def test_the_robust_line_fit_ignores_an_outlying_stretch() -> None:
+    """A 40 dB excursion over the first bins does not move the fitted slope off the trend."""
+    quefrency = numpy.linspace(0.001, 0.05, 400)
+    decibels = (-300.0 * quefrency + 5.0)[None, :].copy()
+    decibels[0, :20] += 40.0
+    [slope], _ = pr._robust_line_fit(quefrency, decibels, 0.05)
+    assert abs(float(slope) - (-300.0)) < 10.0
+
+
+@pytest.mark.logic
+def test_the_cpp_prominence_is_the_peak_height_above_the_trend() -> None:
+    """A peak 20 dB above a linear trend at a searched quefrency reads as a prominence of 20 dB."""
+    quefrency = numpy.arange(200) * 0.0001
+    decibels = (-300.0 * quefrency + 5.0)[None, :].copy()
+    decibels[0, 50] += 20.0
+    assert pr._cpp_prominence(decibels, 0.0001, BACKEND)[0] == pytest.approx(20.0, abs=2.0)
+
+
+class _Resampled:
+    """A resampled sound holding one channel of samples, whose pre-emphasis does nothing."""
+
+    def __init__(self, samples: numpy.ndarray) -> None:
+        """Hold the samples."""
+        self.values = samples[None, :]
+
+    def pre_emphasize(self, from_frequency: float) -> None:  # noqa: ARG002
+        """No-op."""
+
+
+class _CppSound:
+    """A sound whose resample returns `_Resampled` of a fixed signal, whatever it holds."""
+
+    def __init__(self, samples: numpy.ndarray) -> None:
+        """Hold the signal the resample returns."""
+        self.held = samples
+
+    def resample(self, new_frequency: float, precision: int) -> _Resampled:  # noqa: ARG002
+        """Return the held signal as the resample."""
+        return _Resampled(self.held)
+
+
+@pytest.mark.logic
+def test_a_sound_shorter_than_one_cpp_window_places_no_frame() -> None:
+    """The window is 0.1 s at 10 kHz, so 100 samples are no frame; a longer signal gives a finite CPP."""
+    engine = pr.PraatEngine(LIBRARY, ScriptedFcpe())
+    with pytest.raises(pr.Undefined):
+        engine.cpp(_CppSound(numpy.zeros(100)), SETTINGS)
+    t = numpy.arange(5000) / 10000
+    got = engine.cpp(_CppSound(0.3 * numpy.sin(2 * numpy.pi * 200 * t)), SETTINGS)
+    assert got["cpp_frames"] > 0.0 and numpy.isfinite(got["mean_cpp"])
+
+
+class _SpeechRateSound:
+    """A sound whose harmonicity, intensity and pitch answer what the speech-rate test sets."""
+
+    def __init__(self, hnr: float, dip: float) -> None:
+        """Hold the mean HNR and the dip between the two loud peaks."""
+        self.hnr, self.dip = hnr, dip
+
+    def to_harmonicity_cc(self) -> object:
+        """The harmonicity object."""
+        return "harmonicity"
+
+    def to_intensity(self, **_: float) -> object:
+        """The intensity object."""
+        return "intensity"
+
+    def to_pitch_ac(self, **_: float) -> object:
+        """A pitch that is voiced at 0.1 s and unvoiced elsewhere."""
+        return SimpleNamespace(get_value_at_time=lambda t: 120.0 if t == 0.1 else float("nan"))
+
+
+class _SpeechRateLibrary:
+    """A Praat whose calls answer the speech-rate script: two sounding intervals, three peaks, one dip."""
+
+    def __init__(self, sound: _SpeechRateSound) -> None:
+        """Hold the sound's script."""
+        self.sound = sound
+
+    def call(self, obj: Any, command: str, *args: Any) -> Any:  # noqa: ANN401
+        """Answer a Praat command from the script."""
+        table = {
+            ("harmonicity", "Get mean"): self.sound.hnr,
+            ("intensity", "Get maximum"): 60.0,
+            ("intensity", "Get quantile"): 55.0,
+            ("any", "To TextGrid (silences)"): "textgrid",
+            ("any", "Extract tier"): "tier",
+            ("any", "Down to TableOfReal"): "table",
+            ("any", "Get number of rows"): 2,
+            ("any", "Down to Matrix"): "matrix",
+            ("any", "To Sound (slice)"): "sound",
+            ("any", "To PointProcess (extrema)"): "process",
+            ("any", "Get number of points"): 3,
+            ("any", "Get interval at time"): 1,
+            ("any", "Get label of interval"): "sounding",
+        }
+        if (obj, command) in table:
+            return table[(obj, command)]
+        if ("any", command) in table:
+            return table[("any", command)]
+        if command == "Get minimum" and obj == "intensity":
+            return -40.0 if args[2] == "parabolic" else self.sound.dip
+        if command == "Get value" and obj == "table":
+            return {(1, 1): 0.0, (1, 2): 0.5, (2, 1): 0.6, (2, 2): 1.0}[(args[0], args[1])]
+        if command == "Get time from index":
+            return [0.1, 0.3, 0.9][args[0] - 1]
+        if command == "Get value at time" and obj == "sound":
+            return {0.1: 50.0, 0.3: 40.0, 0.9: 20.0}[args[0]]
+        raise AssertionError(f"unscripted call {command} on {obj!r}")
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(("hnr", "want_nuclei"), [(80.0, 0), (10.0, 1)])
+def test_speech_rate_counts_a_peak_only_when_its_dip_clears_the_threshold(hnr: float, want_nuclei: int) -> None:
+    """A 3 dB dip clears the noisy dip of 2 dB but not the clean dip of 4 dB, so only low HNR counts the nucleus."""
+    sound = _SpeechRateSound(hnr=hnr, dip=47.0)
+    engine = pr.PraatEngine(SimpleNamespace(praat=_SpeechRateLibrary(sound), PraatError=PraatError), ScriptedFcpe())
+    values, times, intensities = engine.speech_rate(sound, SETTINGS)
+    assert times.tolist() == ([0.1] if want_nuclei else []) and intensities.tolist() == ([50.0] if want_nuclei else [])
+    assert values == pytest.approx(
+        {
+            "speaking_rate": float(want_nuclei),
+            "articulation_rate": float(want_nuclei) / 0.9,
+            "phonation_ratio": 0.9,
+            "pause_rate": 1.0,
+            "mean_pause_dur": 0.1,
+        }
+    )
+
+
+@pytest.mark.logic
+def test_period_marks_keep_only_periods_inside_the_f0_range() -> None:
+    """Pulses 10 ms apart are periods at 75 to 500 Hz; a 490 ms gap is a voicing break, not a period."""
+    library = _Pulses([0.0, 0.010, 0.020, 0.030, 0.520, 0.530], [1.0, 1.0, 1.0, 1.0])
+    engine = pr.PraatEngine(
+        SimpleNamespace(praat=library, PraatError=PraatError, Sound=lambda *_, **__: object()), ScriptedFcpe()
+    )
+    got = engine.period_marks(SAMPLES, pr.Settings(0.025, 0.005, (75.0, 500.0), BACKEND))
+    assert got is not None
+    times, periods = got
+    assert times.tolist() == [0.0, 0.010, 0.020, 0.520] and numpy.allclose(periods, 0.010)
 
 
 @pytest.mark.logic

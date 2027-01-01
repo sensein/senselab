@@ -30,6 +30,37 @@ def posed(turns: Intervals) -> Intervals:
     )
 
 
+def body_points(turns: Intervals) -> Intervals:
+    """Return the rows of `turns` with four body points, each with a place and a score of 1, under one label.
+
+    The places are offsets from the first column of `turns`, so distinct inputs stay distinct.
+    """
+    if turns.values is None:
+        raise ValueError("the rows have no column to place the body points by")
+    place = turns.values[:, 0]
+    offsets = {
+        "left_shoulder": (0.0, 0.0),
+        "left_elbow": (10.0, 10.0),
+        "left_wrist": (20.0, 0.0),
+        "right_shoulder": (40.0, 0.0),
+    }
+    names: list[str] = []
+    units: list[str] = []
+    columns: list[numpy.ndarray] = []
+    for point, (dx, dy) in offsets.items():
+        names += [f"{point}_x", f"{point}_y", f"{point}_score"]
+        units += ["px", "px", "1"]
+        columns += [place + dx, place + dy, numpy.ones(len(place))]
+    return turns.model_copy(
+        update={
+            "label": numpy.array([turns.label[0]] * len(turns.label)) if len(turns.label) else turns.label,
+            "value_names": tuple(names),
+            "value_units": tuple(units),
+            "values": numpy.column_stack(columns),
+        }
+    )
+
+
 def timed(turns: Intervals) -> Intervals:
     """Return the rows of `turns` without columns, which a tool that takes tiles reads as the whole frame."""
     return turns.model_copy(update={"value_names": (), "value_units": (), "values": None})

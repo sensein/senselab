@@ -19,6 +19,7 @@ __all__ = [
     "Crop",
     "DetectPeaks",
     "Envelope",
+    "EventRhythm",
     "Filter",
     "GroupEmbeddings",
     "Impute",
@@ -56,6 +57,7 @@ __all__ = [
     "crop",
     "detect_peaks",
     "envelope",
+    "event_rhythm",
     "filter",
     "group_embeddings",
     "impute",
@@ -98,6 +100,7 @@ if TYPE_CHECKING:
     Crop = _namespace.Crop
     DetectPeaks = _namespace.DetectPeaks
     Envelope = _namespace.Envelope
+    EventRhythm = _namespace.EventRhythm
     Filter = _namespace.Filter
     GroupEmbeddings = _namespace.GroupEmbeddings
     Impute = _namespace.Impute
@@ -135,6 +138,7 @@ if TYPE_CHECKING:
     crop = _namespace.crop
     detect_peaks = _namespace.detect_peaks
     envelope = _namespace.envelope
+    event_rhythm = _namespace.event_rhythm
     filter = _namespace.filter
     group_embeddings = _namespace.group_embeddings
     impute = _namespace.impute

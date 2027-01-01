@@ -109,19 +109,26 @@ def allows(tree: Any, allowed: frozenset[str]) -> bool:  # noqa: ANN401
 
 
 @cache
+def _groups() -> list[Mapping[str, Any]]:
+    """Return the groups of the packaged table `data/spdx_licenses.yaml`."""
+    raw = load_yaml(
+        resources.files("senselab_core.runtime").joinpath("data", "spdx_licenses.yaml"), "spdx_licenses.yaml"
+    )
+    if raw.get("format") != SPDX_TABLE_FORMAT:
+        raise ValueError(f"spdx_licenses.yaml must carry format {SPDX_TABLE_FORMAT!r}")
+    found: list[Mapping[str, Any]] = raw["groups"]
+    return found
+
+
+@cache
 def spdx_table() -> Mapping[str, Flags]:
     """Return the packaged table, `lower-case id -> Flags`.
 
     Raises:
         ValueError: if the file lacks its format, a group lacks a derivation, or a group's flags are not valid.
     """
-    raw = load_yaml(
-        resources.files("senselab_core.runtime").joinpath("data", "spdx_licenses.yaml"), "spdx_licenses.yaml"
-    )
-    if raw.get("format") != SPDX_TABLE_FORMAT:
-        raise ValueError(f"spdx_licenses.yaml must carry format {SPDX_TABLE_FORMAT!r}")
     table: dict[str, Flags] = {}
-    for group in raw["groups"]:
+    for group in _groups():
         if not str(group.get("derivation", "")).strip():
             raise ValueError(f"a license group needs a derivation: {group.get('ids')}")
         commercial = {True: "yes", False: "no"}.get(group["commercial_use"], group["commercial_use"])
@@ -132,6 +139,12 @@ def spdx_table() -> Mapping[str, Flags]:
             if table.setdefault(license_id.lower(), flags) is not flags:
                 raise ValueError(f"license id {license_id!r} is in two groups")
     return table
+
+
+def sets_conditions(expression: str) -> bool:
+    """Whether the license of `expression` cannot be had without conditions on use."""
+    free = (i.lower() for group in _groups() if not group.get("use_conditions") for i in group["ids"])
+    return not allows(parse_expression(expression), frozenset(free))
 
 
 def _flags_of(tree: Any, table: Mapping[str, Flags], expression: str) -> Flags:  # noqa: ANN401
@@ -288,7 +301,7 @@ class LicenseRefused(ValueError, Refused):
 NON_COMMERCIAL = "non-commercial"
 """The class of what a license lets nobody use commercially."""
 UNKNOWN = "unknown"
-"""The class of a model with no license record, or whose terms are unclear."""
+"""The class of a model with no license record, whose terms are unclear, or whose license sets conditions on use."""
 ALL = "all"
 """The entry of `LicensePolicy.accept` that accepts both classes."""
 
@@ -298,9 +311,12 @@ def license_class(record: License | None, unclear: str | None = None) -> str | N
 
     `unclear` is why its terms are unclear although its license is known (`CatalogueEntry.unclear`).
     """
-    if record is not None and record.commercial_use == "no":
+    if record is None:
+        return UNKNOWN
+    if record.commercial_use == "no":
         return NON_COMMERCIAL
-    return UNKNOWN if record is None or unclear or record.commercial_use == "unknown" else None
+    unsure = unclear or record.commercial_use == "unknown" or sets_conditions(record.expression)
+    return UNKNOWN if unsure else None
 
 
 @dataclass(frozen=True)

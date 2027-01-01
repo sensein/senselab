@@ -1,4 +1,21 @@
 # The multi-line code examples the docs pages show, by task name, a comparison and a check of tools, and the packaged pipeline's template.
+audio.diarize: |
+  from huggingface_hub import hf_hub_download
+
+  import senselab as sl
+
+  audio = hf_hub_download(
+      "sensein/senselab-examples",
+      "audio/conversation_two_speakers.flac",
+      repo_type="dataset",
+      revision="427e01a65937e8b0996a038afb9178a8ea3b8332",
+  )
+  turns = sl.audio.diarize(audio).outputs["turns"]
+  print(turns.label, turns.start_ns, turns.end_ns)
+
+  # More than four speakers, or a known number of them: name the pyannote model, which needs a sign-up.
+  pyannote = "pyannote/speaker-diarization-community-1@3533c8cf8e369892e6b79ff1bf80f7b0286a54ee"
+  turns = sl.audio.diarize(audio, model=pyannote, num_speakers=2).outputs["turns"]
 audio.embedding_mean: |
   import senselab as sl
 
@@ -36,6 +53,13 @@ audio.word_consensus: |
   times = {word: span for word, who, span in zip(agreement.word, agreement.recognizer, agreement.span) if who == 1}
   for i in numpy.flatnonzero(agreement.agreement == 1):
       print(words[i].text, times[i], agreement.start_spread_s[i])
+labels.membership: |
+  import senselab as sl
+
+  scores = sl.text.classify("a fine day, then rain").outputs["scores"]
+  print(scores)  # one row per label, with its score
+  top = sl.labels.membership(scores).outputs["labels"]
+  print(top)  # the top label, with its score
 text.decide: |
   import senselab as sl
 
@@ -279,7 +303,7 @@ signal.select_rows: |
 
   # By label: the turns of one speaker, as the default model names them.
   turns = sl.audio.diarize("rec.wav").outputs["turns"]
-  mine = sl.signal.select_rows(turns, labels=["SPEAKER_00"]).outputs["rows"]
+  mine = sl.signal.select_rows(turns, labels=["speaker_0"]).outputs["rows"]
 
   # By a number that names a thing, such as a person's track, in rows that have such a column. Its unit is "1".
   second = sl.signal.SelectRows(column="track", op="==", value=2, unit="1")
@@ -612,6 +636,44 @@ signal.spans: |
   union = pipeline.add(sl.signal.Spans(op="union", label="kept"), spans=[turns.out.turns, windows.out.windows])
   pipeline.output(spans=union.out.spans)
   results = sl.run(pipeline, sl.Dataset.from_records([{"id": "rec", "inputs": {"audio": "rec.wav"}}]))
+
+  # Talk time by speaker, from the turns of `audio.diarize`, written out here.
+  # `audio.diarize` gives them from a recording, with the label of each turn its speaker.
+  import numpy
+  from senselab_core.kernel.results import Intervals
+
+  turns = Intervals(
+      start_ns=numpy.array([0, 2_000_000_000, 2_000_000_000, 3_000_000_000, 6_000_000_000], dtype="int64"),
+      end_ns=numpy.array([4_000_000_000, 5_000_000_000, 4_000_000_000, 6_000_000_000, 8_000_000_000], dtype="int64"),
+      label=numpy.array(["SPEAKER_00", "SPEAKER_01", "SPEAKER_02", "SPEAKER_00", "SPEAKER_01"]),
+      clock_id="clock:a",
+      time_step_ns=1,
+  )
+  # Each speaker's union is the time they spoke, with time they held twice counted once in seconds. Turns are
+  # the input intervals, so a span held twice still counts as two turns. Overlapped time counts for every
+  # speaker, so a share is of the sum of the speakers' times, not of the time anyone spoke.
+  speech = {}
+  unions = {}
+  for speaker in dict.fromkeys(turns.label.tolist()):
+      own = sl.signal.select_rows(turns, labels=[speaker]).outputs["rows"]
+      kept = sl.signal.spans([own], op="union").outputs["spans"]
+      unions[speaker] = kept
+      speech[speaker] = ((kept.end_ns - kept.start_ns).sum() / 1e9, len(own.start_ns))
+  total = sum(seconds for seconds, _ in speech.values())
+  share = {speaker: seconds / total for speaker, (seconds, _) in speech.items()}
+  largest_share = max(share.values())
+  # Overlapped time is clock time at least two speakers speak: the union of the intersections of each pair.
+  pairs = []
+  speakers = list(unions)
+  for i, first in enumerate(speakers):
+      for second in speakers[i + 1:]:
+          pairs.append(sl.signal.spans([unions[first], unions[second]], op="intersect").outputs["spans"])
+  if pairs:
+      overlapped = sl.signal.spans(pairs, op="union").outputs["spans"]
+      overlapped_s = (overlapped.end_ns - overlapped.start_ns).sum() / 1e9
+  else:
+      overlapped_s = 0.0
+  print(speech, share, "largest:", largest_share, "overlapped_s:", overlapped_s)
 video.face_boxes: |
   from senselab_core.kernel.results import Intervals
   from senselab_core.runtime.video_io import open_video
@@ -633,6 +695,32 @@ video.face_boxes: |
   # How many faces each tile shows at each time: the same number in each of its rows then.
   n_faces = faces.values[:, faces.value_names.index("n_faces")]
   counts = {(str(tile), int(start)): int(n) for tile, start, n in zip(faces.label, faces.start_ns, n_faces)}
+video.track_people: |
+  import numpy
+  from senselab_core.kernel.results import Intervals
+  from senselab_core.runtime.video_io import open_video
+
+  import senselab as sl
+
+  # SAM 3 has a license of its own: accept it on the Hugging Face Hub, and allow it here.
+  sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"facebook/sam3"})))
+
+  # One camera: the whole frame, from the start to past the end (a day, in nanoseconds).
+  video = open_video("home.mp4")
+  day_ns = 24 * 3600 * 1_000_000_000
+  whole = Intervals(
+      start_ns=[0], end_ns=[day_ns], label=["camera"], clock_id=video.anchor.clock_id, time_step_ns=1
+  )
+  result = sl.video.track_people(video, whole)
+  people, tracks = result.outputs["people"], result.outputs["tracks"]
+
+  # A recorded call: a tile per camera. Look at the tiles before you use them.
+  tiles = sl.video.tiles("call.mp4").outputs["tiles"]
+  result = sl.video.track_people("call.mp4", tiles)
+
+  # The tracks to look at first: those that end where two pieces of the video meet.
+  unclear = tracks.values[:, tracks.value_names.index("ended_unclear")] == 1
+  to_check = tracks.values[unclear, tracks.value_names.index("track")]
 video.face_landmarks: |
   import senselab as sl
 
@@ -690,6 +778,50 @@ video.track: |
   longest = tracks.values[numpy.argmax(count), tracks.value_names.index("track")]
   mine = sl.signal.select_rows(boxes, column="track", op="==", value=float(longest), unit="1").outputs["rows"]
   seconds = (mine.end_ns - mine.start_ns).sum() / 1e9
+video.kinematics: |
+  import numpy
+  from senselab_core.kernel.results import Intervals
+  from senselab_core.runtime.video_io import open_video
+
+  import senselab as sl
+
+  # One box around the child for 10 seconds, marked by hand, as a row for each tenth of a second.
+  video = open_video("home.mp4")
+  starts = numpy.arange(100) * 100_000_000
+  boxes = Intervals(
+      start_ns=starts,
+      end_ns=starts + 100_000_000,
+      label=["child"] * 100,
+      clock_id=video.anchor.clock_id,
+      time_step_ns=1,
+      value_names=("x", "y", "width", "height"),
+      value_units=("px",) * 4,
+      values=[[40.0, 20.0, 180.0, 400.0]] * 100,
+  )
+  poses = sl.video.body_pose(video, boxes).outputs["poses"]
+
+  # Body points jump from frame to frame, so take the running median of three rows for each place first.
+  values = poses.values.copy()
+  for column, name in enumerate(poses.value_names):
+      if name.endswith(("_x", "_y")):
+          values[1:-1, column] = numpy.median([values[:-2, column], values[1:-1, column], values[2:, column]], axis=0)
+  poses = poses.model_copy(update={"values": values})
+
+  # The stretch to measure smoothness in.
+  spans = Intervals(start_ns=[0], end_ns=[10_000_000_000], label=["start"], clock_id=poses.clock_id, time_step_ns=1)
+
+  result = sl.video.kinematics(
+      poses,
+      spans,
+      joints=[("left_shoulder", "left_elbow", "left_wrist")],
+      points=["left_wrist"],
+      reference_length=("left_shoulder", "right_shoulder"),
+      min_score=0.5,
+      longest_gap_s=0.5,
+  )
+  measures, smoothness = result.outputs["measures"], result.outputs["smoothness"]
+
+  elbow = measures.values[:, measures.value_names.index("left_elbow_angle")]  # degrees, missing where not seen
 video.match_boxes: |
   import senselab as sl
 
@@ -815,6 +947,30 @@ video.facial_affect: |
   # A recorded call: a tile per participant. Look at the tiles before you use them.
   tiles = sl.video.tiles("call.mp4").outputs["tiles"]
   affect = sl.video.facial_affect("call.mp4", tiles).outputs["affect"]
+
+  # The other model, EmotiEffLib's (backend `emotieff`), has unclear terms of its training data.
+  url = (
+      "https://raw.githubusercontent.com/sb-ai-lab/EmotiEffLib/8de2d590c5d6174cd6c381848db64da54daff46f/"
+      "models/affectnet_emotions/onnx/enet_b0_8_va_mtl.onnx"
+  )
+  sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={url})))
+  model = f"url:{url}#sha256=c43e056ad388d4a8dc911832b8291435b2af537f967e5870ebd731574ec7e812"
+  affect = sl.video.facial_affect("interview.mp4", model=model).outputs["affect"]
+video.active_speaker: |
+  import senselab as sl
+
+  # Faces 10 times a second, followed so each face keeps a `track`:
+  tiles = sl.video.tiles("call.mp4").outputs["tiles"]
+  faces = sl.video.face_boxes("call.mp4", tiles, fps=10).outputs["faces"]
+  faces = sl.video.track(faces).outputs["boxes"]
+
+  # The soundtrack, mono at 16 kHz, on the video's clock:
+  audio = sl.multimodal.demux("call.mp4").outputs["audio"]
+  audio = sl.signal.channels(audio, op="mean").outputs["channels"]
+  audio = sl.signal.resample(audio, target_rate=16000).outputs["series"]
+
+  # The same rows with a column `speaking_score`: a logit, not a probability. No threshold is applied.
+  speaking = sl.video.active_speaker("call.mp4", audio, faces).outputs["speaking"]
 metrics.cca: |
   from pathlib import Path
 

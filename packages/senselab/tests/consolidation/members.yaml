@@ -702,7 +702,7 @@ groups:
     source: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py
     sha256: 261d8e42dd484e0cebfc0739212be7c52dc9647fe30cedf9de4df81592d1540c
     owner: '13'
-    status: open
+    status: ported
     former_defaults: {}
   - name: praat_pitch_values
     task: audio.voice_features
@@ -795,7 +795,7 @@ groups:
     source: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py
     sha256: 261d8e42dd484e0cebfc0739212be7c52dc9647fe30cedf9de4df81592d1540c
     owner: '13'
-    status: open
+    status: ported
     former_defaults:
       settings: DEFAULT_CPPS_SETTINGS
   - name: praat_f1f2_formants_bandwidths
@@ -958,7 +958,7 @@ groups:
     source: src/senselab/audio/tasks/phonation/api.py
     sha256: 963b212e7e850e79054fa7a5194e8f6486bdab2395d460169eb5eeb4b70c2d9b
     owner: '13'
-    status: open
+    status: ported
     former_defaults: {}
   - name: phonation_f0_track
     task: audio.voice_features

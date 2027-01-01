@@ -159,12 +159,13 @@ def test_the_models_a_backend_loads_beside_its_own_count_for_the_license() -> No
     assert [m.id for m in tools.models(ROOT, canary)] == [canary.model, "Qwen/Qwen3-1.7B"]
 
 
-def test_a_gated_model_is_named_with_whatever_it_feeds() -> None:
-    """Accepting its terms later lets both run."""
+def test_a_gated_model_is_named_until_its_terms_are_accepted() -> None:
+    """A task fed by the default diarizer needs no sign-up, as that model has none."""
     diarize = next(t for t in TOOLS if t.backend == "pyannote")
     fed = next(t for t in TOOLS if t.task == "labels.overlaps")
-    assert tools.gated(ROOT, diarize, lambda _: False) == tools.gated(ROOT, fed, lambda _: False) == diarize.model
-    assert tools.gated(ROOT, fed, lambda _: True) is None
+    assert tools.gated(ROOT, diarize, lambda _: False) == diarize.model
+    assert tools.gated(ROOT, diarize, lambda _: True) is None
+    assert tools.gated(ROOT, fed, lambda _: False) is None
 
 
 def test_every_task_tried_on_sound_is_said_to_be_for_children_or_not() -> None:

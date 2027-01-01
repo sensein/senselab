@@ -21,7 +21,7 @@ from senselab.audio.tasks.voice_features import praat as pr
 from senselab.audio.tasks.voice_features.declaration import VoiceFeaturesParams
 from senselab_core.kernel.absent import Absent
 from senselab_core.kernel.declare import REGISTRY, BackendParams
-from senselab_core.kernel.results import Intervals
+from senselab_core.kernel.results import Events, Intervals
 from senselab_core.kernel.signals import Audio, IrregularGroup, Recording
 from senselab_core.kernel.wire import from_wire_form, wire_form
 from senselab_core.runtime.compare import RunConfigFile, compare
@@ -65,11 +65,13 @@ def _track_group(channel: str) -> str:
 
 BACKENDS = {"praat": pr, "opensmile": osm}
 OWNED = {
+    "praat_speech_rate",
     "praat_pitch_values",
     "praat_pitch_descriptors",
     "praat_intensity_descriptors",
     "praat_harmonicity_descriptors",
     "praat_slope_tilt",
+    "praat_cpp_descriptors",
     "praat_f1f2_formants_bandwidths",
     "praat_spectral_moments",
     "praat_audio_duration",
@@ -78,10 +80,11 @@ OWNED = {
     "praat_praat_parselmouth_features_from_audios",
     "opensmile_features",
     "phonation_hnr_track",
+    "phonation_period_marks",
     "phonation_f0_track",
     "phonation_formant_track",
 }
-"""The C-5 members ported here; `praat_speech_rate`, `praat_cpp_descriptors` and `phonation_period_marks` stay open."""
+"""The C-5 members ported here."""
 
 
 def _intervals(wire: Any) -> Intervals:  # noqa: ANN401 - a wire form
@@ -175,6 +178,67 @@ def test_summary_is_one_interval_of_named_unit_columns(backend: str) -> None:
     assert summary.clock_id == audio.anchor.clock_id and summary.value_names == tuple(names)
     assert summary.values is not None and summary.values.shape == (1, 2) and numpy.isfinite(summary.values).all()
     assert summary.time_step_ns == (5_000_000 if backend == "praat" else 62_500)
+
+
+@pytest.mark.logic
+def test_speech_rate_summary_gives_nuclei_as_events_on_the_audios_clock() -> None:
+    """A summary asking for a speech-rate feature also gives `nuclei` as `Events`, finite and in order."""
+    audio = _audio(_tone(1.5))
+    out = _run("praat", [_item("a", audio)], features=["speaking_rate", "mean_pause_dur"])[0]["outputs"]
+    nuclei = from_wire_form(out["nuclei"])
+    assert isinstance(nuclei, Events) and nuclei.clock_id == audio.anchor.clock_id
+    assert nuclei.time_step_ns == 16_000_000 and (numpy.diff(nuclei.time_ns) > 0).all()
+    assert nuclei.value is not None and numpy.isfinite(nuclei.value).all()
+    assert isinstance(from_wire_form(out["period_marks"]), Absent)
+
+
+@pytest.mark.logic
+def test_a_summary_without_a_speech_rate_feature_has_no_nuclei() -> None:
+    """`nuclei` is not requested when no speech-rate feature is, and the default summary asks for all of them."""
+    out = _run("praat", [_item("a", _audio(_tone()))], features=["duration"])[0]["outputs"]
+    assert isinstance(from_wire_form(out["nuclei"]), Absent)
+    default = _run("praat", [_item("a", _audio(_tone()))])[0]["outputs"]
+    assert not isinstance(from_wire_form(default["nuclei"]), Absent)
+
+
+@pytest.mark.logic
+def test_period_marks_are_events_of_period_durations_on_the_audios_clock() -> None:
+    """A track call asking for `period_marks` gives them as `Events` whose value is each period, in s."""
+    audio = _audio(_tone(1.0))
+    out = _run("praat", [_item("a", audio)], output="track", features=["period_marks"])[0]["outputs"]
+    marks = from_wire_form(out["period_marks"])
+    assert isinstance(marks, Events) and marks.clock_id == audio.anchor.clock_id
+    assert marks.time_step_ns == 62_500 and (numpy.diff(marks.time_ns) > 0).all()
+    assert marks.value is not None and numpy.allclose(marks.value, 0.008)
+    assert isinstance(from_wire_form(out["tracks"]), Absent)
+
+
+@pytest.mark.logic
+def test_period_marks_beside_a_track_keep_the_tracks() -> None:
+    """Asking for `period_marks` with a track feature gives both the tracks and the marks."""
+    out = _run("praat", [_item("a", _audio(_tone()))], output="track", features=["hnr_db", "period_marks"])[0]
+    assert isinstance(_recording(out["outputs"]["tracks"]).groups["hnr"], IrregularGroup)
+    assert isinstance(from_wire_form(out["outputs"]["period_marks"]), Events)
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("backend", ["praat", "opensmile"])
+def test_every_output_is_given_by_a_backend_and_opensmile_gives_no_events(backend: str) -> None:
+    """Both outputs are present in every result; `opensmile` gives neither `nuclei` nor `period_marks`."""
+    out = _run(backend, [_item("a", _audio(_tone()))])[0]["outputs"]
+    assert set(out) == {"features", "tracks", "nuclei", "period_marks"}
+    if backend == "opensmile":
+        assert isinstance(from_wire_form(out["nuclei"]), Absent)
+        assert isinstance(from_wire_form(out["period_marks"]), Absent)
+
+
+@pytest.mark.logic
+def test_events_wire_holds_whole_ns_times_and_no_value_when_none() -> None:
+    """An `Events` wire form rounds its times to ns, numbers its rows, and carries no value when none is given."""
+    wire = common.events_wire([0.0000000004, 0.0150000006], None, "clk", 62_500)
+    found = from_wire_form(wire)
+    assert isinstance(found, Events)
+    assert found.time_ns.tolist() == [0, 15_000_001] and found.value is None and found.label.tolist() == [0, 1]
 
 
 @pytest.mark.logic
@@ -345,6 +409,14 @@ PRAAT_UNITS = (
     ("dda_shimmer", "1"),
     ("shimmer_periods_left_out", "1"),
     ("time_without_periods", "1"),
+    ("mean_cpp", "dB"),
+    ("std_dev_cpp", "dB"),
+    ("cpp_frames", "1"),
+    ("speaking_rate", "1/s"),
+    ("articulation_rate", "1/s"),
+    ("phonation_ratio", "1"),
+    ("pause_rate", "1/s"),
+    ("mean_pause_dur", "s"),
 )
 """Each praat summary feature and its unit, written out by hand from what Praat measures."""
 OPENSMILE_UNIT_COUNTS = {"1": 47, "dB": 12, "1/s": 6, "Hz": 6, "semitone": 5, "semitone/s": 4, "dB/Hz": 4, "s": 4}
@@ -821,7 +893,8 @@ def test_white_noise_has_a_duration_and_nothing_that_needs_a_pitch(real_worker: 
     assert summary.values is not None
     row = dict(zip(summary.value_names, summary.values[0].tolist(), strict=True))
     assert row["duration"] == 2.0
-    assert all(numpy.isnan(v) for k, v in row.items() if k != "duration")
+    ranged = {k for k, (group, _) in pr.SUMMARY.items() if group in pr.READS_RANGE | {"pitch", "range"}}
+    assert all(numpy.isnan(row[k]) for k in ranged)
     only = _intervals(
         _real(real_worker, "praat", _audio(noise), features=["duration", "mean_intensity_db"])["features"]
     )
