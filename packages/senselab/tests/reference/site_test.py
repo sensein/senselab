@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 import typing
 from functools import cache
 from pathlib import Path
@@ -20,7 +21,8 @@ from senselab._api.call import callable_names
 from senselab._api.information import ABOUT, EXAMPLE_DATASET, PIPELINES, QUESTIONS, SAMPLES
 from senselab._api.packaged import env_lock, packaged_registry
 from senselab.metrics.tasks import _agreement
-from senselab.reference import _catalog, _site, _specs
+from senselab.reference import _catalog, _comparisons, _site, _specs
+from senselab.reference._render import fold
 from senselab.video.tasks.face_embeddings import sface
 from senselab.video.tasks.face_landmarks import mediapipe
 from senselab.video.tasks.facial_affect import emotieff, pyfeat
@@ -129,6 +131,10 @@ def _document() -> dict[str, Any]:
 @cache
 def _pages() -> dict[str, _site.Page]:
     return {p.path: p for p in _site.pages(_root(), _document())}
+
+
+def _question(name: str) -> str:
+    return _pages()[_site.question_path(name)].markdown
 
 
 @pytest.mark.contract
@@ -246,20 +252,23 @@ def test_the_catalogue_is_json_and_points_each_task_at_its_page_and_schema() -> 
 
 
 @pytest.mark.contract
-def test_a_task_page_leads_with_what_you_get_and_ends_with_the_api() -> None:
-    """Sections run: what you get, use, limits, choosing a backend, example, API details."""
-    order = (
-        "## What you get",
-        "## What it is used for",
-        "## Limits",
-        "## Choosing a backend",
-        "## Example",
-        "## API details",
-    )
+def test_a_task_page_leads_with_what_it_answers_and_gives_and_ends_with_the_programming_details() -> None:
+    """Sections run: questions, use, facts at a glance, what you get, example, limits, choice of a model, settings."""
     for name, entry in _entries().items():
         page = _pages()[f"tasks/{name}.html"].markdown
+        order = (
+            "**Helps answer:**",
+            f"**Used for:** {entry['research_use']}",
+            "**Runs on:**",
+            "\n## What you get",
+            "\n## Example",
+            "\n## Limits and accuracy",
+            "\n## Choosing a model" if entry["models"] else "\n## How it is computed",
+            "\n## Settings and programming details",
+        )
         positions = [page.index(heading) for heading in order]
         assert positions == sorted(positions), name
+        assert all(f"- {limit}" in page for limit in entry["limits"])
         for out in entry["outputs"].values():
             assert out["units"] in page and out["measures"] in page
 
@@ -277,14 +286,68 @@ def test_every_task_page_names_each_backend_with_its_commercial_use_and_the_defa
 
 
 @pytest.mark.contract
-def test_the_home_page_lists_each_question_with_its_tasks() -> None:
-    """The home page holds every question, linked to each task that answers it."""
+def test_the_home_page_leads_to_each_question_and_its_page_to_each_task() -> None:
+    """The home page has every question under its id, linked to a page that links each task that answers it."""
     home = _pages()["index.html"].markdown
     for question in _document()["questions"]:
         section = home.split(f'<a id="{question["id"]}"></a>', 1)[1].split("<a id=", 1)[0]
-        assert question["question"] in section
+        assert question["question"] in section and f"({question['page']})" in section
+        page = _question(question["id"])
         for task in question["tasks"]:
-            assert f"(tasks/{task}.html)" in section
+            assert f"(../../tasks/{task}.html)" in page
+        for pipeline in question["pipelines"]:
+            assert f"(../../pipelines.html#{pipeline})" in page
+
+
+@pytest.mark.contract
+def test_the_home_page_leads_to_install_and_the_comparisons_before_the_questions() -> None:
+    """Install, the quick start and the comparisons are linked above the first question, and so is a first example."""
+    home = _pages()["index.html"].markdown.split("## What do you want to know")[0]
+    assert all(f"({page}.html)" in home for page in ("install", "quickstart", "tasks", "comparisons"))
+    assert "sl.audio.speech_to_text(" in home and "uv pip install" in home
+
+
+@pytest.mark.contract
+def test_a_task_in_a_comparison_links_it_and_so_do_its_questions() -> None:
+    """A task page names each comparison the task is in, at a glance and beside its limits; so does a question page."""
+    compared = _comparisons.links(_root())
+    assert compared
+    for task, found in compared.items():
+        page = _pages()[f"tasks/{task}.html"].markdown
+        for name, title in found:
+            assert page.count(f"[{title}](../comparisons.html#{name})") == 2, (task, name)  # noqa: PLR2004
+            for question in _entries()[task]["questions"]:
+                assert f"[{title}](../../comparisons.html#{name})" in _question(question), (question, name)
+
+
+@pytest.mark.contract
+def test_a_task_page_says_at_a_glance_what_is_refused_and_each_model_whether_it_runs() -> None:
+    """What a run refuses by default is above the first section, and each model's row says yes or refused."""
+    for name, entry in _entries().items():
+        page = _pages()[f"tasks/{name}.html"].markdown
+        glance = page.split("## What you get")[0]
+        assert ("**Refused until you allow it:**" in glance) is bool(entry["refused_by_default"]), name
+        assert all(f"`{refused}`" in glance for refused in entry["refused_by_default"])
+        for model in entry["models"]:
+            refused = model["id"] in entry["refused_by_default"]
+            assert ("refused until you allow it" in _row(page, f"`{model['ref']}`")) is refused, (name, model["ref"])
+
+
+def _listed(menu: _site.Nav) -> list[str]:
+    return [path for _, under in menu for path in ([under] if isinstance(under, str) else _listed(under))]
+
+
+@pytest.mark.contract
+def test_the_menu_has_each_page_once_and_no_list_of_all_tasks() -> None:
+    """Every page is in the menu once, and the tasks are under the question each answers first."""
+    menu = _site.navigation(list(_pages().values()), _document())
+    assert sorted(_listed(menu)) == sorted(_pages())
+    tasks = dict(menu)["Tasks"]
+    assert isinstance(tasks, list)
+    groups = {title: _listed(under) for title, under in tasks if isinstance(under, list)}
+    for question in _document()["questions"]:
+        first = {e["page"] for e in _entries().values() if e["questions"][0] == question["id"]}
+        assert set(groups[question["question"]]) == {question["page"], *first}
 
 
 @pytest.mark.contract
@@ -338,15 +401,17 @@ def test_a_1x_row_with_a_stray_key_or_unknown_status_is_refused(tmp_path: Path, 
 
 @pytest.mark.contract
 def test_each_question_example_names_a_question_says_where_it_runs_and_is_on_its_page() -> None:
-    """An example file is `<question id>.py`, states `# runs-on: cpu` or `gpu`, and the home page embeds it."""
+    """An example is `<question id>.py` or `pipeline_<name>.py`, states where it runs, and is on that page."""
     examples = sorted((_root() / _site.SOURCES / _site.EXAMPLES).glob("[!_]*.py"))
     assert examples
-    known = {q.id for q in QUESTIONS}
+    known = {q.id for q in QUESTIONS} | {f"{_site.PIPELINE_EXAMPLE}{name}" for name in PIPELINES}
+    assert {f"{_site.PIPELINE_EXAMPLE}{name}" for name in PIPELINES} <= {path.stem for path in examples}
     for path in examples:
         text = path.read_text("utf-8")
         assert path.stem in known
         assert re.search(r"^# runs-on: (cpu|gpu)\b", text, re.MULTILINE), path.name
-        assert text.strip() in _pages()["index.html"].markdown
+        ours = path.stem.startswith(_site.PIPELINE_EXAMPLE)
+        assert text.strip() in (_pages()["pipelines.html"].markdown if ours else _question(path.stem))
 
 
 @pytest.mark.contract
@@ -355,7 +420,7 @@ def test_a_questions_note_is_under_its_example() -> None:
     (question,) = [q for q in QUESTIONS if q.id == "private-information"]
     assert "reference annotation" in question.note
     assert "leaves out the state, `MA`" in question.note
-    section = _pages()["index.html"].markdown.split(f'<a id="{question.id}"></a>')[1].split("<a id=")[0]
+    section = _question(question.id)
     assert section.index("Example (`docs_site/examples/") < section.index(question.note)
 
 
@@ -384,11 +449,11 @@ def test_a_task_the_user_declares_is_not_in_the_catalogue() -> None:
 @pytest.mark.contract
 def test_the_evaluation_question_links_to_the_evaluation_reference() -> None:
     """A reader asking how well a model does finds `senselab.evaluation` and its reference page."""
-    section = _pages()["index.html"].markdown.split('<a id="evaluating-models"></a>')[1].split("<a id=")[0]
+    section = _question("evaluating-models")
     assert "`sl.evaluation`" in section
     assert "`classification_report`" in section and "`compare`" in section and "sl.evaluation.compare(" in section
     assert "`check_robustness`" in section and "sl.evaluation.check_robustness(" in section
-    assert "(api/senselab/reference/evaluation.html)" in section
+    assert "(../../api/senselab/reference/evaluation.html)" in section
     assert importlib.util.find_spec("senselab.reference.evaluation") is not None
 
 
@@ -574,22 +639,59 @@ def test_a_failed_or_missing_record_shows_no_output(tmp_path: Path) -> None:
 
 
 REQUIRE_RENDERER = "SENSELAB_REQUIRE_DOCS_RENDERER"
-"""Set by the docs preview job, where the render test must run: without pdoc it fails instead of skipping."""
+"""Set by the docs preview job, where the render tests must run: without Zensical they fail instead of skipping."""
+
+
+def _render(markdown: str, monkeypatch: pytest.MonkeyPatch) -> str:
+    """Return `markdown` as HTML, made by Python-Markdown with the extensions the docs site has."""
+    if os.environ.get(REQUIRE_RENDERER):
+        assert importlib.util.find_spec("zensical") is not None, "the docs preview job renders with Zensical"
+    python_markdown = pytest.importorskip("markdown")
+    pytest.importorskip("pymdownx")
+    monkeypatch.syspath_prepend(str(_root() / "scripts"))
+    project = tomllib.loads((_root() / "docs_style" / "zensical.toml").read_text("utf-8"))["project"]
+    given = dict(project["markdown_extensions"])
+    given |= {f"pymdownx.{name}": settings for name, settings in given.pop("pymdownx").items()}
+    return str(python_markdown.markdown(markdown, extensions=["tables", *given], extension_configs=given))
+
+
+@pytest.mark.logic
+def test_a_table_names_the_column_of_each_cell_and_marks_the_license_answers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A phone shows a row as a card, so each cell has its column's name; an answer keeps its words."""
+    table = (
+        "| Model | Commercial use | Runs by default |\n|---|---|---|\n"
+        "| `a` | yes, no | refused until you allow it |\n| `b` | unknown | no: non-commercial |\n"
+    )
+    html = _render(table, monkeypatch)
+    assert all(f'data-label="{name}"' in html for name in ("Model", "Commercial use", "Runs by default"))
+    assert '<span class="answer answer-yes">yes</span> <span class="answer answer-no">no</span>' in html
+    assert '<span class="answer answer-no">refused until you allow it</span>' in html
+    assert '<span class="answer answer-unknown">unknown</span>' in html
+    assert '<span class="answer answer-no">no: non-commercial</span>' in html
+    assert "data-cards" in html and "data-cards" not in _render("| a | b |\n|---|---|\n| c | d |\n", monkeypatch)
+
+
+@pytest.mark.logic
+def test_a_list_after_text_and_markdown_under_a_fold_are_rendered(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A docstring's list needs no empty line before it, and a table under a fold is a table."""
+    assert _render("These:\n- one\n- two\n", monkeypatch).count("<li>") == 2  # noqa: PLR2004
+    assert "<li>" not in _render("```text\nThese:\n- one\n```\n", monkeypatch)
+    assert "<table" in _render(fold("Columns", "| a | b |\n|---|---|\n| c | d |"), monkeypatch)
+
 
 HOSTILE = "[y](javascript:alert(2)) ![i](http://e.x/a.png) *z* <script>alert(1)</script> <img src=x onerror=1> ``"
 """Markdown and HTML that must stay text wherever a record field is shown."""
 
 
 @pytest.mark.logic
-def test_markup_in_any_record_field_renders_inert_through_the_docs_renderer(tmp_path: Path) -> None:
+def test_markup_in_any_record_field_renders_inert_through_the_docs_renderer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Every record field, rendered as the docs render it, gives no link, image, emphasis or script.
 
     The page's markdown is also the `.md` copy and part of `llms-full.txt`, so it is checked rendered as well; it holds
     the text itself, not HTML entities.
     """
-    if os.environ.get(REQUIRE_RENDERER):
-        assert importlib.util.find_spec("pdoc") is not None, "the docs preview job renders with pdoc"
-    pdoc_html = pytest.importorskip("pdoc.render_helpers")
     path = _record(
         tmp_path,
         "src",
@@ -611,10 +713,10 @@ def test_markup_in_any_record_field_renders_inert_through_the_docs_renderer(tmp_
     )
     markdown = _shown(path)
     assert "don't" in markdown and "&#x27;" not in markdown and "&lt;" not in markdown
-    rendered = str(pdoc_html.to_html(markdown))
+    rendered = _render(markdown, monkeypatch)
     for live in ("<a ", "<img", "<em", "<script"):
         assert live not in rendered, live
-    assert "<pre>" in rendered
+    assert "<pre>" in rendered and "&lt;script&gt;" in rendered
 
 
 def _example(root: Path, name: str, runs_on: str) -> str:
@@ -750,3 +852,32 @@ def test_each_figure_in_the_prose_that_copies_a_declaration_matches_it() -> None
         memory = {round(b["device_memory_bytes"] / 1e9) for b in entry["backends"] if b["device_memory_bytes"]}
         assert set(_figures(limits, "GB")) <= memory, entry["name"]
         assert set(_figures(limits, "s")) <= longest, entry["name"]
+
+
+@pytest.mark.contract
+def test_the_counts_in_a_record_are_with_the_programming_details() -> None:
+    """What a result's record counts is under the settings, once, and not among the limits of the tool."""
+    page = _pages()["tasks/audio.diarize.html"].markdown
+    limits, rest = page.split("## Limits and accuracy", 1)[1].split("## Choosing a model", 1)
+    assert "`senselab:validation`, counts" not in limits
+    assert rest.count("### What the record of a result counts") == 1
+
+
+@pytest.mark.contract
+def test_a_pipeline_shows_its_diagram_and_a_run_before_its_graph() -> None:
+    """Each pipeline's section has its diagram, then a run, and its exact graph last, under a line that opens it."""
+    page = _pages()["pipelines.html"].markdown
+    for name in PIPELINES:
+        section = page.split(f'<a id="{name}"></a>', 1)[1].split('<a id="', 1)[0]
+        places = [
+            section.index(said)
+            for said in (
+                "```mermaid",
+                f"### One run of `{name}`",
+                "The code of this run",
+                "For developers: the exact graph",
+                f"pipeline {name}",
+            )
+        ]
+        assert places == sorted(places)
+        assert section.count('<details markdown="1">') == 2

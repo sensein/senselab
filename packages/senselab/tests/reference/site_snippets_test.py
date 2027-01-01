@@ -156,7 +156,8 @@ def _ran(plan: Any, records: list[Record]) -> ResultSet:  # noqa: ANN401 - a `Pl
         elif kind == "RegularSeries":
             outputs[name] = Audio.from_array(numpy.zeros((1, 8000), numpy.float32), 8000)
         else:
-            outputs[name] = _value(WIRE_INPUTS[kind]("a", port) if kind in WIRE_INPUTS else {})
+            wire = WIRE_INPUTS.get("Intervals" if kind == "Timed" else kind)  # `Timed` is intervals or events
+            outputs[name] = _value(wire("a", port) if wire else {})
     fault = FaultRecord(fault="content", type="ValueError", message="a sample fault", gap=False, charged=True)
     ids, stopped = tuple(r.id for r in records), NotRun("blocked", because=fault)
     silent = Absent(cause_class="content", cause="no-speech")
@@ -352,7 +353,7 @@ def _write(path: Path) -> None:
     elif path.suffix in (".wav", ".flac", ""):
         _wav(path)
     else:
-        path.write_text("{}\n", encoding="utf-8")
+        path.write_text('{"events": []}\n', encoding="utf-8")
 
 
 def _tree(root: Path, code: str) -> None:

@@ -1,0 +1,130 @@
+/* Colors: every pair of text and background here has a contrast of at least 4.5 to 1. */
+:root {
+  --md-primary-fg-color: #0b6673;
+  --md-primary-fg-color--light: #17899a;
+  --md-primary-fg-color--dark: #084c56;
+  --md-accent-fg-color: #0a5560;
+  --md-accent-fg-color--transparent: #0b66731a;
+  --md-typeset-a-color: #0b6673;
+  --senselab-yes: #17653a;
+  --senselab-yes-bg: #e2f3e8;
+  --senselab-no: #9c2a1f;
+  --senselab-no-bg: #fbe6e3;
+  --senselab-unknown: #7a4f00;
+  --senselab-unknown-bg: #fcefcf;
+  --senselab-card: #f5f9fa;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #63c5d3;
+  --md-accent-fg-color: #8fdae4;
+  --md-accent-fg-color--transparent: #63c5d326;
+  --md-typeset-a-color: #63c5d3;
+  --senselab-yes: #8fdcac;
+  --senselab-yes-bg: #123822;
+  --senselab-no: #ffb1a6;
+  --senselab-no-bg: #4a1b15;
+  --senselab-unknown: #f3cf83;
+  --senselab-unknown-bg: #42300a;
+  --senselab-card: #121b1e;
+}
+
+.md-grid { max-width: 70rem; }
+.md-main__inner { margin-top: 0.4rem; }
+.md-header__source { display: none; }
+.md-content:has(.start) { max-width: 50rem; margin-inline: auto; }
+
+/* The mark that this is a draft, above every page. */
+.md-banner { color: var(--senselab-unknown); background-color: var(--senselab-unknown-bg); }
+.md-banner a { color: inherit; }
+
+.md-typeset h1 { margin-bottom: 0.7em; }
+.md-typeset h1 code { padding: 0; font-size: 0.92em; background: none; }
+.md-typeset a[id]:not([href]) { scroll-margin-top: 5rem; }
+
+/* A menu entry is shown whole: questions and task names are longer than the menu is wide. */
+.md-nav__link .md-ellipsis { overflow: visible; overflow-wrap: anywhere; }
+
+/* Home page: the four places to start. */
+.md-typeset .start ul { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 1.2rem 0; padding: 0; list-style: none; }
+html .md-typeset .start li, html .md-typeset .glance li { margin-inline: 0; }
+.md-typeset .start li { margin-block: 0; }
+.md-typeset .start a {
+  display: block;
+  padding: 0.45rem 1.1rem;
+  border: 0.05rem solid var(--md-primary-fg-color);
+  border-radius: 0.4rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.md-typeset .start li:first-child a { color: var(--md-default-bg-color); background-color: var(--md-primary-fg-color); }
+.md-typeset .start a:hover, .md-typeset .start a:focus-visible { text-decoration: underline; }
+
+/* A task at a glance. */
+.md-typeset .glance {
+  margin: 1.2rem 0;
+  padding: 0.7rem 1rem;
+  border-left: 0.2rem solid var(--md-primary-fg-color);
+  border-radius: 0.2rem;
+  background-color: var(--senselab-card);
+}
+.md-typeset .glance ul { margin: 0; padding: 0; list-style: none; }
+.md-typeset .glance li { margin-block: 0.25em; overflow-wrap: anywhere; }
+
+/* Answers about licenses, readable without color. */
+.md-typeset .answer { padding: 0.1em 0.55em; border-radius: 0.8em; font-weight: 600; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.md-typeset .answer-yes { color: var(--senselab-yes); background-color: var(--senselab-yes-bg); }
+.md-typeset .answer-no { color: var(--senselab-no); background-color: var(--senselab-no-bg); }
+.md-typeset .answer-unknown { color: var(--senselab-unknown); background-color: var(--senselab-unknown-bg); }
+
+.md-typeset .badge {
+  display: inline-block;
+  padding: 0.1em 0.7em;
+  border: 0.05rem solid currentcolor;
+  border-radius: 0.8em;
+  font-size: 0.85em;
+}
+
+.md-typeset table:not([class]) th, .md-typeset table:not([class]) td { min-width: 3.4rem; padding: 0.6em 0.7em; }
+.md-typeset table:not([class]) td { overflow-wrap: anywhere; }
+.md-typeset table:not([class]) td:first-child { min-width: 7rem; }
+.md-typeset table:not([class]) code { overflow-wrap: anywhere; }
+.md-typeset table:not([class]) a > code { overflow-wrap: normal; word-break: normal; }
+.md-typeset details { font-size: inherit; background-color: var(--senselab-card); }
+.md-typeset details > summary { background-color: transparent; }
+
+.md-typeset .as-markdown { margin-top: 3rem; font-size: 0.8em; }
+
+/* Reference: the signature of an object, then its text. */
+.md-typeset .object .attr {
+  padding: 0.6em 0.9em;
+  border-radius: 0.3rem;
+  font-family: var(--md-code-font-family);
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
+  background-color: var(--md-code-bg-color);
+}
+.md-typeset .object .param { display: inline; }
+.md-typeset .object .multiline .param { display: block; padding-left: 2em; }
+.md-typeset .object .def { color: var(--md-code-hl-keyword-color); }
+.md-typeset .object .name { font-weight: 700; }
+.md-typeset .object .source { float: right; margin-left: 1em; font-family: var(--md-text-font-family); }
+
+/* On a phone a table with more than two columns is a card per row, each value under the name of its column. */
+@media screen and (max-width: 44.984375em) {
+  .md-typeset table[data-cards] thead { position: absolute; overflow: hidden; width: 1px; height: 1px; clip-path: inset(50%); }
+  .md-typeset .md-typeset__table:has(> table[data-cards]) { display: block; }
+  html .md-typeset table[data-cards], .md-typeset table[data-cards] tbody { display: block; width: 100%; }
+  .md-typeset table[data-cards] tr { display: block; padding: 0.5rem 0.8rem; }
+  .md-typeset table[data-cards] tr + tr { border-top: 0.15rem solid var(--md-typeset-table-color); }
+  .md-typeset table[data-cards] td { display: block; min-width: 0; padding: 0.25em 0; border: 0; overflow-wrap: anywhere; }
+  .md-typeset table[data-cards] td:first-child { font-weight: 600; }
+  .md-typeset table[data-cards] td:empty { display: none; }
+  .md-typeset table[data-cards] td::before {
+    display: block;
+    color: var(--md-default-fg-color--light);
+    font-weight: 400;
+    font-size: 0.9em;
+    content: attr(data-label);
+  }
+}
