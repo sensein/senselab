@@ -372,10 +372,10 @@ class audio:
                 token right after the start token, before the first word, the least over the pieces of a
                 longer recording. `openai/whisper-large-v3-turbo` gave 0 for silence and for noise too, so
                 with it the number says nothing; `openai/whisper-tiny` gave 0.94 for silence, 0.68 for
-                noise, and 0.06 for speech. `token_entropy` is the mean, over the non-special tokens of
-                every piece of the recording, of the entropy, in nats (natural logarithm), of each token's
-                distribution. Neither is given per word, nor on any segment of a transcript with several,
-                nor by other backends: it is missing, not guessed.
+                noise, and 0.06 for speech. `token_entropy` is the mean, over the text tokens, without time
+                or other control tokens, of all pieces, of each token's entropy in nats. Neither is given
+                per word, nor on any segment of a transcript with several, nor by other backends: it is
+                missing, not guessed. Empty text has no segment, so no `no_speech_prob`.
 
         `senselab.describe("audio.speech_to_text")` has every setting, with its default and range.
 

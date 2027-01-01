@@ -370,9 +370,9 @@ class TranscriptNode(Frozen):
 
     `no_speech_prob` and `token_entropy` are the model's own scores of the stretch, when it gave them: a
     probability in `[0, 1]` that the stretch holds no speech, and the mean entropy in nats of the decoded
-    tokens' distributions over its non-special tokens. Both are None where the backend gave no such score; a
-    node carries them only where they were measured for that stretch, not inherited by its children or its
-    parent.
+    tokens' distributions over the text tokens, without time or other control tokens. Both are None where the
+    backend gave no such score; a node carries them only where they were measured for that stretch, not
+    inherited by its children or its parent.
     """
 
     text: str

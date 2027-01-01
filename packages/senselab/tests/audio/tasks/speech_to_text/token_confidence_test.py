@@ -6,6 +6,8 @@ from typing import Any
 
 import numpy
 import pytest
+from limited_whisper_fixture import Limited
+from senselab.audio.tasks.speech_to_text import huggingface as hf
 from senselab.audio.tasks.speech_to_text.token_confidence import (
     _harvest,
     capture_token_confidence,
@@ -14,6 +16,9 @@ from senselab.audio.tasks.speech_to_text.token_confidence import (
     no_speech_token_id,
     token_confidence_from_logits,
 )
+from senselab_core.kernel.results import Transcript
+from senselab_core.kernel.signals import Audio
+from senselab_core.kernel.wire import from_wire_form
 
 
 def _uniform(vocab: int, batch: int = 1) -> Any:  # noqa: ANN401 - a torch tensor, imported in the body
@@ -467,3 +472,25 @@ def test_a_model_without_a_no_speech_token_gets_no_hook() -> None:
         model.generate(batch=1)
     assert [block["no_speech_prob"] for block in blocks] == [None]
     assert not model._forward_hooks
+
+
+@pytest.mark.logic
+def test_time_tokens_are_left_out_of_the_token_entropy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ids above `no_timestamps_token_id` are times, not text, though the tokenizer's special ids lack them."""
+    block = {
+        "tokens": [1, 2, 50365, 51865],
+        "token_logprob": [-0.1, -0.2, -0.3, -0.4],
+        "avg_logprob": -0.2,
+        "token_entropy": [0.4, 0.8, 2.0, 3.0],
+        "no_speech_prob": 0.03,
+    }
+    monkeypatch.setattr(hf, "_block", lambda *_: block)
+    state = hf.State(Limited(10**9), 16000, 20_000_000)
+    audio = Audio.from_array(numpy.zeros((1, 1600), numpy.float32), 16000)
+    params: dict[str, Any] = {"language": None, "timestamps": "none", "backend_params": {}}
+    (result,) = hf.handle(state, [{"id": "0", "inputs": {"audio": audio}}], params)
+    transcript = from_wire_form(result["outputs"]["transcript"])
+    assert isinstance(transcript, Transcript)
+    (segment,) = transcript.segments
+    assert segment.token_entropy == pytest.approx((0.4 + 0.8) / 2)
+    assert segment.confidence == pytest.approx(math.exp(-0.2))
