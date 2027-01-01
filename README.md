@@ -94,7 +94,9 @@ the first release: use WSL 2 there.
   (sentiment and English emotion models on the host), in overlapping windows when it is longer than the model takes, and
   `text.decide` gives the probability of each answer to typed questions about a text (Clef, in its own env), and
   `text.valence` reduces sentiment scores to one signed number per span. `audio.enhance` returns speech with its noise suppressed in the
-  input's rate, length and clock (SepFormer, in the SpeechBrain env), and `audio.scene_quality` gives a row per model
+  input's rate, length and clock (SepFormer, in the SpeechBrain env, or FRCRN, in the ClearVoice env), with the
+  residual when asked, and `audio.separate` gives the two voices of overlapping speech as two channels of one
+  audio (MossFormer2_SS_16K, in the ClearVoice env); `audio.scene_quality` gives a row per model
   frame with voice activity, SNR and C50 (Brouhaha, in its own env). `Video` is a container file read lazily, stamped
   and identified by its content, with the metadata of its streams and no decoded frame; `multimodal.demux` takes its
   audio on the video's clock (PyAV, in its own env). `video.track_people` finds the people in a video and follows each

@@ -28,7 +28,7 @@ groups:
     line: 140
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 0ea97deeee6117cba2583d006e1cbe02a920a6b0b98d747f04251e08bf5cf8dc
+    sha256: 0081ebba521c84c33f6de803bbb6df23753dec9b917bf21d3db4abf74c6553d7
     owner: 1b
     status: ported
     former_defaults: {}
@@ -1161,7 +1161,7 @@ groups:
     line: 50
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 0ea97deeee6117cba2583d006e1cbe02a920a6b0b98d747f04251e08bf5cf8dc
+    sha256: 0081ebba521c84c33f6de803bbb6df23753dec9b917bf21d3db4abf74c6553d7
     owner: 1b
     status: open
     former_defaults: {}
@@ -2110,7 +2110,7 @@ groups:
     line: 109
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 0ea97deeee6117cba2583d006e1cbe02a920a6b0b98d747f04251e08bf5cf8dc
+    sha256: 0081ebba521c84c33f6de803bbb6df23753dec9b917bf21d3db4abf74c6553d7
     owner: 1b
     status: open
     former_defaults: {}
@@ -2245,7 +2245,7 @@ groups:
       aligner_model: None
 - id: C-24
   replacement: audio.enhance
-  version: '1'
+  version: '2'
   owner: '17'
   status: open
   members:
@@ -2283,14 +2283,14 @@ groups:
     task: audio.enhance
     params: {}
     backend: clearvoice
-    model:
+    model: alibabasglab/FRCRN_SE_16K
     replaces: src/senselab/audio/tasks/speech_enhancement/clearvoice.py:enhance_audios_with_clearvoice
     line: 21
     mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
     source: src/senselab/audio/tasks/speech_enhancement/clearvoice.py
     sha256: a39ff57bb83f2ca523beaa4b302a9edab66ad08a713e20e7d8c550d701a80779
-    owner: Phase 5
-    status: open
+    owner: '752'
+    status: ported
     former_defaults:
       timeout_s: None
   - name: enhance_driftse
@@ -3231,14 +3231,14 @@ groups:
     task: audio.separate
     params: {}
     backend: clearvoice
-    model:
+    model: alibabasglab/MossFormer2_SS_16K
     replaces: src/senselab/audio/tasks/source_separation/clearvoice.py:separate_audios_with_clearvoice
     line: 24
     mark: b9b3aa7c191ada64c3b41cd180dbafe2155b92c6
     source: src/senselab/audio/tasks/source_separation/clearvoice.py
     sha256: c98fb68d165eedc823d15a8b5044a9a37dc21c147a6de8cce833347b2caf4a22
-    owner: Phase 5
-    status: open
+    owner: '752'
+    status: ported
     former_defaults:
       timeout_s: None
   - name: separate_unasdiff

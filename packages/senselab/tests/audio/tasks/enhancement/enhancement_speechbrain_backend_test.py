@@ -63,10 +63,15 @@ def _run(  # noqa: PLR0913 - the items, the injected faults, the model and the b
     items: list[dict[str, Any]],
     faults: dict[str, Any] | None = None,
     model: object | None = None,
+    with_residual: bool = False,
     **backend: Any,  # noqa: ANN401
 ) -> list[dict[str, Any]]:
     state = sf.load({"stub": True, "device": "cpu"}) if model is None else sf.State(model)
-    params = {"backend_params": {**DEFAULTS, **backend}, **({FAULT_KEY: faults} if faults else {})}
+    params = {
+        "with_residual": with_residual,
+        "backend_params": {**DEFAULTS, **backend},
+        **({FAULT_KEY: faults} if faults else {}),
+    }
     results: list[dict[str, Any]] = sf.handle(state, items, params)
     return results
 
@@ -91,6 +96,25 @@ def test_output_is_audio_of_the_inputs_rate_length_and_clock() -> None:
     assert out.sampling_rate == audio.sampling_rate and out.frames == audio.frames
     assert out.channels == audio.channels and out.anchor == audio.anchor
     assert out.group.data is not None and out.group.data.dtype == numpy.float32
+
+
+@pytest.mark.logic
+def test_residual_is_absent_unless_asked_and_input_minus_enhanced_when_asked() -> None:
+    """`residual` is `Absent` (`not-requested`) by default, and the input minus `enhanced` when `with_residual`."""
+    audio = _audio(2_000, seed=5)
+    [plain] = _run([_item("a", audio)])
+    assert plain["outputs"]["residual"] == {
+        "format": "absent@1.0",
+        "cause_class": "content",
+        "cause": "not-requested",
+        "source": None,
+    }
+    [asked] = _run([_item("a", audio)], with_residual=True)
+    residual = from_wire_form(asked["outputs"]["residual"])
+    assert isinstance(residual, Audio)
+    assert residual.sampling_rate == audio.sampling_rate and residual.frames == audio.frames
+    assert residual.anchor == audio.anchor
+    assert numpy.array_equal(residual.read()[0], audio.read()[0] - _enhanced(asked).read()[0])
 
 
 @pytest.mark.logic
@@ -633,17 +657,20 @@ def test_the_separator_runs_its_model_once_per_segment_without_gradients() -> No
 
 
 @pytest.mark.contract
-def test_task_maps_audio_to_audio_and_takes_no_params() -> None:
-    """`audio.enhance` reads one `Audio` and returns the `enhanced` one; a backend's own settings are backend params."""
+def test_task_maps_audio_to_enhanced_and_residual() -> None:
+    """`audio.enhance` reads one `Audio` and returns `enhanced` and, when asked, `residual`."""
     spec = REGISTRY.spec("audio.enhance")
-    assert dict(spec.inputs) == {"audio": "Audio"} and dict(spec.outputs) == {"enhanced": "Audio"}
-    assert not spec.params.model_fields
+    assert dict(spec.inputs) == {"audio": "Audio"}
+    assert dict(spec.outputs) == {"enhanced": "Audio", "residual": "Audio"}
+    assert list(spec.params.model_fields) == ["with_residual"]
+    assert spec.params.model_fields["with_residual"].default is False
 
 
 @pytest.mark.contract
 def test_backend_serves_the_sepformer_model_and_declares_its_isolated_env() -> None:
     """One isolated backend `sepformer` over the catalogue's default `audio.enhance` model."""
     (spec,) = [b for b in REGISTRY.backends("audio.enhance") if b.name == "sepformer"]
+    assert spec.version == "3"
     assert spec.models == (sf.MODEL_ID,) and spec.batch_invariant and spec.min_input_ns == sf.MIN_INPUT_NS
     assert spec.env.kind == "isolated" and spec.env.name == "speechbrain" and spec.worker in spec.worker_sources
     assert spec.devices == ("cuda", "cpu")

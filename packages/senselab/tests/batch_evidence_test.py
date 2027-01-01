@@ -13,7 +13,6 @@ RECORDED = {
     "audio.classify/transformers",
     "text.classify/transformers",
     "yamnet",
-    "sepformer",
     "video.embeddings/transformers",
     "opencv",
     "video.face_landmarks/mediapipe",

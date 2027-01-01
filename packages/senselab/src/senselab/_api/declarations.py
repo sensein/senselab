@@ -318,12 +318,40 @@ class EmbeddingCentre:
     outputs = {"centred": Embedding}
 
 
-@task(name="audio.enhance", version="1", kind="transform", data_sources=_PROFILE)
+class EnhanceParams(TaskParams):
+    """Params of `audio.enhance`: whether the `residual` output is computed."""
+
+    with_residual: bool = Field(
+        default=False,
+        description="Give `residual`, the input minus `enhanced` sample by sample; otherwise it is `Absent` "
+        "(`not-requested`).",
+        examples=[True],
+    )
+
+
+@task(name="audio.enhance", version="2", kind="transform", data_sources=_PROFILE)
 class Enhance:
-    """Suppress the noise in mono speech: the `enhanced` `Audio` has the input's rate, length and clock."""
+    """Suppress the noise in mono speech: the `enhanced` `Audio` has the input's rate, length and clock.
+
+    With `with_residual`, `residual` is the input minus `enhanced`, sample by sample, on the input's rate, length
+    and clock. Without it, `residual` is `Absent` (`not-requested`).
+    """
 
     inputs = {"audio": Audio}
-    outputs = {"enhanced": Audio}
+    outputs = {"enhanced": Audio, "residual": Audio}
+    Params = EnhanceParams
+
+
+@task(name="audio.separate", version="1", kind="transform", data_sources=_PROFILE)
+class Separate:
+    """Give each voice of overlapping speech its own channel: one `Audio`, two channels, on the input's clock.
+
+    The channel order means nothing, and it can change within a long recording. The model was trained on two
+    voices, so a recording with one voice or with three still gives two channels.
+    """
+
+    inputs = {"audio": Audio}
+    outputs = {"separated": Audio}
 
 
 @task(name="audio.scene_quality", version="1", kind="transform", data_sources=_PROFILE)

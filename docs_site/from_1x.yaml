@@ -157,17 +157,18 @@ rows:
   status: planned
 - area: Enhancement and separation
   1x: ClearVoice enhancement and residual
-  tasks: []
-  status: planned
+  tasks: [audio.enhance]
+  status: partial
+  note: Only FRCRN_SE_16K of the three ClearVoice enhancers; `residual` is the input minus `enhanced` sample by sample, not the lag-aligned and gain-fitted residual of 1.x triage.
 - area: Enhancement and separation
   1x: DriftSE
   tasks: []
   status: planned
 - area: Enhancement and separation
   1x: separate_audios (ClearVoice)
-  tasks: []
-  in_2x: audio.separate
-  status: planned
+  tasks: [audio.separate]
+  status: partial
+  note: MossFormer2_SS_16K gives two channels of one `Audio`, in the model's order, not a list of two `Audio` values; the channels are matched to a normalised input, not to the input's level.
 - area: Enhancement and separation
   1x: UNASDiff separation
   tasks: []
