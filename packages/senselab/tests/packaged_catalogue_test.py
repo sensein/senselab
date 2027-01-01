@@ -60,6 +60,10 @@ QWEN_MODELS = ("Qwen/Qwen3-ASR-1.7B", "drivendata/pasketti-word")
 CLAIRIC_MODELS = ("Cloudflare/clairic", "Cloudflare/clairic-flash")
 CLEF_MODELS = ("Cloudflare/clef", "Cloudflare/clef-flash")
 ROLE_MODELS = ("AlexXu811/whisper-child-adult", "coml/VTC-2")
+ACTIVE_SPEAKER_MODEL = (
+    "https://raw.githubusercontent.com/Junhua-Liao/LR-ASD/1b6dcd2d8fc2895683de6508ec6294ec47d388ca/"
+    "weight/pretrain_AVA.model"
+)
 ALIGN_MODELS = (
     "Qwen/Qwen3-ForcedAligner-0.6B",
     "facebook/mms-1b-all",
@@ -69,6 +73,40 @@ ALIGN_MODELS = (
 
 def _packaged() -> Catalogue:
     return Catalogue.load(resources.files("senselab").joinpath("data", "catalogue.yaml").read_text("utf-8"))
+
+
+SOURCES = (
+    "3loi",
+    "AlexXu811",
+    "Cloudflare",
+    "MIT",
+    "Qwen",
+    "Tau-J",
+    "akhaliq",
+    "cardiffnlp",
+    "coml",
+    "dl.fbaipublicfiles.com",
+    "drivendata",
+    "facebook",
+    "google",
+    "j-hartmann",
+    "jh4574",
+    "litert-community",
+    "maai-kyoto",
+    "meta-models",
+    "metrika-labs",
+    "nvidia",
+    "nyralabs",
+    "openai",
+    "opencv",
+    "py-feat",
+    "pyannote",
+    "raw.githubusercontent.com",
+    "speechbrain",
+    "superb",
+    "www.kaggle.com",
+)
+"""The owners and hosts the packaged models come from, sorted."""
 
 
 @pytest.mark.contract
@@ -100,6 +138,7 @@ def test_packaged_catalogue_loads() -> None:
         + CLEF_MODELS
         + ALIGN_MODELS
         + ROLE_MODELS
+        + (ACTIVE_SPEAKER_MODEL,)
     )
     for task in ("audio.speech_to_text", "audio.embeddings", "text.pii_spans"):
         assert catalogue.default(task).id in PHASE_2_MODELS
@@ -139,37 +178,9 @@ def test_packaged_catalogue_loads() -> None:
     assert [e.id for e in catalogue.entries if e.tasks == ("audio.align",)] == list(ALIGN_MODELS)
     assert catalogue.default("audio.speaker_roles").id == ROLE_MODELS[0]
     assert [catalogue.entry(m).license.commercial_use for m in ROLE_MODELS] == ["yes", "no"]
-    assert catalogue.sources() == (
-        "3loi",
-        "AlexXu811",
-        "Cloudflare",
-        "MIT",
-        "Qwen",
-        "Tau-J",
-        "akhaliq",
-        "cardiffnlp",
-        "coml",
-        "dl.fbaipublicfiles.com",
-        "drivendata",
-        "facebook",
-        "google",
-        "j-hartmann",
-        "jh4574",
-        "litert-community",
-        "maai-kyoto",
-        "meta-models",
-        "metrika-labs",
-        "nvidia",
-        "nyralabs",
-        "openai",
-        "opencv",
-        "py-feat",
-        "pyannote",
-        "raw.githubusercontent.com",
-        "speechbrain",
-        "superb",
-        "www.kaggle.com",
-    )
+    assert catalogue.default("video.active_speaker").id == ACTIVE_SPEAKER_MODEL
+    assert catalogue.entry(ACTIVE_SPEAKER_MODEL).license.expression == "MIT"
+    assert catalogue.sources() == SOURCES
 
 
 @pytest.mark.contract

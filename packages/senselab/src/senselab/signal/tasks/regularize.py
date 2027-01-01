@@ -49,6 +49,14 @@ class RegularizeParams(TaskParams):
         examples=[0.5],
         json_schema_extra={"contract_probe": 0.5},
     )
+    group: str | None = Field(
+        default=None,
+        min_length=1,
+        description="Name of a channel whose value divides the samples into runs of one value; interpolation never "
+        "crosses a change in it, and grid points between runs take the earlier run's edge value and are recorded in "
+        "`gaps`. None interpolates across the whole recording.",
+        examples=["speaker"],
+    )
 
 
 @task(
@@ -69,6 +77,9 @@ class Regularize:
     first or last sample, is an interval of `gaps`, on the clock of `regular` (whose zero
     is the first timestamp), labeled by the channel's index; the samples there are the line across the stretch, or
     the edge sample's value, and carry no information, so a consumer reads `gaps`. Nothing is zero-filled.
+    With `group`, the samples are runs of one value of that channel, and interpolation stays inside a run: grid
+    points between runs take the earlier run's edge value and are a `gaps` interval for every channel, whatever
+    their length, so two values never mix.
     """
 
     inputs = {"recording": Recording}
@@ -76,7 +87,7 @@ class Regularize:
     Params = RegularizeParams
 
 
-@series.host_backend("signal.regularize", WORKER_MODULE, requirements=("numpy",))
+@series.host_backend("signal.regularize", WORKER_MODULE, requirements=("numpy",), version="2")
 class Numpy:
     """The interpolation in numpy."""
 
@@ -128,9 +139,36 @@ def _kind_of(group: RegularGroup) -> type[RegularRecording]:
     raise UnsupportedInput(f"no regular recording type holds channels of type {types}; accelerometry and audio do")
 
 
-def _gaps_of(times: numpy.ndarray, end: int, longest: int) -> list[tuple[int, int]]:
-    """Return the stretches over `longest` ns among `0`, the sample `times` and `end`, in ns from the first."""
-    edges = numpy.concatenate(([0], times, [end]))
+def _runs(group: IrregularGroup, params: RegularizeParams) -> list[tuple[int, int]]:
+    """Return the half-open index ranges of consecutive samples of one `group` value; one range when None.
+
+    A NaN in the group channel starts a new run: it is equal to no value, so nothing interpolates across it.
+    """
+    if params.group is None:
+        return [(0, group.timestamps_ns.size)]
+    names = [c.name for c in group.channels]
+    if params.group not in names:
+        raise ContentFault(f"no channel named {params.group!r}; the recording has {names}")
+    values = group.data[names.index(params.group)]
+    changed = numpy.flatnonzero((values[1:] != values[:-1]) | numpy.isnan(values[1:]) | numpy.isnan(values[:-1]))
+    starts = [0, *(int(i) + 1 for i in changed)]
+    return list(zip(starts, [*starts[1:], values.size], strict=True))
+
+
+def _fill_edges(row: numpy.ndarray) -> None:
+    """Fill `row`'s NaNs with the last filled value; any before the first filled one take the next filled one."""
+    filled = ~numpy.isnan(row)
+    if not filled.any():
+        return
+    leading = numpy.flatnonzero(filled)[0]
+    last = numpy.maximum.accumulate(numpy.where(filled, numpy.arange(row.size), -1))
+    row[~filled] = row[numpy.maximum(last[~filled], leading)]
+    row[:leading] = row[leading]
+
+
+def _run_gaps(times: numpy.ndarray, first: int, last: int, longest: int) -> list[tuple[int, int]]:
+    """Return the stretches over `longest` ns among `first`, the sample `times` and `last`, in ns from the first."""
+    edges = numpy.concatenate(([first], times, [last]))
     return [(int(a), int(b)) for a, b in zip(edges[:-1], edges[1:], strict=True) if b - a > longest]
 
 
@@ -142,16 +180,32 @@ def _work(inputs: Mapping[str, Any], params: RegularizeParams) -> dict[str, Any]
     end = int(relative[-1])
     grid = grid_ns(math.floor(Fraction(end) * Fraction(params.rate) / NS_PER_S) + 1, params.rate)
     longest = series.seconds_ns(params.max_gap_s)
-    samples = numpy.empty((len(group.channels), grid.size), dtype=numpy.float64)
+    runs = _runs(group, params)
+    samples = numpy.full((len(group.channels), grid.size), numpy.nan, dtype=numpy.float64)
     found: list[tuple[int, int, int]] = []
     for index, channel in enumerate(group.channels):
         valid = ~numpy.isnan(group.data[index])
         if not valid.any():
             raise ContentFault(f"channel {channel.name!r} has no sample")
-        samples[index] = numpy.interp(
-            grid.astype(numpy.float64), relative[valid].astype(numpy.float64), group.data[index][valid]
-        )
-        found += [(a, b, index) for a, b in _gaps_of(relative[valid], end, longest)]
+        for start, stop in runs:
+            run_valid = valid[start:stop]
+            run_first, run_last = int(relative[start]), int(relative[stop - 1])
+            if not run_valid.any():
+                if run_last > run_first:
+                    found.append((run_first, run_last, index))
+                continue
+            inside = (grid >= run_first) & (grid <= run_last)
+            samples[index, inside] = numpy.interp(
+                grid[inside].astype(numpy.float64),
+                relative[start:stop][run_valid].astype(numpy.float64),
+                group.data[index][start:stop][run_valid],
+            )
+            found += [
+                (a, b, index) for a, b in _run_gaps(relative[start:stop][run_valid], run_first, run_last, longest)
+            ]
+        for (_, stop), (next_start, _) in zip(runs, runs[1:], strict=False):
+            found.append((int(relative[stop - 1]), int(relative[next_start]), index))
+        _fill_edges(samples[index])
     held = RegularGroup(channels=group.channels, sampling_rate=params.rate, data=samples.astype(numpy.float32))
     regular = series.recording_of(_kind_of(held), held, recording.anchor, first)
     gaps = Intervals(

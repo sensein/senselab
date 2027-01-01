@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 from senselab._api.namespaces import generated_attribute
 
 __all__ = [
+    "ActiveSpeaker",
     "BodyPose",
     "DescribeScene",
     "Embeddings",
@@ -19,6 +20,7 @@ __all__ = [
     "FacialAffect",
     "FrameMetrics",
     "Gaze",
+    "Kinematics",
     "LocalizeEvents",
     "MatchBoxes",
     "SampleFrames",
@@ -26,6 +28,7 @@ __all__ = [
     "Tiles",
     "Track",
     "TrackPeople",
+    "active_speaker",
     "body_pose",
     "describe_scene",
     "embeddings",
@@ -35,6 +38,7 @@ __all__ = [
     "facial_affect",
     "frame_metrics",
     "gaze",
+    "kinematics",
     "localize_events",
     "match_boxes",
     "sample_frames",
@@ -47,6 +51,7 @@ __all__ = [
 if TYPE_CHECKING:
     from senselab._api.generated import video as _namespace
 
+    ActiveSpeaker = _namespace.ActiveSpeaker
     BodyPose = _namespace.BodyPose
     DescribeScene = _namespace.DescribeScene
     Embeddings = _namespace.Embeddings
@@ -56,6 +61,7 @@ if TYPE_CHECKING:
     FacialAffect = _namespace.FacialAffect
     FrameMetrics = _namespace.FrameMetrics
     Gaze = _namespace.Gaze
+    Kinematics = _namespace.Kinematics
     LocalizeEvents = _namespace.LocalizeEvents
     MatchBoxes = _namespace.MatchBoxes
     SampleFrames = _namespace.SampleFrames
@@ -63,6 +69,7 @@ if TYPE_CHECKING:
     Tiles = _namespace.Tiles
     Track = _namespace.Track
     TrackPeople = _namespace.TrackPeople
+    active_speaker = _namespace.active_speaker
     body_pose = _namespace.body_pose
     describe_scene = _namespace.describe_scene
     embeddings = _namespace.embeddings
@@ -72,6 +79,7 @@ if TYPE_CHECKING:
     facial_affect = _namespace.facial_affect
     frame_metrics = _namespace.frame_metrics
     gaze = _namespace.gaze
+    kinematics = _namespace.kinematics
     localize_events = _namespace.localize_events
     match_boxes = _namespace.match_boxes
     sample_frames = _namespace.sample_frames

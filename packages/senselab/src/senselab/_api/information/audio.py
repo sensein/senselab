@@ -599,8 +599,9 @@ ABOUT: dict[str, About] = {
         outputs={
             "features": Output(
                 measures="Acoustic voice measures over the whole recording: pitch (f0), intensity, jitter, shimmer, "
-                "harmonics-to-noise ratio, formants, spectral shape; with openSMILE, the 88 eGeMAPS measures, "
-                "including voiced and unvoiced segment rates and lengths.",
+                "harmonics-to-noise ratio, formants, spectral shape, cepstral peak prominence (CPP), and speech "
+                "rate; with openSMILE, the 88 eGeMAPS measures, including voiced and unvoiced segment rates and "
+                "lengths.",
                 units="Per column; the feature table below lists each.",
                 resolution="One row for the recording.",
                 columns={
@@ -618,9 +619,20 @@ ABOUT: dict[str, About] = {
                 "by default. Unvoiced frames are missing (NaN). Frame times are integer nanoseconds.",
                 columns={"praat": "senselab.audio.tasks.voice_features.praat:TRACKS"},
             ),
+            "nuclei": Output(
+                measures="The times of the syllable nuclei the speech-rate features count, with their intensity in dB.",
+                units="`time_ns` in integer nanoseconds; `value` in dB.",
+                resolution="One event per nucleus counted, on the audio's clock.",
+            ),
+            "period_marks": Output(
+                measures="The opening pulse of each glottal period, with its duration in s.",
+                units="`time_ns` in integer nanoseconds; `value` in s.",
+                resolution="One event per period inside the f0 range, on the audio's clock.",
+            ),
         },
         use="Describing voice and its change over time in speech and voice research: pitch level and variability, "
-        "voice quality (jitter, shimmer, HNR, spectral tilt for breathiness) and vowel formants.",
+        "voice quality (jitter, shimmer, HNR, spectral tilt for breathiness) and vowel formants, cepstral peak "
+        "prominence, and an estimated speech rate.",
         limits=(
             "Jitter, shimmer and HNR assume a sustained, periodic voice; in connected speech, and in rough or "
             "breathy disordered voice, they are less reliable and should be read with the recording.",
@@ -634,6 +646,13 @@ ABOUT: dict[str, About] = {
             "HNR leaves out the frames that are quiet beside the loudest part of the recording, and more of them when "
             "the voice is breathy, which makes the HNR look better. `hnr_frames_left_out` is their share.",
             "`opensmile` leaves out frames by rules of its own and does not say how many.",
+            "A higher `mean_cpp` means a stronger cepstral peak over the trend line in each frame, read as a more "
+            "periodic voice. CPP depends on the `cpp_*` settings, so values from two settings must not be compared.",
+            "Noise raises the speech rate: one read passage gave 3.8 syllables a second, and 4.8 with noise added.",
+            "The speech-rate features are an estimate from the sound alone, with no transcript: `nuclei` are intensity "
+            "peaks Praat counts as syllables. `mean_pause_dur` is missing for a recording without a pause; 1.x "
+            "gave 0. For a rate from words, use `audio.speech_to_text` for the word times and count the words over "
+            "the time they span.",
             "Measure on the raw recording, not on enhanced audio, and at a consistent microphone distance.",
             "`praat` takes mono 16 kHz audio and `opensmile` mono audio; convert other recordings first with "
             "`signal.channels` and `signal.resample`.",

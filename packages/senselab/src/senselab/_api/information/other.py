@@ -640,6 +640,51 @@ ABOUT: dict[str, About] = {
         backends={"numpy": "The only backend: the places of the boxes, no model."},
         example=CODE_EXAMPLES["video.track"],
     ),
+    "video.kinematics": About(
+        questions=("events-in-video",),
+        inputs={
+            "poses": "The body points of `video.body_pose`: a row per person and frame, with `<point>_x` and "
+            "`<point>_y` in pixels and `<point>_score`.",
+            "spans": "The stretches to measure smoothness in, on the same clock, such as the turns of a recording.",
+        },
+        outputs={
+            "measures": Output(
+                measures="For each row of `poses`: `track` first when `poses` has that column, the angle in degrees "
+                "at the middle point of each joint, and the speed of each named point in pixels a second, raw and "
+                "divided by the reference length at that row.",
+                units=f"{NS} on the poses' clock; angles in degrees; speeds in px/s; normalized speeds without a unit.",
+                resolution="The rows of `poses`, in their order. A point that is missing, or under `min_score`, "
+                "gives NaN, never 0, and a speed across a row without the point, or across a step longer than "
+                "`longest_gap_s`, is NaN.",
+            ),
+            "smoothness": Output(
+                measures="For each span and each group with a row in it: the spectral arc length of each named "
+                "point's speed profile in the span, at most 0, closer to 0 the smoother. Rows are labeled by the "
+                "span and carry `track` first when `poses` has that column.",
+                units=f"{NS} on the spans' clock; smoothness without a unit.",
+                resolution="One row per span and group. A span with fewer than two speeds of a point, or with a "
+                "NaN speed between them, has NaN.",
+            ),
+        },
+        use="Measuring how a joint bends and how fast a point moves, and how smooth a movement is, from body points.",
+        limits=(
+            "Angles and lengths are in the plane of the picture. A person turning toward the camera changes both, "
+            "so a normalized speed is free of the distance to the camera only for a body facing the camera; pixels "
+            "are not distances in the world.",
+            "Body points jump from frame to frame, so speed needs smoothing first: smooth the `x` and `y` columns "
+            "before the call, as in the example. This tool does not smooth.",
+            "Scores have a scale of their own for each backend of `video.body_pose`, so `min_score` is stated by "
+            "the caller, not packaged. A point under it gives NaN.",
+            "Without a `track` column, `poses` with more than one label are refused: give the rows a `track`, or "
+            "keep one label with `signal.select_rows` first.",
+            "Smoothness uses the speed profile normalized by its largest spectral amplitude, kept to "
+            "`max_freq_hz` (10 unless set), over the stretch from the first to the last amplitude at least "
+            "`amplitude_threshold` (0.05 unless set), with zero-padding level `padding` (4 unless set). When the "
+            "rate of the rows is under twice `max_freq_hz`, frequencies end at half the rate. It runs no model.",
+        ),
+        backends={"numpy": "The only backend: geometry and a Fourier transform, no model."},
+        example=CODE_EXAMPLES["video.kinematics"],
+    ),
     "video.match_boxes": About(
         questions=("events-in-video",),
         inputs={
@@ -798,6 +843,50 @@ ABOUT: dict[str, About] = {
             "emotieff": "EmotiEffLib's `enet_b0_8_va_mtl`, 16 MB, on Metrika's face boxes, on a GPU or the CPU.",
         },
         example=CODE_EXAMPLES["video.facial_affect"],
+    ),
+    "video.active_speaker": About(
+        questions=("who-is-speaking-and-when", "events-in-video"),
+        inputs={
+            "video": "The video that shows the faces.",
+            "audio": "Mono sound at 16 kHz, on the same clock as the video and the faces. Other forms are refused; "
+            "convert with `signal.channels` and `signal.resample`.",
+            "faces": "Who to score and when: a row for each face and frame, with the `x`, `y`, `width`, and `height` "
+            "of a box in pixels and a `track`, as `video.track` gives them. The task finds no faces itself.",
+        },
+        outputs={
+            "speaking": Output(
+                measures="The rows given, with `speaking_score` for each: how much the face looks and sounds like the "
+                "one speaking, as a logit.",
+                units=f"{NS} on the video's clock; `speaking_score` without a unit; the other columns as they were "
+                "given.",
+                resolution="The rows given, in their order. Each row gets the score of the 1/25 s frame nearest to "
+                "its middle, among the frames the sound covers; a row that could not be scored is NaN.",
+                columns={"lr-asd": "senselab.video.tasks.active_speaker.lr_asd:COLUMNS"},
+            )
+        },
+        use="Following which visible face is speaking, frame by frame, from the face boxes and the sound.",
+        limits=(
+            "`speaking_score` is a logit, not a probability. The authors call a face speaking when the score is 0 or "
+            "more; no threshold is applied here, and a score near 0 is not a certainty.",
+            "The authors report a mean average precision of 94.45 % on films (AVA) and an F1 of 86.1 % on a panel "
+            "discussion (Columbia). senselab has not measured its accuracy.",
+            "In crowded classrooms, with 20 to 25 people talking, F1 was only 36 to 47 % in another group's study "
+            "(arXiv 2612.11818). No figure for young children is known.",
+            "The sound and the picture must be in step. A shift between them scores the face against the wrong sound, "
+            "and nothing in the output says so.",
+            "A face that chews, laughs, or sings may score as speaking: the model reads mouth movement and sound "
+            "together, and does not know what made them.",
+            "A row without a box or a track gets NaN. So does a row in a stretch of fewer than 7 frames at 25 frames "
+            "a second, and one after the sound ends; the result's record counts both. A wrong box gives a wrong "
+            "score.",
+            "The face crop is resized with torch bilinear interpolation without antialiasing, not `cv2.resize` "
+            "bilinear as in the original; the two agree up to rounding.",
+        ),
+        backends={
+            "lr-asd": "The only backend and the default: LR-ASD's audio and visual network, on tracked face boxes "
+            "and mono 16 kHz sound, on a CPU or an NVIDIA GPU."
+        },
+        example=CODE_EXAMPLES["video.active_speaker"],
     ),
 }
 """What each of these tasks tells you, by task name."""
