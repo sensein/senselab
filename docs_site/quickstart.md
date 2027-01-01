@@ -52,6 +52,23 @@ A name stands for the model at one commit, so a later release of senselab may gi
 that is not in the table, write its id and commit: `model="org/name@<commit>"`. `sl.models("audio.speech_to_text")`
 prints the same table and is a list of records for a program; `sl.models()` has the models of every tool.
 
+## Look at what came out
+
+`senselab.plotting` draws values one under the other on one time axis. It needs an extra:
+`pip install 'senselab[plot]'`.
+
+```python
+import senselab as sl
+from senselab.plotting import play, plot_aligned
+
+mono = sl.signal.channels("interview.wav", op="mean").outputs["channels"]
+sound = sl.signal.resample(mono, target_rate=16000).outputs["series"]
+turns = sl.audio.diarize(sound).outputs["turns"]
+figure = plot_aligned({"sound": sound, "who speaks": turns})
+figure.savefig("interview.png")
+play(sound)  # in a notebook
+```
+
 ## Many recordings
 
 This gives a table of who spoke when in every recording of a folder, whatever channels and rate each has:
