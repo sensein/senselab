@@ -71,6 +71,15 @@ def test_a_language_model_gives_the_place_the_kind_and_the_reason() -> None:
     assert sampling["temperature"] == 0 and sampling["stop_token_ids"] == [END] and sampling["skip_special_tokens"]
 
 
+def test_what_is_listed_and_has_no_row_is_a_note_of_the_item() -> None:
+    """The note holds counts, each of which the task declares."""
+    said = [{"text": t, "kind": "PERSON", "reason": "a name"} for t in ("[JOHN SMITH]", "Zoe")]
+    result = _listed(_Server(json.dumps({"left": said})), "[JOHN SMITH] met Zoe and ZOE.", VllmParams())
+    [note] = result["notes"]
+    assert note["counts"] == {"entries_shaped_as_placeholders": 1, "places_in_other_capitals": 1}
+    assert note["counts"].keys() <= REGISTRY.spec("text.judge_masking").other_counts.keys()
+
+
 class _Engine(glimmer.GlimmerEngine):
     """The engine's `reply` over a model that gives `text`, ended for `finish`; `refused` raises as vLLM does."""
 
@@ -231,6 +240,13 @@ def test_every_kind_of_every_piece_is_a_row_when_no_probability_is_asked_for() -
 def test_the_kinds_have_the_names_of_the_categories_of_pii_spans() -> None:
     """A row of `left` is named as `text.pii_spans` names the same thing."""
     assert {k.name for k in JudgeMaskingParams().kinds} < {c.name for c in packaged_profile().categories}
+
+
+def test_kinds_that_repeat_a_name_are_refused() -> None:
+    """Each kind is asked about once, by its name."""
+    kind = JudgeMaskingParams().kinds[0]
+    with pytest.raises(ValueError, match="repeat a name"):
+        JudgeMaskingParams(kinds=(kind, kind))
 
 
 @pytest.mark.parametrize("pattern", ["[", "x*"])

@@ -20,7 +20,7 @@ def answer(*rows: tuple[Any, ...]) -> str:
 
 def read(text: str, *rows: tuple[Any, ...]) -> list[tuple[int, int, str, str]]:
     """Return what is read of `answer(*rows)` to `text`."""
-    return read_answer(answer(*rows), text, KINDS, PLACEHOLDER)
+    return read_answer(answer(*rows), text, KINDS, PLACEHOLDER)[0]
 
 
 def test_every_place_of_a_text_left_is_a_row_and_not_the_inside_of_a_word() -> None:
@@ -33,8 +33,32 @@ def test_every_place_of_a_text_left_is_a_row_and_not_the_inside_of_a_word() -> N
 
 
 def test_a_placeholder_is_not_left() -> None:
-    """A placeholder that the model lists is no row."""
-    assert read("[NAME] called.", ("[NAME]", "PERSON", "a name")) == []
+    """A placeholder that the model lists is no row, and is counted."""
+    reply = answer(("[NAME]", "PERSON", "a name"), ("[SMITH]", "PERSON", "a name"))
+    assert read_answer(reply, "[NAME] called [SMITH].", KINDS, PLACEHOLDER) == (
+        [],
+        {"entries_shaped_as_placeholders": 2},
+    )
+
+
+@pytest.mark.parametrize(
+    ("text", "said", "places", "others"),
+    [
+        ("Rose saw ROSE and rose, not primrose.", ["Rose"], [0], 2),
+        ("Rose saw ROSE.", ["Rose", "ROSE"], [0, 9], 0),
+        ("ROSE and rose.", ["Rose"], [0, 9], 0),
+        ("Ann ROSE left Rose.", ["Rose", "Ann ROSE"], [0, 14], 0),
+    ],
+    ids=["other-capitals", "both-listed", "only-other-capitals", "inside-a-row"],
+)
+def test_a_place_in_other_capitals_is_not_located_and_is_counted(
+    text: str, said: list[str], places: list[int], others: int
+) -> None:
+    """A quote is located as listed; a place in other capitals without a row is counted."""
+    reply = answer(*((one, "PERSON", "a name") for one in said))
+    rows, counts = read_answer(reply, text, KINDS, PLACEHOLDER)
+    assert [row[0] for row in rows] == places
+    assert counts == ({"places_in_other_capitals": others} if others else {})
 
 
 def test_a_reason_does_not_repeat_what_was_found() -> None:
@@ -57,6 +81,9 @@ def test_a_reason_does_not_repeat_what_was_found() -> None:
         answer(("Zebedee", "PERSON", 3)),
         answer(("Zebedee Moss", "PERSON", "a name")),
         answer(("", "PERSON", "a name")),
+        '{"left": []}\nWait, Zebedee is a name:\n' + answer(("Zebedee", "PERSON", "a name")),
+        '{"left": []} However, "Zebedee" is still there.',
+        'Zebedee is not one: {"left": []}',
     ],
 )
 def test_an_answer_that_cannot_be_read_is_a_fault_that_repeats_no_text(reply: str) -> None:
@@ -66,10 +93,16 @@ def test_an_answer_that_cannot_be_read_is_a_fault_that_repeats_no_text(reply: st
     assert "Zebedee" not in str(raised.value) and "PLANET" not in str(raised.value)
 
 
+@pytest.mark.parametrize("reply", ['```json\n{"left": []}\n```', ' {"left": []}<|eot|>\n', '{"left": []}<turn|>'])
+def test_a_code_fence_and_end_marks_may_surround_the_answer(reply: str) -> None:
+    """They are no part of what the model says."""
+    assert read_answer(reply, "Nobody came.", KINDS, PLACEHOLDER) == ([], {})
+
+
 def test_the_answer_is_what_follows_the_reasoning() -> None:
     """With an opening given, only what follows its last place is read, and an answer without it is a fault."""
     reply = '{"left": []} is a draft to=user' + answer(("Zoe", "PERSON", "a name"))
-    assert len(read_answer(reply, "Zoe called.", KINDS, PLACEHOLDER, opens="to=user")) == 1
+    assert len(read_answer(reply, "Zoe called.", KINDS, PLACEHOLDER, opens="to=user")[0]) == 1
     with pytest.raises(ContentFault, match="no answer"):
         read_answer('{"left": []}', "Zoe called.", KINDS, PLACEHOLDER, opens="to=user")
 

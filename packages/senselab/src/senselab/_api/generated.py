@@ -12100,6 +12100,8 @@ class text:
               same texts fully masked. Real texts were not measured.
             - Of 24 clean made-up texts of 3,000 words or more, Gemma 4 flagged 8 and the others none.
             - Ages, spans of years, and vague times can be false alarms.
+            - Something a model lists that looks like a placeholder, such as a name in square brackets, gets
+              no row; it is only counted, in `entries_shaped_as_placeholders`.
             - A text can hold words written to mislead the model. It is told not to follow them, which is no
               guarantee.
             - Needs a GPU.
@@ -12107,6 +12109,10 @@ class text:
               catalogue first.
             - On cuda, `vllm`, `glimmer` and `clef` may not be reproducible: another run may answer the same
               input differently, by how much is not known.
+            - The result's record, under `senselab:validation`, counts: `entries_shaped_as_placeholders`,
+              entries of the model's list that match the placeholder pattern and have no row;
+              `places_in_other_capitals`, places where something listed stands in other capitals and has no
+              row.
 
         Args:
             text: The masked text, with a placeholder such as `[NAME]` for each thing that was masked. The

@@ -7,6 +7,7 @@ from senselab_core.kernel.declare import DeclaredParams, TaskParams, task
 from senselab_core.kernel.results import TextSpans
 from senselab_core.kernel.signals import Text
 
+from senselab.text.tasks.judge_masking.engine import IN_OTHER_CAPITALS, SHAPED_AS_PLACEHOLDERS
 from senselab.text.tasks.judge_masking.settings import SETTINGS_SOURCE, packaged
 
 
@@ -58,8 +59,25 @@ class JudgeMaskingParams(TaskParams):
             raise ValueError("placeholder matches an empty text; write a pattern that needs a character")
         return value
 
+    @field_validator("kinds")
+    @classmethod
+    def _names_differ(cls, value: tuple[LeftKind, ...]) -> tuple[LeftKind, ...]:
+        names = [kind.name for kind in value]
+        if len(set(names)) < len(names):
+            raise ValueError("kinds repeat a name; give each kind once")
+        return value
 
-@task(name="text.judge_masking", version="1", kind="transform", data_sources=(SETTINGS_SOURCE,))
+
+@task(
+    name="text.judge_masking",
+    version="1",
+    kind="transform",
+    data_sources=(SETTINGS_SOURCE,),
+    other_counts={
+        SHAPED_AS_PLACEHOLDERS: "entries of the model's list that match the placeholder pattern and have no row",
+        IN_OTHER_CAPITALS: "places where something listed stands in other capitals and has no row",
+    },
+)
 class JudgeMasking:
     """Find the names, places, dates, and numbers that a masking left in a text.
 
@@ -67,8 +85,10 @@ class JudgeMasking:
     place of something left, labeled with its kind. `reasons` has the same rows, labeled with the model's reason, in
     which the words found are replaced by `...`. The text is not changed, and nothing says that it is safe: an empty
     list is no proof that nothing is left. The result holds what was left unmasked, so keep it as private as the text.
-    A reply that cannot be read, or that names something that is not in the text,
-    fails the item.
+    A reply that cannot be read, that holds more than its answer, or that names something that is not in the text,
+    fails the item. What a model lists is located in the capitals listed, and in other capitals only when it stands
+    nowhere as listed. The note `places_in_other_capitals` counts the places in other capitals that have no row, and
+    `entries_shaped_as_placeholders` the entries left out because they match `placeholder`.
 
     The backend `clef` asks about pieces of the text: its rows are whole pieces, with a `score`, the probability that
     the piece holds that kind, and `reasons` is `Absent` (`not-measured`).

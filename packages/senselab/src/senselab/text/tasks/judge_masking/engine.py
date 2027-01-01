@@ -12,6 +12,7 @@ from typing import Any
 import numpy
 from senselab_worker.fake import injected
 from senselab_worker.faults import ContentFault
+from senselab_worker.notes import validation
 
 from senselab.item_faults import absent, per_item
 
@@ -21,6 +22,10 @@ TEXT_OPEN, TEXT_CLOSE = "<text>\n", "\n</text>"
 MARKS = re.compile(r"<\||\|>|</?(?:text|bos|eos)>")
 """What a chat template or the prompt itself opens and closes a part with."""
 WITHHELD = "..."
+_AROUND = re.compile(r"(?:\s|```(?:json)?|<\|eot\|>|<\|eom\|>|<turn\|>|<eos>)*")
+"""What may stand before and after the object of an answer: whitespace, a code fence, and a model's end marks."""
+SHAPED_AS_PLACEHOLDERS = "entries_shaped_as_placeholders"
+IN_OTHER_CAPITALS = "places_in_other_capitals"
 _SENTENCE_END = re.compile(r"[.?!]['\")\]]*$")
 _FORMAT = (
     'Answer with one JSON object and nothing else: {"left": [{"text": <the exact text>, "kind": <one of the kinds>, '
@@ -43,56 +48,76 @@ def build_prompt(instruction: str, kinds: Sequence[Mapping[str, str]], text: str
     return "\n\n".join([instruction, named, _FORMAT, f"{TEXT_OPEN}{text}{TEXT_CLOSE}"])
 
 
-def read_answer(
-    reply: str, text: str, kinds: Sequence[str], placeholder: str, *, opens: str | None = None
-) -> list[Row]:
-    """Return a row for every place in `text` of everything a model's `reply` lists, by start.
-
-    The answer is what follows the last `opens` when it is given. A placeholder is not left. The words of what is left
-    are taken out of the reasons.
-
-    Raises:
-        ContentFault: the reply is not the object asked for, a kind is not one of `kinds`, or something it lists is
-            not in `text`.
-    """
+def _entries(reply: str, opens: str | None) -> list[tuple[str, str, str]]:
+    """Return the text, kind, and reason of each entry of the object that `reply` answers with, as `read_answer`."""
     _, found, answer = reply.rpartition(opens) if opens else ("", "", reply)
     if opens and not found:
         raise ContentFault("the model's reply holds no answer after its reasoning")
     try:
-        held, _ = json.JSONDecoder().raw_decode(answer[max(answer.find("{"), 0) :])
+        start = max(answer.find("{"), 0)
+        held, end = json.JSONDecoder().raw_decode(answer, start)
         entries = held["left"]
         if not isinstance(entries, list):
             raise TypeError
         listed = [(entry["text"], entry["kind"], entry["reason"]) for entry in entries]
     except (ValueError, KeyError, TypeError, RecursionError) as exc:
         raise ContentFault(f"the model's answer is not the object asked for ({type(exc).__name__})") from None
+    if not all(_AROUND.fullmatch(around) for around in (answer[:start], answer[end:])):
+        raise ContentFault("the model's answer holds more than the object asked for")
     if not all(isinstance(part, str) for entry in listed for part in entry):
         raise ContentFault("the model's answer is not the object asked for (a value is not a text)")
+    return listed
+
+
+def read_answer(
+    reply: str, text: str, kinds: Sequence[str], placeholder: str, *, opens: str | None = None
+) -> tuple[list[Row], dict[str, int]]:
+    """Return a row for every place in `text` of everything a model's `reply` lists, by start, and what was not located.
+
+    The answer is what follows the last `opens` when it is given. A placeholder is not left. The words of what is left
+    are taken out of the reasons. The counts, each given when not 0, are the entries shaped as a placeholder
+    (`SHAPED_AS_PLACEHOLDERS`) and the places where what is listed stands in other capitals and has no row
+    (`IN_OTHER_CAPITALS`).
+
+    Raises:
+        ContentFault: the reply is not the object asked for or holds more than it, a kind is not one of `kinds`, or
+            something it lists is not in `text`.
+    """
+    listed = _entries(reply, opens)
     withheld = _without([said for said, _, _ in listed])
     rows: dict[tuple[int, int, str], str] = {}
+    shaped, others = 0, set[tuple[int, int]]()
     for number, (said, kind, reason) in enumerate(listed, start=1):
         if kind not in kinds:
             raise ContentFault(f"entry {number} of the model's answer has a kind that is not one of {list(kinds)}")
         if said.strip() and not re.sub(placeholder, "", said).strip(" .,;:'\""):
+            shaped += 1
             continue
-        places = _places(said, text)
+        places, other = _places(said, text)
+        others.update(other)
         if not places:
             raise ContentFault(f"entry {number} ({kind}) of the model's answer is not in the text")
         for start, end in places:
             rows.setdefault((start, end, kind), withheld(reason))
-    return [(*place, reason) for place, reason in sorted(rows.items())]
+    unlocated = [(a, b) for a, b in others if not any(start <= a and b <= end for start, end, _ in rows)]
+    counts = {SHAPED_AS_PLACEHOLDERS: shaped, IN_OTHER_CAPITALS: len(unlocated)}
+    return [(*place, reason) for place, reason in sorted(rows.items())], {k: n for k, n in counts.items() if n}
 
 
-def _places(said: str, text: str) -> list[tuple[int, int]]:
-    """Return where `said` stands in `text`: as whole words if it does, and in other capitals if it must."""
+def _places(said: str, text: str) -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:
+    """Return where `said` stands in `text`, and where else it stands in other capitals.
+
+    It is looked for as whole words if it stands so, and in other capitals if it must.
+    """
     words = r"\s+".join(map(re.escape, said.split()))
     if not words:
-        return []
+        return [], []
     for flags in (0, re.IGNORECASE):
         for pattern in (rf"(?<!\w){words}(?!\w)", words):
             if places := [m.span() for m in re.finditer(pattern, text, flags)]:
-                return places
-    return []
+                every = (m.span() for m in re.finditer(pattern, text, re.IGNORECASE))
+                return places, [span for span in every if span not in places]
+    return [], []
 
 
 def _without(said: Sequence[str]) -> Callable[[str], str]:
@@ -171,16 +196,26 @@ def listed(items: list[dict[str, Any]], params: Mapping[str, Any], model: Any) -
     """Return the results of `items` from the list that `model` gives for each; a text without a word is not sent."""
     given, kinds = params["backend_params"], params["kinds"]
     names = [kind["name"] for kind in kinds]
+    noted: dict[str, dict[str, Any]] = {}
 
-    def judged(text: Mapping[str, Any]) -> dict[str, Any]:
-        content, rows = text["content"], []
+    def judged(item: dict[str, Any]) -> dict[str, Any]:
+        text = item["inputs"]["text"]
+        content = text["content"]
+        rows: list[Row] = []
+        counts: dict[str, int] = {}
         if content.strip():
             reply = model.generate(build_prompt(params["instruction"], kinds, content))
-            rows = read_answer(reply, content, names, params["placeholder"], opens=given["answer_opens"])
+            rows, counts = read_answer(reply, content, names, params["placeholder"], opens=given["answer_opens"])
+        if counts:
+            noted[item["id"]] = validation("text.judge_masking", counts)
         places = [(start, end) for start, end, _, _ in rows]
         return {
             "left": spans_of(text, places, [kind for _, _, kind, _ in rows]),
             "reasons": spans_of(text, places, [reason for *_, reason in rows]),
         }
 
-    return each_text(items, params, judged)
+    results = per_item(items, injected(params), judged)
+    return [
+        {**result, "notes": [noted[item["id"]]]} if item["id"] in noted else result
+        for item, result in zip(items, results, strict=True)
+    ]
