@@ -94,7 +94,8 @@ def transcribe_audios(
             Model-specific options forwarded to the HF ASR helper, e.g.:
               * ``return_timestamps``: ``"word"`` | ``"segment"`` | ``None``
               * ``max_new_tokens``: ``int`` (default 128)
-              * ``chunk_length_s``: ``int`` seconds (default 30)
+              * ``chunk_length_s``: ``int`` seconds of the pipeline's chunking, ``0`` for none
+                (default ``0`` for Whisper models, ``30`` for others)
               * ``batch_size``: ``int`` (default 1)
 
     Returns:
@@ -114,7 +115,7 @@ def transcribe_audios(
         >>> lines = transcribe_audios([a1, a2], model, language=Language.EN, device=DeviceType.CPU)
         >>> lines[0].text
 
-    Example (timestamps, longer chunks, CUDA):
+    Example (timestamps, pipeline chunking, CUDA):
         >>> from pathlib import Path
         >>> from senselab.audio.data_structures import Audio
         >>> from senselab.utils.data_structures import HFModel, DeviceType, Language

@@ -107,23 +107,74 @@ def test_all_special_tokens_yields_none_avg_logprob() -> None:
 
 # ── no_speech_prob ────────────────────────────────────────────────────
 
-
-def test_no_speech_prob_read_from_first_step() -> None:
-    """Matches Whisper's definition: softmax(first-step logits)[<|nospeech|>]."""
-    vocab = 4
-    first = torch.tensor([[0.0, 0.0, 0.0, 0.0]])  # flat → each prob = 0.25
-    out = token_confidence_from_logits(
-        logits=[first, _peaked_logits(vocab, 1)],
-        sequences=torch.tensor([[2, 1]]),
-        no_speech_token_id=3,
-    )
-    assert out[0]["no_speech_prob"] == pytest.approx(0.25, abs=1e-5)
+_START, _NO_SPEECH, _VOCAB = 1, 3, 8
 
 
-def test_no_speech_prob_none_without_token_id() -> None:
-    """Non-Whisper backends have no <|nospeech|> token → None, not a guess."""
-    out = token_confidence_from_logits(logits=[_uniform_logits(4)], sequences=torch.tensor([[1]]))
-    assert out[0]["no_speech_prob"] is None
+class _Decoder(torch.nn.Module):
+    """A Whisper stand-in whose no-speech share at the start token is set per window."""
+
+    def __init__(self, windows: list[list[float]], prefix: tuple[int, ...] = ()) -> None:
+        super().__init__()
+        self.generation_config = SimpleNamespace(decoder_start_token_id=_START)
+        self.windows = windows  # one list of shares (one per batch row) for each forward prompt
+        self.prefix = prefix
+
+    def forward(self, decoder_input_ids: torch.Tensor, shares: list[float] | None = None) -> SimpleNamespace:
+        logits = torch.zeros(*decoder_input_ids.shape, _VOCAB)
+        if shares is not None:
+            position = len(self.prefix)
+            for row, share in enumerate(shares):
+                logits[row, position, _NO_SPEECH] = math.log(share * (_VOCAB - 1) / (1 - share))
+        return SimpleNamespace(logits=logits)
+
+    def generate(self, **kwargs: object) -> _FakeGenerateOutput:
+        rows = len(self.windows[0])
+        for shares in self.windows:
+            prompt = torch.tensor([[*self.prefix, _START, 2]] * rows)
+            self(decoder_input_ids=prompt, shares=shares)
+            self(decoder_input_ids=torch.full((rows, 1), 4))  # a later step has no start token
+        return _FakeGenerateOutput(
+            sequences=torch.full((rows, 1), 4), logits=(torch.cat([_peaked_logits(_VOCAB, 4)] * rows),)
+        )
+
+
+def _captured_shares(model: torch.nn.Module) -> list[object]:
+    pipe = SimpleNamespace(model=model)
+    with capture_token_confidence(pipe, no_speech_token_id=_NO_SPEECH) as captured:
+        model.generate()
+    assert not model._forward_hooks, "the hook is removed on exit"
+    return [block["no_speech_prob"] for block in captured]
+
+
+def test_no_speech_prob_read_at_the_start_token_not_the_generated_step() -> None:
+    """The share comes from the start token's position, not from the first generated step."""
+    assert _captured_shares(_Decoder([[0.25]])) == [pytest.approx(0.25, abs=1e-5)]
+
+
+def test_no_speech_prob_found_behind_a_previous_text_prompt() -> None:
+    """A window conditioned on earlier text has the start token further in."""
+    assert _captured_shares(_Decoder([[0.3]], prefix=(5, 6))) == [pytest.approx(0.3, abs=1e-5)]
+
+
+def test_no_speech_prob_is_the_least_over_windows() -> None:
+    """One silent window does not make the recording silent."""
+    assert _captured_shares(_Decoder([[0.9], [0.1], [0.95]])) == [pytest.approx(0.1, abs=1e-5)]
+
+
+def test_no_speech_prob_per_batch_row() -> None:
+    """A batched call gives each row its own share."""
+    assert _captured_shares(_Decoder([[0.2, 0.7]])) == [
+        pytest.approx(0.2, abs=1e-5),
+        pytest.approx(0.7, abs=1e-5),
+    ]
+
+
+def test_no_speech_prob_none_when_it_cannot_be_read() -> None:
+    """A model whose forward calls cannot be observed reports None."""
+    pipe = _FakePipe()
+    with capture_token_confidence(pipe, no_speech_token_id=_NO_SPEECH) as captured:
+        pipe.model.generate(inputs=torch.zeros(1, 4))
+    assert captured[0]["no_speech_prob"] is None
 
 
 # ── Batch + alignment ─────────────────────────────────────────────────
@@ -266,7 +317,7 @@ def test_one_dimensional_alignment_drops_forced_prefix() -> None:
 
 
 def test_merge_confidence_blocks_combines_segments() -> None:
-    """Entropies concatenate, log-probs average, no-speech takes the max."""
+    """Entropies concatenate, log-probs average, no-speech takes the least."""
     merged = merge_confidence_blocks(
         [
             {"token_entropy": [0.0, 1.0], "avg_logprob": -0.2, "no_speech_prob": 0.1},
@@ -275,7 +326,7 @@ def test_merge_confidence_blocks_combines_segments() -> None:
     )
     assert merged["token_entropy"] == [0.0, 1.0, 2.0]
     assert merged["avg_logprob"] == pytest.approx(-0.3)
-    assert merged["no_speech_prob"] == pytest.approx(0.7)
+    assert merged["no_speech_prob"] == pytest.approx(0.1)
 
 
 def test_merge_confidence_blocks_all_none() -> None:

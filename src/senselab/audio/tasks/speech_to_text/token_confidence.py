@@ -20,6 +20,10 @@ We request ``output_logits`` (raw, pre-processor) rather than ``output_scores``
 (post-processor) on purpose: Whisper's logits processors suppress
 ``<|nospeech|>`` to ``-inf``, which would drive the no-speech probability to a
 constant 0, and they distort the entropy of the remaining distribution.
+
+``no_speech_prob`` is not read from the generated steps. It is the share of the
+no-speech token at the position of the start token, before the first word, read
+by a forward hook on the model.
 """
 
 from __future__ import annotations
@@ -104,8 +108,8 @@ def merge_confidence_blocks(blocks: Sequence[dict[str, Any]]) -> dict[str, Any]:
     Used for Whisper long-form, where one transcript is produced by several
     ``generate`` calls (one per 30 s window) and each window yields its own block.
     Entropies concatenate (they're a per-token sequence), log-probabilities average,
-    and the no-speech probability takes the maximum so the most silence-like window
-    dominates rather than being averaged away.
+    and the no-speech probability takes the least, as speech in one window is speech
+    in the recording.
 
     Args:
         blocks: Confidence blocks as returned by :func:`token_confidence_from_logits`.
@@ -129,7 +133,7 @@ def merge_confidence_blocks(blocks: Sequence[dict[str, Any]]) -> dict[str, Any]:
     return {
         "token_entropy": entropies or None,
         "avg_logprob": (sum(logprobs) / len(logprobs)) if logprobs else None,
-        "no_speech_prob": max(no_speech) if no_speech else None,
+        "no_speech_prob": min(no_speech) if no_speech else None,
     }
 
 
@@ -137,7 +141,6 @@ def token_confidence_from_logits(
     *,
     logits: Sequence[torch.Tensor],
     sequences: torch.Tensor,
-    no_speech_token_id: Optional[int] = None,
     special_token_ids: Optional[set[int]] = None,
 ) -> list[dict[str, Any]]:
     """Derive per-token entropy, ``avg_logprob`` and ``no_speech_prob`` from logits.
@@ -150,16 +153,13 @@ def token_confidence_from_logits(
             encoder-decoder models ``seq_len`` exceeds ``len(logits)`` because it
             carries the forced decoder prefix; the trailing ``len(logits)`` ids are
             the scored ones, matching HF's transition-score alignment.
-        no_speech_token_id: Vocabulary id of Whisper's ``<|nospeech|>`` token. When
-            given, ``no_speech_prob`` is read from the first step's distribution —
-            Whisper's own definition. ``None`` for backends without the token.
         special_token_ids: Ids excluded from ``avg_logprob`` (forced language /
             task / timestamp markers). Entropy is still reported for every step.
 
     Returns:
         One dict per batch row with keys ``token_entropy`` (list of nats, or
         ``None``), ``avg_logprob`` (float or ``None``) and ``no_speech_prob``
-        (float or ``None``).
+        (always ``None``; :func:`capture_token_confidence` fills it in).
 
     Example:
         >>> import torch
@@ -181,14 +181,6 @@ def token_confidence_from_logits(
         return [{"token_entropy": None, "avg_logprob": None, "no_speech_prob": None} for _ in range(batch_size)]
 
     excluded = special_token_ids or set()
-
-    # Whisper reads the no-speech probability off the first generated position.
-    no_speech: list[Optional[float]] = [None] * batch_size
-    if no_speech_token_id is not None:
-        first = logits[0].detach().float()
-        if first.ndim == 2 and 0 <= no_speech_token_id < first.shape[-1]:
-            probs = torch.softmax(first, dim=-1)[:, no_speech_token_id]
-            no_speech = [float(p) for p in probs[:batch_size]]
 
     # Align the scored ids to the recorded steps (drop any forced prefix).
     scored_ids = sequences[:, -steps:] if sequences.ndim == 2 and sequences.shape[1] >= steps else None
@@ -219,10 +211,52 @@ def token_confidence_from_logits(
             {
                 "token_entropy": entropies[row] or None,
                 "avg_logprob": (sum(row_logprobs) / len(row_logprobs)) if row_logprobs else None,
-                "no_speech_prob": no_speech[row],
+                "no_speech_prob": None,
             }
         )
     return out
+
+
+def _start_token_id(model: Any) -> Optional[int]:  # noqa: ANN401 — a transformers model
+    """Return the model's ``decoder_start_token_id``, or ``None``."""
+    for holder in (getattr(model, "generation_config", None), getattr(model, "config", None)):
+        candidate = getattr(holder, "decoder_start_token_id", None)
+        if isinstance(candidate, int):
+            return candidate
+    return None
+
+
+def _start_token_shares(
+    kwargs: dict[str, Any],
+    output: Any,  # noqa: ANN401 — a torch forward output
+    start_id: int,
+    no_speech_id: int,
+) -> Optional[list[float]]:
+    """Return each row's no-speech share at its start token, or ``None`` if this forward call has none."""
+    ids, logits = kwargs.get("decoder_input_ids"), getattr(output, "logits", None)
+    if ids is None or logits is None or ids.ndim != 2 or logits.ndim != 3 or logits.shape[:2] != ids.shape:
+        return None
+    is_start = ids == start_id
+    if not bool(is_start.any(dim=1).all()) or not 0 <= no_speech_id < logits.shape[-1]:
+        return None
+    rows = torch.arange(ids.shape[0], device=logits.device)
+    at_start = logits[rows, is_start.int().argmax(dim=1).to(logits.device)].detach().float()
+    return [float(p) for p in torch.softmax(at_start, dim=-1)[:, no_speech_id]]
+
+
+def _apply_no_speech(blocks: list[dict[str, Any]], shares: Sequence[list[float]]) -> None:
+    """Fill ``no_speech_prob`` of one generate call's blocks from the shares of its forward calls.
+
+    A call for one transcript takes the least over its windows. A batched call takes each row's share from
+    the first forward call. Otherwise the blocks keep ``None``.
+    """
+    if not blocks or not shares:
+        return
+    if len(blocks) == 1 and all(len(s) == 1 for s in shares):
+        blocks[0]["no_speech_prob"] = min(s[0] for s in shares)
+    elif len(shares[0]) == len(blocks):
+        for block, share in zip(blocks, shares[0]):
+            block["no_speech_prob"] = share
 
 
 @contextlib.contextmanager
@@ -242,7 +276,9 @@ def capture_token_confidence(
 
     Args:
         pipe: A transformers ASR pipeline exposing ``.model.generate``.
-        no_speech_token_id: Passed through to :func:`token_confidence_from_logits`.
+        no_speech_token_id: Vocabulary id of Whisper's no-speech token. When given, and the model
+            names its start token, ``no_speech_prob`` is read at the start token's position. With
+            several windows of one transcript it is the least of them.
         special_token_ids: Passed through to :func:`token_confidence_from_logits`.
 
     Yields:
@@ -261,7 +297,6 @@ def capture_token_confidence(
         return token_confidence_from_logits(
             logits=list(step_logits),
             sequences=sequences,
-            no_speech_token_id=no_speech_token_id,
             special_token_ids=special_token_ids,
         )
 
@@ -276,6 +311,8 @@ def capture_token_confidence(
             or kwargs.get("return_token_timestamps")
             or kwargs.get("return_segments")
         )
+        shares.clear()
+        first_block = len(captured)
         try:
             result = original(*args, **{**kwargs, "output_logits": True, "return_dict_in_generate": True})
         except TypeError:
@@ -305,6 +342,8 @@ def capture_token_confidence(
                         blocks.extend(_score(inner_logits, inner_sequences))
                     if blocks:
                         captured.append(merge_confidence_blocks(blocks))
+            new_blocks = captured[first_block:]
+            _apply_no_speech(new_blocks, shares)
         except (RuntimeError, ValueError, IndexError, TypeError, AttributeError, KeyError):
             # Confidence is strictly additive — never fail a transcription because
             # the logits came back in an unexpected shape.
@@ -318,10 +357,24 @@ def capture_token_confidence(
                 return sequences
         return result
 
+    shares: list[list[float]] = []
+    handle = None
+    start_id = _start_token_id(model)
+    if no_speech_token_id is not None and start_id is not None and hasattr(model, "register_forward_hook"):
+
+        def _hook(_module: Any, _args: Any, kwargs: dict[str, Any], output: Any) -> None:  # noqa: ANN401 — torch hook
+            found = _start_token_shares(kwargs, output, start_id, no_speech_token_id)
+            if found is not None:
+                shares.append(found)
+
+        handle = model.register_forward_hook(_hook, with_kwargs=True)
+
     model.generate = _wrapped  # type: ignore[method-assign]
     try:
         yield captured
     finally:
+        if handle is not None:
+            handle.remove()
         if had_own_attr:
             model.generate = original  # type: ignore[method-assign]
         else:
