@@ -313,7 +313,7 @@ def _answers(out: Path, texts: Mapping[str, dict[str, Any]], cut: float) -> dict
                 if not answer["ended"]:
                     raise ContentFault("the answer was cut off")
                 text = texts[answer["id"]]["text"]
-                found[answer["id"]] = read_answer(
+                found[answer["id"]], _ = read_answer(
                     answer["reply"], text, kinds, given["task"]["placeholder"], opens=opens
                 )
             except ContentFault as fault:
