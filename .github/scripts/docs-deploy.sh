@@ -118,16 +118,19 @@ fetch_tip() {
 
 # Entry names directly under <tree-ish>:<dir> ($1, $2; $2 empty for the root) that match pr-<digits>.
 pr_dirs() {
-  local tree=$1 dir=${2%/}
+  set -e
+  local tree=$1 dir=${2%/} names
   if [ -n "$dir" ]; then
     git cat-file -e "$tree:$dir" 2>/dev/null || return 0
     tree="$tree:$dir"
   fi
-  git ls-tree --name-only "$tree" | grep -E '^pr-[0-9]+$' || true
+  names=$(git ls-tree --name-only "$tree")
+  grep -E '^pr-[0-9]+$' <<<"$names" || true
 }
 
 # Top-level entries the release site never owns: root previews and namespace directories.
 preserved_dirs() {
+  set -e
   pr_dirs "$1" ""
   local name
   for name in "${namespaces[@]}"; do
@@ -138,7 +141,7 @@ preserved_dirs() {
 # Builds the new root tree from tip $1 (may be empty) and prints its id.
 build_tree() {
   set -e
-  local tip=$1 name num
+  local tip=$1 name num kept
   rm -f "$GIT_INDEX_FILE"
   case "$mode" in
     preview | dev)
@@ -152,20 +155,23 @@ build_tree() {
       ;;
     release)
       git read-tree "$site_tree"
+      kept=$(preserved_dirs "$site_tree")
       while read -r name; do
         [ -n "$name" ] || continue
         git rm -r --cached --quiet --ignore-unmatch -- "$name" >/dev/null
-      done < <(preserved_dirs "$site_tree")
+      done <<<"$kept"
       if [ -n "$tip" ]; then
+        kept=$(preserved_dirs "$tip")
         while read -r name; do
           [ -n "$name" ] || continue
           git read-tree --prefix="$name/" "$tip:$name"
-        done < <(preserved_dirs "$tip")
+        done <<<"$kept"
       fi
       ;;
     cleanup)
       [ -n "$tip" ] || return 0
       git read-tree "$tip"
+      kept=$(pr_dirs "$tip" "$ns")
       while read -r name; do
         [ -n "$name" ] || continue
         num=${name#pr-}
@@ -173,7 +179,7 @@ build_tree() {
           git rm -r --cached --quiet -- "$prefix$name" >/dev/null
           echo "docs-deploy: removing $prefix$name" >&2
         fi
-      done < <(pr_dirs "$tip" "$ns")
+      done <<<"$kept"
       ;;
   esac
   git write-tree

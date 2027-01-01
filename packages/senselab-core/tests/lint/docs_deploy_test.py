@@ -272,8 +272,10 @@ def _program(folder: Path, name: str, script: str) -> None:
         ('[ "$1" = read-tree ] && [ $# = 2 ] && [ "$2" != --empty ]', ("preview", "site", "2")),
         ('[ "$1" = read-tree ] && [ $# = 2 ] && [ "$2" != --empty ]', ("cleanup",)),
         ('[ "$1" = fetch ]', ("preview", "site", "2")),
+        ('[ "$1" = ls-tree ]', ("release", "site")),
+        ('[ "$1" = ls-tree ]', ("cleanup",)),
     ],
-    ids=["read-tree of a preview", "read-tree of a cleanup", "fetch"],
+    ids=["read-tree of a preview", "read-tree of a cleanup", "fetch", "listing of a release", "listing of a cleanup"],
 )
 def test_a_failed_git_read_stops_the_deploy_and_leaves_the_site(
     origin: Path, tmp_path: Path, failing: str, args: tuple[str, ...]
