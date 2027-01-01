@@ -216,7 +216,7 @@ jobs:
     - name: Install dependencies with uv
       run: uv sync --all-extras --group dev
     - name: Cache Hugging Face and torch models
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: |
           ~/.cache/huggingface
