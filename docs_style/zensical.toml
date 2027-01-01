@@ -1,0 +1,61 @@
+# The look of the docs site. scripts/build_docs.py adds the address and the menu under [project].
+[project]
+site_name = "senselab 2.x (draft)"
+site_description = "What senselab can tell you about recordings of people, and how to run it."
+use_directory_urls = false
+extra_css = ["assets/senselab.css"]
+copyright = "senselab 2.x is a draft with no release yet. <a href=\"https://sensein.group/senselab/\">Docs of senselab 1.x</a>. <a href=\"https://github.com/sensein/senselab\">Source and issues on GitHub</a>."
+
+# scripts/docs_check.py checks every link of the built site, those to files that are no pages included.
+[project.validation]
+invalid_links = false
+invalid_link_anchors = false
+
+[project.theme]
+language = "en"
+custom_dir = "theme"
+logo = "assets/logo.svg"
+favicon = "assets/logo.svg"
+font = false
+features = [
+  "content.code.copy",
+  "navigation.footer",
+  "navigation.indexes",
+  "navigation.path",
+  "navigation.tabs",
+  "navigation.top",
+  "search.highlight",
+  "toc.follow"
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/sun-moon"
+toggle.name = "Switch to light mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/moon"
+toggle.name = "Follow the system"
+
+[project.markdown_extensions]
+attr_list = {}
+docs_markdown = {}
+md_in_html = {}
+toc = { permalink = true, permalink_title = "Link to this section", toc_depth = 3 }
+pymdownx.highlight = {}
+pymdownx.magiclink = {}
+pymdownx.superfences = { custom_fences = [{ name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" }] }

@@ -23,5 +23,6 @@ class VllmParams(BackendParams):
     answer_opens: str | None = Field(
         default_factory=lambda: packaged()["vllm"]["answer_opens"],
         min_length=1,
-        description="The mark that a reply's answer follows, for a model that writes its reasoning first.",
+        description="The mark that a reply's answer follows, for a model that writes its reasoning first. Gemma 4 with "
+        "`enable_thinking` needs `<channel|>`; without the mark its replies are refused.",
     )

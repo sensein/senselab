@@ -117,6 +117,9 @@ def _reference(
     audio = _Audio(samples[None, :], rate)
     summary = praat.extract_praat_parselmouth_features_from_audios([audio], **SUMMARY_FLAGS)[0]
     floor, ceiling = phonation.derive_f0_range(audio, **RANGE_SETTINGS)
+    speech_rate = praat.extract_speech_rate(audio)
+    cpp = praat.extract_cpp_descriptors(audio)
+    marks = phonation.period_marks(audio, 0.0, samples.size / rate, f0_min_hz=floor, f0_max_hz=ceiling)
     times, f0, strength = phonation.f0_track(audio, f0_min_hz=floor, f0_max_hz=ceiling, hop_s=HOP_S)
     hnr_times, hnr = phonation.hnr_track(
         audio,
@@ -129,6 +132,13 @@ def _reference(
     return {
         "opensmile": [float(v) for v in smile.extract_opensmile_features_from_audios([audio])[0].values()],
         "summary": {k: float(v) for k, v in summary.items()},
+        "speech_rate": {k: float(v) for k, v in speech_rate.items()},
+        "cpp": {k: float(v) for k, v in cpp.items()},
+        "period_marks_range": [floor, ceiling],
+        "period_marks": [
+            {"time_s": float(mark.time_s), "period_s": float(mark.period_s), "amplitude": float(mark.amplitude)}
+            for mark in marks
+        ],
         "tracks": {
             "f0_times": _array(times),
             "f0_hz": _array(f0),

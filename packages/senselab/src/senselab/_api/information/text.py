@@ -67,6 +67,7 @@ ABOUT: dict[str, About] = {
             "Rows of `TextSpans` with the same start and end are one span; a label twice in a span is refused.",
         ),
         backends={"numpy": "The only backend: no model."},
+        example=CODE_EXAMPLES["labels.membership"],
     ),
     "labels.check_rules": About(
         questions=("recording-quality",),

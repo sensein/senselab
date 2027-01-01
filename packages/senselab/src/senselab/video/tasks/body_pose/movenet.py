@@ -10,11 +10,11 @@ from collections.abc import Mapping
 from typing import Any, Protocol
 
 import numpy
-from senselab_worker.digest import SHA256_HEX
 from senselab_worker.precision import check_precision
 
 from senselab.multimodal.frames import PyAvFrames, StubFrames
 from senselab.url_files import staged
+from senselab.url_weights import url_weights
 from senselab.video.tasks.body_pose.boxes import State, crop_of, handled, warped
 from senselab.video.tasks.body_pose.rtmw import POINTS as WHOLE_BODY
 from senselab.video.tasks.body_pose.rtmw import threads
@@ -93,20 +93,11 @@ def load(init: dict[str, Any]) -> State:
             `stub` and `model`.
         PrecisionMismatch: as `LiteRt`.
     """
-    model, stub = init.get("model"), bool(init.get("stub"))
     if unknown := sorted(init.keys() - _INIT_KEYS):
         raise ValueError(f"{BACKEND} init takes only {sorted(_INIT_KEYS)}, got {unknown}")
-    if stub and model is None:
+    if init.get("stub") and init.get("model") is None:
         return State(StubModel(), StubFrames())
-    pinned = (
-        isinstance(model, dict)
-        and model.get("source") == "url"
-        and SHA256_HEX.fullmatch(str(model.get("identity")))
-        and isinstance(init.get("dtype"), str)
-    )
-    if stub or not isinstance(model, dict) or not pinned:
-        raise ValueError(f"{BACKEND} takes `stub`, or a URL pinned by its sha256 with its `dtype`, got {init!r}")
-    return State(LiteRt(model, str(init["dtype"])), PyAvFrames())
+    return State(LiteRt(url_weights(init, BACKEND), str(init["dtype"])), PyAvFrames())
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:

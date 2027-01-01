@@ -23,10 +23,11 @@ from senselab.audio.tasks.voice_features.common import (
     check_init,
     chosen,
     duration_ns,
+    events_wire,
     intervals_wire,
     recording_wire,
 )
-from senselab.item_faults import NOT_REQUESTED, check_packaged, init_companion, mono_samples
+from senselab.item_faults import NOT_REQUESTED, absent, check_packaged, init_companion, mono_samples
 
 WORKER_MODULE = "senselab.audio.tasks.voice_features.praat"
 EXPECTED_RATE = 16_000
@@ -51,6 +52,16 @@ LTAS_ARGUMENTS = (5000, 100, 0.0001, 0.02, 1.3)
 """`maximum frequency`, `bandwidth` and the period limits of `To Ltas (pitch-corrected)`."""
 SLOPE_BANDS = (50, 1000, 1000, 4000)
 TILT_BAND = (100, 5000)
+CPP_WINDOW_PERIODS = 3.0
+CPP_GAUSSIAN_WIDTH_FACTOR = 2.0
+CPP_HUBER_K = 1.345
+CPP_MAX_ROBUST_ITERATIONS = 50
+CPP_QUEFRENCY_FLOOR = 1e-300
+CPP_RESAMPLE_PRECISION = 50
+"""The shape of the CPP analysis, from 1.x: its window and robust fit are conventions, not settings that move a value
+beside the `cpp_*` backend params."""
+SPEECH_RATE_VERY_ACCURATE = False
+"""The pitch search of the speech rate is not very accurate, as in 1.x."""
 
 SUMMARY: dict[str, tuple[str, str]] = {
     "duration": ("duration", "s"),
@@ -96,6 +107,14 @@ SUMMARY: dict[str, tuple[str, str]] = {
     "dda_shimmer": ("shimmer", "1"),
     "shimmer_periods_left_out": ("shimmer", "1"),
     "time_without_periods": ("pulses", "1"),
+    "mean_cpp": ("cpp", "dB"),
+    "std_dev_cpp": ("cpp", "dB"),
+    "cpp_frames": ("cpp", "1"),
+    "speaking_rate": ("speech_rate", "1/s"),
+    "articulation_rate": ("speech_rate", "1/s"),
+    "phonation_ratio": ("speech_rate", "1"),
+    "pause_rate": ("speech_rate", "1/s"),
+    "mean_pause_dur": ("speech_rate", "s"),
 }
 """Each summary feature's group and unit; a group is computed once for all its requested features."""
 READS_RANGE = frozenset({"intensity", "harmonicity", "slope", "formants", "moments", "jitter", "shimmer", "pulses"})
@@ -109,7 +128,7 @@ TRACKS: dict[str, tuple[str, str]] = {
     **{f"b{k}_hz": ("formants", "Hz") for k in FORMANT_ORDERS},
 }
 """Each track feature's group, whose channels share Praat's frame times, and its unit; a frame with no value is NaN."""
-OFFERED = {"summary": tuple(SUMMARY), "track": tuple(TRACKS)}
+OFFERED = {"summary": tuple(SUMMARY), "track": (*TRACKS, "period_marks")}
 BACKEND_PARAMS = (
     "search_floor_hz",
     "search_ceiling_hz",
@@ -127,6 +146,35 @@ BACKEND_PARAMS = (
     "max_formants",
     "maximum_formant_hz",
     "pre_emphasis_from_hz",
+    "cpp_pitch_floor_hz",
+    "cpp_time_step_s",
+    "cpp_max_frequency_hz",
+    "cpp_preemphasis_from_hz",
+    "cpp_time_averaging_s",
+    "cpp_quefrency_averaging_s",
+    "cpp_peak_search_floor_hz",
+    "cpp_peak_search_ceiling_hz",
+    "cpp_trend_start_s",
+    "cpp_trend_end_s",
+    "cpp_robust_tolerance",
+    "speech_rate_silence_db",
+    "speech_rate_min_pause_s",
+    "speech_rate_min_sounding_s",
+    "speech_rate_minimum_pitch_hz",
+    "speech_rate_time_step_s",
+    "speech_rate_silence_quantile",
+    "speech_rate_min_dip_db",
+    "speech_rate_noisy_min_dip_db",
+    "speech_rate_hnr_threshold_db",
+    "speech_rate_pitch_time_step_s",
+    "speech_rate_pitch_floor_hz",
+    "speech_rate_pitch_ceiling_hz",
+    "speech_rate_pitch_candidates",
+    "speech_rate_silence_threshold",
+    "speech_rate_voicing_threshold",
+    "speech_rate_voiced_unvoiced_cost",
+    "speech_rate_octave_cost",
+    "speech_rate_octave_jump_cost",
 )
 
 
@@ -151,6 +199,111 @@ def share_without_periods(times_s: numpy.ndarray, duration_s: float) -> float:
     """Return the share of `duration_s` in no period: between no two pulses of `times_s` near enough for one."""
     periods = numpy.diff(times_s)
     return 1.0 - float(periods[periods <= PERIOD_LIMITS[1]].sum()) / duration_s
+
+
+def _gaussian_window(length: int) -> numpy.ndarray:
+    """Return Praat's Gaussian analysis window of `length`, normalized so its edges sit at zero."""
+    edge = numpy.exp(-12.0)
+    phase = (numpy.arange(1, length + 1) - 0.5 * (length + 1)) / length
+    return numpy.asarray((numpy.exp(-48.0 * phase * phase) - edge) / (1.0 - edge), dtype=numpy.float64)
+
+
+def _box_average(values: numpy.ndarray, width: int, axis: int) -> numpy.ndarray:
+    """Return `values` smoothed by a centered moving average of `width` along `axis`, unpadded at the edges."""
+    if width <= 1:
+        return values
+    moved = numpy.moveaxis(values, axis, -1)
+    length = moved.shape[-1]
+    low = numpy.clip(numpy.arange(length) - (width - 1) // 2, 0, length)
+    high = numpy.clip(low + width, 0, length)
+    cumulative = numpy.concatenate([numpy.zeros(moved.shape[:-1] + (1,)), numpy.cumsum(moved, axis=-1)], axis=-1)
+    averaged = (cumulative[..., high] - cumulative[..., low]) / (high - low)
+    return numpy.moveaxis(averaged, -1, axis)
+
+
+def _robust_line_fit(x: numpy.ndarray, y: numpy.ndarray, tolerance: float) -> tuple[numpy.ndarray, numpy.ndarray]:
+    """Return, for each row of `y`, the slope and intercept of a straight line fitted by Huber reweighting.
+
+    The first pass is unweighted; the scale is the median absolute deviation of the residuals.
+    """
+    weights = numpy.ones_like(y)
+    slope = numpy.zeros(y.shape[0])
+    intercept = numpy.zeros(y.shape[0])
+    for _ in range(CPP_MAX_ROBUST_ITERATIONS):
+        sum_w = weights.sum(axis=1)
+        sum_x = (weights * x).sum(axis=1)
+        sum_y = (weights * y).sum(axis=1)
+        sum_xx = (weights * x * x).sum(axis=1)
+        sum_xy = (weights * x * y).sum(axis=1)
+        determinant = numpy.where(sum_w * sum_xx - sum_x * sum_x == 0.0, numpy.nan, sum_w * sum_xx - sum_x * sum_x)
+        next_slope = (sum_w * sum_xy - sum_x * sum_y) / determinant
+        next_intercept = (sum_y - next_slope * sum_x) / sum_w
+        converged = numpy.abs(next_slope - slope) <= tolerance * numpy.abs(next_slope)
+        slope, intercept = next_slope, next_intercept
+        if numpy.all(converged | ~numpy.isfinite(slope)):
+            break
+        residual = y - (intercept[:, None] + slope[:, None] * x)
+        deviation = numpy.abs(residual - numpy.median(residual, axis=1, keepdims=True))
+        scaled = 1.4826 * numpy.median(deviation, axis=1, keepdims=True)
+        scale = numpy.where(scaled > 0.0, scaled, 1.0)
+        standardized = numpy.abs(residual) / (CPP_HUBER_K * scale)
+        weights = numpy.where(standardized <= 1.0, 1.0, 1.0 / numpy.where(standardized > 0.0, standardized, 1.0))
+    return slope, intercept
+
+
+def _smoothed_power_cepstrogram(snd: Any, backend: Mapping[str, Any]) -> tuple[numpy.ndarray, float]:  # noqa: ANN401
+    """Return the smoothed power cepstrogram of `snd` in dB under the `cpp_*` settings, and its quefrency step.
+
+    The cepstrogram is empty when the sound is shorter than one analysis window.
+    """
+    sampling_rate = 2.0 * float(backend["cpp_max_frequency_hz"])
+    resampled = snd.resample(new_frequency=sampling_rate, precision=CPP_RESAMPLE_PRECISION)
+    resampled.pre_emphasize(from_frequency=float(backend["cpp_preemphasis_from_hz"]))
+    samples = numpy.asarray(resampled.values[0], dtype=float)
+    samples = samples - samples.mean()
+    window_s = CPP_GAUSSIAN_WIDTH_FACTOR * CPP_WINDOW_PERIODS / float(backend["cpp_pitch_floor_hz"])
+    frame_length = 2 * int(round(window_s * sampling_rate / 2.0))
+    hop = max(1, int(round(float(backend["cpp_time_step_s"]) * sampling_rate)))
+    if frame_length < 2 or samples.size < frame_length:  # noqa: PLR2004 - two samples is the shortest frame
+        return numpy.zeros((0, 0)), 1.0 / sampling_rate
+    n_frames = 1 + (samples.size - frame_length) // hop
+    n_fft = 1 << (frame_length - 1).bit_length()
+    starts = numpy.arange(n_frames)[:, None] * hop + numpy.arange(frame_length)[None, :]
+    frames = samples[starts] * _gaussian_window(frame_length)
+    power = numpy.abs(numpy.fft.rfft(frames, n=n_fft, axis=1)) ** 2
+    log_power = numpy.log(numpy.maximum(power, CPP_QUEFRENCY_FLOOR))
+    cepstrum = numpy.fft.irfft(log_power, n=n_fft, axis=1)[:, : n_fft // 2 + 1] ** 2
+    across_time = max(1, int(round(float(backend["cpp_time_averaging_s"]) / float(backend["cpp_time_step_s"]))))
+    across_quefrency = max(1, int(round(float(backend["cpp_quefrency_averaging_s"]) * sampling_rate)))
+    smoothed = _box_average(_box_average(cepstrum, across_time, axis=0), across_quefrency, axis=1)
+    return 10.0 * numpy.log10(numpy.maximum(smoothed, CPP_QUEFRENCY_FLOOR)), 1.0 / sampling_rate
+
+
+def _cpp_prominence(decibels: numpy.ndarray, quefrency_step: float, backend: Mapping[str, Any]) -> numpy.ndarray:
+    """Return, for each frame of `decibels`, its cepstral peak prominence in dB over the robust trend line."""
+    quefrency = numpy.arange(decibels.shape[1]) * quefrency_step
+    trend_end = float(backend["cpp_trend_end_s"]) if float(backend["cpp_trend_end_s"]) > 0.0 else quefrency[-1]
+    fitted = numpy.flatnonzero((quefrency >= float(backend["cpp_trend_start_s"])) & (quefrency <= trend_end))
+    searched = numpy.flatnonzero(
+        (quefrency >= 1.0 / float(backend["cpp_peak_search_ceiling_hz"]))
+        & (quefrency <= 1.0 / float(backend["cpp_peak_search_floor_hz"]))
+    )
+    if fitted.size < 2 or searched.size == 0:  # noqa: PLR2004 - a line needs two fitted quefrencies
+        return numpy.empty(0)
+    rows = numpy.arange(decibels.shape[0])
+    peak = searched[decibels[:, searched].argmax(axis=1)]
+    before = decibels[rows, numpy.maximum(peak - 1, 0)]
+    at = decibels[rows, peak]
+    after = decibels[rows, numpy.minimum(peak + 1, decibels.shape[1] - 1)]
+    curvature = before - 2.0 * at + after
+    offset = numpy.clip(
+        numpy.where(curvature < 0.0, 0.5 * (before - after) / numpy.where(curvature < 0.0, curvature, 1.0), 0.0),
+        -0.5,
+        0.5,
+    )
+    peak_db = at - 0.25 * (before - after) * offset
+    slope, intercept = _robust_line_fit(quefrency[fitted], decibels[:, fitted], float(backend["cpp_robust_tolerance"]))
+    return numpy.asarray(peak_db - (intercept + slope * (peak + offset) * quefrency_step), dtype=numpy.float64)
 
 
 class Undefined(Exception):  # noqa: N818 - a state of the recording, not a failure
@@ -296,6 +449,16 @@ class StubEngine:
             out.setdefault(group, ((numpy.arange(count) + 0.5) * step, {}))[1][name] = values
         return out
 
+    def nuclei(self, samples: numpy.ndarray) -> tuple[numpy.ndarray, numpy.ndarray]:
+        """Return synthetic nuclei at 0.3 s steps from the first half-step, with a finite intensity each."""
+        count = max(1, int(samples.size / EXPECTED_RATE / 0.3))
+        return (numpy.arange(count) + 0.5) * 0.3, numpy.full(count, self._value(samples, "speaking_rate"))
+
+    def period_marks(self, samples: numpy.ndarray, settings: Settings) -> tuple[numpy.ndarray, numpy.ndarray]:
+        """Return synthetic period marks at 8 ms steps, each of period 0.008 s."""
+        count = max(1, int(samples.size / EXPECTED_RATE / 0.008))
+        return (numpy.arange(count) + 0.5) * 0.008, numpy.full(count, 0.008)
+
     @staticmethod
     def _value(samples: numpy.ndarray, name: str) -> float:
         digest = hashlib.sha256(samples.astype(numpy.float32).tobytes() + name.encode()).digest()
@@ -314,6 +477,7 @@ class PraatEngine:
         self.parselmouth = library
         self.call = library.praat.call
         self.fcpe = fcpe
+        self._rated: tuple[numpy.ndarray, tuple[numpy.ndarray, numpy.ndarray] | None] | None = None
 
     def fcpe_voiced(self, samples: numpy.ndarray, settings: Settings) -> tuple[PitchTrack, numpy.ndarray]:
         """Return FCPE's track of `samples` and which of its frames are voiced under the backend's threshold."""
@@ -411,6 +575,7 @@ class PraatEngine:
         """
         require_backend_params(settings.backend)
         snd = self.sound(samples)
+        self._rated = (samples, None)
         wanted = {SUMMARY[f][0] for f in features}
         given = settings.f0_range_hz
         derive = given is None and bool(wanted & (READS_RANGE | {"range"}))
@@ -450,6 +615,13 @@ class PraatEngine:
         """Return the features of Praat summary `group`."""
         if group == "duration":
             return {"duration": float(snd.duration)}
+        if group == "cpp":
+            return self.cpp(snd, settings)
+        if group == "speech_rate":
+            values, times_s, levels_db = self.speech_rate(snd, settings)
+            if self._rated is not None:
+                self._rated = (self._rated[0], (times_s, levels_db))
+            return values
         assert floor is not None and ceiling is not None  # noqa: S101 - `summary` skips a group that reads the range without one
         hop = settings.hop_s
         return {
@@ -564,7 +736,7 @@ class PraatEngine:
         )
 
     def moments(self, snd: Any, floor: float, ceiling: float, settings: Settings) -> dict[str, float]:  # noqa: ANN401
-        """Return the mean over voiced frames of the spectral centre of gravity, deviation, skewness and kurtosis."""
+        """Return the mean over voiced frames of the spectral center of gravity, deviation, skewness and kurtosis."""
         pitch = snd.to_pitch_ac(time_step=settings.hop_s, pitch_floor=floor, pitch_ceiling=ceiling)
         spectrogram = snd.to_spectrogram(window_length=settings.window_s, time_step=settings.hop_s)
         lists: dict[str, list[float]] = {"gravity": [], "std": [], "skew": [], "kurt": []}
@@ -646,6 +818,175 @@ class PraatEngine:
                 ("dda", "dda"),
             )
         }
+
+    def cpp(self, snd: Any, settings: Settings) -> dict[str, float]:  # noqa: ANN401
+        """Return the mean and standard deviation of the smoothed cepstral peak prominence, and its frame count.
+
+        Raises:
+            Undefined: if the recording is shorter than one analysis window, or the fit finds no peak.
+        """
+        decibels, quefrency_step = _smoothed_power_cepstrogram(snd, settings.backend)
+        if decibels.size == 0:
+            raise Undefined("the recording is shorter than one CPP analysis window")
+        prominence = _cpp_prominence(decibels, quefrency_step, settings.backend)
+        finite = prominence[numpy.isfinite(prominence)]
+        if finite.size == 0:
+            raise Undefined("no CPP peak was placed")
+        return {
+            "mean_cpp": float(numpy.mean(finite)),
+            "std_dev_cpp": float(numpy.std(finite)),
+            "cpp_frames": float(finite.size),
+        }
+
+    def speech_rate(
+        self,
+        snd: Any,  # noqa: ANN401 - a parselmouth Sound
+        settings: Settings,
+    ) -> tuple[dict[str, float], numpy.ndarray, numpy.ndarray]:
+        """Return the speech-rate measures, and the times and intensities of the nuclei counted for them.
+
+        The nuclei are intensity peaks above the silence threshold whose dip from the neighboring peak exceeds
+        `speech_rate_min_dip_db` (or `speech_rate_noisy_min_dip_db` when the mean HNR is below its threshold), in a
+        sounding interval, with a pitch at the peak.
+
+        Raises:
+            Undefined: if the recording has no sounding interval, no intensity peak, or no duration to rate over.
+        """
+        textgrid, intensity, silence_1, count, phonation_time, begin_speak, end_speak = self._sounding(snd, settings)
+        nuclei = self._nuclei(snd, intensity, textgrid, silence_1, settings)
+        duration = end_speak - begin_speak
+        if duration <= 0.0:
+            raise Undefined("no duration to rate speech over")
+        pauses = count - 1
+        return (
+            {
+                "speaking_rate": len(nuclei) / duration,
+                "articulation_rate": len(nuclei) / phonation_time if phonation_time > 0.0 else float("nan"),
+                "phonation_ratio": phonation_time / duration,
+                "pause_rate": pauses / duration,
+                "mean_pause_dur": (duration - phonation_time) / pauses if pauses > 0 else float("nan"),
+            },
+            numpy.array([t for t, _ in nuclei], dtype=numpy.float64),
+            numpy.array([v for _, v in nuclei], dtype=numpy.float64),
+        )
+
+    def _sounding(
+        self,
+        snd: Any,  # noqa: ANN401 - a parselmouth Sound
+        settings: Settings,
+    ) -> tuple[Any, Any, float, int, float, float, float]:
+        """Return the TextGrid, intensity, silence threshold, sounding count, phonation time and its span."""
+        p = settings.backend
+        intensity = snd.to_intensity(
+            minimum_pitch=float(p["speech_rate_minimum_pitch_hz"]),
+            time_step=float(p["speech_rate_time_step_s"]),
+            subtract_mean=True,
+        )
+        low = float(self.call(intensity, "Get minimum", 0, 0, "parabolic"))
+        high = float(self.call(intensity, "Get maximum", 0, 0, "parabolic"))
+        top = float(self.call(intensity, "Get quantile", 0, 0, float(p["speech_rate_silence_quantile"])))
+        silence_1 = max(top + float(p["speech_rate_silence_db"]), low)
+        textgrid = self.call(
+            intensity,
+            "To TextGrid (silences)",
+            float(p["speech_rate_silence_db"]) - (high - top),
+            float(p["speech_rate_min_pause_s"]),
+            float(p["speech_rate_min_sounding_s"]),
+            "silent",
+            "sounding",
+        )
+        table = self.call(self.call(textgrid, "Extract tier", 1), "Down to TableOfReal", "sounding")
+        count = int(self.call(table, "Get number of rows"))
+        if count == 0:
+            raise Undefined("no sounding interval; speech rate is undefined")
+        phonation_time, begin_speak, end_speak = 0.0, 0.0, 0.0
+        for row in range(1, count + 1):
+            start, stop = float(self.call(table, "Get value", row, 1)), float(self.call(table, "Get value", row, 2))
+            phonation_time += stop - start
+            begin_speak, end_speak = start if row == 1 else begin_speak, stop
+        return textgrid, intensity, silence_1, count, phonation_time, begin_speak, end_speak
+
+    def _nuclei(
+        self,
+        snd: Any,  # noqa: ANN401 - parselmouth objects
+        intensity: Any,  # noqa: ANN401 - a parselmouth Intensity
+        textgrid: Any,  # noqa: ANN401 - a parselmouth TextGrid
+        silence_1: float,
+        settings: Settings,
+    ) -> list[tuple[float, float]]:
+        """Return the nuclei of `snd`: peaks above `silence_1` with a dip over the threshold, voiced and sounding."""
+        p = settings.backend
+        hnr = float(self.call(snd.to_harmonicity_cc(), "Get mean", 0, 0))
+        min_dip = (
+            float(p["speech_rate_noisy_min_dip_db"])
+            if hnr < float(p["speech_rate_hnr_threshold_db"])
+            else float(p["speech_rate_min_dip_db"])
+        )
+        sound = self.call(self.call(intensity, "Down to Matrix"), "To Sound (slice)", 1)
+        process = self.call(sound, "To PointProcess (extrema)", "Left", "yes", "no", "Sinc70")
+        peak_times = [
+            float(self.call(process, "Get time from index", i + 1))
+            for i in range(int(self.call(process, "Get number of points")))
+        ]
+        if not peak_times:
+            raise Undefined("no intensity peak; speech rate is undefined")
+        above = []
+        for t in peak_times:
+            value = float(self.call(sound, "Get value at time", t, "Cubic"))
+            if value > silence_1:
+                above.append((t, value))
+        valid = []
+        for (t, value), (following_t, _) in zip(above, above[1:], strict=False):
+            if abs(value - float(self.call(intensity, "Get minimum", t, following_t, "None"))) > min_dip:
+                valid.append((t, value))
+        pitch = snd.to_pitch_ac(
+            time_step=float(p["speech_rate_pitch_time_step_s"]),
+            pitch_floor=float(p["speech_rate_pitch_floor_hz"]),
+            max_number_of_candidates=int(p["speech_rate_pitch_candidates"]),
+            very_accurate=SPEECH_RATE_VERY_ACCURATE,
+            silence_threshold=float(p["speech_rate_silence_threshold"]),
+            voicing_threshold=float(p["speech_rate_voicing_threshold"]),
+            octave_cost=float(p["speech_rate_octave_cost"]),
+            octave_jump_cost=float(p["speech_rate_octave_jump_cost"]),
+            voiced_unvoiced_cost=float(p["speech_rate_voiced_unvoiced_cost"]),
+            pitch_ceiling=float(p["speech_rate_pitch_ceiling_hz"]),
+        )
+        nuclei = []
+        for t, value in valid:
+            interval = int(self.call(textgrid, "Get interval at time", 1, t))
+            if self.call(textgrid, "Get label of interval", 1, interval) == "sounding" and not numpy.isnan(
+                pitch.get_value_at_time(t)
+            ):
+                nuclei.append((t, value))
+        return nuclei
+
+    def nuclei(self, samples: numpy.ndarray) -> tuple[numpy.ndarray, numpy.ndarray] | None:
+        """Return the times and intensities of the nuclei the last `summary`, of `samples`, counted; None for none."""
+        rated, self._rated = self._rated, None
+        return rated[1] if rated is not None and rated[0] is samples else None
+
+    def period_marks(self, samples: numpy.ndarray, settings: Settings) -> tuple[numpy.ndarray, numpy.ndarray] | None:
+        """Return the opening times and period durations of the glottal periods, or None on Praat failure."""
+        try:
+            snd = self.sound(samples)
+            if settings.f0_range_hz is not None:
+                floor, ceiling = settings.f0_range_hz
+            else:
+                track, voiced = self.fcpe_voiced(samples, settings)
+                try:
+                    derived = self.derive_range(snd, track.f0_hz[voiced], settings.backend)
+                    floor, ceiling = derived["pitch_floor"], derived["pitch_ceiling"]
+                except NoPitch:
+                    floor, ceiling = (
+                        float(settings.backend["search_floor_hz"]),
+                        float(settings.backend["search_ceiling_hz"]),
+                    )
+            _, times = self.pulses(snd, floor, ceiling)
+            periods = numpy.diff(times)
+            keep = (periods >= 1.0 / ceiling) & (periods <= 1.0 / floor)
+            return times[:-1][keep], periods[keep]
+        except self.parselmouth.PraatError:
+            return None
 
     def tracks(self, samples: numpy.ndarray, features: Sequence[str], settings: Settings) -> dict[str, Frames]:
         """Return each requested track group, NaN where a frame has no value: f0 at FCPE's frames, the rest at Praat's.
@@ -742,10 +1083,11 @@ def _settings(params: Mapping[str, Any]) -> Settings:
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"features": ..., "tracks": ...}}` per item, or its typed fault.
+    """Return one `{"outputs": {"features", "tracks", "nuclei", "period_marks": ...}}` per item, or its typed fault.
 
     `params` holds the task's `features`, `output`, `f0_range_hz`, `win_length_s` and `hop_length_s` and
-    `backend_params`; the output not asked for is `Absent` (`not-requested`).
+    `backend_params`; an output the call does not ask for is `Absent` (`not-requested`), and one Praat cannot
+    place is `Absent` with its own reason.
 
     Raises:
         ValueError: on an unknown backend param, or `output` other than `summary` and `track`.
@@ -756,6 +1098,7 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         raise ValueError(f"output is summary or track, got {output!r}")
     features = chosen(params.get("features"), OFFERED[output], "praat")
     settings = _settings(params)
+    require_backend_params(settings.backend)
     faults = injected(params)
     results: list[dict[str, Any]] = []
     for item in items:
@@ -766,17 +1109,44 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
                 values = state.engine.summary(samples, features, settings)
                 step = round(settings.hop_s * NS_PER_S)
                 length = duration_ns(samples.size, EXPECTED_RATE)
+                nuclei: Any = NOT_REQUESTED
+                if any(SUMMARY[f][0] == "speech_rate" for f in features):
+                    found_nuclei = state.engine.nuclei(samples)
+                    nuclei = (
+                        events_wire(
+                            found_nuclei[0],
+                            found_nuclei[1],
+                            clock_id,
+                            round(float(settings.backend["speech_rate_time_step_s"]) * NS_PER_S),
+                        )
+                        if found_nuclei is not None
+                        else absent("no-nuclei")
+                    )
                 outputs = {
                     "features": intervals_wire(
                         features, [SUMMARY[f][1] for f in features], values, clock_id, length, step
                     ),
                     "tracks": NOT_REQUESTED,
+                    "nuclei": nuclei,
+                    "period_marks": NOT_REQUESTED,
                 }
             else:
-                found = state.engine.tracks(samples, features, settings)
-                anchor = dict(item["inputs"]["audio"]["anchor"])
-                units = {f: TRACKS[f][1] for f in features}
-                outputs = {"features": NOT_REQUESTED, "tracks": recording_wire(found, units, anchor)}
+                track_features = [f for f in features if f in TRACKS]
+                outputs = {"features": NOT_REQUESTED, "nuclei": NOT_REQUESTED, "period_marks": NOT_REQUESTED}
+                if track_features:
+                    found = state.engine.tracks(samples, track_features, settings)
+                    outputs["tracks"] = recording_wire(
+                        found, {f: TRACKS[f][1] for f in track_features}, dict(item["inputs"]["audio"]["anchor"])
+                    )
+                else:
+                    outputs["tracks"] = NOT_REQUESTED
+                if "period_marks" in features:
+                    marks = state.engine.period_marks(samples, settings)
+                    outputs["period_marks"] = (
+                        events_wire(marks[0], marks[1], clock_id, NS_PER_S // EXPECTED_RATE)
+                        if marks is not None
+                        else absent("no-periods")
+                    )
             results.append({"outputs": outputs})
         except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's typed fault
             results.append({"error": exc})

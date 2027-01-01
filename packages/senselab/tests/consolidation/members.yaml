@@ -28,7 +28,7 @@ groups:
     line: 140
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 876c6f57db5cfb0703b9647f88c58f6d76509d2e1827a34c0dae10c97e0afe10
+    sha256: 0ea97deeee6117cba2583d006e1cbe02a920a6b0b98d747f04251e08bf5cf8dc
     owner: 1b
     status: ported
     former_defaults: {}
@@ -702,7 +702,7 @@ groups:
     source: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py
     sha256: 261d8e42dd484e0cebfc0739212be7c52dc9647fe30cedf9de4df81592d1540c
     owner: '13'
-    status: open
+    status: ported
     former_defaults: {}
   - name: praat_pitch_values
     task: audio.voice_features
@@ -795,7 +795,7 @@ groups:
     source: src/senselab/audio/tasks/features_extraction/praat_parselmouth.py
     sha256: 261d8e42dd484e0cebfc0739212be7c52dc9647fe30cedf9de4df81592d1540c
     owner: '13'
-    status: open
+    status: ported
     former_defaults:
       settings: DEFAULT_CPPS_SETTINGS
   - name: praat_f1f2_formants_bandwidths
@@ -958,7 +958,7 @@ groups:
     source: src/senselab/audio/tasks/phonation/api.py
     sha256: 963b212e7e850e79054fa7a5194e8f6486bdab2395d460169eb5eeb4b70c2d9b
     owner: '13'
-    status: open
+    status: ported
     former_defaults: {}
   - name: phonation_f0_track
     task: audio.voice_features
@@ -1161,7 +1161,7 @@ groups:
     line: 50
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 876c6f57db5cfb0703b9647f88c58f6d76509d2e1827a34c0dae10c97e0afe10
+    sha256: 0ea97deeee6117cba2583d006e1cbe02a920a6b0b98d747f04251e08bf5cf8dc
     owner: 1b
     status: open
     former_defaults: {}
@@ -2110,7 +2110,7 @@ groups:
     line: 109
     mark: tree
     source: packages/senselab/src/senselab/_api/declarations.py
-    sha256: 876c6f57db5cfb0703b9647f88c58f6d76509d2e1827a34c0dae10c97e0afe10
+    sha256: 0ea97deeee6117cba2583d006e1cbe02a920a6b0b98d747f04251e08bf5cf8dc
     owner: 1b
     status: open
     former_defaults: {}

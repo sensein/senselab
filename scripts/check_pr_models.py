@@ -5,9 +5,10 @@ The 2.x template has the lines ``- Implementer (model, effort):``, ``- Reviewer 
 engineering.md's P-40 as amended 2026-11-08 and 2026-11-09:
 
 - Implementers are sonnet. Opus implements only a task escalated after a second failure or a design task, and the
-  implementer line says ``escalated`` or ``design`` (not negated). Fable and haiku never implement.
+  implementer line says ``escalated`` or ``design`` (not negated). Fable and haiku never implement. Glimmer (Muse
+  Glimmer) implements any task, and opus reviews it.
 - Reviewers are opus or fable. The only same-model pairing is opus reviewing opus, and the reviewer line says
-  ``fresh`` (not negated). Sonnet and haiku never review.
+  ``fresh`` (not negated). Sonnet, haiku and glimmer never review.
 - Fable reviews only when the ``High-stakes class`` line names one of ``HIGH_STAKES``; a model name may appear
   anywhere in its field (``Claude Sonnet 5.5``), and the class may be followed by a note.
 
@@ -27,7 +28,7 @@ import sys
 from check_pr_template import checklist, items
 
 LINE = r"^- {role}\b[^:\n]*:[ \t]*([^\n]*)$"
-TIERS = ("sonnet", "opus", "fable", "haiku")
+TIERS = ("sonnet", "opus", "fable", "haiku", "glimmer")
 HIGH_STAKES = ("identity-privacy-security", "protocol-adr", "second-round-design")
 ESCALATED = re.compile(r"\b(escalated|design)\b", re.IGNORECASE)
 FRESH = re.compile(r"\bfresh\b", re.IGNORECASE)
@@ -73,8 +74,8 @@ def _roles(body: str, implementer: str, reviewer: str) -> list[str]:
     text = _text(body)
     out = []
     impl_tier, review_tier = tier(implementer), tier(reviewer)
-    if impl_tier not in ("sonnet", "opus"):
-        out.append(f"the implementer is {implementer!r}; implementation runs on sonnet (opus once escalated), never fable")
+    if impl_tier not in ("sonnet", "opus", "glimmer"):
+        out.append(f"the implementer is {implementer!r}; implementation runs on sonnet or glimmer (opus once escalated), never fable")
     elif impl_tier == "opus" and not _says(ESCALATED, _field(text, "Implementer")):
         out.append("an opus implementer must say `escalated` (after a second failure) or `design` on its line")
     if review_tier not in ("opus", "fable"):

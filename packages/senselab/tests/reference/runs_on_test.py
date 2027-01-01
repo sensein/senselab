@@ -111,7 +111,8 @@ def _said(tmp_path: Path, **changes: object) -> str:
     path = tmp_path / records.RECORDS / f"{record.tool.stem}.json"
     path.parent.mkdir(parents=True)
     path.write_text(record.model_dump_json(), encoding="utf-8")
-    return records.runs_on(tmp_path)
+    page: str = records.runs_on(tmp_path)
+    return page
 
 
 def _section(text: str, task: str) -> str:
@@ -305,7 +306,17 @@ def test_the_page_measures_no_accuracy_and_each_task_page_links_to_its_section()
     assert text.index("tools gave an output on a recording") < text.index("- **ran**")
     for task in {t.task for t in tool_ids()}:
         assert (
-            f"[Whether each was run, and on what](../runs_on.html#{records.anchor(task)})"
+            f"**Tried on:** [recordings of many kinds](../runs_on.html#{records.anchor(task)})"
             in found[f"tasks/{task}.html"]
         )
         assert f'<a id="{records.anchor(task)}"></a>' in text
+
+
+def test_a_model_at_a_url_has_a_record_named_by_its_file() -> None:
+    """The record holds the address; its file's name has the file's name only. Other marks are still refused."""
+    url = "https://example.org/a/b/model_x.onnx"
+    assert ToolId("video.facial_affect", "emotieff", url).stem == "video.facial_affect--emotieff--model_x.onnx"
+    assert Recorded.model_validate(_record(model=url)).model == url
+    for wrong in ("https://example.org/<b>", "file:///x", "a:b"):
+        with pytest.raises(ValidationError):
+            Recorded.model_validate(_record(model=wrong))

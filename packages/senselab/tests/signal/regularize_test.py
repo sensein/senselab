@@ -172,6 +172,51 @@ def test_params_name_a_rate_and_a_longest_gap() -> None:
             regularize.RegularizeParams.model_validate(bad)
 
 
+@pytest.mark.logic
+def test_group_puts_each_run_on_the_grid_without_mixing_voices(run: Run) -> None:
+    """With `group`, a grid point between two runs takes the earlier run's edge value and is a gap, not a blend."""
+    times = numpy.array([0.0, 0.2, 0.4, 0.55, 0.75, 0.95])
+    data = numpy.vstack(
+        [[0.0, 1.0, 2.0, 100.0, 101.0, 102.0], [1.0, 1.0, 1.0, 2.0, 2.0, 2.0], [10.0, 10.0, 10.0, 20.0, 20.0, 20.0]]
+    )
+    grouped, gaps = _regularize(run, _recording(times, data), group="c1")
+    assert grouped.read()[0].tolist() == pytest.approx([0, 0.5, 1, 1.5, 2, 2, 100.25, 100.75, 101.25, 101.75], abs=1e-5)
+    assert _rows(gaps) == [(400_000_000, 550_000_000)] * 3
+    assert gaps.label.tolist() == [0, 1, 2]
+    ungrouped, _ = _regularize(run, _recording(times, data))
+    assert ungrouped.read()[0, 5] == pytest.approx(67.333333, abs=1e-4)
+
+
+@pytest.mark.logic
+def test_group_with_one_value_gives_the_ungrouped_result(run: Run) -> None:
+    """A single run of the group channel interpolates as before, with no gap for the boundary that is not there."""
+    times = numpy.array([0.0, 0.2, 0.4, 0.6])
+    data = numpy.vstack([[0.0, 2.0, 4.0, 6.0], [1.0, 1.0, 1.0, 1.0], [3.0, 3.0, 3.0, 3.0]])
+    grouped, gaps = _regularize(run, _recording(times, data), group="c1")
+    assert grouped.read()[0].tolist() == pytest.approx([0, 1, 2, 3, 4, 5, 6], abs=1e-5)
+    assert len(gaps.start_ns) == 0
+
+
+@pytest.mark.logic
+def test_a_group_naming_no_channel_is_refused(refused: Refused) -> None:
+    """`group` names a channel of the recording; a name it has no channel for is a content fault."""
+    times = numpy.arange(0, 1, 0.1)
+    error = refused(
+        regularize,
+        {"rate": 10.0, "max_gap_s": 0.5, "group": "speaker"},
+        recording=_recording(times, numpy.ones(times.size)),
+    )
+    assert isinstance(error, ContentFault) and "speaker" in str(error)
+
+
+@pytest.mark.logic
+def test_params_take_a_group_channel_name_or_none() -> None:
+    """`group` is an optional channel name; an empty name is not a name."""
+    with pytest.raises(ValidationError):
+        regularize.RegularizeParams.model_validate({"rate": 10.0, "max_gap_s": 0.5, "group": ""})
+    assert regularize.RegularizeParams(rate=10.0, max_gap_s=0.5).group is None
+
+
 @pytest.mark.contract
 @pytest.mark.parametrize(
     "case",

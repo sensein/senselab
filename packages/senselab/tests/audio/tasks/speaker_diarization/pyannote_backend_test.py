@@ -183,7 +183,7 @@ def test_load_refuses_a_ref_an_unknown_key_and_both_stub_and_model() -> None:
 
 @pytest.mark.contract
 def test_backend_serves_the_community_model_and_declares_its_isolated_env() -> None:
-    """One isolated backend `pyannote` over the default `audio.diarize` model, placed by its worker sources."""
+    """One isolated backend `pyannote` over its catalogue model, placed by its worker sources."""
     spec = PYANNOTE
     assert spec.name == "pyannote" and spec.models == (pa.MODEL_ID,) and spec.batch_invariant
     assert spec.min_input_ns == pa.MIN_INPUT_NS

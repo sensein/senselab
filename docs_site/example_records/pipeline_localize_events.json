@@ -1,0 +1,114 @@
+{
+    "question": "pipeline_localize_events",
+    "example": "docs_site/examples/pipeline_localize_events.py",
+    "example_sha256": "aa7f059cda161a2182d821701c69729bd973d3b14b08e75e814618edf3b42f1d",
+    "runs_on": "gpu",
+    "returncode": 0,
+    "stdout": "The model found:\n 11.0 to  13.0 s  red square\n 22.5 to  26.0 s  red square\n 33.8 to  38.0 s  red square\n 45.1 to  50.0 s  red square\n 51.7 to  55.1 s  red square\nThe square was drawn:\n 11.2 to  13.7 s\n 22.3 to  25.4 s\n 34.6 to  36.6 s\n 46.5 to  50.3 s\n 53.6 to  56.2 s\n",
+    "stderr_tail": "",
+    "calls": [
+        {
+            "task": "signal.merge_windows",
+            "version": "2",
+            "backend": "numpy",
+            "backend_version": "2",
+            "device": "cpu",
+            "env_lock": "6c30f87dad1c9ee4461ae3a9aecf3a48da2fe19e7f8e9a0b9902bd8c7d6ed37a",
+            "model": null,
+            "model_given": true,
+            "reused": null
+        },
+        {
+            "task": "video.localize_events",
+            "version": "1",
+            "backend": "vllm",
+            "backend_version": "7",
+            "device": "cuda",
+            "env_lock": "b92ac36671be963d3c7b29a323c58ce7d2d0b88fca29b4e0797db1b9af031f49",
+            "model": "Qwen/Qwen3-Omni-30B-A3B-Instruct@26291f793822fb6be9555850f06dfe95f2d7e695",
+            "model_given": true,
+            "reused": null
+        },
+        {
+            "task": "signal.resample",
+            "version": "5",
+            "backend": "numpy-sinc",
+            "backend_version": "5",
+            "device": "cpu",
+            "env_lock": "6c30f87dad1c9ee4461ae3a9aecf3a48da2fe19e7f8e9a0b9902bd8c7d6ed37a",
+            "model": null,
+            "model_given": true,
+            "reused": null
+        },
+        {
+            "task": "signal.channels",
+            "version": "2",
+            "backend": "numpy",
+            "backend_version": "3",
+            "device": "cpu",
+            "env_lock": "6c30f87dad1c9ee4461ae3a9aecf3a48da2fe19e7f8e9a0b9902bd8c7d6ed37a",
+            "model": null,
+            "model_given": true,
+            "reused": null
+        },
+        {
+            "task": "multimodal.demux",
+            "version": "2",
+            "backend": "pyav",
+            "backend_version": "4",
+            "device": "cpu",
+            "env_lock": "662150bd018008ef3948dc244198944ba57a11cb41a54b3fdd32331fecd43b99",
+            "model": null,
+            "model_given": true,
+            "reused": null
+        },
+        {
+            "task": "video.standardize",
+            "version": "2",
+            "backend": "libx264",
+            "backend_version": "4",
+            "device": "cpu",
+            "env_lock": "364fce5dc01e6f9cba7367df706c3f6de42a9348d0ed8056ad4080de906c2fc7",
+            "model": null,
+            "model_given": true,
+            "reused": null
+        },
+        {
+            "task": "signal.crop",
+            "version": "4",
+            "backend": "pyav",
+            "backend_version": "4",
+            "device": "cpu",
+            "env_lock": "662150bd018008ef3948dc244198944ba57a11cb41a54b3fdd32331fecd43b99",
+            "model": null,
+            "model_given": true,
+            "reused": null
+        },
+        {
+            "task": "signal.windows",
+            "version": "2",
+            "backend": "pyav",
+            "backend_version": "2",
+            "device": "cpu",
+            "env_lock": "662150bd018008ef3948dc244198944ba57a11cb41a54b3fdd32331fecd43b99",
+            "model": null,
+            "model_given": true,
+            "reused": null
+        }
+    ],
+    "started": "2026-12-30T20:50:53+00:00",
+    "seconds": 106.4,
+    "senselab_commit": "29438bac10f188cf7ea867c20737ba0151fb1e77",
+    "source_commit": "29438bac10f188cf7ea867c20737ba0151fb1e77",
+    "dirty": false,
+    "dataset": {
+        "repo": "sensein/senselab-examples",
+        "revision": "427e01a65937e8b0996a038afb9178a8ea3b8332"
+    },
+    "platform": {
+        "system": "Linux",
+        "machine": "x86_64",
+        "python": "3.13.18"
+    },
+    "ci_run": null
+}

@@ -44,6 +44,7 @@ from senselab_core.runtime.execution.events import Event, LoopEnd, terminal_even
 from senselab_core.runtime.execution.executor import CutFile, EntryAddress, FaultRecord
 from senselab_core.runtime.execution.nodes import joined_ports
 from senselab_core.runtime.execution.outputs import StoredPort, as_stored
+from senselab_core.runtime.execution.step_notes import ReplyNote, StepLanguageNote, reply_lines
 from senselab_core.runtime.execution.stored_inputs import stored_read
 from senselab_core.runtime.execution.table import Table, rows_of
 from senselab_core.runtime.planner import Plan
@@ -192,24 +193,6 @@ class OnceJob:
     element: tuple[int, ...]
 
 
-@dataclass(frozen=True)
-class ReplyNote:
-    """What was left out of a model's replies, or changed in them, when one step was run for one recording.
-
-    `changed` maps the name of each such count to its number, and `senselab.describe(task)` says what the names mean.
-    `not_described` is how many more counts there are, which the task does not declare: their names are not given, as a
-    tool may count by what a model said. `record` is None for a job that ran once for the run;
-    `step` is the id of the plan's node and `element` its job. It holds no text of a reply.
-    """
-
-    record: str | None
-    step: str
-    element: tuple[int, ...]
-    task: str
-    changed: Mapping[str, int]
-    not_described: int
-
-
 class CutInput(NamedTuple):
     """An input whose file ends before its header says it does: what is computed from it is of the part that is there.
 
@@ -297,15 +280,18 @@ class ResultSet:
         cut_inputs: Sequence[CutInput] = (),
         names: Iterable[str] = (),
         reply_notes: Callable[[], Iterable[ReplyNote]] = tuple,
+        language_notes: Callable[[], Iterable[StepLanguageNote]] = tuple,
     ) -> None:
         """Hold `entries` in the order given.
 
         `traced` gives the lineage of a graph output in a scope, `stored` where one is and `unread` the input files
         that could not be read;
         `cut_inputs` are those that were cut. `names` are the graph outputs there are; without it, those given.
-        `reply_notes` gives what was left out of models' replies.
+        `reply_notes` gives what was left out of models' replies, and `language_notes` how each step's language
+        came about.
         """
         self._reply_notes = reply_notes
+        self._language_notes = language_notes
         self._cut_inputs = list(cut_inputs)
         self._entries = list(entries)
         self._shared = dict(shared or {})
@@ -334,7 +320,7 @@ class ResultSet:
         said = [f"{unread} unreadable: see results.left_out"] * bool(unread)
         said += [f"{cut} cut short: see results.cut_inputs"] * bool(cut)
         size = f"{len(self)} record{'' if len(self) == 1 else 's'}"
-        lines = "".join(_reply_lines(self.reply_notes))
+        lines = "".join(reply_lines(self.reply_notes))
         remark = f"\n{self.remark}" if self.remark else ""
         return f"<results of {', '.join([size, *said])}{lines}>{remark}"
 
@@ -429,6 +415,14 @@ class ResultSet:
         A result served from the store has the same note as when it was made. Only the run's events are read.
         """
         return list(self._reply_notes())
+
+    @property
+    def language_notes(self) -> list[StepLanguageNote]:
+        """How the language of each step's item came about, for each step that has a note, by step.
+
+        A result served from the store has the same note as when it was made. Only the run's events are read.
+        """
+        return list(self._language_notes())
 
     @property
     def left_out(self) -> list[LeftOut]:
@@ -882,6 +876,18 @@ class JobReader:
                 for record in (None,) if rows is None else [self.ids[row] for row in rows]:
                     yield ReplyNote(record, node, element, self._task(leaf), changed, unknown)
 
+    def language_notes(self) -> Iterator[StepLanguageNote]:
+        """Yield the language notes of each job, by node, element, and record; each round of a loop has its own."""
+        noted = [
+            (round_of(self.graph, node)[0], node, element, event.language)
+            for (node, element), event in self.latest.items()
+            if event.language
+        ]
+        for leaf, node, element, notes in sorted(noted, key=lambda n: (self.position[n[0]], *n[1:3])):
+            rows = self.records(node, element)
+            for record in (None,) if rows is None else [self.ids[row] for row in rows]:
+                yield StepLanguageNote(record, node, element, self._task(leaf), notes)
+
     def _may_be_video(self, name: str) -> bool:
         """Whether graph input `name` is of a type that a `Video` is one of."""
         declared = self.graph.inputs[name]
@@ -1120,28 +1126,6 @@ def _tracer(placed: Plan, reader: JobReader, run: "Run") -> "Callable[[str, _Sco
     return traced
 
 
-def _reply_lines(notes: Sequence[ReplyNote]) -> Iterator[str]:
-    """Yield a line for each task of `notes` with a changed reply, and one for each with counts it does not declare."""
-    for task in dict.fromkeys(note.task for note in notes):
-        of = [note for note in notes if note.task == task]
-        changed, unknown = [n for n in of if n.changed], [n for n in of if n.not_described]
-        jobs = {(note.step, note.element): note for note in of}.values()
-        if changed:
-            total = sum((Counter(note.changed) for note in jobs), Counter[str]())
-            counts = ", ".join(f"{name} {total[name]}" for name in sorted(total))
-            yield f"\n  {task}: part of a model's reply was left out or changed ({counts}) for {_records(changed)}"
-        if unknown:
-            size = sum(note.not_described for note in jobs)
-            yield f"\n  {task}: counts that are not described ({size}) for {_records(unknown)}"
-
-
-def _records(notes: Sequence[ReplyNote]) -> str:
-    """Return how many recordings `notes` are of, and where to see them."""
-    records = {note.record for note in notes} - {None}
-    size = f"{len(records)} record{'' if len(records) == 1 else 's'}" if records else "the run"
-    return f"{size}: see results.reply_notes"
-
-
 def read_results(placed: Plan, events: Sequence[Event], read: Reader, run: "Run | None" = None) -> ResultSet:
     """Return what each record and each group of `placed` gave by `events`, its outputs read by `read` when asked.
 
@@ -1189,4 +1173,5 @@ def read_results(placed: Plan, events: Sequence[Event], read: Reader, run: "Run 
         cut_inputs=cut,
         names=graph.outputs,
         reply_notes=reader.reply_notes,
+        language_notes=reader.language_notes,
     )

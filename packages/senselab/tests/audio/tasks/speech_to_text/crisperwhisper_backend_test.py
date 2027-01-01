@@ -13,7 +13,8 @@ from senselab.audio.tasks.speech_to_text import (
     crisperwhisper_backend,  # noqa: F401 - declares the backend
 )
 from senselab.audio.tasks.speech_to_text.crisperwhisper_backend import CrisperWhisperParams
-from senselab.audio.tasks.speech_to_text.whisper_frontend import MIN_INPUT_NS
+from senselab.audio.tasks.speech_to_text.transcript_wire import DECODED_AGAIN, REPEATS_REMOVED, Changes
+from senselab.audio.tasks.speech_to_text.whisper_frontend import CUT_OFF, FILLED_END, FILLED_START, MIN_INPUT_NS
 from senselab_core.kernel.declare import REGISTRY, BackendSpec, Env, TaskParams, TaskSpec
 from senselab_core.kernel.results import Transcript
 from senselab_core.kernel.signals import Audio
@@ -84,10 +85,10 @@ def test_engine_param_selects_the_engine_that_decodes() -> None:
             self.name, self.log, self.stub = name, log, cw.StubModel()
 
         def transcribe(
-            self, samples: numpy.ndarray, language: str, max_new_tokens: int, confidence: bool
+            self, samples: numpy.ndarray, language: str, max_new_tokens: int, confidence: bool, edits: cw.Edits
         ) -> cw.Decoded:
             self.log.append(f"{self.name}:{language}:{max_new_tokens}:{confidence}")
-            return self.stub.transcribe(samples, language, max_new_tokens, confidence)
+            return self.stub.transcribe(samples, language, max_new_tokens, confidence, edits)
 
     log: list[str] = []
     state = cw.State(None, "cpu", None, {e: Engine(e, log) for e in cw.ENGINES})
@@ -102,9 +103,14 @@ def test_a_transcript_that_lost_its_end_is_a_fault_unless_the_caller_accepts_it(
 
     class Cut(cw.StubModel):
         def transcribe(
-            self, samples: numpy.ndarray, language: str, max_new_tokens: int, confidence: bool
+            self,
+            samples: numpy.ndarray,
+            language: str,
+            max_new_tokens: int,
+            confidence: bool,
+            edits: cw.Edits = cw.Edits(),
         ) -> cw.Decoded:
-            whole = super().transcribe(samples, language, max_new_tokens, confidence)
+            whole = super().transcribe(samples, language, max_new_tokens, confidence, edits)
             return replace(whole, cut_off=((0, 5), None))
 
     state = cw.State(None, "cpu", None, {e: Cut() for e in cw.ENGINES})
@@ -121,6 +127,38 @@ def test_a_transcript_that_lost_its_end_is_a_fault_unless_the_caller_accepts_it(
 
 
 @pytest.mark.logic
+def test_the_result_counts_what_the_library_changed_and_a_setting_turns_each_change_off() -> None:
+    """The model gets what the caller allows; the note has the counts that are not 0, with the places known."""
+    asked: list[cw.Edits] = []
+
+    class Changing(cw.StubModel):
+        """Cuts seven repeats, in windows of which one has a known place, when it may."""
+
+        def transcribe(
+            self,
+            samples: numpy.ndarray,
+            language: str,
+            max_new_tokens: int,
+            confidence: bool,
+            edits: cw.Edits = cw.Edits(),
+        ) -> cw.Decoded:
+            asked.append(edits)
+            changes: Changes = {REPEATS_REMOVED: (7, [(0, 5), None]), DECODED_AGAIN: (0, [])}
+            whole = super().transcribe(samples, language, max_new_tokens, confidence, edits)
+            return replace(whole, changes=changes if edits.cut_repeats else {})
+
+    state = cw.State(None, "cpu", None, {e: Changing() for e in cw.ENGINES})
+    given: list[dict[str, Any]] = [{"copies_to_cut": 9}, {"cut_repeats": False}, {"decode_again": False}]
+    params = {**PARAMS, "language": "en"}
+    changed, kept, _ = (cw.handle(state, [_item("a", _tone())], {**params, "backend_params": g})[0] for g in given)
+    [note] = changed["notes"]
+    changes = {"counts": {REPEATS_REMOVED: 7}, "spans_ns": {REPEATS_REMOVED: [[0, 5]]}}
+    assert note == {"backend": "crisperwhisper", **changes}
+    assert "notes" not in kept
+    assert asked == [cw.Edits(copies=9), cw.Edits(cut_repeats=False), cw.Edits(decode_again=False)]
+
+
+@pytest.mark.logic
 @pytest.mark.parametrize(
     "backend_params", [{"engine": "onnx"}, {"engine": "ct2", "beam": 5}], ids=["engine", "unknown-param"]
 )
@@ -129,6 +167,112 @@ def test_unknown_engine_or_backend_param_is_refused(backend_params: dict[str, An
     state = cw.load({"stub": True})
     with pytest.raises(ValueError):
         cw.handle(state, [_item("a", _tone())], {**PARAMS, "backend_params": backend_params})
+
+
+class _MissingTimes(cw.StubModel):
+    """A model whose words omit the first start and the last end, as the library may."""
+
+    def transcribe(self, *given: Any, **named: Any) -> cw.Decoded:  # noqa: ANN401, ARG002 - the library's arguments
+        return cw.Decoded([("hi", None, 0.5), ("there", 0.5, None)], [None, None], 0.9)
+
+
+class _WordsEngine:
+    """An engine that detects English and returns the given words, as the library may."""
+
+    time_step_ns = cw.StubModel.time_step_ns
+
+    def __init__(self, words: list[tuple[str, float | None, float | None]]) -> None:
+        self.words = words
+
+    def detect(self, samples: numpy.ndarray, least: float | None) -> Any:  # noqa: ANN401 - the library's return
+        return cw.StubModel().detect(samples, least)
+
+    def transcribe(self, *given: Any, **named: Any) -> cw.Decoded:  # noqa: ANN401, ARG002 - the library's arguments
+        return cw.Decoded(self.words, [None] * len(self.words), 0.9)
+
+
+@pytest.mark.logic
+def test_missing_starts_and_ends_are_counted_and_the_times_do_not_change() -> None:
+    """A start and an end the model did not give are filled in, and the note counts both."""
+    state = cw.State(None, "cpu", None, {e: _MissingTimes() for e in cw.ENGINES})
+    [out] = cw.handle(state, [_item("a", _tone())], PARAMS)
+    segments = out["outputs"]["transcript"]["segments"]
+    assert [(c["span"]["start_ns"], c["span"]["end_ns"]) for c in segments[0]["children"]] == [
+        (0, 500_000_000),
+        (500_000_000, 1_000_000_000),
+    ]
+    assert {"backend": "crisperwhisper", "counts": {FILLED_START: 1, FILLED_END: 1}} in out.get("notes", [])
+
+
+@pytest.mark.logic
+def test_missing_word_times_are_not_counted_at_segment_level() -> None:
+    """At `segment` the words are not given, so their missing times are not counted."""
+    state = cw.State(None, "cpu", None, {e: _MissingTimes() for e in cw.ENGINES})
+    [out] = cw.handle(state, [_item("a", _tone())], {**PARAMS, "timestamps": "segment"})
+    segments = out["outputs"]["transcript"]["segments"]
+    assert segments[0]["children"] == [] and segments[0]["span"] == {
+        "start_ns": 0,
+        "end_ns": 1_000_000_000,
+        "clock_id": segments[0]["span"]["clock_id"],
+    }
+    assert all(
+        FILLED_START not in n.get("counts", {}) and FILLED_END not in n.get("counts", {}) for n in out.get("notes", [])
+    )
+
+
+@pytest.mark.logic
+def test_missing_times_are_not_counted_without_times_or_when_all_times_are_given() -> None:
+    """`none` gives no times, and the stub times every word, so neither adds a filled count."""
+    state = cw.State(None, "cpu", None, {e: _MissingTimes() for e in cw.ENGINES})
+    [untimed] = cw.handle(state, [_item("a", _tone())], {**PARAMS, "timestamps": "none"})
+    assert all(
+        FILLED_START not in n.get("counts", {}) and FILLED_END not in n.get("counts", {})
+        for n in untimed.get("notes", [])
+    )
+    [timed] = _run([_item("a", _tone())])
+    assert all(
+        FILLED_START not in n.get("counts", {}) and FILLED_END not in n.get("counts", {})
+        for n in timed.get("notes", [])
+    )
+
+
+@pytest.mark.logic
+def test_a_word_with_no_start_and_no_end_is_counted_for_both() -> None:
+    """One word with neither time is one filled start and one filled end."""
+    state = cw.State(
+        None, "cpu", None, {e: _WordsEngine([("hi", None, None), ("there", 0.5, 0.8)]) for e in cw.ENGINES}
+    )
+    [out] = cw.handle(state, [_item("a", _tone())], PARAMS)
+    assert [
+        (c["span"]["start_ns"], c["span"]["end_ns"]) for c in out["outputs"]["transcript"]["segments"][0]["children"]
+    ] == [
+        (0, 1_000_000_000),
+        (1_000_000_000, 1_000_000_000),
+    ]
+    assert {"backend": "crisperwhisper", "counts": {FILLED_START: 1, FILLED_END: 1}} in out.get("notes", [])
+
+
+@pytest.mark.logic
+def test_an_end_reported_past_the_audio_is_cut_not_filled() -> None:
+    """A reported end past the recording is cut to its end, not counted as filled in."""
+    state = cw.State(None, "cpu", None, {e: _WordsEngine([("hi", 0.0, 9.0)]) for e in cw.ENGINES})
+    [out] = cw.handle(state, [_item("a", _tone())], PARAMS)
+    (word,) = out["outputs"]["transcript"]["segments"][0]["children"]
+    assert (word["span"]["start_ns"], word["span"]["end_ns"]) == (0, 1_000_000_000)
+    assert all(
+        FILLED_START not in n.get("counts", {}) and FILLED_END not in n.get("counts", {}) for n in out.get("notes", [])
+    )
+
+
+@pytest.mark.logic
+def test_a_word_with_no_text_and_no_time_is_not_counted() -> None:
+    """A word with no text has no time to fill in to count, as an empty chunk of the other backend."""
+    state = cw.State(None, "cpu", None, {e: _WordsEngine([("", None, None), ("hi", 0.0, 0.5)]) for e in cw.ENGINES})
+    [out] = cw.handle(state, [_item("a", _tone())], PARAMS)
+    assert {"backend": "crisperwhisper", "counts": {FILLED_START: 1, FILLED_END: 1}} not in out.get("notes", [])
+    assert all(
+        FILLED_START not in n.get("counts", {}) and FILLED_END not in n.get("counts", {}) for n in out.get("notes", [])
+    )
 
 
 @pytest.mark.logic
@@ -283,10 +427,10 @@ def test_edge_inputs_with_real_weights(real_worker: RealWorkers, engine: str) ->
 MANIFEST = Path(__file__).parents[6] / "benchmarks" / "manifests" / "librispeech-test-clean.yaml"
 
 
-def _long_speech() -> Audio:
-    """Return the long-form item, fetched through the data cache (`$SENSELAB_DATA_CACHE`)."""
+def _long_speech() -> numpy.ndarray:
+    """Return the samples of the long-form item, fetched through the data cache (`$SENSELAB_DATA_CACHE`)."""
     archive = fetch(DataManifest.load(MANIFEST), cache_root=default_cache_root())["test-clean.tar.gz"]
-    return Audio.from_array(long_form(archive)[None, :], cw.EXPECTED_RATE)
+    return long_form(archive)
 
 
 @pytest.mark.env
@@ -295,7 +439,8 @@ def _long_speech() -> Audio:
 def test_long_form_decode_is_scored_with_real_weights(real_worker: RealWorkers, engine: str) -> None:
     """A real item over 30 s has several windows, as many chunks, every confidence, and no second encoder pass."""
     params = {**_sent(engine), cw.DIAGNOSTICS_KEY: True}
-    [result] = real_worker("audio.speech_to_text", "crisperwhisper").run([_item("long", _long_speech())], params)
+    item = _item("long", Audio.from_array(_long_speech()[None, :], cw.EXPECTED_RATE))
+    [result] = real_worker("audio.speech_to_text", "crisperwhisper").run([item], params)
     diagnostics = result["outputs"]["diagnostics"]
     assert diagnostics["windows"] >= 2 and diagnostics["chunks"] == diagnostics["windows"], diagnostics
     assert 0 < diagnostics["encode_reused"] <= diagnostics["windows"], diagnostics
@@ -304,6 +449,34 @@ def test_long_form_decode_is_scored_with_real_weights(real_worker: RealWorkers, 
     [segment] = transcript.segments
     assert segment.confidence is not None and len(segment.children) > 10, diagnostics
     assert all(word.confidence is not None for word in segment.children), diagnostics
+
+
+@pytest.mark.env
+@pytest.mark.model
+@pytest.mark.parametrize("engine", cw.ENGINES)
+def test_a_spoken_piece_said_30_times_and_silence_count_what_was_changed(real_worker: RealWorkers, engine: str) -> None:
+    """With both changes off no count is given; with them, the text differs exactly when a count says so."""
+    piece = _long_speech()[: cw.EXPECTED_RATE // 2]
+    items = [
+        _item("said", Audio.from_array(numpy.tile(piece, 30)[None, :], cw.EXPECTED_RATE)),
+        _item("silent", Audio.from_array(numpy.zeros((1, 10 * cw.EXPECTED_RATE), numpy.float32), cw.EXPECTED_RATE)),
+    ]
+    worker = real_worker("audio.speech_to_text", "crisperwhisper")
+
+    def run(**backend: bool) -> list[tuple[set[str], list[str]]]:
+        """Return the counts of the changes of each item, and its text."""
+        backend_params = {"engine": engine, "accept_cut_off": True, **backend}
+        results = worker.run(items, {**PARAMS, "language": "en", "backend_params": backend_params})
+        return [
+            (
+                {name for note in r["notes"] for name in note["counts"]} - {CUT_OFF},
+                [s["text"] for s in r["outputs"]["transcript"]["segments"]],
+            )
+            for r in results
+        ]
+
+    for (counts, text), (none, plain) in zip(run(), run(cut_repeats=False, decode_again=False), strict=True):
+        assert not none and bool(counts) == (text != plain)
 
 
 @pytest.mark.logic

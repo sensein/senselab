@@ -152,9 +152,12 @@ def test_every_backend_with_a_model_on_a_gpu_is_listed_with_what_it_declares_of_
         "video.embeddings/transformers": STEADY,
         "video.face_boxes/metrika": STEADY,
         "video.face_boxes/retinaface": STEADY,
+        "video.facial_affect/emotieff": STEADY,
         "video.facial_affect/pyfeat": STEADY,
         "video.localize_events/glimmer": {"cuda": MAY},
         "video.localize_events/vllm": {"cuda": MAY},
+        "video.active_speaker/lr-asd": STEADY,
+        "video.track_people/transformers": STEADY,
     }
 
 
