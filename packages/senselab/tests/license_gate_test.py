@@ -53,6 +53,7 @@ UNKNOWN = {
     "opencv/face_recognition_sface",
     "py-feat/retinaface_r34",
     "speechbrain/sepformer-wham16k-enhancement",
+    "stanfordnlp/stanza-en",
     "superb/wav2vec2-base-superb-er",
 }
 REFUSED = [(name, "non-commercial") for name in sorted(NON_COMMERCIAL)] + [
@@ -63,6 +64,7 @@ DEFAULTS = {
     "audio.scene_quality",
     "audio.turn_taking",
     "audio.vocal_affect",
+    "text.syntax",
     "video.face_embeddings",
     "video.facial_affect",
     "video.track_people",

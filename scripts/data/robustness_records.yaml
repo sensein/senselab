@@ -89,7 +89,6 @@ not_for_children:
 - signal.select_rows
 - text.dialogue_acts
 - text.disfluencies
-- text.syntax
 - text.turn_markers
 - text.turns
 

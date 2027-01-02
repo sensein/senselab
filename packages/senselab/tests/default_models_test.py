@@ -47,6 +47,7 @@ EXCEPTIONS = {
     "text.decide": (GPU,),
     "text.judge_masking": (GPU,),
     "text.pii_spans": (GPU,),
+    "text.syntax": (REFUSED,),
     "video.face_embeddings": (REFUSED,),
     "video.facial_affect": (REFUSED,),
     "video.localize_events": (GPU,),

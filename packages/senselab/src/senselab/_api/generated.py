@@ -12531,9 +12531,10 @@ class text:
               their subtypes). A `conj` counts only when it is a verb or has its own subject, so `cats and
               dogs` adds no clause, and `xcomp` is not counted, so `I want to go` is one clause. The clauses
               follow the parser: finite and non-finite ones count alike.
-            - The sentences are the parser's. A transcript without punctuation may be read as one long
-              sentence or be split where the parser guesses, and `sentences`, the means, and `clauses`
-              follow.
+            - A text without punctuation, as a recognizer may give it, is in practice read as one sentence,
+              so `sentences` is 1 and the means and `clauses_per_sentence` are those of the whole text.
+            - Memory grows steeply with the length of a sentence: 5,000 words without punctuation took about
+              8 GB on a CPU or a GPU.
             - A text with fewer than `mattr_window` words has no `mattr` (NaN, with `mattr_too_short` 1).
 
         Args:
