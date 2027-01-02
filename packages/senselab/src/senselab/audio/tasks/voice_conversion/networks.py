@@ -108,10 +108,11 @@ def encoder(path: Path) -> Any:  # noqa: ANN401 - a torch module
         apply_spec_augment=False,
     )
     model = WavLMModel(config)
-    model.encoder.layer_norm = torch.nn.Identity()
+    model.encoder.register_module("layer_norm", torch.nn.Identity())
     named = {new: value for name, value in held["model"].items() if (new := wavlm_name(name)) is not None}
     model.load_state_dict(named)
-    return model.eval()
+    torch.nn.Module.eval(model)
+    return model
 
 
 def vocoder(path: Path) -> Any:  # noqa: ANN401 - a torch module
