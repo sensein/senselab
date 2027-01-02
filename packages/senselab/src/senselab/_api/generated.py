@@ -85,6 +85,7 @@ import senselab.audio.tasks.vocal_affect.api
 import senselab.audio.tasks.vocal_affect.transformers_backend
 import senselab.audio.tasks.enhancement.speechbrain_backend
 import senselab.audio.tasks.scene_quality.brouhaha_backend
+import senselab.audio.tasks.speech_probability.silero_backend
 import senselab.audio.tasks.word_consensus.consensus
 import senselab.audio.tasks.redact.mask
 import senselab.audio.tasks.augment
@@ -1617,6 +1618,113 @@ class audio:
         Run `audio.SceneQuality` on the inputs: exactly `audio.SceneQuality(model, **params)(...)`.
         """
         return _audio_SceneQuality(
+            model,
+            backend_params=backend_params,
+        )(audio)
+
+    class SpeechProbability(ConfiguredTask):
+        """The probability of speech in each chunk of mono 16 kHz audio, as a regularly sampled track.
+
+        The configured, immutable task audio.speech_probability v1 (transform): audio -> probability.
+        `help(senselab.audio.speech_probability)` says what it takes and gives and where it fails.
+        """
+
+        name = "audio.speech_probability"
+
+        class _Models(Models):
+            SileroVAD: str
+
+        models = _Models("audio.speech_probability")
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {},
+                backend_params,
+            )
+
+        def with_params(
+            self,
+        ) -> "audio.SpeechProbability":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {},
+            )
+
+        def call(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def __call__(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @with_models(SpeechProbability.models)
+    @staticmethod
+    @checked("audio.speech_probability")
+    def speech_probability(
+        audio: Audio | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """The probability of speech in each chunk of mono 16 kHz audio, as a regularly sampled track.
+
+        Limits:
+            - Not evaluated by senselab.
+            - It does not say who speaks, and gives no spans: `signal.activity` makes them from the track.
+            - A span made from the track can end up to 32 ms after the recording does, as the last chunk is
+              filled with zeros.
+            - A recording shorter than 32 ms gives no track.
+            - Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and
+              `signal.resample`.
+
+        Args:
+            audio: The recording to listen to, one channel at 16 kHz.
+
+        Outputs:
+            probability: For each 32 ms chunk of the recording, the model's probability that it holds
+                speech.
+
+        `senselab.describe("audio.speech_probability")` has every setting, with its default and range.
+
+        Run `audio.SpeechProbability` on the inputs: exactly `audio.SpeechProbability(model, **params)(...)`.
+        """
+        return _audio_SpeechProbability(
             model,
             backend_params=backend_params,
         )(audio)
@@ -15607,6 +15715,7 @@ _audio_SceneQuality = audio.SceneQuality
 _audio_SpeakerEnrollment = audio.SpeakerEnrollment
 _audio_SpeakerRoles = audio.SpeakerRoles
 _audio_SpeakerSimilarity = audio.SpeakerSimilarity
+_audio_SpeechProbability = audio.SpeechProbability
 _audio_SpeechToText = audio.SpeechToText
 _audio_TurnTaking = audio.TurnTaking
 _audio_TurnTakingEvents = audio.TurnTakingEvents
@@ -15721,6 +15830,7 @@ _audio_scene_quality = audio.scene_quality
 _audio_speaker_enrollment = audio.speaker_enrollment
 _audio_speaker_roles = audio.speaker_roles
 _audio_speaker_similarity = audio.speaker_similarity
+_audio_speech_probability = audio.speech_probability
 _audio_speech_to_text = audio.speech_to_text
 _audio_turn_taking = audio.turn_taking
 _audio_turn_taking_events = audio.turn_taking_events
