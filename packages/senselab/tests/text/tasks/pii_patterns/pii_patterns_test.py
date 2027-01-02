@@ -65,6 +65,7 @@ def test_patterns_mark_contact_id_date_and_old_age() -> None:
     [
         ("I am ninety-four years old.", "ninety-four years old"),
         ("She turned 91.", "turned 91"),
+        ("age" + " " * 40 + "94", "age" + " " * 40 + "94"),
         ("He is in his nineties.", "in his nineties"),
         ("A centenarian lives here.", "centenarian"),
         ("My age is 90.", "age is 90"),
@@ -97,6 +98,7 @@ def test_ages_over_89_are_marked_in_the_phrasings_on_the_page(text: str, span: s
         "I am 100 percent sure.",
         "She is 98.6 by the thermometer.",
         "I am 42.",
+        "I am ninety-nine percent sure.",
     ],
 )
 def test_no_name_place_month_date_or_age_of_89_or_under_is_marked(text: str) -> None:
@@ -230,6 +232,10 @@ def test_a_telephone_number_is_marked_whole_in_forms_that_lose_a_mark(number: st
         ("MRN#: 4417829", "4417829"),
         ("MRN 441 782 9 on file", "441 782 9"),
         ("policy number AB 4417-829.", "AB 4417-829"),
+        ("MRN:" + " " * 40 + "4417829", "4417829"),
+        ("MRN 4417.829", "4417.829"),
+        ("account number 4417, 8290 open", "4417, 8290"),
+        ("MRN 441\u20117829", "441\u20117829"),
     ],
 )
 def test_a_labeled_number_is_marked_over_all_its_groups(text: str, number: str) -> None:
@@ -238,7 +244,9 @@ def test_a_labeled_number_is_marked_over_all_its_groups(text: str, number: str) 
 
 
 @pytest.mark.logic
-@pytest.mark.parametrize("text", ["o'hara@example.com", "jose\u0301@example.com", "x\u0301@example.com"])
+@pytest.mark.parametrize(
+    "text", ["o'hara@example.com", "jose\u0301@example.com", "x\u0301@example.com", "a" * 90 + "@example.com"]
+)
 def test_an_email_name_is_marked_with_its_apostrophe_and_accents(text: str) -> None:
     """No part of the name stays in the text, whose letters and accents are joined where one character holds both."""
     joined = unicodedata.normalize("NFC", text)

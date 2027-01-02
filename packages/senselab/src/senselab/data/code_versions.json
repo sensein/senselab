@@ -220,7 +220,7 @@
         "senselab.text.tasks.loaded": "b52664d9b4be660f8868fe14d65a5e974a1cae2dadc247cc4d80745e2f904f29",
         "senselab.text.tasks.model_code": "34282ac439a723dbbf2ca2c9c876e4a3879b16091e1370812352538811420afc",
         "senselab.text.tasks.pii_patterns.api": "a00d8ee604de954a1c8418f37a99276199ece7062d7c5d56d6cf2ae299828fe2",
-        "senselab.text.tasks.pii_patterns.patterns": "212ceee7ca067135662f55fe421099005636293078376acca9f056297dab3948",
+        "senselab.text.tasks.pii_patterns.patterns": "857bc5e329b3b7c223f5f201f51423119153a7b061732eb3c050c6d48fb2affd",
         "senselab.text.tasks.pii_patterns.patterns_backend": "2b2b6ad9ace7601f75c76dbdb6dc5bb9b58bb4e3b801f90bc9c3fd1ff2318924",
         "senselab.text.tasks.pii_spans.clairic": "5df231fc23d10a1c5dc30b29f9dc2eef0eb910bd96a47c5336ac9461c09b8bf8",
         "senselab.text.tasks.pii_spans.clairic_backend": "26f0941d3d4cf101369f635f143b9545ae4fa3c464e5ea77dc1215fb77a24e51",

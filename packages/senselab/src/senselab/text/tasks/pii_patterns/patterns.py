@@ -2,9 +2,9 @@
 
 The patterns hold those of 1.x's `REGEX_PATTERNS` and its age scan, in categories of `text.pii_spans`: contact
 details, identifying numbers, numeric dates and ages over 89. A number given a label holds a digit, may have `is`
-after the label, and is marked over all its groups of digits. Repeated white space is read up to a bound, so that no
-pattern slows down on a long text. No name, place, organization, condition or other list is searched, and no model is
-loaded.
+after the label, and is marked over all its groups of digits. Repeated white space is read once and not again, so that
+no pattern slows down on a long text. No name, place, organization, condition or other list is searched, and no model
+is loaded.
 `load` checks `init`; `handle` is that of the engine of `text.pii_spans`, over the text as a call gives it or as its
 wire form.
 """
@@ -29,11 +29,13 @@ _HYPHENS = "\\-\u2010-\u2015"
 _BETWEEN = rf"[{_HYPHENS}.\s]"
 _IN_NAME = "\\w.+\\-'\u2019\u0300-\u036f"
 """What an e-mail name holds: word characters with their accents, and the marks allowed in it."""
+_ID_GROUP = rf"(?=[A-Za-z{_HYPHENS}]*\d)[A-Za-z0-9{_HYPHENS}]+"
+"""One group of an identifying number: letters, digits and hyphens, with a digit among them."""
 LEAST_ID = 4
 """The least characters of a labeled number, spaces not counted."""
 
 _PATTERNS: tuple[tuple[str, float, re.Pattern[str]], ...] = (
-    ("CONTACT", 0.95, re.compile(rf"\b[{_IN_NAME}]{{1,64}}@[\w-]+\.[\w.-]+\b")),
+    ("CONTACT", 0.95, re.compile(rf"(?<![{_IN_NAME}])[{_IN_NAME}]++@[\w-]+\.[\w.-]+\b")),
     (
         "CONTACT",
         0.90,
@@ -51,8 +53,8 @@ _PATTERNS: tuple[tuple[str, float, re.Pattern[str]], ...] = (
         re.compile(
             r"\b(?:MRN|medical record(?:\s+number)?|account number|patient id|"
             r"certificate number|license number|policy number|member id|health plan number)"
-            r"[\s:#]{0,8}(?:\bis\b[\s:#]{0,8})?"
-            r"((?:(?-i:[A-Z]{1,3})\s)?(?=[A-Za-z-]*\d)[A-Za-z0-9-]+(?:\s{1,2}(?=[A-Za-z-]*\d)[A-Za-z0-9-]+)*)\b",
+            r"[\s:#]*+(?:\bis\b[\s:#]*+)?"
+            rf"((?:(?-i:[A-Z]{{1,3}})\s)?{_ID_GROUP}(?:(?:\s{{1,4}}|,\s?|[./]){_ID_GROUP})*)\b",
             re.IGNORECASE,
         ),
     ),
@@ -83,24 +85,24 @@ _AGE_WORD_NUM = (
     rf"|(?:{_TENS_RE})(?:[-\s](?:{_UNIT_RE}))?)"
 )
 _AGE_VALUE = rf"(\d{{1,3}}|{_AGE_WORD_NUM})"
-_YEARS_OLD = r"(?:years?|yrs?\.?)(?:[\s-]{0,5}old|\s{1,5}of\s{1,5}age)"
+_YEARS_OLD = r"(?:years?|yrs?\.?)(?:[\s-]*+old|\s++of\s++age)"
 _AGE_SAID_RE = re.compile(
-    r"\b(?:I\s{1,5}am|(?:he|she)\s{1,5}(?:is|was)|they\s{1,5}(?:are|were)|(?:I['\u2019]m|(?:he|she)['\u2019]s|they['\u2019]re))"
-    rf"\s{{1,5}}{_AGE_VALUE}\b(?!\s{{0,5}}(?:%|percent)|[.,]\d)",
+    r"\b(?:I\s++am|(?:he|she)\s++(?:is|was)|they\s++(?:are|were)|(?:I['\u2019]m|(?:he|she)['\u2019]s|they['\u2019]re))"
+    rf"\s++{_AGE_VALUE}\b(?!\s*+(?:%|percent)|[.,]\d|[-\s](?:{_UNIT_RE})\b)",
     re.IGNORECASE,
 )
 """An age said of a person, as in `I am 94`, of which the number alone is marked; a share or a decimal is no age."""
 _AGE_CONTEXT_RES = (
-    re.compile(rf"\b{_AGE_VALUE}\s{{0,5}}-?\s{{0,5}}{_YEARS_OLD}\b", re.IGNORECASE),
-    re.compile(rf"\b{_AGE_VALUE}\s{{0,5}}-?\s{{0,5}}y[\s./]?o\b", re.IGNORECASE),
-    re.compile(rf"\bage[d]?\s{{0,5}}(?:(?:is|of|:)\s{{0,5}})?{_AGE_VALUE}\b", re.IGNORECASE),
-    re.compile(rf"\b(?:turned|turning|turns)\s{{1,5}}{_AGE_VALUE}\b", re.IGNORECASE),
+    re.compile(rf"\b{_AGE_VALUE}\s*+-?\s*+{_YEARS_OLD}\b", re.IGNORECASE),
+    re.compile(rf"\b{_AGE_VALUE}\s*+-?\s*+y[\s./]?o\b", re.IGNORECASE),
+    re.compile(rf"\bage[d]?\s*+(?:(?:is|of|:)\s*+)?{_AGE_VALUE}\b", re.IGNORECASE),
+    re.compile(rf"\b(?:turned|turning|turns)\s++{_AGE_VALUE}\b", re.IGNORECASE),
 )
 """The age phrasings, each anchored to an age meaning."""
 _AGE_OVER_PHRASE_RE = re.compile(
-    r"\b(?:in\s{1,5}(?:his|her|their|my|the)\s{1,5}(?:(?:early|mid|late)[\s-]{1,5})?(?:nineties|90s|hundreds)"
+    r"\b(?:in\s++(?:his|her|their|my|the)\s++(?:(?:early|mid|late)[\s-]++)?(?:nineties|90s|hundreds)"
     r"|centenarians?|nonagenarians?"
-    rf"|over\s{{1,5}}(?:the\s{{1,5}}age\s{{1,5}}of\s{{1,5}})?(?:9\d|ninety(?:[-\s](?:{_UNIT_RE}))?))\b",
+    rf"|over\s++(?:the\s++age\s++of\s++)?(?:9\d|ninety(?:[-\s](?:{_UNIT_RE}))?))\b",
     re.IGNORECASE,
 )
 
