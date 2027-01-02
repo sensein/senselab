@@ -213,16 +213,45 @@ entries:
   tasks: [audio.enhance]
   backends: [sepformer]
   stacks: [speechbrain]
-  default_for: [audio.enhance]
-  why_default:
-    audio.enhance:
-      why: Its card gives Apache-2.0 and it needs no sign-up, but its training data has non-commercial terms; no other model here does this task.
+  default_for: []
   license:
     expression: Apache-2.0
     source: speechbrain/sepformer-wham16k-enhancement README.md at 90b3c5c3ffe3e04387b566715ab5fff36ec7b9d9
     verified: {date: 2026-12-15, how: hf-card}
     gated: false
   unclear: its card names the training data WHAM!, which has non-commercial terms (CC BY-NC 4.0, http://wham.whisper.ai/)
+- id: alibabasglab/FRCRN_SE_16K
+  name: FRCRN
+  gives: the speech with less noise
+  revision: 3766e6a64b0d8cb58f08d913d617bf129f11ed53
+  tasks: [audio.enhance]
+  backends: [clearvoice]
+  stacks: [clearvoice]
+  default_for: [audio.enhance]
+  why_default:
+    audio.enhance:
+      why: Its card gives Apache-2.0 and it needs no sign-up; `speechbrain/sepformer-wham16k-enhancement` was trained on data with non-commercial terms. The two have not been compared.
+  license:
+    expression: Apache-2.0
+    source: alibabasglab/FRCRN_SE_16K README.md at 3766e6a64b0d8cb58f08d913d617bf129f11ed53
+    verified: {date: 2027-01-01, how: hf-card}
+    gated: false
+- id: alibabasglab/MossFormer2_SS_16K
+  name: MossFormer2
+  gives: two voices, each in its own channel
+  revision: 407cb030cd66340918ebb6c8cc63b18f8592cdbe
+  tasks: [audio.separate]
+  backends: [clearvoice]
+  stacks: [clearvoice]
+  default_for: [audio.separate]
+  why_default:
+    audio.separate:
+      why: Its card gives Apache-2.0 and it needs no sign-up; no other model here does this task.
+  license:
+    expression: Apache-2.0
+    source: alibabasglab/MossFormer2_SS_16K README.md at 407cb030cd66340918ebb6c8cc63b18f8592cdbe
+    verified: {date: 2027-01-01, how: hf-card}
+    gated: false
 - id: pyannote/brouhaha
   name: Brouhaha
   gives: speech presence, signal-to-noise ratio, and room clarity, frame by frame

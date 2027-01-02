@@ -1,1 +1,1 @@
-"""`audio.enhance`: the `sepformer` backend."""
+"""`audio.enhance`: the `sepformer` and `clearvoice` backends."""

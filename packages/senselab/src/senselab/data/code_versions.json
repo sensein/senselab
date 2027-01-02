@@ -1,7 +1,7 @@
 {
     "format": "code-versions@3",
     "modules": {
-        "senselab._api.declarations": "53254fc8624f74e40aa51517a96d6bbbd2c15b37b99fbdaf714dd7acad74930d",
+        "senselab._api.declarations": "92acf6bd12cd643ad51f3edf53427d3850d12aed118b8239bb28aded4aac69b0",
         "senselab.absences": "8e042924b988c69dac8ba984a45a3cb0df258a827cd2c418ee2f9e20da35d29f",
         "senselab.audio.tasks.augment": "5e70d31366d06a9f5889443c39ef25ff184ec8315c018a54931485f477d61b06",
         "senselab.audio.tasks.classify.common": "3081e2b95d1ae62686efbf5e3bd38430af20bb3316322f6d9d33c22baac8faed",
@@ -9,6 +9,8 @@
         "senselab.audio.tasks.classify.transformers_backend": "d80a5bab9dd1efa357a1dc70dcf92321fdfe74780168a85d89ba741be47bf58e",
         "senselab.audio.tasks.classify.yamnet": "5f2b124931ceec794645f7c365964ce7bf592261b2343c33a58129cc11b03437",
         "senselab.audio.tasks.classify.yamnet_backend": "f6d49761d2501393bc68f4b7804261135d28c5facfe493300d2f173d9a00f8ba",
+        "senselab.audio.tasks.clearvoice": "da4a1301970b7a23311a1ce7a234bccd3a930adc52e5be730272c6093d976c59",
+        "senselab.audio.tasks.clearvoice_host": "5616ec22a96764b62c22ed02708b2cc823070bd8bb861d4850fbe72790f21666",
         "senselab.audio.tasks.embedding_centring.centre": "8c3635afd2835132316364abc475a5b475dde6e40430f5e21a5bab1fcd1026de",
         "senselab.audio.tasks.embedding_centring.mean": "3c51a5b351d9d45943d0c355c8bbd386127c48f287562a48f985ac752510ca80",
         "senselab.audio.tasks.embeddings.common": "2d0a0101e29553875128e51729cc08013825587203690022b0ee2f15c64220a0",
@@ -17,9 +19,12 @@
         "senselab.audio.tasks.embeddings.speechbrain_backend": "89fd31b8722ae93a0d6ebf118a320fe28b7fc8db0f364f7fac359dc73d67472b",
         "senselab.audio.tasks.embeddings.transformers": "8daf529d2a16e1394622f1fd023a3a98360fbe57763b8190c623dd29faab19e1",
         "senselab.audio.tasks.embeddings.transformers_backend": "67ef5375585d2e1454db6080dc831cd890bbf6520bf8bbcbc2b162499068db7e",
+        "senselab.audio.tasks.enhancement.clearvoice": "885b09116195d127a40afae450a182752e9169d5362d0bffae33970cc4c9690a",
+        "senselab.audio.tasks.enhancement.clearvoice_backend": "6b27e61fdd937631c3fa5c7407b57433e15841c7b6eef7104437de4e2c82ae09",
+        "senselab.audio.tasks.enhancement.common": "9c08c4a7899002aa3d8f738b31e022dae97ef51ebbb3d4d16c4854c0fab855c3",
         "senselab.audio.tasks.enhancement.data.sepformer_memory": "417e8a63c6dc66a869f47b8597ec7c4dc10e9bc3f95ec6e7df2d42dd772eb54a",
-        "senselab.audio.tasks.enhancement.speechbrain": "0a7a14b2e20de0e6285ddbd734c7401ef9176da3dafaf5b47b7db17cb781bdaf",
-        "senselab.audio.tasks.enhancement.speechbrain_backend": "ccdd3b40381993bc53eb43b6bc07b6454f0a49bb0f3282f0c4c6a1ccc7cc7e20",
+        "senselab.audio.tasks.enhancement.speechbrain": "5a7ae70dda757dace3ac3fd49f4cc96df57930f252bc4ee9106ce71d3acbbf3f",
+        "senselab.audio.tasks.enhancement.speechbrain_backend": "7d8ea2377746e9f2d470ff577f4c92d8e20ff1824ef76cb0a89826a341307c07",
         "senselab.audio.tasks.forced_alignment.common": "f67ec341bde01a54db3ff1fa06f7f2c8856b2f0d2e85900744a917c7d688298d",
         "senselab.audio.tasks.forced_alignment.ctc": "8d9583bad57726de9c2f8e24a5867a5aea3a393854f6c68043f242fb3ec595fc",
         "senselab.audio.tasks.forced_alignment.mms": "dd53cf4f4fb972ebbc24ad20a21631fa303148eda7639dda0b0b948f3d0d5c15",
@@ -40,6 +45,8 @@
         "senselab.audio.tasks.scene_quality.brouhaha": "912984514e5ece1bfbdd6fee5587f621d1f1f5b462c475f4e4a4a2ee0cb0cf2d",
         "senselab.audio.tasks.scene_quality.brouhaha_backend": "88aefeed21b1a9c615f78bd7e29a45eaff5fc5aab9b45f1ce6910864ab24237a",
         "senselab.audio.tasks.segment_times": "45abf48d1b86335b065af138984fc7975a88dca333123cd956469a164b931a1f",
+        "senselab.audio.tasks.separation.clearvoice": "3b71a5cfda534084d4438fcb133104e1798eff1ee41eb2e078c2d837aa1ad639",
+        "senselab.audio.tasks.separation.clearvoice_backend": "b2b4c51ec879db6e7f29aaab5666fb2db71964ec6a2b6ce479e859d2436cf3ca",
         "senselab.audio.tasks.speaker_diarization.pyannote": "d821032f5519a1becc2f1a20b7b883041463f320f09eecaa0b91aad64b897a16",
         "senselab.audio.tasks.speaker_diarization.pyannote_backend": "62ce20dcb4be30e40f3c5f760739c049293cab8bc830bae7b24ca1b75428918b",
         "senselab.audio.tasks.speaker_diarization.sortformer": "e2830138d01252e7f6da31272f066204b5554bb0a09d4d0b42c62b69e7409c47",
@@ -331,7 +338,7 @@
         "senselab/audio/data/speech_to_text_pieces.yaml": "b911f756e1573f34f6555de3e3d76fcf8a355ca5eb2e774a08db02c838dbfbba",
         "senselab/audio/data/turn_taking.yaml": "f83117534f7c7cdfff7603659eef7b8d4845397168dfeb046c6df43cab8a16fc",
         "senselab/audio/data/vocal_affect.yaml": "c0b00d5fde0b8673dae86ee86eb0082ebc4e9a2937e47c4f77bbe30330a64b5f",
-        "senselab/data/catalogue.yaml": "612ebb52d5c18d6a40e70efe5a640eabdc4be86109cb93df1abaf0102676b818",
+        "senselab/data/catalogue.yaml": "79da77353576f415c33077907d222107db540d20b895bd10affba777f1aee82d",
         "senselab/data/device_memory/decide_clef.yaml": "2c9f7e400b17b3097863eb36e5bcc45646ae9fbe24a92500d9fdfcd7f8a1fdf7",
         "senselab/data/device_memory/decide_clef_flash.yaml": "e8492c9634e3309d27a55f83e9563c636fd62e282af658c13f552268694dc359",
         "senselab/data/device_memory/describe_scene_transformers.yaml": "c1adeb1753e82faae4fe71d9b4da5c4bf5226342f710dd8a6d696c23fff1ae2e",
@@ -930,7 +937,7 @@
             ]
         },
         "audio.enhance": {
-            "version": "1",
+            "version": "2",
             "sources": [
                 "senselab._api.declarations",
                 "senselab.text.tasks.pii_spans.profile",
@@ -938,9 +945,26 @@
                 "senselab_core.runtime.config"
             ]
         },
+        "audio.enhance/clearvoice": {
+            "version": "1",
+            "sources": [
+                "senselab.audio.tasks.clearvoice",
+                "senselab.audio.tasks.clearvoice_host",
+                "senselab.audio.tasks.enhancement.clearvoice",
+                "senselab.audio.tasks.enhancement.clearvoice_backend",
+                "senselab.audio.tasks.enhancement.common",
+                "senselab.item_faults",
+                "senselab_worker._raw_digest",
+                "senselab_worker.codec",
+                "senselab_worker.container",
+                "senselab_worker.fake",
+                "senselab_worker.ownership"
+            ]
+        },
         "audio.enhance/sepformer": {
             "version": "2",
             "sources": [
+                "senselab.audio.tasks.enhancement.common",
                 "senselab.audio.tasks.enhancement.data.sepformer_memory",
                 "senselab.audio.tasks.enhancement.speechbrain",
                 "senselab.audio.tasks.enhancement.speechbrain_backend",
@@ -1200,6 +1224,31 @@
                 "senselab.audio.tasks.isolated_host",
                 "senselab.audio.tasks.scene_quality.brouhaha",
                 "senselab.audio.tasks.scene_quality.brouhaha_backend",
+                "senselab.item_faults",
+                "senselab_worker._raw_digest",
+                "senselab_worker.codec",
+                "senselab_worker.container",
+                "senselab_worker.fake",
+                "senselab_worker.ownership"
+            ]
+        },
+        "audio.separate": {
+            "version": "1",
+            "sources": [
+                "senselab._api.declarations",
+                "senselab.text.tasks.pii_spans.profile",
+                "senselab/data/profiles/pii_spans.yaml",
+                "senselab_core.runtime.config"
+            ]
+        },
+        "audio.separate/clearvoice": {
+            "version": "1",
+            "sources": [
+                "senselab.audio.tasks.clearvoice",
+                "senselab.audio.tasks.clearvoice_host",
+                "senselab.audio.tasks.enhancement.common",
+                "senselab.audio.tasks.separation.clearvoice",
+                "senselab.audio.tasks.separation.clearvoice_backend",
                 "senselab.item_faults",
                 "senselab_worker._raw_digest",
                 "senselab_worker.codec",

@@ -527,7 +527,13 @@ ABOUT: dict[str, About] = {
                 measures="The recording with background noise suppressed.",
                 units="Audio samples, at the input's sampling rate.",
                 resolution="Sample by sample, the same length and timeline as the input.",
-            )
+            ),
+            "residual": Output(
+                measures="What enhancement removed: the input minus `enhanced`, sample by sample. `Absent` "
+                "(`not-requested`) unless `with_residual` is true.",
+                units="Audio samples, at the input's sampling rate.",
+                resolution="Sample by sample, the same length and timeline as the input.",
+            ),
         },
         use="Cleaner audio for listening and for some downstream models.",
         limits=(
@@ -535,8 +541,45 @@ ABOUT: dict[str, About] = {
             "Enhancement changes the voice signal itself; do not measure voice quality (jitter, shimmer, HNR) on "
             "enhanced audio.",
             "It can remove quiet speech or a second talker along with the noise.",
+            "`clearvoice` is not evaluated in senselab.",
+            "`clearvoice` takes up to two minutes in one pass, and a longer recording in windows of one second. A "
+            "recording of only zeros fails.",
         ),
-        backends={"sepformer": "SepFormer trained on WHAM! noisy speech at 16 kHz, in the SpeechBrain environment."},
+        backends={
+            "sepformer": "SepFormer trained on WHAM! noisy speech at 16 kHz, in the SpeechBrain environment; chosen "
+            "with `model=sl.audio.enhance.models.SepFormer` once you accept its terms.",
+            "clearvoice": "FRCRN_SE_16K at 16 kHz, in the ClearVoice environment; the default.",
+        },
+    ),
+    "audio.separate": About(
+        questions=("who-is-speaking-and-when",),
+        inputs={
+            "audio": "The overlapping speech, one channel.",
+        },
+        outputs={
+            "separated": Output(
+                measures="The two voices the model separated, as two channels of one recording. The channel order "
+                "means nothing, and the voices can swap between the channels in a long recording.",
+                units="Audio samples, at the input's sampling rate.",
+                resolution="Sample by sample, the same length and timeline as the input.",
+            )
+        },
+        use="Listening to one voice at a time in overlapping speech. It does not name the speakers. "
+        '`signal.channels` with `op="select"` takes one channel.',
+        limits=(
+            "Not evaluated in senselab.",
+            "Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and `signal.resample`.",
+            "The order of the voices has no meaning. A recording over two seconds is decoded in two-second windows, "
+            "one and a half seconds apart, and no step matches the voices of one window to those of the next, so they "
+            "can swap between the channels in a long recording.",
+            "The model was trained on two voices, so a recording with one voice or with three still gives two "
+            "channels.",
+            "Each channel is scaled to the RMS level of the input, so the levels do not say how loud each voice was. "
+            "A recording of only zeros fails.",
+        ),
+        backends={
+            "clearvoice": "MossFormer2_SS_16K at 16 kHz, in the ClearVoice environment; two voices per recording.",
+        },
     ),
     "audio.scene_quality": About(
         questions=("recording-quality",),
