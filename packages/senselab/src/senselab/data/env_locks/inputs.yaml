@@ -75,6 +75,14 @@ envs:
     - speechbrain>=1.0,<2
     - torch>=2.8
     - torchaudio>=2.8
+  clearvoice:
+    python: '3.11'
+    exclude_newer: '2026-10-02T00:00:00Z'
+    requirements:
+    - clearvoice==0.1.2
+    - torch>=2.0.1
+    - torchaudio>=2.0.2
+    - numpy<2.0,>=1.24.3
   praat:
     python: '3.12'
     exclude_newer: '2026-10-02T00:00:00Z'

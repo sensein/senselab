@@ -55,9 +55,11 @@ TAKES_LANGUAGE = [b for name in ("audio.speech_to_text", "audio.align") for b in
 
 @pytest.mark.logic
 def test_every_task_with_a_language_is_covered_below() -> None:
-    """A new task with a `language` param joins the list of the next test, or the runtime notes it for its worker."""
+    """A new task with a `language` param joins the next test or the runtime's notes, unless the caller must give it."""
     noted_by_the_runtime = {"audio.turn_taking", "text.classify"}
-    assert {b.task for b in TAKES_LANGUAGE} | noted_by_the_runtime == {
+    required = {"text.syntax"}
+    assert all(REGISTRY.spec(name).params.model_fields["language"].is_required() for name in required)
+    assert {b.task for b in TAKES_LANGUAGE} | noted_by_the_runtime | required == {
         spec.name for spec in REGISTRY.tasks() if "language" in spec.params.model_fields
     }
 
