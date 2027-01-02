@@ -14,6 +14,12 @@ from senselab.untimed import UNTIMED
 
 SUPPORTED_LANGUAGES: Final = ("en",)
 """The languages the backends parse; another is refused, naming these."""
+PARSER: Final[dict[str, Any]] = {
+    "batch_invariant": True,
+    "load_stub": {"stub": True, "device": "cpu"},
+    "supports": {"language": SUPPORTED_LANGUAGES},
+}
+"""The declaration fields that the backends of `text.syntax` share."""
 _PUNCT = ".,;:!?()\"'“”‘’…¿¡"
 _TERMINAL = ".!?"
 

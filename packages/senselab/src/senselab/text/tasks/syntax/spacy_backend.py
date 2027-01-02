@@ -4,6 +4,7 @@ from pathlib import Path
 
 from senselab_core.kernel.declare import Env, backend
 
+from senselab.text.tasks.syntax.common import PARSER
 from senselab.text.tasks.syntax.spacy import WORKER_MODULE
 
 MODEL_ID = (
@@ -23,9 +24,6 @@ _HERE = Path(__file__).parent
     models=(MODEL_ID,),
     devices=("cpu",),
     precision={"cpu": "float32"},
-    batch_invariant=True,
-    load_stub={"stub": True, "device": "cpu"},
-    supports={"language": ("en",)},
     worker=WORKER_MODULE,
     worker_sources={
         WORKER_MODULE: str(_HERE / "spacy.py"),
@@ -36,6 +34,7 @@ _HERE = Path(__file__).parent
         "senselab.url_files": str(_HERE.parents[2] / "url_files.py"),
         "senselab.url_weights": str(_HERE.parents[2] / "url_weights.py"),
     },
+    **PARSER,
 )
 class Spacy:
     """spaCy's `en_core_web_sm` pipeline from its pinned release wheel, then the measures; each text alone.
