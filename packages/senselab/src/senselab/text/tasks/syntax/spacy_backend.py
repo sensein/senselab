@@ -4,8 +4,13 @@ from pathlib import Path
 
 from senselab_core.kernel.declare import Env, backend
 
-from senselab.text.tasks.syntax.spacy import MODEL_ID, WORKER_MODULE
+from senselab.text.tasks.syntax.spacy import WORKER_MODULE
 
+MODEL_ID = (
+    "https://github.com/explosion/spacy-models/releases/download/"
+    "en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl"
+)
+"""The release wheel of the pipeline, a file at a URL."""
 _HERE = Path(__file__).parent
 
 

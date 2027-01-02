@@ -20,10 +20,6 @@ from senselab.url_files import staged
 from senselab.url_weights import url_weights
 
 WORKER_MODULE = "senselab.text.tasks.syntax.spacy"
-MODEL_ID: Final = (
-    "https://github.com/explosion/spacy-models/releases/download/"
-    "en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl"
-)
 PIPELINE_FOLDER: Final = "en_core_web_sm/en_core_web_sm-3.8.0"
 """The folder of the pipeline inside the wheel."""
 UNUSED_COMPONENTS: Final = ("ner", "lemmatizer", "senter")

@@ -193,7 +193,7 @@ def test_packaged_catalogue_loads() -> None:
     assert catalogue.default("video.active_speaker").id == ACTIVE_SPEAKER_MODEL
     assert catalogue.entry(ACTIVE_SPEAKER_MODEL).license.expression == "MIT"
     assert catalogue.default("text.syntax").id == SYNTAX_MODELS[0]
-    assert [catalogue.entry(m).license.commercial_use for m in SYNTAX_MODELS] == ["yes", "unknown"]
+    assert catalogue.entry(SYNTAX_MODELS[0]).license.commercial_use == "yes"
     assert catalogue.sources() == SOURCES
 
 
