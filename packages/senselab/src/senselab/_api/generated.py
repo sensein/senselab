@@ -12247,18 +12247,18 @@ class text:
             self,
             model: ModelRef | str | None = None,
             *,
-            language: str | None = None,
             long_text: Literal["window", "truncate"] = "window",
             overlap_tokens: int | None = None,
+            language: str | None = None,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
             super().__init__(
                 model,
                 {
-                    "language": language,
                     "long_text": long_text,
                     "overlap_tokens": overlap_tokens,
+                    "language": language,
                 },
                 backend_params,
             )
@@ -12266,16 +12266,16 @@ class text:
         def with_params(
             self,
             *,
-            language: str | None = UNSET,
             long_text: Literal["window", "truncate"] = UNSET,
             overlap_tokens: int | None = UNSET,
+            language: str | None = UNSET,
         ) -> "text.Classify":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
                 {
-                    "language": language,
                     "long_text": long_text,
                     "overlap_tokens": overlap_tokens,
+                    "language": language,
                 },
             )
 
@@ -12322,9 +12322,9 @@ class text:
         text: Text | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
-        language: str | None = None,
         long_text: Literal["window", "truncate"] = "window",
         overlap_tokens: int | None = None,
+        language: str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Score a text against a model's labels (sentiment or emotion): a probability per label, summing to
@@ -12355,9 +12355,9 @@ class text:
         """
         return _text_Classify(
             model,
-            language=language,
             long_text=long_text,
             overlap_tokens=overlap_tokens,
+            language=language,
             backend_params=backend_params,
         )(text)
 
@@ -12384,22 +12384,22 @@ class text:
             self,
             model: ModelRef | str | None = None,
             *,
+            long_text: Literal["window", "truncate"] = "window",
+            overlap_tokens: int | None = None,
             pool: Literal["mean", "cls", "last", "none"] | None = None,
             normalize: bool | None = None,
             instruction: str | None = None,
-            long_text: Literal["window", "truncate"] = "window",
-            overlap_tokens: int | None = None,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
             super().__init__(
                 model,
                 {
+                    "long_text": long_text,
+                    "overlap_tokens": overlap_tokens,
                     "pool": pool,
                     "normalize": normalize,
                     "instruction": instruction,
-                    "long_text": long_text,
-                    "overlap_tokens": overlap_tokens,
                 },
                 backend_params,
             )
@@ -12407,20 +12407,20 @@ class text:
         def with_params(
             self,
             *,
+            long_text: Literal["window", "truncate"] = UNSET,
+            overlap_tokens: int | None = UNSET,
             pool: Literal["mean", "cls", "last", "none"] | None = UNSET,
             normalize: bool | None = UNSET,
             instruction: str | None = UNSET,
-            long_text: Literal["window", "truncate"] = UNSET,
-            overlap_tokens: int | None = UNSET,
         ) -> "text.Embeddings":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
                 {
+                    "long_text": long_text,
+                    "overlap_tokens": overlap_tokens,
                     "pool": pool,
                     "normalize": normalize,
                     "instruction": instruction,
-                    "long_text": long_text,
-                    "overlap_tokens": overlap_tokens,
                 },
             )
 
@@ -12467,11 +12467,11 @@ class text:
         text: Text | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
+        long_text: Literal["window", "truncate"] = "window",
+        overlap_tokens: int | None = None,
         pool: Literal["mean", "cls", "last", "none"] | None = None,
         normalize: bool | None = None,
         instruction: str | None = None,
-        long_text: Literal["window", "truncate"] = "window",
-        overlap_tokens: int | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Embed a text in the space of the model that produced it: one `Embedding` for the text, or a turn
@@ -12529,11 +12529,11 @@ class text:
         """
         return _text_Embeddings(
             model,
+            long_text=long_text,
+            overlap_tokens=overlap_tokens,
             pool=pool,
             normalize=normalize,
             instruction=instruction,
-            long_text=long_text,
-            overlap_tokens=overlap_tokens,
             backend_params=backend_params,
         )(text)
 

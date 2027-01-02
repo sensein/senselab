@@ -9,6 +9,7 @@ import numpy
 import pytest
 from pydantic import ValidationError
 from senselab.audio.tasks.speaker_similarity import similarity as speaker_similarity
+from senselab.text.tasks.classify.transformers import WINDOWS_PER_PASS
 from senselab.text.tasks.embeddings import transformers as tf
 from senselab.text.tasks.embeddings import transformers_backend  # noqa: F401 - declares the backend
 from senselab.text.tasks.embeddings.api import TextEmbeddingsParams
@@ -204,11 +205,11 @@ def test_last_pooling_takes_the_last_real_token_of_a_padded_window() -> None:
 
 
 @pytest.mark.logic
-def test_a_pass_holds_one_window_of_a_long_model_and_several_of_a_short_one(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_pass_holds_one_window_of_a_long_model_and_several_of_a_short_one() -> None:
     """The windows of one pass are bounded by their tokens, and never fewer than one."""
-    for budget, held in ((MAX_TOKENS - 1, 1), (3 * MAX_TOKENS, 3), (10**9, tf.WINDOWS_PER_PASS)):
-        monkeypatch.setattr(tf, "TOKENS_PER_PASS", budget)
-        assert _encoder().windows_per_pass == held
+    for budget, held in ((MAX_TOKENS - 1, 1), (3 * MAX_TOKENS, 3), (10**9, WINDOWS_PER_PASS)):
+        assert tf.windows_of_a_pass(MAX_TOKENS, budget) == held
+    assert _encoder().windows_per_pass == tf.windows_of_a_pass(_encoder().max_tokens)
 
 
 @pytest.mark.logic

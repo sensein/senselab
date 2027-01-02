@@ -1,16 +1,16 @@
 """The task `text.embeddings`: a vector for each text, in the space of the model that produced it."""
 
-from typing import Any, Literal
+from typing import Literal
 
-from pydantic import Field, model_validator
-from senselab_core.kernel.declare import TaskParams, task
+from pydantic import Field
+from senselab_core.kernel.declare import task
 from senselab_core.kernel.results import Embedding, EmbeddingRows
 from senselab_core.kernel.signals import Text
 
-from senselab.text.tasks.classify.api import OverlapTokens, check_overlap_of_windows, with_default_overlap
+from senselab.text.tasks.classify.api import LongTextParams
 
 
-class TextEmbeddingsParams(TaskParams):
+class TextEmbeddingsParams(LongTextParams):
     """Params of `text.embeddings`: pooling, normalization, the instruction before a text, and long texts."""
 
     pool: Literal["mean", "cls", "last", "none"] | None = Field(
@@ -46,17 +46,6 @@ class TextEmbeddingsParams(TaskParams):
         ),
         examples=["truncate"],
     )
-    overlap_tokens: OverlapTokens = None
-
-    @model_validator(mode="before")
-    @classmethod
-    def _defaults(cls, given: Any) -> Any:  # noqa: ANN401 - pydantic's input, checked after
-        return with_default_overlap(given)
-
-    @model_validator(mode="after")
-    def _overlap_belongs_to_windows(self) -> "TextEmbeddingsParams":
-        check_overlap_of_windows(self.long_text, self.overlap_tokens)
-        return self
 
 
 @task(name="text.embeddings", version="1", kind="transform")

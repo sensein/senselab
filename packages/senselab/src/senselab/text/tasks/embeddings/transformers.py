@@ -84,6 +84,11 @@ def own_settings(stated: Callable[[str], Any]) -> tuple[str | None, bool | None]
     return POOLINGS.get(str(mode)), "Normalize" in paths
 
 
+def windows_of_a_pass(window_tokens: int, tokens: int = TOKENS_PER_PASS) -> int:
+    """Return how many windows of `window_tokens` a pass of `tokens` takes: at least one, at most `WINDOWS_PER_PASS`."""
+    return max(1, min(WINDOWS_PER_PASS, tokens // window_tokens))
+
+
 class StubModel:
     """The fake stack's model: one window per text, its hidden states derived from the text."""
 
@@ -141,7 +146,7 @@ class Encoder:
             limit = min(limit, int(positions))
         self.max_tokens = limit if max_seq_length is None else min(limit, max_seq_length)
         self.body_tokens: int | None = self.max_tokens - tokenizer.num_special_tokens_to_add()
-        self.windows_per_pass = max(1, min(WINDOWS_PER_PASS, TOKENS_PER_PASS // self.max_tokens))
+        self.windows_per_pass = windows_of_a_pass(self.max_tokens)
 
     @classmethod
     def pinned(cls, model: Mapping[str, Any], device: str, dtype: str) -> "Encoder":
@@ -243,6 +248,7 @@ def _outputs(state: State, text: Any, params: TextEmbeddingsParams) -> dict[str,
                 "space": state.space,
             },
         }
+    assert params.pool is not None  # `_resolved` has set it
     combined: numpy.ndarray | None = None
     weight = 0.0
     for states, mask in _passes(state.model, windows):

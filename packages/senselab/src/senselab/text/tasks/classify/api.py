@@ -1,7 +1,7 @@
 """The task `text.classify`: the scores of a text over a model's labels."""
 
 from collections.abc import Mapping
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import Field, model_validator
 from senselab_core.kernel.declare import TaskParams, task
@@ -26,25 +26,28 @@ OverlapTokens = Annotated[
 """The param `overlap_tokens` of a task that reads a long text in windows."""
 
 
-def with_default_overlap(given: Any) -> Any:  # noqa: ANN401 - pydantic's input, checked after
-    """Return the params `given`, with `OVERLAP_TOKENS` for an overlap that windows name none of."""
-    windowed = isinstance(given, Mapping) and given.get("long_text", "window") == "window"
-    if windowed and given.get("overlap_tokens") is None:
-        return {**given, "overlap_tokens": OVERLAP_TOKENS}
-    return given
+class LongTextParams(TaskParams):
+    """The params of a task that reads a text longer than the model takes in windows, or cuts it to its first."""
+
+    long_text: Literal["window", "truncate"] = "window"
+    overlap_tokens: OverlapTokens = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _default_overlap(cls, given: Any) -> Any:  # noqa: ANN401 - pydantic's input, checked after
+        windowed = isinstance(given, Mapping) and given.get("long_text", "window") == "window"
+        if windowed and given.get("overlap_tokens") is None:
+            return {**given, "overlap_tokens": OVERLAP_TOKENS}
+        return given
+
+    @model_validator(mode="after")
+    def _overlap_belongs_to_windows(self) -> Self:
+        if self.long_text != "window" and self.overlap_tokens is not None:
+            raise ValueError(f"overlap_tokens applies to long_text window, not {self.long_text}")
+        return self
 
 
-def check_overlap_of_windows(long_text: str, overlap: int | None) -> None:
-    """Check an `overlap` is given only where a text is read in windows.
-
-    Raises:
-        ValueError: it is given with another `long_text`.
-    """
-    if long_text != "window" and overlap is not None:
-        raise ValueError(f"overlap_tokens applies to long_text window, not {long_text}")
-
-
-class TextClassifyParams(TaskParams):
+class TextClassifyParams(LongTextParams):
     """Params of `text.classify`: the `language`, and how a text longer than the model takes is read."""
 
     language: LanguageCode | None = Field(
@@ -63,17 +66,6 @@ class TextClassifyParams(TaskParams):
         ),
         examples=["truncate"],
     )
-    overlap_tokens: OverlapTokens = None
-
-    @model_validator(mode="before")
-    @classmethod
-    def _default_overlap(cls, given: Any) -> Any:  # noqa: ANN401 - pydantic's input, checked after
-        return with_default_overlap(given)
-
-    @model_validator(mode="after")
-    def _overlap_belongs_to_windows(self) -> "TextClassifyParams":
-        check_overlap_of_windows(self.long_text, self.overlap_tokens)
-        return self
 
 
 @task(name="text.classify", version="1", kind="transform")
