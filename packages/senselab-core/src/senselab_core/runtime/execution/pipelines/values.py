@@ -47,7 +47,7 @@ class PortParser(TypeParser):  # type: ignore[misc]  # pydra is untyped
             return typing.cast(bool, super().is_subclass(klass, candidates, any_ok))
         wanted = [b for b in candidates.__mro__ if getattr(b, "_is_protocol", False) and b is not typing.Protocol]
         members = {n for b in wanted for n in (*vars(b), *getattr(b, "__annotations__", {})) if not n.startswith("_")}
-        fields = {n for b in klass.__mro__ for n in vars(b).get("__annotations__", {})}
+        fields = {n for b in klass.__mro__ for n in inspect.get_annotations(b)}
         return klass is candidates or all(n in fields or hasattr(klass, n) for n in members)
 
 

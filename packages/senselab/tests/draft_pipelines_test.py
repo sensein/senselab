@@ -77,7 +77,7 @@ def test_a_setting_without_a_default_must_be_given(tmp_path: Path) -> None:
     def louder(audio: Audio, *, gain: float) -> Any:  # noqa: ANN401, ARG001
         return {"turns": sl.audio.diarize(audio).turns}
 
-    with pytest.raises(ApiError, match="missing a required keyword-only argument: 'gain'"):
+    with pytest.raises(ApiError, match="missing a required (keyword-only )?argument: 'gain'"):
         louder(tmp_path / "none.wav")
 
 
