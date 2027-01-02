@@ -39,7 +39,7 @@ The engine is not to interpret the data or repeat what pydra does.
 | Backends | The model or library behind a tool; a tool can have several | beside each tool |
 | Pipelines | Functions made of tools and other pipelines | `packages/senselab/src/senselab/pipelines/` |
 | Evaluation | Compare tools on your own recordings, and check that they run | `packages/senselab/src/senselab/evaluation/` |
-| Model list | Which models, each at a fixed commit | `packages/senselab/src/senselab/data/catalogue.yaml` |
+| Model list | Which models, each at a fixed commit and with the short name of `sl.<tool>.models` | `packages/senselab/src/senselab/data/catalogue.yaml` |
 | Environments | One locked environment per group of backends | `packages/senselab/src/senselab/data/env_locks/` |
 | Datasets, licenses, results, provenance | What is known of each recording, who may use a model, what came out and from what | `packages/senselab-core/src/senselab_core/runtime/` |
 | Runner | Connects senselab to pydra, on a computer or a cluster | `packages/senselab-core/src/senselab_core/runtime/execution/` |
@@ -92,9 +92,10 @@ the first release: use WSL 2 there.
   window, or of each span of text scores; changing `top_k` never reruns the model. `audio.vocal_affect` scores the valence,
   arousal, and dominance heard in a voice, window by window, in the whole recording or in spans you give. `text.classify` scores a text against a model's labels
   (sentiment and English emotion models on the host), in overlapping windows when it is longer than the model takes, and
-  `text.decide` gives the probability of each answer to typed questions about a text (Clef, in its own env), and
-  `text.valence` reduces sentiment scores to one signed number per span, and `text.embeddings` gives a vector for each text,
-  in the space of the model that produced it. `audio.enhance` returns speech with its noise suppressed in the
+  `text.decide` gives the probability of each answer to typed questions about a text (Clef, in its own env),
+  `text.judge_masking` lists the names, dates, and numbers that a masking left in a text (Gemma 4),
+  `text.valence` reduces sentiment scores to one signed number per span, and `text.embeddings` gives a vector for each
+  text, in the space of the model that produced it. `audio.enhance` returns speech with its noise suppressed in the
   input's rate, length and clock (SepFormer, in the SpeechBrain env), and `audio.scene_quality` gives a row per model
   frame with voice activity, SNR and C50 (Brouhaha, in its own env). `Video` is a container file read lazily, stamped
   and identified by its content, with the metadata of its streams and no decoded frame; `multimodal.demux` takes its

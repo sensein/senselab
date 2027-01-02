@@ -52,6 +52,7 @@ from senselab_worker.faults import FaultClass, ProtocolError
 
 from senselab._api import doubtful_times, slow_tiles, voices_in_silence
 from senselab._api.languages import warn_of_call
+from senselab._api.model_names import names_of
 
 
 class _Unset:
@@ -340,7 +341,7 @@ class ConfiguredTask:
         given = {k: v for k, v in params.items() if v is not UNSET}
         object.__setattr__(self, "_given", given)
         object.__setattr__(self, "_params", self._validate_params(given))
-        object.__setattr__(self, "_model", _model_ref(model))
+        object.__setattr__(self, "_model", _model_ref(model, self.name))
         object.__setattr__(self, "_backend_params", FrozenMapping(dict(backend_params or {})))
         object.__setattr__(self, "_step_name", None)
 
@@ -497,12 +498,18 @@ def _session_call(task: TaskCall) -> Result:
     return run_call(task, config=current.config, profile=current.execution, session=current.pool, store=current.store)
 
 
-def _model_ref(model: ModelRef | str | None) -> ModelRef | None:
+def _model_ref(model: ModelRef | str | None, task: str) -> ModelRef | None:
     try:
         return TaskCall.parse_model(model)
     except ValueError as error:
+        names = names_of(task)
+        listed = f". The models of {task} are {', '.join(names)}: model=sl.{task}.models.<name>" if names else ""
         raise ApiError(
-            "invalid_model", str(error), "write the model as `org/name@revision`, `url:...` or `local:...`", "model"
+            "invalid_model",
+            f"{error}{listed}",
+            "write the model as `org/name@revision`, `url:...` or `local:...`",
+            "model",
+            closest(str(model), names),
         ) from None
 
 

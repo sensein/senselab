@@ -46,6 +46,7 @@ EXCEPTIONS = {
     "audio.vocal_affect": (REFUSED,),
     "text.decide": (GPU,),
     "text.embeddings": (REFUSED,),
+    "text.judge_masking": (GPU,),
     "text.pii_spans": (GPU,),
     "video.face_embeddings": (REFUSED,),
     "video.facial_affect": (REFUSED,),

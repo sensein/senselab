@@ -15,6 +15,7 @@ __all__ = [
     "DialogueActs",
     "Disfluencies",
     "Embeddings",
+    "JudgeMasking",
     "PiiSpans",
     "TurnMarkers",
     "Turns",
@@ -24,6 +25,7 @@ __all__ = [
     "dialogue_acts",
     "disfluencies",
     "embeddings",
+    "judge_masking",
     "pii_spans",
     "turn_markers",
     "turns",
@@ -32,25 +34,27 @@ __all__ = [
 
 if TYPE_CHECKING:
     from senselab._api.generated import text as _namespace
+    from senselab._api.generated import _text_classify as classify
+    from senselab._api.generated import _text_decide as decide
+    from senselab._api.generated import _text_dialogue_acts as dialogue_acts
+    from senselab._api.generated import _text_disfluencies as disfluencies
+    from senselab._api.generated import _text_embeddings as embeddings
+    from senselab._api.generated import _text_judge_masking as judge_masking
+    from senselab._api.generated import _text_pii_spans as pii_spans
+    from senselab._api.generated import _text_turn_markers as turn_markers
+    from senselab._api.generated import _text_turns as turns
+    from senselab._api.generated import _text_valence as valence
 
     Classify = _namespace.Classify
     Decide = _namespace.Decide
     DialogueActs = _namespace.DialogueActs
     Disfluencies = _namespace.Disfluencies
     Embeddings = _namespace.Embeddings
+    JudgeMasking = _namespace.JudgeMasking
     PiiSpans = _namespace.PiiSpans
     TurnMarkers = _namespace.TurnMarkers
     Turns = _namespace.Turns
     Valence = _namespace.Valence
-    classify = _namespace.classify
-    decide = _namespace.decide
-    dialogue_acts = _namespace.dialogue_acts
-    disfluencies = _namespace.disfluencies
-    embeddings = _namespace.embeddings
-    pii_spans = _namespace.pii_spans
-    turn_markers = _namespace.turn_markers
-    turns = _namespace.turns
-    valence = _namespace.valence
 
 
 def __getattr__(name: str) -> Any:

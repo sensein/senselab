@@ -1059,3 +1059,14 @@ with `StoreIdentityMismatch`. The golden records are regenerated: only `task.pro
   The exceptions themselves are read from those records when the text is made.
 - The reasons are in no key and no plan hash. The catalogue is a source file of `audio.classify`, so its recorded digest
   moves.
+
+## Amendment 2027-01-01: the short name of a model (#1286)
+
+- `catalogue@2.8` adds an entry's `name` and `gives`. `name` is a Python name, unique among the models of a task: the
+  generated API has it as a member of `sl.<tool>.models`, and the member is the text of the pinned reference. `gives`
+  says in a few words what the model gives, for the table of a tool's models: one text, or one for each of its tasks.
+- A name is a promise to code that uses it, so it stays when the revision moves. A model of another id is another entry
+  with a name of its own. A contract test of the packaged catalogue holds the names, and fails for a model of a tool
+  without one; a catalogue of a user may leave both out.
+- The member is a plain string. A key, a plan hash, a run config, and a pipeline's setting see what they see for the
+  same text written by hand. Names and texts are in none of them.

@@ -32,6 +32,26 @@ audio = sl.signal.resample(mono, target_rate=16000).outputs["series"]
 transcript = sl.audio.speech_to_text(audio, language="en").outputs["transcript"]
 ```
 
+## Which models a tool has
+
+A tool with models lists them by name. An editor completes the names, and `model=` takes one:
+
+```python
+import senselab as sl
+
+print(sl.audio.speech_to_text.models)
+chosen = sl.audio.speech_to_text.models.Qwen3ASR
+transcript = sl.audio.speech_to_text("interview.wav", model=chosen).outputs["transcript"]
+```
+
+The first line prints:
+
+<!-- generated: models -->
+
+A name stands for the model at one commit, so a later release of senselab may give another commit for it. To name a model
+that is not in the table, write its id and commit: `model="org/name@<commit>"`. `sl.models("audio.speech_to_text")`
+prints the same table and is a list of records for a program; `sl.models()` has the models of every tool.
+
 ## Look at what came out
 
 `senselab.plotting` draws values one under the other on one time axis. It needs an extra:

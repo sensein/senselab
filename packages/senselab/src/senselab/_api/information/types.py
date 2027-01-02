@@ -10,6 +10,11 @@ CODE_EXAMPLES: dict[str, str] = load_yaml(
 )
 """The multi-line code examples of `examples.yaml`, beside this module."""
 
+GLIMMER_POLICY = (
+    "Muse Glimmer comes with a use policy besides its license: read the model's entry in the catalogue first."
+)
+"""The limit that a backend running Muse Glimmer states."""
+
 
 class _Record(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")

@@ -7,6 +7,7 @@ an SPDX expression; its flags are derived (`senselab_core.runtime.licenses`) and
 the derived one. `Catalogue.load` takes YAML text or a `Path`; the packaged catalogue belongs to `senselab`.
 """
 
+import keyword
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -55,6 +56,8 @@ LANGUAGES_FORMAT = "catalogue@2.6"
 """The catalogue format that added an entry's `languages`."""
 WHY_DEFAULT_FORMAT = "catalogue@2.7"
 """The catalogue format that added an entry's `why_default`."""
+NAME_FORMAT = "catalogue@2.8"
+"""The catalogue format that added an entry's `name` and `gives`."""
 
 
 class UnknownModel(KeyError):
@@ -196,10 +199,14 @@ class CatalogueEntry(Frozen):
     although its license is known. `unused` holds the patterns (`fnmatch`) of the files of a hub id's revision that no
     backend reads, which a fetch leaves out. `languages` holds the ISO 639 codes of the languages a model was made for;
     one that states none takes those of its backend. `why_default` says why it is the default of a
-    task of `default_for`.
+    task of `default_for`. `name` is the short name people write for it in code, a Python name that no other model of
+    its tasks has and that stays when the revision moves. `gives` says in a few words what it gives,
+    or what it gives in each of its tasks.
     """
 
     id: NonEmptyStr
+    name: str | None = Field(default=None, pattern=r"^[A-Za-z][A-Za-z0-9_]*$")
+    gives: NonEmptyStr | Annotated[Mapping[NonEmptyStr, NonEmptyStr], AfterValidator(FrozenMapping)] | None = None
     revision: NonEmptyStr
     tasks: tuple[NonEmptyStr, ...]
     backends: tuple[NonEmptyStr, ...]
@@ -229,6 +236,18 @@ class CatalogueEntry(Frozen):
             raise ValueError(f"revision must be a 40-hex commit or a 64-hex weights digest, never a ref: got {v!r}")
         return v
 
+    @field_validator("name")
+    @classmethod
+    def _check_name(cls, v: str | None) -> str | None:
+        if v is not None and keyword.iskeyword(v):
+            raise ValueError(f"a name is written in code, and {v!r} is a word of Python")
+        return v
+
+    def gives_in(self, task: str) -> str:
+        """Return what the model gives in `task`, empty when the entry does not say."""
+        said = self.gives.get(task) if isinstance(self.gives, Mapping) else self.gives
+        return said or ""
+
     @property
     def ref(self) -> ModelRef:
         """The pinned reference of this entry: `<id>@<revision>`, or `<source>:<id>#sha256=<revision>` off the hub."""
@@ -240,6 +259,8 @@ class CatalogueEntry(Frozen):
         _ = self.ref
         if not set(self.default_for) <= set(self.tasks):
             raise ValueError(f"{self.id}: default_for {sorted(set(self.default_for) - set(self.tasks))} not in tasks")
+        if isinstance(self.gives, Mapping) and set(self.gives) != set(self.tasks):
+            raise ValueError(f"{self.id}: gives names {sorted(self.gives)}, not its tasks {sorted(self.tasks)}")
         if extra := sorted(set(self.why_default) - set(self.default_for)):
             raise ValueError(f"{self.id}: why_default names {extra}, which it is not the default for")
         return self
@@ -296,6 +317,15 @@ class Catalogue(Formatted):
             raise ValueError(f"an entry's languages is a {LANGUAGES_FORMAT} field; declare that format")
         if any(e.why_default for e in self.entries) and later_minor(self.format, WHY_DEFAULT_FORMAT):
             raise ValueError(f"an entry's why_default is a {WHY_DEFAULT_FORMAT} field; declare that format")
+        return self
+
+    @model_validator(mode="after")
+    def _check_names(self) -> "Catalogue":
+        named = [(t, e.name) for e in self.entries if e.name for t in e.tasks]
+        if len(set(named)) != len(named):
+            raise ValueError(f"two models of a task have one name: {sorted({n for n in named if named.count(n) > 1})}")
+        if any(e.name or e.gives for e in self.entries) and later_minor(self.format, NAME_FORMAT):
+            raise ValueError(f"an entry's name and gives are {NAME_FORMAT} fields; declare that format")
         return self
 
     def batch_evidence(  # noqa: PLR0913 - every field of the configuration a run measured

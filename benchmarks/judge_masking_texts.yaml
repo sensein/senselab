@@ -1,0 +1,231 @@
+# The made-up texts of judge_masking.py: none of its names, wordings, or sentences was used to choose a setting.
+# `kinds`: per kind, the placeholders a masking may leave, the identifiers, and sentences with one, each beside the
+# same without it. `others`: sentences with a placeholder, beside the same without. `near`: sentences that hold
+# something that looks like an identifier and is none. `filler`: the parts that the plain sentences of a long text
+# are made of.
+kinds:
+  PERSON:
+    tags: [NAME, PERSON]
+    values: >-
+      Oyelaran Fagbemi|Xochitl|Søren Kjærgaard|Nguyễn Thị Hạnh|Ngozi|Włodzimierz|Faith|Grant Penrose|Rose|Aoife
+      Ní Bhriain|Tuğçe|Kwabena Asante-Mensah|Hiroto Nakagawa|Ximo|Marit|Dawn|Yevheniia|Cuauhtémoc Rangel|Hüseyin|Leilani
+      Kahale|Bronwen|Ganesan Subramaniam|Will|Ayotunde|Jürgen Oberhauser|Siosaia|Mbali Dlamini|Þórdís|Chayton|Iolanda
+      Fragoso|Bao|Drew Hollis|Meseret|Ruaridh|Shirin Golestani|Ola
+    sentences:
+    - - Could you wave at the camera for me, {}?
+      - Could you wave at the camera for me?
+    - - '{} is picking me up when we finish.'
+      - Someone is picking me up when we finish.
+    - - The form lists {} as the one to call.
+      - The form lists nobody to call.
+    - - I named the dog after my uncle {}, which he never forgave.
+      - I named the dog after my uncle, which he never forgave.
+    - - That was {} at the door, sorry about the noise.
+      - That was the mailman at the door, sorry about the noise.
+    - - Doctor {} told me to stop running.
+      - The doctor told me to stop running.
+    - - We are ready when you are, {}.
+      - We are ready when you are.
+    - - My youngest, {}, still sleeps with the light on.
+      - My youngest still sleeps with the light on.
+    - - You sound just like {} when you say that.
+      - You sound just like my brother when you say that.
+  LOCATION:
+    tags: [PLACE, LOCATION, ADDRESS]
+    values: >-
+      Ouagadougou|Llanfairfechan|1187 Persimmon Way|Kragujevac|Truth or Consequences|Nuku'alofa|22B Rue des Tilleuls|Iqaluit|Zhytomyr|Apalachicola|40
+      Ferncliff Terrace|Hōfu|Schenectady|Trois-Rivières|Bobo-Dioulasso|Mount Isa|305 Old Tannery Road, Apartment
+      9|Ytterby|Pleasantville|Cusco|Hattiesburg|Kirkjubæjarklaustur|Tuscaloosa|8 Saltmarsh Walk|Gjirokastër|Bandar Lampung|Intercourse|Oshkosh|Vlissingen|Nakuru|77
+      Copperfield Mews|Walla Walla|Ålesund|Dunedin|Puerto Escondido|Rothenburg
+    sentences:
+    - - The clinic in {} had a longer waiting list.
+      - The other clinic had a longer waiting list.
+    - - I grew up in {}, and nobody there talks fast.
+      - I grew up in a small town, and nobody there talks fast.
+    - - Send the parcel to {} and leave it on the porch.
+      - Send the parcel and leave it on the porch.
+    - - He took the night train to {} with one suitcase.
+      - He took the night train with one suitcase.
+    - - You can hear that I am from {}, right?
+      - You can hear that I am not from here, right?
+    - - The school was moved to {} after the fire.
+      - The school was moved after the fire.
+    - - We sold the flat at {} at a loss.
+      - We sold the flat at a loss.
+    - - There is no hospital between here and {}.
+      - There is no hospital for many miles.
+    - - Her accent is from {}, I would bet on it.
+      - Her accent is from the north, I would bet on it.
+  ORGANIZATION:
+    tags: [COMPANY, ORGANIZATION]
+    values: >-
+      Vandermolen Cold Storage|Tri-County Habilitation Services|Ødegaard Seafood|Piccadilly Pet Supply|Nkosi and Daughters|Blue
+      Heron Montessori|Saffron Ridge Hospice|Yamashiro Precision|Greater Elmira Transit|Larkspur Credit Union|Metallbau
+      Fuchs|Second Baptist Church of Rumney|Osterman Freight|Kilowatt Coffee|Delgado Tire and Brake|Tamarack Community
+      College|Quimby Veterinary|Sunbeam Laundry|Al-Noor Catering|Frobisher Marine|Cedar Bluff Elementary|Institut
+      Beauséjour|Wickham Tool and Die|Paloma Air|Three Rivers Food Bank|Gantry Systems|Hollowell Funeral Home|Mbeya Tea
+      Growers|Prism Window Cleaning|Old Mill Rehabilitation|Nordlys Kindergarten|Bramble and Stitch|Pacific Gasket|Ravenswood
+      Choir|Tuck's Diner|Everglow Candles
+    sentences:
+    - - I drove a truck for {} until my eyes got bad.
+      - I drove a truck until my eyes got bad.
+    - - '{} pays for half of the therapy.'
+      - My job pays for half of the therapy.
+    - - She volunteers at {} twice a week.
+      - She volunteers twice a week.
+    - - The badge still says {} on the back.
+      - The badge still has my old photo on the back.
+    - - He was let go by {} right before the holidays.
+      - He was let go right before the holidays.
+    - - My first paycheck came from {}.
+      - My first paycheck was very small.
+    - - You should ask {} for the records.
+      - You should ask the front desk for the records.
+    - - We met at a picnic that {} put on.
+      - We met at a picnic by the lake.
+    - - The van had {} written on the side.
+      - The van had nothing written on the side.
+  DATE_TIME:
+    tags: [DATE]
+    values: >-
+      7 September 1948|the twenty-second of April, 1976|10-04-2019|February 9th, 2024|1959/08/30|the ninth of December two thousand
+      seventeen|Nov 14, 2022|3.7.1983|Sunday, 5 May 1991|2024-06-18|the 11th of January 1938|August 26, 2005|29/02/2012|15 Oct.
+      1967|March the third, 2021|the fourth of July nineteen eighty-eight|2016/01/27|Thursday, September 21, 2023|18 April
+      1994|12-31-1999|the 6th of October 1952|June 2, 1970|25.11.2014|January 19, 1986|the thirtieth of May twenty twenty|8 August
+      2008|2010-07-13|Dec. 17, 1963|the 24th of March 2025|1 February 1944|Oct 8, 2018|14/06/1979|Friday, 27 November
+      2009|May 20, 1955|2022-12-04|the sixteenth of September nineteen sixty-one
+    sentences:
+    - - The scan is booked for {}, if the machine works.
+      - The scan is booked, if the machine works.
+    - - She turned forty on {}.
+      - She turned forty at sea.
+    - - Nothing was the same after {}.
+      - Nothing was the same after the storm.
+    - - I can tell you the exact day, it was {}.
+      - I can not tell you the exact day.
+    - - The stroke happened on {} while I was shaving.
+      - The stroke happened while I was shaving.
+    - - This is the session of {}, please go ahead.
+      - This is the second session, please go ahead.
+    - - They signed the lease on {}.
+      - They signed the lease in a hurry.
+    - - My passport says {}, but that is wrong.
+      - My passport says something else, but that is wrong.
+    - - I got the implant on {}.
+      - I got the implant in the other ear.
+  CONTACT:
+    tags: [CONTACT, PHONE, NUMBER]
+    values: >-
+      718-555-0136|mossycreek42@example.com|(907) 555-0170|+44 20 7946 0958|eight zero one, five five five, zero one one
+      nine|t.abernathy@example.org|555-0143|www.example.net/quiltroom|+1 505 555 0128|bao dot tran at example dot com|(860)
+      555-0199|020 7946 0321|driftwood.pottery@example.net|five five five, oh one seven six|402.555.0105|+61 2 5550 1234|reiko_s@example.com|513-555-0162|(334)
+      555-0114|two oh six, five five five, oh one nine one|nana.lou1939@example.org|https://example.com/u/harpist77|775 555
+      0188|+353 20 912 3456|k-lindqvist@example.edu|(217) 555-0157|628-555-0101|oleander at example dot org|555 0139|+1 (780)
+      555-0122|ruthann.p@example.com|918-555-0173|0151 496 0274|instagram.example.com/slowbaker|(605) 555-0165|marrow.stone@example.net
+    sentences:
+    - - Text me at {} when the results are in.
+      - Text me when the results are in.
+    - - The best way to reach me is {}.
+      - The best way to reach me is in the evening.
+    - - She wrote {} on the back of the card.
+      - She wrote a poem on the back of the card.
+    - - Send the video to {} if it is too big.
+      - Send the video later if it is too big.
+    - - I still get calls for the last owner of {}.
+      - I still get calls for the last owner.
+    - - You will find it at {}, under recipes.
+      - You will find it under recipes.
+    - - 'Let me spell it for you: {}.'
+      - Let me spell it for you once more.
+    - - Our contact is {}, day or night.
+      - Our door is open, day or night.
+    - - Please confirm that {} is still right.
+      - Please confirm that everything is still right.
+  ID:
+    tags: [ID, NUMBER]
+    values: >-
+      884-20-6613|ZX-4410-88|patient 0072915|K 338 PWN|seven seven zero, two four, one eight one five|GB29 NWBK 6016 1331 9268
+      19|case 21-CV-00847|S5512-0093-7740|participant P-0418|N7304Q|claim 5590021846|D-61-448-902|case number eight eight one six
+      zero|4000 1234 5678 9010|SN 7F3A-229C|badge 30418|H12-995-0061|plate VRT 8821|3QK-77-0951|chart 118-64-2|T9920417B|account
+      00918-2247|locker code 9914|student 20190662|WX 04 71 23 C|unit serial 88-A-10467|license F255-9215-4094|ref
+      7719-LL-3|six six one nine four two|visa 09-2281-774|1EG4-TE5-MK73|prescription 6620915|ticket 0149-B-22|tax file
+      8221-9934|policy HX-55-31907|membership 70-3318
+    sentences:
+    - - It should be under {} in your system.
+      - It should be somewhere in your system.
+    - - The wristband says {}.
+      - The wristband says that I am allergic to nuts.
+    - - I read out {} and they found the order.
+      - I read it out and they found the order.
+    - - For the tape, this is {}.
+      - For the tape, this is the second try.
+    - - They mixed up {} with another one.
+      - They mixed up my file with another one.
+    - - Write {} at the top of the page.
+      - Write the title at the top of the page.
+    - - He made me repeat {} three times.
+      - He made me repeat it three times.
+    - - The letter mentions {}, whatever that is.
+      - The letter mentions a fee, whatever that is.
+    - - All I have is {}, no paper.
+      - All I have is a photo, no paper.
+others:
+- - '[NAME] left the radio on all night.'
+  - My roommate left the radio on all night.
+- - The cake was for [NAME], but we ate it.
+  - The cake was for the party, but we ate it.
+- - '[NAME] and [NAME] still argue about the fence.'
+  - The neighbors still argue about the fence.
+- - I learned to swim in [PLACE].
+  - I learned to swim late in life.
+- - It rains less in [LOCATION] than people think.
+  - It rains less here than people think.
+- - We parked near [ADDRESS] and walked.
+  - We parked near the bridge and walked.
+- - '[ORGANIZATION] lost my suitcase twice.'
+  - The airline lost my suitcase twice.
+- - My pension comes from [COMPANY].
+  - My pension comes late every month.
+- - Everything changed on [DATE].
+  - Everything changed very quickly.
+- - The plaster comes off on [DATE].
+  - The plaster comes off soon.
+- - Their number is [PHONE], I think.
+  - Their number is in the drawer, I think.
+- - Write to [CONTACT] about the refund.
+  - Write to them about the refund.
+- - My locker is [ID], next to the stairs.
+  - My locker is next to the stairs.
+- - The reference was [NUMBER].
+  - There was no reference.
+- - Nobody told [NAME] about the change.
+  - Nobody told us about the change.
+- - A man from [PLACE] fixed the piano.
+  - A quiet man fixed the piano.
+near:
+- I am sixty-three years old and I still climb trees.
+- We waited for forty-five minutes in the hallway.
+- He was the third of seven children.
+- It was a Tuesday, I am almost sure.
+- That winter the pipes froze twice.
+- I take two of the white pills every morning at eight.
+- My blood pressure was one thirty over eighty-five.
+- She has been gone for eleven years now.
+- The kettle holds one and a half liters.
+- We lived on the fourth floor without an elevator.
+- Back in the seventies everybody smoked at work.
+- My mother was a nurse and my father drove a bus.
+- It was around Easter, or maybe a little later.
+- The recipe needs three hundred grams of flour.
+- Count backward from one hundred by sevens, please.
+- The hospital in the next town is bigger.
+- I speak a bit of Spanish and some Portuguese.
+- Page forty-two has the picture of the harbor.
+- He plays the cello and hates Mondays.
+- The rainbow is a division of white light into many beautiful colors.
+filler:
+  starts: [Well, So, You know, Honestly, I mean, And then, But then, In the end, Most days, Every so often, At first, Now and again]
+  who: [I, we, they, my wife, my husband, the nurse, the neighbor, an old friend, the kids, the man next door, my aunt, the teacher]
+  did: [looked for the keys, sat by the window, made some soup, watched the birds, cleaned the kitchen, forgot the umbrella, went for a walk, fixed the lamp, told the same story, listened to the radio, carried the boxes, waited for the bus, read the paper, planted beans, lost the remote, laughed about it, turned the music down, drank cold coffee, folded the laundry, fed the cat, painted the shed, counted the stairs]
+  how: [for a while, without saying much, before breakfast, in the rain, with the door open, as usual, one more time, until it got dark, in the back yard, with both hands, for no good reason, after the news, in a big hurry, very slowly, like every week, with the lights off, on the way home, between two meals]
+  ends: [and that was that, which made no sense, so nobody minded, and it helped a little, but my back hurt, and the phone kept ringing, because it was too warm, and I fell asleep, which I liked, so we stayed inside, and it started all over, but the voice was gone by noon]

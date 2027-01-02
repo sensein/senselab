@@ -283,7 +283,8 @@ def test_the_tasks_whose_default_model_is_refused() -> None:
         for entry in CATALOGUE.entries:
             if spec.name in entry.default_for:
                 model = ResolvedModel(ref=entry.ref, identity=entry.revision, license=entry.license)
-                if _refused(LicensePolicy(), BACKENDS[spec.name, entry.backends[0]], model):
+                backend = next(name for name in entry.backends if (spec.name, name) in BACKENDS)
+                if _refused(LicensePolicy(), BACKENDS[spec.name, backend], model):
                     found.add(spec.name)
     assert found == DEFAULTS
 
