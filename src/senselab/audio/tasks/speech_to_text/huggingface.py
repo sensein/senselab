@@ -27,6 +27,15 @@ from senselab.utils.data_structures.logging import logger
 from senselab.utils.data_structures.model import get_huggingface_token
 from senselab.utils.dependencies import load_hf_resilient
 
+_LONGEST_PROMPT = 4  # Whisper's start, language, task and no-timestamps tokens
+
+
+def _most_new_tokens(model: Any) -> int:  # noqa: ANN401 — a transformers Whisper model
+    """Return the most tokens a Whisper model can generate for one window."""
+    positions = model.config.max_target_positions
+    previous_text = positions // 2 if getattr(model.generation_config, "condition_on_prev_tokens", False) else 0
+    return positions - _LONGEST_PROMPT - previous_text
+
 
 def _attach_token_confidence(script_lines: List[ScriptLine], confidences: List[Dict[str, Any]]) -> None:
     """Attach captured per-token confidence onto the emitted `ScriptLine`s, in place.
@@ -153,7 +162,7 @@ class HuggingFaceASR:
         model: Optional[HFModel] = None,
         language: Optional[Language] = None,
         return_timestamps: Union[str, bool, None] = "word",
-        max_new_tokens: int = 128,
+        max_new_tokens: Optional[int] = None,
         chunk_length_s: Optional[int] = None,
         batch_size: int = 1,
         device: Optional[DeviceType] = None,
@@ -183,13 +192,17 @@ class HuggingFaceASR:
                 Speech 3.3 — the underlying pipeline raises if you ask for
                 timestamps it cannot produce).
             max_new_tokens (int, optional):
-                Decoder limit per chunk. Defaults to ``128``.
+                Decoder limit per chunk or window. Defaults to ``128``, and for a Whisper
+                model without chunking to the most the model allows. Without chunking, a
+                warning is logged when a window reaches the limit without an end token.
             chunk_length_s (int, optional):
                 Chunk length (seconds) of the pipeline's chunking; ``0`` turns it off.
                 Defaults to ``0`` for Whisper models, which then decode long audio
                 with their own sequential long-form algorithm, and to ``30`` for other
                 models. Without chunking, if any input of a Whisper model is over
-                30 s, the inputs are decoded one at a time.
+                30 s, the inputs are decoded one at a time. ``30`` brings back chunked
+                decoding of Whisper, which a checkpoint without ``no_timestamps_token_id``
+                needs for long audio.
             batch_size (int, optional):
                 Pipeline batch size. Defaults to ``1``.
                 Note: large values can degrade timestamp quality for long audios
@@ -287,7 +300,7 @@ class HuggingFaceASR:
         pipe = HuggingFaceASR._get_hf_asr_pipeline(
             model=model,
             return_timestamps=return_timestamps,
-            max_new_tokens=max_new_tokens,
+            max_new_tokens=128 if max_new_tokens is None else max_new_tokens,
             chunk_length_s=chunk_length_s,
             batch_size=batch_size,
             device=device,
@@ -321,11 +334,14 @@ class HuggingFaceASR:
         call_kwargs: Dict[str, Any] = {}
         if chunk_length_s is None and not is_whisper:
             call_kwargs["chunk_length_s"] = 30
+        sequential = is_whisper and not chunk_length_s
+        generate_kwargs: Dict[str, Any] = {"num_beams": 1}
+        if language:
+            generate_kwargs["language"] = f"{language.name.lower()}"
+        if sequential and max_new_tokens is None:
+            generate_kwargs["max_new_tokens"] = _most_new_tokens(pipe.model)
         # Whisper's sequential long-form decoding takes inputs longer than the feature extractor's window.
-        is_long = [
-            is_whisper and not chunk_length_s and audio.waveform.shape[-1] > feature_extractor.n_samples
-            for audio in audios
-        ]
+        is_long = [sequential and audio.waveform.shape[-1] > feature_extractor.n_samples for audio in audios]
         # The pipeline cannot stack input features of different lengths into one batch.
         groups = [[i] for i in range(len(audios))] if any(is_long) else [list(range(len(audios)))]
 
@@ -333,6 +349,7 @@ class HuggingFaceASR:
         start_time_transcription = time.time()
         no_speech_token_id, special_token_ids = whisper_token_ids(pipe)
         script_lines: List[ScriptLine] = []
+        at_limit: Optional[List[int]] = [] if sequential else None
         for group in groups:
             # Long-form decoding predicts timestamps even when the caller wants none.
             text_only_long = not return_timestamps and any(is_long[i] for i in group)
@@ -344,12 +361,11 @@ class HuggingFaceASR:
                 pipe,
                 no_speech_token_id=no_speech_token_id,
                 special_token_ids=special_token_ids,
+                at_limit=at_limit,
             ) as token_confidences:
                 transcriptions = pipe(
                     [_audio_to_huggingface_dict(audios[i]) for i in group],
-                    generate_kwargs=(
-                        {"language": f"{language.name.lower()}", "num_beams": 1} if language else {"num_beams": 1}
-                    ),
+                    generate_kwargs=dict(generate_kwargs),
                     **call_kwargs,
                     **({"return_timestamps": True} if text_only_long else {}),
                 )
@@ -367,6 +383,12 @@ class HuggingFaceASR:
             lines = [ScriptLine.from_dict(cast(Dict[str, Any], t)) for t in cast(List, transcriptions)]
             _attach_token_confidence(lines, token_confidences)
             script_lines.extend(lines)
+
+        if at_limit:
+            logger.warning(
+                f"{len(at_limit)} decoding window(s) reached max_new_tokens without an end token; "
+                "speech after that point may be missing."
+            )
 
         # Take the end time of the transcription
         end_time_transcription = time.time()

@@ -62,7 +62,9 @@ class _Pipe:
         self.type = kind
         self.feature_extractor = SimpleNamespace(sampling_rate=16000, n_samples=16000 * 30)
         self.tokenizer = None
-        self.model = None
+        self.model = SimpleNamespace(
+            config=SimpleNamespace(max_target_positions=448), generation_config=SimpleNamespace()
+        )
         self.calls: list[tuple[int, dict]] = []
 
     def __call__(self, inputs: list[dict], **kwargs: Any) -> list[dict]:  # noqa: ANN401
@@ -126,6 +128,22 @@ def test_long_whisper_input_without_timestamps(monkeypatch: pytest.MonkeyPatch, 
     assert [call.get("return_timestamps") for _, call in pipe.calls] == [None, True, None]
     assert [line.text for line in lines] == [str(16000 * s) for s in (5, 70, 6)]
     assert all(not line.chunks for line in lines)
+
+
+@pytest.mark.parametrize(
+    ("kind", "kwargs", "expected"),
+    [
+        ("seq2seq_whisper", {}, 444),
+        ("seq2seq_whisper", {"max_new_tokens": 100}, None),
+        ("seq2seq_whisper", {"chunk_length_s": 30}, None),
+        ("ctc", {}, None),
+    ],
+)
+def test_max_new_tokens(monkeypatch: pytest.MonkeyPatch, kind: str, kwargs: dict, expected: int | None) -> None:
+    """Only Whisper without chunking and without a given value gets the model's limit at the call."""
+    pipe = _Pipe(kind)
+    _run(monkeypatch, pipe, [5], **kwargs)
+    assert pipe.calls[0][1]["generate_kwargs"].get("max_new_tokens") == expected
 
 
 def test_pipeline_cache_tells_chunking_modes_apart(monkeypatch: pytest.MonkeyPatch) -> None:

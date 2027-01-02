@@ -177,6 +177,98 @@ def test_no_speech_prob_none_when_it_cannot_be_read() -> None:
     assert captured[0]["no_speech_prob"] is None
 
 
+# ── Per-window release ───────────────────────────────────────────────
+
+_END = 7
+
+
+class _Encoder(torch.nn.Module):
+    def __init__(self) -> None:
+        super().__init__()
+        self.asked: list[object] = []
+
+    def forward(self, output_attentions: bool = False) -> None:
+        self.asked.append(output_attentions)
+
+
+class _WindowedModel:
+    """A Whisper stand-in that decodes windows through ``generate_with_fallback`` and keeps their outputs."""
+
+    def __init__(self, windows: int, ends: bool = True) -> None:
+        self.windows, self.ends = windows, ends
+        self.encoder = _Encoder()
+        self.segments: list[dict] = []
+
+    def get_encoder(self) -> _Encoder:
+        return self.encoder
+
+    def generate_with_fallback(self, generation_config: object) -> tuple:
+        window = {
+            "sequences": torch.tensor([1, 2, 4, _END if self.ends else 4]),
+            "token_timestamps": torch.zeros(4),
+            "logits": [_peaked_logits(8, 4).squeeze(0), _uniform_logits(8).squeeze(0)],
+            "scores": [torch.zeros(1000)],
+            "cross_attentions": ((torch.zeros(1000),),),
+            "decoder_attentions": ((torch.zeros(1000),),),
+        }
+        return None, [window], [False], [False], dict
+
+    def generate(self, **kwargs: object) -> _FakeGenerateOutput:
+        self.encoder(output_attentions=True)
+        config = SimpleNamespace(eos_token_id=_END, return_timestamps=True)
+        self.segments = []
+        for _ in range(self.windows):
+            _, [window], *_ = self.generate_with_fallback(generation_config=config)
+            self.segments += [{"result": window}, {"result": window}]
+        return _FakeGenerateOutput(sequences=torch.tensor([[4]]), segments=[self.segments])
+
+
+def _tensor_bytes(value: object, seen: set[int]) -> int:
+    if isinstance(value, torch.Tensor):
+        if id(value) in seen:
+            return 0
+        seen.add(id(value))
+        return value.numel() * value.element_size()
+    if isinstance(value, dict):
+        value = list(value.values())
+    return sum(_tensor_bytes(v, seen) for v in value) if isinstance(value, (list, tuple)) else 0
+
+
+def _decode(windows: int, **kwargs: object) -> tuple[_WindowedModel, list[dict]]:
+    model = _WindowedModel(windows, **kwargs)  # type: ignore[arg-type]
+    at_limit: list[int] = []
+    with capture_token_confidence(SimpleNamespace(model=model), at_limit=at_limit) as captured:
+        model.generate()
+    assert len(at_limit) == (0 if model.ends else windows)
+    return model, captured
+
+
+def test_kept_tensors_do_not_grow_with_the_windows() -> None:
+    """Each further window keeps only its tokens and token times."""
+    two, eight = _decode(2)[0], _decode(8)[0]
+    tokens_and_times = 4 * 8 + 4 * 4
+    assert _tensor_bytes(eight.segments, set()) - _tensor_bytes(two.segments, set()) == 6 * tokens_and_times
+
+
+def test_released_windows_keep_their_confidence() -> None:
+    """Confidence made before the release is what the windows' logits give, once per segment."""
+    _, [block] = _decode(2)
+    assert block["token_entropy"] == [pytest.approx(0.0, abs=1e-6), pytest.approx(math.log(8), abs=1e-5)] * 4
+
+
+def test_window_without_an_end_token_is_counted() -> None:
+    """A decode that stopped at the token limit is reported."""
+    _decode(3, ends=False)
+
+
+def test_encoder_attentions_are_off_only_during_capture() -> None:
+    """The encoder is told to return no attentions, and the hook is removed on exit."""
+    model, _ = _decode(1)
+    model.encoder(output_attentions=True)
+    assert model.encoder.asked == [False, True]
+    assert "generate_with_fallback" not in model.__dict__
+
+
 # ── Batch + alignment ─────────────────────────────────────────────────
 
 
