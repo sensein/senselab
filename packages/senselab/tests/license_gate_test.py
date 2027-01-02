@@ -60,7 +60,6 @@ REFUSED = [(name, "non-commercial") for name in sorted(NON_COMMERCIAL)] + [
     (name, "unknown") for name in sorted(UNKNOWN)
 ]
 DEFAULTS = {
-    "audio.enhance",
     "audio.scene_quality",
     "audio.turn_taking",
     "audio.vocal_affect",
@@ -291,11 +290,12 @@ def test_the_tasks_whose_default_model_is_refused() -> None:
 def test_a_refused_run_writes_no_file_but_the_header_in_a_chosen_store(tmp_path: Path) -> None:
     """Planning lays the store out; neither `sl.run` nor the plan's own run writes more than that."""
     store = tmp_path / "chosen"
+    refused = sl.audio.Enhance(model=sl.audio.enhance.models.SepFormer)
     with sl.use(store=store):
         with pytest.raises(LicenseRefused):
-            sl.run(sl.audio.Enhance(), _recording(tmp_path))
+            sl.run(refused, _recording(tmp_path))
         with pytest.warns(UserWarning, match="refused"):
-            planned = sl.plan(sl.audio.Enhance(), sl.Dataset.layout(tmp_path / "bids"))
+            planned = sl.plan(refused, sl.Dataset.layout(tmp_path / "bids"))
         with pytest.raises(LicenseRefused):
             planned.run()
     assert [p.name for p in store.rglob("*") if p.is_file()] == ["pydra-store.json"]

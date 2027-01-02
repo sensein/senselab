@@ -2,7 +2,7 @@
 
 from senselab_core.kernel.results import Intervals
 
-SHORTER = 10  # invariant: the contract's spans end within a second and its recording lasts a tenth of one
+SHORTER = 40  # invariant: the contract's spans end within a second and its shortest recording lasts a fortieth
 """How many times shorter and earlier the spans are made."""
 
 

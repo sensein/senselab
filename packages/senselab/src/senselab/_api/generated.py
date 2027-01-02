@@ -84,6 +84,8 @@ import senselab.audio.tasks.classify.yamnet_backend
 import senselab.audio.tasks.vocal_affect.api
 import senselab.audio.tasks.vocal_affect.transformers_backend
 import senselab.audio.tasks.enhancement.speechbrain_backend
+import senselab.audio.tasks.enhancement.clearvoice_backend
+import senselab.audio.tasks.separation.clearvoice_backend
 import senselab.audio.tasks.scene_quality.brouhaha_backend
 import senselab.audio.tasks.speech_probability.silero_backend
 import senselab.audio.tasks.word_consensus.consensus
@@ -1417,7 +1419,7 @@ class audio:
     class Enhance(ConfiguredTask):
         """Suppress the noise in mono speech: the `enhanced` `Audio` has the input's rate, length and clock.
 
-        The configured, immutable task audio.enhance v1 (transform): audio -> enhanced.
+        The configured, immutable task audio.enhance v2 (transform): audio -> enhanced, residual.
         `help(senselab.audio.enhance)` says what it takes and gives and where it fails.
         """
 
@@ -1425,6 +1427,7 @@ class audio:
 
         class _Models(Models):
             SepFormer: str
+            FRCRN: str
 
         models = _Models("audio.enhance")
 
@@ -1432,21 +1435,28 @@ class audio:
             self,
             model: ModelRef | str | None = None,
             *,
+            with_residual: bool = False,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
             super().__init__(
                 model,
-                {},
+                {
+                    "with_residual": with_residual,
+                },
                 backend_params,
             )
 
         def with_params(
             self,
+            *,
+            with_residual: bool = UNSET,
         ) -> "audio.Enhance":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
-                {},
+                {
+                    "with_residual": with_residual,
+                },
             )
 
         def call(
@@ -1492,6 +1502,7 @@ class audio:
         audio: Audio | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
+        with_residual: bool = False,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Suppress the noise in mono speech: the `enhanced` `Audio` has the input's rate, length and clock.
@@ -1502,18 +1513,136 @@ class audio:
             - Enhancement changes the voice signal itself; do not measure voice quality (jitter, shimmer,
               HNR) on enhanced audio.
             - It can remove quiet speech or a second talker along with the noise.
+            - `clearvoice` is not evaluated in senselab.
+            - `clearvoice` takes up to two minutes in one pass, and a longer recording in windows of one
+              second. A recording of only zeros fails.
 
         Args:
             audio: The noisy speech, one channel.
 
         Outputs:
             enhanced: The recording with background noise suppressed.
+            residual: What enhancement removed: the input minus `enhanced`, sample by sample. `Absent`
+                (`not-requested`) unless `with_residual` is true.
 
         `senselab.describe("audio.enhance")` has every setting, with its default and range.
 
         Run `audio.Enhance` on the inputs: exactly `audio.Enhance(model, **params)(...)`.
         """
         return _audio_Enhance(
+            model,
+            with_residual=with_residual,
+            backend_params=backend_params,
+        )(audio)
+
+    class Separate(ConfiguredTask):
+        """Give each voice of overlapping speech its own channel: one `Audio`, two channels, on the input's
+        clock.
+
+        The configured, immutable task audio.separate v1 (transform): audio -> separated.
+        `help(senselab.audio.separate)` says what it takes and gives and where it fails.
+        """
+
+        name = "audio.separate"
+
+        class _Models(Models):
+            MossFormer2: str
+
+        models = _Models("audio.separate")
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {},
+                backend_params,
+            )
+
+        def with_params(
+            self,
+        ) -> "audio.Separate":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {},
+            )
+
+        def call(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def __call__(
+            self,
+            audio: Audio | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "audio": audio,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @with_models(Separate.models)
+    @staticmethod
+    @checked("audio.separate")
+    def separate(
+        audio: Audio | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Give each voice of overlapping speech its own channel: one `Audio`, two channels, on the input's
+        clock.
+
+        Limits:
+            - Not evaluated in senselab.
+            - Takes mono 16 kHz audio; convert other recordings first with `signal.channels` and
+              `signal.resample`.
+            - The order of the voices has no meaning. A recording over two seconds is decoded in two-second
+              windows, one and a half seconds apart, and no step matches the voices of one window to those
+              of the next, so they can swap between the channels in a long recording.
+            - The model was trained on two voices, so a recording with one voice or with three still gives
+              two channels.
+            - Each channel is scaled to the RMS level of the input, so the levels do not say how loud each
+              voice was. A recording of only zeros fails.
+
+        Args:
+            audio: The overlapping speech, one channel.
+
+        Outputs:
+            separated: The two voices the model separated, as two channels of one recording. The channel
+                order means nothing, and the voices can swap between the channels in a long recording.
+
+        `senselab.describe("audio.separate")` has every setting, with its default and range.
+
+        Run `audio.Separate` on the inputs: exactly `audio.Separate(model, **params)(...)`.
+        """
+        return _audio_Separate(
             model,
             backend_params=backend_params,
         )(audio)
@@ -15708,6 +15837,7 @@ _audio_NormalizeLoudness = audio.NormalizeLoudness
 _audio_Redact = audio.Redact
 _audio_Reverberate = audio.Reverberate
 _audio_SceneQuality = audio.SceneQuality
+_audio_Separate = audio.Separate
 _audio_SpeakerEnrollment = audio.SpeakerEnrollment
 _audio_SpeakerRoles = audio.SpeakerRoles
 _audio_SpeakerSimilarity = audio.SpeakerSimilarity
@@ -15823,6 +15953,7 @@ _audio_normalize_loudness = audio.normalize_loudness
 _audio_redact = audio.redact
 _audio_reverberate = audio.reverberate
 _audio_scene_quality = audio.scene_quality
+_audio_separate = audio.separate
 _audio_speaker_enrollment = audio.speaker_enrollment
 _audio_speaker_roles = audio.speaker_roles
 _audio_speaker_similarity = audio.speaker_similarity

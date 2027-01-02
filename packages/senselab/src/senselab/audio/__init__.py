@@ -24,6 +24,7 @@ __all__ = [
     "Redact",
     "Reverberate",
     "SceneQuality",
+    "Separate",
     "SpeakerEnrollment",
     "SpeakerRoles",
     "SpeakerSimilarity",
@@ -49,6 +50,7 @@ __all__ = [
     "redact",
     "reverberate",
     "scene_quality",
+    "separate",
     "speaker_enrollment",
     "speaker_roles",
     "speaker_similarity",
@@ -78,6 +80,7 @@ if TYPE_CHECKING:
     from senselab._api.generated import _audio_redact as redact
     from senselab._api.generated import _audio_reverberate as reverberate
     from senselab._api.generated import _audio_scene_quality as scene_quality
+    from senselab._api.generated import _audio_separate as separate
     from senselab._api.generated import _audio_speaker_enrollment as speaker_enrollment
     from senselab._api.generated import _audio_speaker_roles as speaker_roles
     from senselab._api.generated import _audio_speaker_similarity as speaker_similarity
@@ -104,6 +107,7 @@ if TYPE_CHECKING:
     Redact = _namespace.Redact
     Reverberate = _namespace.Reverberate
     SceneQuality = _namespace.SceneQuality
+    Separate = _namespace.Separate
     SpeakerEnrollment = _namespace.SpeakerEnrollment
     SpeakerRoles = _namespace.SpeakerRoles
     SpeakerSimilarity = _namespace.SpeakerSimilarity

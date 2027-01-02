@@ -352,6 +352,7 @@ ENV_IMPORTS = {
     "crisperwhisper": ("isolated", ["torch", "crisperwhisper"]),
     "gliner": ("isolated", ["torch", "gliner"]),
     "maai": ("isolated", ["torch", "einops", "transformers"]),
+    "clearvoice": ("isolated", ["torch", "clearvoice"]),
     "mediapipe-face": ("isolated", ["mediapipe", "av", "huggingface_hub"]),
     "nemo": ("isolated", ["torch", "nemo.collections.asr", "nemo.collections.speechlm2"]),
     "opencv": ("isolated", ["cv2", "av"]),

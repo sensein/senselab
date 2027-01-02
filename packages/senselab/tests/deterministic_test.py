@@ -125,6 +125,8 @@ def test_every_backend_with_a_model_on_a_gpu_is_listed_with_what_it_declares_of_
         "audio.embeddings/speechbrain": STEADY,
         "audio.embeddings/transformers": STEADY,
         "audio.enhance/sepformer": STEADY,
+        "audio.enhance/clearvoice": STEADY,
+        "audio.separate/clearvoice": STEADY,
         "audio.scene_quality/brouhaha": STEADY,
         "audio.speaker_roles/vtc": STEADY,
         "audio.speaker_roles/whisper-child-adult": STEADY,

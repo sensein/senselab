@@ -1,0 +1,892 @@
+envs:
+  clearvoice:
+    anyio:
+      expression: MIT
+      source: anyio 4.15.1 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 4.15.1
+    audioop-lts:
+      expression: PSF-2.0
+      source: audioop-lts 0.2.2 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 0.2.2
+    audioread:
+      expression: MIT
+      source: audioread 3.1.0 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 3.1.0
+    beautifulsoup4:
+      expression: MIT
+      source: beautifulsoup4 4.15.0 license-field
+      verified:
+        date: '2027-01-01'
+        how: license-field
+      version: 4.15.0
+    certifi:
+      expression: MPL-2.0
+      source: certifi 2026.7.22 license-field
+      verified:
+        date: '2027-01-01'
+        how: license-field
+      version: 2026.7.22
+    cffi:
+      expression: MIT-0
+      source: cffi 2.1.1 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 2.1.1
+    charset-normalizer:
+      expression: MIT
+      source: charset-normalizer 3.5.2 license-field
+      verified:
+        date: '2027-01-01'
+        how: license-field
+      version: 3.5.2
+    clearvoice:
+      expression: Apache-2.0
+      source: clearvoice 0.1.2 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 0.1.2
+    click:
+      expression: BSD-3-Clause
+      source: click 8.5.0 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 8.5.0
+    cloudpickle:
+      expression: BSD-3-Clause
+      source: cloudpickle 3.1.2 license-field
+      verified:
+        date: '2027-01-01'
+        how: license-field
+      version: 3.1.2
+    colorama:
+      expression: BSD-3-Clause
+      source: colorama 0.4.6 classifier
+      verified:
+        date: '2027-01-01'
+        how: classifier
+      version: 0.4.6
+    decorator:
+      expression: BSD-2-Clause
+      source: decorator 5.3.1 license-field
+      verified:
+        date: '2027-01-01'
+        how: license-field
+      version: 5.3.1
+    einops:
+      expression: MIT
+      source: einops 0.8.2 license-field
+      verified:
+        date: '2027-01-01'
+        how: license-field
+      version: 0.8.2
+    filelock:
+      expression: MIT
+      source: filelock 4.0.9 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 4.0.9
+    fsspec:
+      expression: BSD-3-Clause
+      source: fsspec 2026.9.0 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 2026.9.0
+    gdown:
+      expression: MIT
+      source: gdown 6.4.1 license-field
+      verified:
+        date: '2027-01-01'
+        how: license-field
+      version: 6.4.1
+    h11:
+      expression: MIT
+      source: h11 0.16.0 license-field
+      verified:
+        date: '2027-01-01'
+        how: license-field
+      version: 0.16.0
+    hf-xet:
+      expression: Apache-2.0
+      source: hf-xet 1.6.0 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 1.6.0
+    httpcore2:
+      expression: BSD-3-Clause
+      source: httpcore2 2.13.1 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 2.13.1
+    httpx2:
+      expression: BSD-3-Clause
+      source: httpx2 2.13.1 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 2.13.1
+    httpx2-jsfetch:
+      expression: BSD-3-Clause
+      source: httpx2-jsfetch 1.0 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: '1.0'
+    huggingface-hub:
+      expression: Apache-2.0
+      source: huggingface-hub 2.1.1 license-field
+      verified:
+        date: '2027-01-01'
+        how: license-field
+      version: 2.1.1
+    idna:
+      expression: BSD-3-Clause
+      source: idna 3.20 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: '3.20'
+    jinja2:
+      expression: BSD-3-Clause
+      source: jinja2 3.1.6 classifier
+      verified:
+        date: '2027-01-01'
+        how: classifier
+      version: 3.1.6
+    joblib:
+      expression: BSD-3-Clause
+      source: joblib 1.6.0 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 1.6.0
+    lazy-loader:
+      expression: BSD-3-Clause
+      source: lazy-loader 0.6 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: '0.6'
+    librosa:
+      expression: ISC
+      source: librosa 0.10.2.post1 license-field
+      verified:
+        date: '2027-01-01'
+        how: license-field
+      version: 0.10.2.post1
+    llvmlite:
+      expression: BSD-2-Clause AND Apache-2.0 WITH LLVM-exception
+      source: llvmlite 0.50.0 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 0.50.0
+    llvmlite bundles llvmlite:
+      expression: BSD-2-Clause AND Apache-2.0 WITH LLVM-exception
+      source: llvmlite's license and LLVM's, which the library links statically (https://github.com/numba/llvmlite/blob/main/LICENSE)
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 0.50.0
+    markupsafe:
+      expression: BSD-3-Clause
+      source: markupsafe 3.0.3 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 3.0.3
+    mpmath:
+      expression: BSD-3-Clause
+      source: mpmath 1.3.0 classifier
+      verified:
+        date: '2027-01-01'
+        how: classifier
+      version: 1.3.0
+    msgpack:
+      expression: Apache-2.0
+      source: msgpack 1.2.3 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 1.2.3
+    narwhals:
+      expression: MIT
+      source: narwhals 2.26.0 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 2.26.0
+    networkx:
+      expression: BSD-3-Clause
+      source: networkx 3.7 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: '3.7'
+    numba:
+      expression: BSD-3-Clause
+      source: numba 0.68.0 classifier
+      verified:
+        date: '2027-01-01'
+        how: classifier
+      version: 0.68.0
+    numpy:
+      expression: BSD-3-Clause
+      source: numpy 1.26.4 classifier
+      verified:
+        date: '2027-01-01'
+        how: classifier
+      version: 1.26.4
+    numpy bundles gfortran:
+      expression: GPL-3.0-or-later WITH GCC-exception-3.1
+      source: https://gcc.gnu.org/onlinedocs/libstdc++/manual/license.html
+      verified:
+        date: '2026-11-01'
+        how: manual
+      version: 1.26.4
+    numpy bundles openblas64_p-r0-0cf96a72.3.23.dev:
+      expression: BSD-3-Clause
+      source: https://github.com/OpenMathLib/OpenBLAS/blob/develop/LICENSE; library file in the numpy 1.26.4 manylinux_2_17_x86_64 wheel
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 1.26.4
+    numpy bundles quadmath:
+      expression: LGPL-2.1-or-later
+      source: https://gcc.gnu.org/onlinedocs/libquadmath/
+      verified:
+        date: '2026-11-01'
+        how: manual
+      version: 1.26.4
+    opencv-python:
+      expression: Apache-2.0
+      source: opencv-python 4.10.0.84 license-field
+      verified:
+        date: '2027-01-01'
+        how: license-field
+      version: 4.10.0.84
+    opencv-python bundles Qt5Core:
+      expression: LGPL-3.0-only
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles Qt5Gui:
+      expression: LGPL-3.0-only
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles Qt5Test:
+      expression: LGPL-3.0-only
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles Qt5Widgets:
+      expression: LGPL-3.0-only
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles Qt5XcbQpa:
+      expression: LGPL-3.0-only
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles X11-xcb:
+      expression: MIT
+      source: https://gitlab.freedesktop.org/xorg/lib/libx11/-/blob/master/COPYING; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles Xau:
+      expression: MIT-open-group
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles avcodec:
+      expression: LGPL-2.1-or-later
+      source: the license string in the library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel (LGPL version 2.1 or later)
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles avformat:
+      expression: LGPL-2.1-or-later
+      source: the license string in the library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel (LGPL version 2.1 or later)
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles avutil:
+      expression: LGPL-2.1-or-later
+      source: the license string in the library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel (LGPL version 2.1 or later)
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles crypto:
+      expression: OpenSSL
+      source: https://www.openssl.org/source/license-openssl-ssleay.txt, which covers OpenSSL 1.1.1w, the version string of the library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles gfortran:
+      expression: GPL-3.0-or-later WITH GCC-exception-3.1
+      source: https://gcc.gnu.org/onlinedocs/libstdc++/manual/license.html; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles openblas-r0-f650aae0.3.3:
+      expression: BSD-3-Clause
+      source: https://github.com/OpenMathLib/OpenBLAS/blob/develop/LICENSE; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles png16:
+      expression: libpng-2.0
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles quadmath:
+      expression: LGPL-2.1-or-later
+      source: https://gcc.gnu.org/onlinedocs/libquadmath/; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles qxcb:
+      expression: LGPL-3.0-only
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles ssl:
+      expression: OpenSSL
+      source: https://www.openssl.org/source/license-openssl-ssleay.txt, which covers OpenSSL 1.1.1w, the version string of the library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles swresample:
+      expression: LGPL-2.1-or-later
+      source: the license string in the library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel (LGPL version 2.1 or later)
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles swscale:
+      expression: LGPL-2.1-or-later
+      source: the license string in the library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel (LGPL version 2.1 or later)
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles vpx:
+      expression: BSD-3-Clause
+      source: https://chromium.googlesource.com/webm/libvpx/+/refs/heads/main/LICENSE; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles xcb-icccm:
+      expression: MIT
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles xcb-image:
+      expression: MIT
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles xcb-keysyms:
+      expression: MIT
+      source: https://gitlab.freedesktop.org/xorg/lib/libxcb-keysyms/-/blob/master/keysyms/keysyms.c; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles xcb-randr:
+      expression: MIT
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles xcb-render:
+      expression: MIT
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles xcb-render-util:
+      expression: HPND-sell-variant
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles xcb-shape:
+      expression: MIT
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles xcb-shm:
+      expression: MIT
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles xcb-sync:
+      expression: MIT
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles xcb-util:
+      expression: MIT
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles xcb-xfixes:
+      expression: MIT
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles xcb-xinerama:
+      expression: MIT
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles xcb-xkb:
+      expression: MIT
+      source: the project's license, as recorded for opencv-contrib-python; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles xkbcommon:
+      expression: MIT AND ISC AND MIT-open-group AND HPND AND HPND-sell-variant
+      source: https://github.com/xkbcommon/libxkbcommon/blob/master/LICENSE; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    opencv-python bundles xkbcommon-x11:
+      expression: MIT AND ISC AND MIT-open-group AND HPND AND HPND-sell-variant
+      source: https://github.com/xkbcommon/libxkbcommon/blob/master/LICENSE; library file in the opencv-python 4.10.0.84 manylinux_2_17_x86_64 wheel
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 4.10.0.84
+    packaging:
+      expression: Apache-2.0 OR BSD-2-Clause
+      source: packaging 26.3 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: '26.3'
+    pillow:
+      expression: MIT-CMU
+      source: pillow 12.3.0 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 12.3.0
+    pillow bundles Xau:
+      expression: MIT-open-group
+      source: pillow 13.0.0 wheel licenses/LICENSE (XAU)
+      verified:
+        date: '2026-12-26'
+        how: manual
+      version: 12.3.0
+    pillow bundles avif:
+      expression: BSD-2-Clause
+      source: pillow 13.0.0 wheel licenses/LICENSE (LIBAVIF)
+      verified:
+        date: '2026-12-26'
+        how: manual
+      version: 12.3.0
+    pillow bundles brotlicommon:
+      expression: MIT
+      source: pillow 13.0.0 wheel licenses/LICENSE (BROTLI)
+      verified:
+        date: '2026-12-26'
+        how: manual
+      version: 12.3.0
+    pillow bundles brotlidec:
+      expression: MIT
+      source: pillow 13.0.0 wheel licenses/LICENSE (BROTLI)
+      verified:
+        date: '2026-12-26'
+        how: manual
+      version: 12.3.0
+    pillow bundles freetype:
+      expression: FTL OR GPL-2.0-or-later
+      source: pillow 13.0.0 wheel licenses/LICENSE (FREETYPE2)
+      verified:
+        date: '2026-12-26'
+        how: manual
+      version: 12.3.0
+    pillow bundles harfbuzz:
+      expression: MIT
+      source: https://github.com/harfbuzz/harfbuzz/blob/main/COPYING; pillow 13.0.0 wheel licenses/LICENSE (HARFBUZZ, the Old MIT license)
+      verified:
+        date: '2026-12-26'
+        how: manual
+      version: 12.3.0
+    pillow bundles jpeg:
+      expression: IJG AND BSD-3-Clause AND Zlib
+      source: https://github.com/libjpeg-turbo/libjpeg-turbo/blob/main/LICENSE.md; pillow 13.0.0 wheel licenses/LICENSE (LIBJPEG)
+      verified:
+        date: '2026-12-26'
+        how: manual
+      version: 12.3.0
+    pillow bundles lcms2:
+      expression: MIT
+      source: pillow 13.0.0 wheel licenses/LICENSE (LCMS2)
+      verified:
+        date: '2026-12-26'
+        how: manual
+      version: 12.3.0
+    pillow bundles lzma:
+      expression: 0BSD
+      source: https://github.com/tukaani-project/xz/blob/v5.8.4/COPYING
+      verified:
+        date: '2026-12-26'
+        how: manual
+      version: 12.3.0
+    pillow bundles openjp2:
+      expression: BSD-2-Clause
+      source: pillow 13.0.0 wheel licenses/LICENSE (OPENJPEG)
+      verified:
+        date: '2026-12-26'
+        how: manual
+      version: 12.3.0
+    pillow bundles png16:
+      expression: libpng-2.0
+      source: pillow 13.0.0 wheel licenses/LICENSE (LIBPNG)
+      verified:
+        date: '2026-12-26'
+        how: manual
+      version: 12.3.0
+    pillow bundles sharpyuv:
+      expression: BSD-3-Clause
+      source: pillow 13.0.0 wheel licenses/LICENSE (LIBWEBP)
+      verified:
+        date: '2026-12-26'
+        how: manual
+      version: 12.3.0
+    pillow bundles tiff:
+      expression: libtiff
+      source: pillow 13.0.0 wheel licenses/LICENSE (LIBTIFF)
+      verified:
+        date: '2026-12-26'
+        how: manual
+      version: 12.3.0
+    pillow bundles webp:
+      expression: BSD-3-Clause
+      source: pillow 13.0.0 wheel licenses/LICENSE (LIBWEBP)
+      verified:
+        date: '2026-12-26'
+        how: manual
+      version: 12.3.0
+    pillow bundles webpdemux:
+      expression: BSD-3-Clause
+      source: pillow 13.0.0 wheel licenses/LICENSE (LIBWEBP)
+      verified:
+        date: '2026-12-26'
+        how: manual
+      version: 12.3.0
+    pillow bundles webpmux:
+      expression: BSD-3-Clause
+      source: pillow 13.0.0 wheel licenses/LICENSE (LIBWEBP)
+      verified:
+        date: '2026-12-26'
+        how: manual
+      version: 12.3.0
+    pillow bundles xcb:
+      expression: MIT
+      source: pillow 13.0.0 wheel licenses/LICENSE (XCB)
+      verified:
+        date: '2026-12-26'
+        how: manual
+      version: 12.3.0
+    pillow bundles zstd:
+      expression: BSD-3-Clause OR GPL-2.0-only
+      source: https://github.com/facebook/zstd/blob/v1.5.7/README.md; pillow 13.0.0 wheel licenses/LICENSE (ZSTD)
+      verified:
+        date: '2026-12-26'
+        how: manual
+      version: 12.3.0
+    platformdirs:
+      expression: MIT
+      source: platformdirs 4.12.2 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 4.12.2
+    pooch:
+      expression: BSD-3-Clause
+      source: pooch 1.9.0 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 1.9.0
+    pycparser:
+      expression: BSD-3-Clause
+      source: pycparser 3.0 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: '3.0'
+    pydub:
+      expression: MIT
+      source: pydub 0.25.1 license-field
+      verified:
+        date: '2027-01-01'
+        how: license-field
+      version: 0.25.1
+    pysocks:
+      expression: BSD-3-Clause
+      source: pysocks 1.7.1 manual
+      verified:
+        date: '2027-01-01'
+        how: manual
+      version: 1.7.1
+    python-speech-features:
+      expression: MIT
+      source: python-speech-features 0.6 license-field
+      verified:
+        date: '2027-01-01'
+        how: license-field
+      version: '0.6'
+    pyyaml:
+      expression: MIT
+      source: pyyaml 6.0.3 license-field
+      verified:
+        date: '2027-01-01'
+        how: license-field
+      version: 6.0.3
+    requests:
+      expression: Apache-2.0
+      source: requests 2.34.2 license-field
+      verified:
+        date: '2027-01-01'
+        how: license-field
+      version: 2.34.2
+    rotary-embedding-torch:
+      expression: MIT
+      source: rotary-embedding-torch 0.8.3 license-field
+      verified:
+        date: '2027-01-01'
+        how: license-field
+      version: 0.8.3
+    scenedetect:
+      expression: BSD-3-Clause
+      source: scenedetect 0.6.6 license-field
+      verified:
+        date: '2027-01-01'
+        how: license-field
+      version: 0.6.6
+    scikit-learn:
+      expression: BSD-3-Clause
+      source: scikit-learn 1.9.1 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 1.9.1
+    scikit-learn bundles gomp:
+      expression: GPL-3.0-or-later WITH GCC-exception-3.1
+      source: https://gcc.gnu.org/onlinedocs/libstdc++/manual/license.html; library file in the scikit-learn 1.10.0 manylinux_2_28_x86_64 wheel
+      verified:
+        date: '2026-12-26'
+        how: manual
+      version: 1.9.1
+    scipy:
+      expression: BSD-3-Clause
+      source: scipy 1.17.1 classifier
+      verified:
+        date: '2027-01-01'
+        how: classifier
+      version: 1.17.1
+    scipy bundles gfortran:
+      expression: GPL-3.0-or-later WITH GCC-exception-3.1
+      source: https://gcc.gnu.org/onlinedocs/libstdc++/manual/license.html
+      verified:
+        date: '2026-12-13'
+        how: manual
+      version: 1.17.1
+    scipy bundles quadmath:
+      expression: LGPL-2.1-or-later
+      source: https://gcc.gnu.org/onlinedocs/libquadmath/
+      verified:
+        date: '2026-12-13'
+        how: manual
+      version: 1.17.1
+    scipy bundles scipy_openblas:
+      expression: BSD-3-Clause
+      source: https://github.com/MacPython/openblas-libs/blob/main/LICENSE
+      verified:
+        date: '2026-12-13'
+        how: manual
+      version: 1.17.1
+    setuptools:
+      expression: MIT
+      source: setuptools 81.0.0 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 81.0.0
+    soundfile:
+      expression: BSD-3-Clause
+      source: soundfile 0.12.1 license-field
+      verified:
+        date: '2027-01-01'
+        how: license-field
+      version: 0.12.1
+    soundfile bundles sndfile:
+      expression: LGPL-2.1-or-later
+      source: https://github.com/libsndfile/libsndfile/blob/master/COPYING
+      verified:
+        date: '2026-11-01'
+        how: manual
+      version: 0.12.1
+    soupsieve:
+      expression: MIT
+      source: soupsieve 2.10 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: '2.10'
+    soxr:
+      expression: LGPL-2.1-or-later
+      source: soxr 1.1.0 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 1.1.0
+    standard-aifc:
+      expression: PSF-2.0
+      source: standard-aifc 3.13.0 license-field
+      verified:
+        date: '2027-01-01'
+        how: license-field
+      version: 3.13.0
+    standard-chunk:
+      expression: PSF-2.0
+      source: standard-chunk 3.13.0 license-field
+      verified:
+        date: '2027-01-01'
+        how: license-field
+      version: 3.13.0
+    standard-sunau:
+      expression: PSF-2.0
+      source: standard-sunau 3.13.0 license-field
+      verified:
+        date: '2027-01-01'
+        how: license-field
+      version: 3.13.0
+    sympy:
+      expression: BSD-3-Clause
+      source: sympy 1.14.0 classifier
+      verified:
+        date: '2027-01-01'
+        how: classifier
+      version: 1.14.0
+    threadpoolctl:
+      expression: BSD-3-Clause
+      source: threadpoolctl 3.7.0 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 3.7.0
+    torchinfo:
+      expression: MIT
+      source: torchinfo 1.8.0 license-field
+      verified:
+        date: '2027-01-01'
+        how: license-field
+      version: 1.8.0
+    tqdm:
+      expression: MPL-2.0 AND MIT
+      source: tqdm 4.70.1 license-field
+      verified:
+        date: '2027-01-01'
+        how: license-field
+      version: 4.70.1
+    truststore:
+      expression: MIT
+      source: truststore 0.10.4 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 0.10.4
+    typing-extensions:
+      expression: PSF-2.0
+      source: typing-extensions 4.16.0 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 4.16.0
+    urllib3:
+      expression: MIT
+      source: urllib3 2.8.0 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 2.8.0
+    yamlargparse:
+      expression: MIT
+      source: yamlargparse 1.31.1 license-field
+      verified:
+        date: '2027-01-01'
+        how: license-field
+      version: 1.31.1
+format: env-licenses@1.0

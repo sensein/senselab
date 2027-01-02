@@ -20,9 +20,10 @@ import numpy
 from senselab_worker.fake import injected
 from senselab_worker.units import NS_PER_S
 
+from senselab.audio.tasks.enhancement.common import audio_like, residual_of
 from senselab.audio.tasks.enhancement.data.sepformer_memory import SEPFORMER_MEMORY
 from senselab.audio.tasks.pinned_speechbrain import load_pinned
-from senselab.item_faults import init_model, mono_samples
+from senselab.item_faults import NOT_REQUESTED, init_model, mono_samples
 
 WORKER_MODULE = "senselab.audio.tasks.enhancement.speechbrain"
 MODEL_ID = "speechbrain/sepformer-wham16k-enhancement"
@@ -36,14 +37,6 @@ POSITION_LIMIT: Final = 2500  # invariant: `max_len` of SpeechBrain's `Positiona
 BACKEND_PARAMS = ("segment_s", "memory_budget_gb", "silence_peak")
 DEFAULT_SILENCE_PEAK = 1e-4
 _INIT_KEYS = frozenset({"stub", "model", "device", "dtype", "array_dir"})
-
-
-def audio_like(wire: Mapping[str, Any], samples: numpy.ndarray) -> dict[str, Any]:
-    """Return the `audio@5.0` wire form of `samples` `(channels, n)`, in the channels, rate and clock of `wire`."""
-    group = wire["groups"]["audio"]
-    data = numpy.asarray(samples, dtype=numpy.float32)
-    held = {"channels": group["channels"], "sampling_rate": group["sampling_rate"], "data": data}
-    return {"format": "audio@5.0", "groups": {"audio": held}, "anchor": wire["anchor"]}
 
 
 def inter_chunks(samples: int) -> int:
@@ -309,19 +302,23 @@ def enhance(model: Any, samples: numpy.ndarray, segment: int, silence_peak: floa
 
 
 def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return one `{"outputs": {"enhanced": <audio@5.0 wire form>}}` per item, or its typed fault.
+    """Return one `{"outputs": {"enhanced": ..., "residual": ...}}` per item, or its typed fault.
 
-    `params` holds `backend_params` (`segment_s`, `memory_budget_gb`, `silence_peak`); the host sends every one with
-    its default filled.
+    `params` holds `with_residual` and `backend_params` (`segment_s`, `memory_budget_gb`, `silence_peak`); the host
+    sends every one with its default filled. When `with_residual` is false, `residual` is `Absent`
+    (`not-requested`); when true, it is the input minus `enhanced`, sample by sample.
 
     Raises:
-        ValueError: on a backend param that is unknown or invalid.
+        ValueError: on a backend param that is unknown or invalid, or a `with_residual` that is not a bool.
     """
     given = params.get("backend_params", {})
     if set(given) - set(BACKEND_PARAMS):
         raise ValueError(
             f"unknown backend params {sorted(set(given) - set(BACKEND_PARAMS))}; known: {list(BACKEND_PARAMS)}"
         )
+    with_residual = params.get("with_residual", False)
+    if not isinstance(with_residual, bool):
+        raise ValueError(f"with_residual is a bool, got {with_residual!r}")
     segment = segment_samples(given.get("segment_s"), given.get("memory_budget_gb"))
     silence_peak = check_silence_peak(given.get("silence_peak", DEFAULT_SILENCE_PEAK))
     faults = injected(params)
@@ -330,7 +327,14 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
         try:
             samples, _ = mono_samples(item, faults, EXPECTED_RATE, "sepformer", MIN_INPUT_NS)
             enhanced = enhance(state.model, samples, segment, silence_peak)
-            results.append({"outputs": {"enhanced": audio_like(item["inputs"]["audio"], enhanced[None, :])}})
+            wire = item["inputs"]["audio"]
+            outputs: dict[str, Any] = {
+                "enhanced": audio_like(wire, enhanced[None, :]),
+                "residual": (
+                    audio_like(wire, residual_of(samples, enhanced)[None, :]) if with_residual else NOT_REQUESTED
+                ),
+            }
+            results.append({"outputs": outputs})
         except Exception as exc:  # noqa: BLE001 - every per-item failure is reported as that item's typed fault
             results.append({"error": exc})
     return results

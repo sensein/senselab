@@ -36,6 +36,8 @@ DECLARED = {
     "audio.classify/yamnet": {"cpu": FULL},
     "audio.vocal_affect/transformers": CONV,
     "audio.enhance/sepformer": {"cuda": "float32/tf32", "cpu": FULL},
+    "audio.enhance/clearvoice": {"cuda": FULL, "cpu": FULL},
+    "audio.separate/clearvoice": {"cuda": FULL, "cpu": FULL},
     "audio.scene_quality/brouhaha": {"cuda": FULL, "cpu": FULL},
     "audio.speech_probability/silero": {"cpu": FULL},
     "audio.turn_taking/maai": CONV,
