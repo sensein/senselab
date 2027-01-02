@@ -36,6 +36,14 @@ ABOUT: dict[str, About] = {
             '`backend_params={"clairic": {"max_items": 100}}` (`"clairic-flash"` for the other). '
             "Every query holds the whole text, so time and memory grow with its length and with `max_items`; long "
             "texts are not measured.",
+            "The `gliner` backend finds no organizations or health conditions, and it is not asked for ages, so an "
+            "age over 89 is not found as one. A span of more than 12 words and punctuation marks, such as a long "
+            "web address, is not found. It reads a long text in overlapping windows of the model's own length.",
+            "`gliner` refuses a `profile` with a category outside the packaged one's, or with none that it finds. It "
+            "takes no guidance from it.",
+            "The accuracy of the `gliner` backend is not evaluated.",
+            "Positions count the characters of the text in the Unicode form NFC, where a letter and its accent are one "
+            'character. To cut your own text by them, first use `unicodedata.normalize("NFC", text)`.',
         ),
         backends={
             "vllm": "Gemma 4 31B served by vLLM, the faster choice when the GPU has room.",
@@ -45,7 +53,48 @@ ABOUT: dict[str, About] = {
                 "the code of its own repository at the pinned commit."
             ),
             "clairic-flash": "Cloudflare's Clairic Flash (9B), asked the same way, in less memory.",
+            "gliner": (
+                "NVIDIA's GLiNER PII model (`nvidia/gliner-PII`), asked the HIPAA-18 labels of 1.x, on a CPU or an "
+                "NVIDIA GPU. Its license sets conditions on use, so a run refuses it until you accept it."
+            ),
         },
+    ),
+    "text.pii_patterns": About(
+        questions=("private-information",),
+        inputs={
+            "text": "The text to search, such as the text of a transcript.",
+        },
+        outputs={
+            "spans": Output(
+                measures="The stretches of a text that have the form of a contact detail, an identifying number, a "
+                "numeric date or an age over 89, each with its category and a score. Names and places are not among "
+                "them.",
+                units="Character offsets into the text; the categories CONTACT, DATE_TIME and ID.",
+                resolution="Character-exact.",
+            )
+        },
+        use="Marking, on any computer and with no model, the details that have a fixed form, beside what "
+        "`text.pii_spans` finds.",
+        limits=(
+            "It does not find names, places, organizations, health conditions or other identifying details, dates in "
+            "words or years, ZIP codes, card numbers, or bare ten-digit numbers. It is never enough alone to make a "
+            "text safe to share.",
+            "It finds e-mail addresses, web and IPv4 addresses, telephone numbers of ten digits with separators, such "
+            "as 617-555-0142, US social security numbers written 123-45-6789 or 123 45 6789, dates written 4/5/1971 or "
+            "1971-04-05, and a number after a label such as `MRN` or `account number`, over all its groups of digits. "
+            "IPv6 addresses, other telephone forms, other labels, and other numbers without a label are not found.",
+            "It finds ages over 89 only in these phrasings: `94 years old`, `94 years of age`, `94 yrs old`, `94 y/o`, "
+            "`aged 94`, `turned 94`, `I am 94` and `she is 94`, `over 94`, `in her late nineties`, and the same with "
+            "the number in words. Another phrasing, such as `94 last May`, is not found.",
+            "The labels and the age phrases are English.",
+            "Its spans are of the type and categories of those of `text.pii_spans`, so `audio.redact` takes either. "
+            "No tool joins two such results: to mask a recording by both, give `audio.redact` one of them, then give "
+            "its masked audio to `audio.redact` again with the other.",
+            "Its accuracy is not evaluated.",
+            "Positions count the characters of the text in the Unicode form NFC, where a letter and its accent are one "
+            'character. To cut your own text by them, first use `unicodedata.normalize("NFC", text)`.',
+        ),
+        backends={"patterns": "Regular expressions, on any computer, with no model."},
     ),
     "labels.membership": About(
         questions=("emotion-and-affect", "recording-quality"),

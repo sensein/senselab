@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 from senselab._api.call import ConfiguredTask
 from senselab._api.facade import plan_on, session
+from senselab._api.packaged import CATALOGUE
 from senselab.evaluation.robustness import CheckRow, RobustnessCheck
 from senselab.evaluation.tools import Answer, ToolRow, _session_of
 from senselab.reference import _robustness_tools as tools
@@ -106,6 +107,9 @@ def test_every_tool_and_what_makes_its_inputs_is_planned_on_the_backend_asked_fo
     for used in [tool, *(tools.maker(ROOT, name) for name in tools.needed(ROOT, tool))]:
         task = script.configured(used, tools.params_of(ROOT, used))
         backends = [b for b in task.registry.backends(used.task) if used.backend in ("", b.name)]
+        defaults = {name for e in CATALOGUE.entries if used.task in e.default_for for name in e.backends}
+        if not used.backend and defaults:
+            backends = [b for b in backends if b.name in defaults]  # a call with no model takes the default
         if not cards and not any("cpu" in b.devices for b in backends):
             with pytest.raises(NoDevice):
                 _placed(used, task, host)
