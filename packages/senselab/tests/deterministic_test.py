@@ -147,6 +147,7 @@ def test_every_backend_with_a_model_on_a_gpu_is_listed_with_what_it_declares_of_
         "text.pii_spans/gliner": {"cuda": MAY},
         "text.pii_spans/transformers": STEADY,
         "text.pii_spans/vllm": STEADY,
+        "text.syntax/stanza": STEADY,
         "video.describe_scene/transformers": {
             "cuda": "10 of 16 frames, chosen as hard to decide, did not get one reply in four runs",
             "mps": MAY,

@@ -1063,6 +1063,8 @@ def test_lock_inputs_file_is_read(tmp_path: Path) -> None:
         "yamnet",
         "brouhaha",
         "gliner",
+        "spacy",
+        "stanza",
         "nemo",
         "video-transformers",
         "vllm-video",

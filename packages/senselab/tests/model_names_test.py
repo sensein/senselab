@@ -49,6 +49,7 @@ NAMES = {
     "text.dialogue_acts": ["Gemma4_31B"],
     "text.judge_masking": ["Gemma4_31B", "Clef", "MuseGlimmer1_5"],
     "text.pii_spans": ["Gemma4_31B", "Clairic", "ClairicFlash", "GLiNERPII"],
+    "text.syntax": ["SpacyEnglish", "StanzaEnglish"],
     "video.active_speaker": ["LRASD"],
     "video.body_pose": ["MoveNet", "MediaPipePose", "RTMW"],
     "video.describe_scene": ["Qwen3VL_4B"],

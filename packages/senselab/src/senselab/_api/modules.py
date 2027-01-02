@@ -165,6 +165,9 @@ DECLARATION_MODULES: tuple[str, ...] = (
     "senselab.text.tasks.judge_masking.clef_backend",
     "senselab.text.tasks.pii_patterns.api",
     "senselab.text.tasks.pii_patterns.patterns_backend",
+    "senselab.text.tasks.syntax.api",
+    "senselab.text.tasks.syntax.spacy_backend",
+    "senselab.text.tasks.syntax.stanza_backend",
     "senselab.text.tasks.valence",
 )
 """Importable modules whose classes are decorated as tasks and backends, in declaration order.

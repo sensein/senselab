@@ -54,6 +54,7 @@ UNKNOWN = {
     "py-feat/retinaface_r34",
     "nvidia/gliner-PII",
     "speechbrain/sepformer-wham16k-enhancement",
+    "stanfordnlp/stanza-en",
     "superb/wav2vec2-base-superb-er",
 }
 REFUSED = [(name, "non-commercial") for name in sorted(NON_COMMERCIAL)] + [

@@ -62,6 +62,11 @@ QWEN_MODELS = ("Qwen/Qwen3-ASR-1.7B", "drivendata/pasketti-word")
 CLAIRIC_MODELS = ("Cloudflare/clairic", "Cloudflare/clairic-flash")
 CLEF_MODELS = ("Cloudflare/clef", "Cloudflare/clef-flash")
 ROLE_MODELS = ("AlexXu811/whisper-child-adult", "coml/VTC-2")
+SYNTAX_MODELS = (
+    "https://github.com/explosion/spacy-models/releases/download/"
+    "en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
+    "stanfordnlp/stanza-en",
+)
 SPEECH_PROBABILITY_MODEL = (
     "https://raw.githubusercontent.com/snakers4/silero-vad/63d4a2a7bfce8cd9bb39ed8fa0afcb5236d73e01/"
     "src/silero_vad/data/silero_vad.onnx"
@@ -95,6 +100,7 @@ SOURCES = (
     "dl.fbaipublicfiles.com",
     "drivendata",
     "facebook",
+    "github.com",
     "google",
     "j-hartmann",
     "jh4574",
@@ -110,6 +116,7 @@ SOURCES = (
     "pyannote",
     "raw.githubusercontent.com",
     "speechbrain",
+    "stanfordnlp",
     "superb",
     "www.kaggle.com",
 )
@@ -137,6 +144,7 @@ def test_packaged_catalogue_loads() -> None:
             PEOPLE_MODEL,
             AFFECT_MODEL,
         )
+        + SYNTAX_MODELS
         + FACE_MODELS
         + POSE_MODELS
         + NEMO_MODELS
@@ -193,6 +201,8 @@ def test_packaged_catalogue_loads() -> None:
     assert [catalogue.entry(m).license.commercial_use for m in ROLE_MODELS] == ["yes", "no"]
     assert catalogue.default("video.active_speaker").id == ACTIVE_SPEAKER_MODEL
     assert catalogue.entry(ACTIVE_SPEAKER_MODEL).license.expression == "MIT"
+    assert catalogue.default("text.syntax").id == SYNTAX_MODELS[0]
+    assert catalogue.entry(SYNTAX_MODELS[0]).license.commercial_use == "yes"
     assert catalogue.sources() == SOURCES
 
 

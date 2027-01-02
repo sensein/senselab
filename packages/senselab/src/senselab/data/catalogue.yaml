@@ -440,6 +440,36 @@ entries:
     source: nvidia/gliner-PII README.md at bd23e8ef4425fd04e34c5204ab49ffaa706eae79 (license_name nvidia-open-model-license), and the NVIDIA Open Model License Agreement of 2025-10-24 at https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/
     verified: {date: 2027-01-01, how: manual}
     gated: false
+- id: https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
+  name: SpacyEnglish
+  gives: words of English text with their parts of speech and dependency relations, and sentence boundaries
+  revision: 1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85
+  tasks: [text.syntax]
+  backends: [spacy]
+  stacks: [spacy]
+  default_for: [text.syntax]
+  why_default:
+    text.syntax:
+      why: Its license is MIT, it needs no sign-up, and it runs on a CPU; the other model here has training data for non-commercial use only.
+  license:
+    expression: MIT
+    source: LICENSE and meta.json inside en_core_web_sm-3.8.0-py3-none-any.whl (release en_core_web_sm-3.8.0 of explosion/spacy-models). It names its sources OntoNotes 5 (commercial, licensed by Explosion), the ClearNLP dependency conversion (cited, no code packaged) and WordNet 3.0 (WordNet 3.0 License)
+    verified: {date: 2027-01-02, how: manual}
+    gated: false
+- id: stanfordnlp/stanza-en
+  name: StanzaEnglish
+  gives: words of English text with their parts of speech, lemmas, and dependency relations
+  revision: 3485d1dd01841c4cace1834d8078395a6f5e4520
+  tasks: [text.syntax]
+  backends: [stanza]
+  stacks: [stanza]
+  unused: [models/default.zip, models/constituency/*, models/coref/*, models/ner/*, models/sentiment/*, models/*/atis*, models/*/craft*, models/*/eslspok*, models/*/ewt*, models/*/genia*, models/*/gum*, models/*/lines*, models/*/mimic*, models/*/partut*, models/*/pubmed*, models/*/combined_electra-large.pt, models/depparse/combined_nocharlm.pt, models/lemma/combined_charlm.pt, models/pos/combined_nocharlm.pt, models/pretrain/biomed.pt, models/pretrain/fasttextcrawl.pt, models/pretrain/glove.pt]
+  license:
+    expression: Apache-2.0
+    source: stanfordnlp/stanza-en README.md at 3485d1dd01841c4cace1834d8078395a6f5e4520 (license apache-2.0; the repository ships no license file)
+    verified: {date: 2027-01-01, how: hf-card}
+    gated: false
+  unclear: its training data has non-commercial terms. Stanza's combined English models are trained on the UD treebanks EWT (CC BY-SA 4.0), GUM (CC BY-NC-SA 4.0), GUMReddit (CC BY 4.0), PUD (CC BY-SA 3.0), and Pronouns (CC BY-SA 4.0) (https://stanfordnlp.github.io/stanza/combined_models.html), and its word vectors, `pretrain/conll17.pt`, are those of the CoNLL 2017 shared task, released under CC BY-NC-SA 4.0 (http://hdl.handle.net/11234/1-1989)
 - id: Cloudflare/clef  # languages: not stated on the card
   name: Clef
   gives:

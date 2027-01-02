@@ -169,6 +169,9 @@ import senselab.text.tasks.judge_masking.glimmer_backend
 import senselab.text.tasks.judge_masking.clef_backend
 import senselab.text.tasks.pii_patterns.api
 import senselab.text.tasks.pii_patterns.patterns_backend
+import senselab.text.tasks.syntax.api
+import senselab.text.tasks.syntax.spacy_backend
+import senselab.text.tasks.syntax.stanza_backend
 import senselab.text.tasks.valence
 
 from collections.abc import Mapping
@@ -12793,6 +12796,147 @@ class text:
             backend_params=backend_params,
         )(text)
 
+    class Syntax(ConfiguredTask):
+        """Measure the words, sentences, parts of speech, clauses and word variety of a text.
+
+        The configured, immutable task text.syntax v1 (transform): text -> measures.
+        `help(senselab.text.syntax)` says what it takes and gives and where it fails.
+        """
+
+        name = "text.syntax"
+
+        class _Models(Models):
+            SpacyEnglish: str
+            StanzaEnglish: str
+
+        models = _Models("text.syntax")
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            language: str,
+            mattr_window: int = 50,
+            clause_deps: tuple[str, ...] = ("acl", "advcl", "ccomp", "conj", "csubj", "parataxis"),
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "language": language,
+                    "mattr_window": mattr_window,
+                    "clause_deps": clause_deps,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            language: str = UNSET,
+            mattr_window: int = UNSET,
+            clause_deps: tuple[str, ...] = UNSET,
+        ) -> "text.Syntax":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "language": language,
+                    "mattr_window": mattr_window,
+                    "clause_deps": clause_deps,
+                },
+            )
+
+        def call(
+            self,
+            text: Text | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "text": text,
+                },
+            )
+
+        def __call__(
+            self,
+            text: Text | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "text": text,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @with_models(Syntax.models)
+    @staticmethod
+    @checked("text.syntax")
+    def syntax(
+        text: Text | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        language: str,
+        mattr_window: int = 50,
+        clause_deps: tuple[str, ...] = ("acl", "advcl", "ccomp", "conj", "csubj", "parataxis"),
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Measure the words, sentences, parts of speech, clauses and word variety of a text.
+
+        Limits:
+            - Its accuracy is not evaluated.
+            - Only English (`en`) is supported; the language is given, never guessed.
+            - The two backends are different parsers and give different counts: one analysis must stay with
+              one of them.
+            - A clause is each sentence, plus each word whose Universal Dependencies relation is in
+              `clause_deps` (by default `acl`, `advcl`, `ccomp`, `conj`, `csubj`, and `parataxis`, with
+              their subtypes). A `conj` counts only when it is a verb or has its own subject, so `cats and
+              dogs` adds no clause, and `xcomp` is not counted, so `I want to go` is one clause. The clauses
+              follow the parser: finite and non-finite ones count alike.
+            - A text without punctuation, as a recognizer may give it, is in practice read as one sentence,
+              so `sentences` is 1 and the means and `clauses_per_sentence` are those of the whole text.
+            - With `stanza`, memory grows steeply with the length of a sentence: 5,000 words without
+              punctuation need several times the memory of the same words in sentences.
+            - `spacy` parses at most 1,000,000 characters: a longer text is a fault of its item, never cut.
+            - A text with fewer than `mattr_window` words has no `mattr` (NaN, with `mattr_too_short` 1).
+
+        Args:
+            text: English text to measure, such as the text of one turn; run it once per turn.
+
+        Outputs:
+            measures: One row for the text: `words` and `sentences`, `mean_words_per_sentence`, a count of
+                the tokens of each universal part of speech (`pos_*`, punctuation and symbols included),
+                `clauses` and `clauses_per_sentence`, and `mattr`, the moving-average type-token ratio over
+                `mattr_window` words, with `mattr_too_short`. Punctuation and symbols are not words, and a
+                contraction counts as the parts the parser splits it into, such as `do` and `n't` for
+                `don't`.
+
+        `senselab.describe("text.syntax")` has every setting, with its default and range.
+
+        Run `text.Syntax` on the inputs: exactly `text.Syntax(model, **params)(...)`.
+        """
+        return _text_Syntax(
+            model,
+            language=language,
+            mattr_window=mattr_window,
+            clause_deps=clause_deps,
+            backend_params=backend_params,
+        )(text)
+
     class Valence(ConfiguredTask):
         """Reduce each scored span of a text to one signed number: its positive less its negative score, in
         [-1, 1].
@@ -15918,6 +16062,7 @@ _text_Disfluencies = text.Disfluencies
 _text_JudgeMasking = text.JudgeMasking
 _text_PiiPatterns = text.PiiPatterns
 _text_PiiSpans = text.PiiSpans
+_text_Syntax = text.Syntax
 _text_TurnMarkers = text.TurnMarkers
 _text_Turns = text.Turns
 _text_Valence = text.Valence
@@ -16034,6 +16179,7 @@ _text_disfluencies = text.disfluencies
 _text_judge_masking = text.judge_masking
 _text_pii_patterns = text.pii_patterns
 _text_pii_spans = text.pii_spans
+_text_syntax = text.syntax
 _text_turn_markers = text.turn_markers
 _text_turns = text.turns
 _text_valence = text.valence

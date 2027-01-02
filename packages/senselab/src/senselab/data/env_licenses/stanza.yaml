@@ -1,0 +1,220 @@
+envs:
+  stanza:
+    anyio:
+      expression: MIT
+      source: anyio 4.16.0 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 4.16.0
+    certifi:
+      expression: MPL-2.0
+      source: certifi 2026.11.20 license-field
+      verified:
+        date: '2027-01-01'
+        how: license-field
+      version: 2026.11.20
+    charset-normalizer:
+      expression: MIT
+      source: charset-normalizer 3.5.3 license-field
+      verified:
+        date: '2027-01-01'
+        how: license-field
+      version: 3.5.3
+    click:
+      expression: BSD-3-Clause
+      source: click 8.5.1 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 8.5.1
+    colorama:
+      expression: BSD-3-Clause
+      source: colorama 0.4.6 classifier
+      verified:
+        date: '2027-01-01'
+        how: classifier
+      version: 0.4.6
+    emoji:
+      expression: BSD-3-Clause
+      source: emoji 2.16.0 classifier
+      verified:
+        date: '2027-01-01'
+        how: classifier
+      version: 2.16.0
+    filelock:
+      expression: MIT
+      source: filelock 4.6.0 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 4.6.0
+    fsspec:
+      expression: BSD-3-Clause
+      source: fsspec 2026.9.0 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 2026.9.0
+    h11:
+      expression: MIT
+      source: h11 0.16.0 license-field
+      verified:
+        date: '2027-01-01'
+        how: license-field
+      version: 0.16.0
+    hf-xet:
+      expression: Apache-2.0
+      source: hf-xet 1.8.2 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 1.8.2
+    httpcore2:
+      expression: BSD-3-Clause
+      source: httpcore2 2.18.1 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 2.18.1
+    httpx2:
+      expression: BSD-3-Clause
+      source: httpx2 2.18.1 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 2.18.1
+    httpx2-jsfetch:
+      expression: BSD-3-Clause
+      source: httpx2-jsfetch 1.0 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: '1.0'
+    huggingface-hub:
+      expression: Apache-2.0
+      source: huggingface-hub 2.7.0 license-field
+      verified:
+        date: '2027-01-01'
+        how: license-field
+      version: 2.7.0
+    idna:
+      expression: BSD-3-Clause
+      source: idna 3.22 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: '3.22'
+    jinja2:
+      expression: BSD-3-Clause
+      source: jinja2 3.1.6 classifier
+      verified:
+        date: '2027-01-01'
+        how: classifier
+      version: 3.1.6
+    markupsafe:
+      expression: BSD-3-Clause
+      source: markupsafe 3.0.4 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 3.0.4
+    mpmath:
+      expression: BSD-3-Clause
+      source: mpmath 1.3.0 classifier
+      verified:
+        date: '2027-01-01'
+        how: classifier
+      version: 1.3.0
+    networkx:
+      expression: BSD-3-Clause
+      source: networkx 3.7 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: '3.7'
+    numpy:
+      expression: BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0
+      source: numpy 2.5.5 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 2.5.5
+    packaging:
+      expression: Apache-2.0 OR BSD-2-Clause
+      source: packaging 26.4 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: '26.4'
+    protobuf:
+      expression: BSD-3-Clause
+      source: protobuf 7.37.0 license-field
+      verified:
+        date: '2027-01-01'
+        how: license-field
+      version: 7.37.0
+    pyyaml:
+      expression: MIT
+      source: pyyaml 6.0.4 license-field
+      verified:
+        date: '2027-01-01'
+        how: license-field
+      version: 6.0.4
+    requests:
+      expression: Apache-2.0
+      source: requests 2.34.2 license-field
+      verified:
+        date: '2027-01-01'
+        how: license-field
+      version: 2.34.2
+    setuptools:
+      expression: MIT
+      source: setuptools 81.0.0 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 81.0.0
+    stanza:
+      expression: Apache-2.0
+      source: stanza 1.11.0 license-field
+      verified:
+        date: '2027-01-01'
+        how: license-field
+      version: 1.11.0
+    sympy:
+      expression: BSD-3-Clause
+      source: sympy 1.14.0 classifier
+      verified:
+        date: '2027-01-01'
+        how: classifier
+      version: 1.14.0
+    tqdm:
+      expression: MPL-2.0 AND MIT
+      source: tqdm 4.70.1 license-field
+      verified:
+        date: '2027-01-01'
+        how: license-field
+      version: 4.70.1
+    truststore:
+      expression: MIT
+      source: truststore 0.10.5 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 0.10.5
+    typing-extensions:
+      expression: PSF-2.0
+      source: typing-extensions 4.16.0 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 4.16.0
+    urllib3:
+      expression: MIT
+      source: urllib3 2.8.0 License-Expression
+      verified:
+        date: '2027-01-01'
+        how: pep639
+      version: 2.8.0
+format: env-licenses@1.0
