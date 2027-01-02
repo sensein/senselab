@@ -1,4 +1,5 @@
 # Unreleased
+- `audio.speech_probability` (2.x) gives the probability of speech in each 32 ms of a recording, with Silero VAD on the CPU (MIT, no sign-up). It gives a track, not spans: `signal.activity` makes them at thresholds you state. Not evaluated by senselab ([#800](https://github.com/sensein/senselab/issues/800)).
 - A pipeline step that is given a video runs on the backend that reads videos, with nothing to set (2.x). Before, `localize_events` and `sweep_events` failed on every video unless `stack_preferences` named `pyav` for `signal.windows` and `signal.crop`; a stated preference still wins.
 - The page of `labels.membership` (2.x) shows how to take the top label of a text from `text.classify`, alone or as a step of a pipeline ([#837](https://github.com/sensein/senselab/issues/837)).
 - `audio.voice_features` with `praat` (2.x, version 8) also gives cepstral peak prominence and speech rate as summary features, the syllable nuclei counted as `Events` in `nuclei`, and glottal period marks as `Events` in `period_marks` when a track call asks for them. The other values do not change ([#751](https://github.com/sensein/senselab/issues/751)).

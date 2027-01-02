@@ -21,6 +21,7 @@ for_children:
 - audio.redact
 - audio.reverberate
 - audio.scene_quality
+- audio.speech_probability
 - audio.speech_to_text
 - audio.voice_features
 - audio.word_consensus

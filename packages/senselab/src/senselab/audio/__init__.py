@@ -27,6 +27,7 @@ __all__ = [
     "SpeakerEnrollment",
     "SpeakerRoles",
     "SpeakerSimilarity",
+    "SpeechProbability",
     "SpeechToText",
     "TurnTaking",
     "TurnTakingEvents",
@@ -51,6 +52,7 @@ __all__ = [
     "speaker_enrollment",
     "speaker_roles",
     "speaker_similarity",
+    "speech_probability",
     "speech_to_text",
     "turn_taking",
     "turn_taking_events",
@@ -80,6 +82,7 @@ if TYPE_CHECKING:
     SpeakerEnrollment = _namespace.SpeakerEnrollment
     SpeakerRoles = _namespace.SpeakerRoles
     SpeakerSimilarity = _namespace.SpeakerSimilarity
+    SpeechProbability = _namespace.SpeechProbability
     SpeechToText = _namespace.SpeechToText
     TurnTaking = _namespace.TurnTaking
     TurnTakingEvents = _namespace.TurnTakingEvents
@@ -104,6 +107,7 @@ if TYPE_CHECKING:
     speaker_enrollment = _namespace.speaker_enrollment
     speaker_roles = _namespace.speaker_roles
     speaker_similarity = _namespace.speaker_similarity
+    speech_probability = _namespace.speech_probability
     speech_to_text = _namespace.speech_to_text
     turn_taking = _namespace.turn_taking
     turn_taking_events = _namespace.turn_taking_events
