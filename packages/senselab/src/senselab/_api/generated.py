@@ -12641,8 +12641,8 @@ class text:
               follow the parser: finite and non-finite ones count alike.
             - A text without punctuation, as a recognizer may give it, is in practice read as one sentence,
               so `sentences` is 1 and the means and `clauses_per_sentence` are those of the whole text.
-            - Memory grows steeply with the length of a sentence: 5,000 words without punctuation took about
-              8 GB on a CPU or a GPU.
+            - Memory grows steeply with the length of a sentence: 5,000 words without punctuation need
+              several times the memory of the same words in sentences.
             - A text with fewer than `mattr_window` words has no `mattr` (NaN, with `mattr_too_short` 1).
 
         Args:
