@@ -40,6 +40,8 @@ EMOTIEFF = (
 )
 UNKNOWN = {
     "3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes",
+    "Qwen/Qwen3-Embedding-0.6B",
+    "microsoft/harrier-oss-v1-270m",
     "Tau-J/RTMPose",
     "akhaliq/RetinaFace-R50",
     "j-hartmann/emotion-english-distilroberta-base",
@@ -53,6 +55,7 @@ UNKNOWN = {
     "opencv/face_recognition_sface",
     "py-feat/retinaface_r34",
     "nvidia/gliner-PII",
+    "sentence-transformers/all-MiniLM-L6-v2",
     "speechbrain/sepformer-wham16k-enhancement",
     "stanfordnlp/stanza-en",
     "superb/wav2vec2-base-superb-er",

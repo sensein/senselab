@@ -161,6 +161,8 @@ import senselab.text.tasks.conversation.disfluencies
 import senselab.text.tasks.conversation.turn_markers
 import senselab.text.tasks.classify.api
 import senselab.text.tasks.classify.transformers_backend
+import senselab.text.tasks.embeddings.api
+import senselab.text.tasks.embeddings.transformers_backend
 import senselab.text.tasks.decide.api
 import senselab.text.tasks.decide.clef_backend
 import senselab.text.tasks.judge_masking.api
@@ -12264,18 +12266,18 @@ class text:
             self,
             model: ModelRef | str | None = None,
             *,
-            language: str | None = None,
             long_text: Literal["window", "truncate"] = "window",
             overlap_tokens: int | None = None,
+            language: str | None = None,
             backend_params: Mapping[str, Any] | None = None,
         ) -> None:
             """Configure the task; params are validated now."""
             super().__init__(
                 model,
                 {
-                    "language": language,
                     "long_text": long_text,
                     "overlap_tokens": overlap_tokens,
+                    "language": language,
                 },
                 backend_params,
             )
@@ -12283,16 +12285,16 @@ class text:
         def with_params(
             self,
             *,
-            language: str | None = UNSET,
             long_text: Literal["window", "truncate"] = UNSET,
             overlap_tokens: int | None = UNSET,
+            language: str | None = UNSET,
         ) -> "text.Classify":
             """Return a new task with these params changed; this one is unchanged."""
             return self._replace(
                 {
-                    "language": language,
                     "long_text": long_text,
                     "overlap_tokens": overlap_tokens,
+                    "language": language,
                 },
             )
 
@@ -12339,9 +12341,9 @@ class text:
         text: Text | str | PathLike[str],
         *,
         model: ModelRef | str | None = None,
-        language: str | None = None,
         long_text: Literal["window", "truncate"] = "window",
         overlap_tokens: int | None = None,
+        language: str | None = None,
         backend_params: Mapping[str, Any] | None = None,
     ) -> Result:
         """Score a text against a model's labels (sentiment or emotion): a probability per label, summing to
@@ -12372,9 +12374,185 @@ class text:
         """
         return _text_Classify(
             model,
-            language=language,
             long_text=long_text,
             overlap_tokens=overlap_tokens,
+            language=language,
+            backend_params=backend_params,
+        )(text)
+
+    class Embeddings(ConfiguredTask):
+        """Embed a text in the space of the model that produced it: one `Embedding` for the text, or a turn
+        given as it.
+
+        The configured, immutable task text.embeddings v1 (transform): text -> embedding, tokens.
+        `help(senselab.text.embeddings)` says what it takes and gives and where it fails.
+        """
+
+        name = "text.embeddings"
+
+        class _Models(Models):
+            EmbeddingGemma2: str
+            GraniteEmbeddingSmallR2: str
+            AllMiniLML6V2: str
+            Qwen3Embedding0_6B: str
+            Harrier270M: str
+
+        models = _Models("text.embeddings")
+
+        def __init__(
+            self,
+            model: ModelRef | str | None = None,
+            *,
+            long_text: Literal["window", "truncate"] = "window",
+            overlap_tokens: int | None = None,
+            pool: Literal["mean", "cls", "last", "none"] | None = None,
+            normalize: bool | None = None,
+            instruction: str | None = None,
+            backend_params: Mapping[str, Any] | None = None,
+        ) -> None:
+            """Configure the task; params are validated now."""
+            super().__init__(
+                model,
+                {
+                    "long_text": long_text,
+                    "overlap_tokens": overlap_tokens,
+                    "pool": pool,
+                    "normalize": normalize,
+                    "instruction": instruction,
+                },
+                backend_params,
+            )
+
+        def with_params(
+            self,
+            *,
+            long_text: Literal["window", "truncate"] = UNSET,
+            overlap_tokens: int | None = UNSET,
+            pool: Literal["mean", "cls", "last", "none"] | None = UNSET,
+            normalize: bool | None = UNSET,
+            instruction: str | None = UNSET,
+        ) -> "text.Embeddings":
+            """Return a new task with these params changed; this one is unchanged."""
+            return self._replace(
+                {
+                    "long_text": long_text,
+                    "overlap_tokens": overlap_tokens,
+                    "pool": pool,
+                    "normalize": normalize,
+                    "instruction": instruction,
+                },
+            )
+
+        def call(
+            self,
+            text: Text | str | PathLike[str],
+        ) -> TaskCall:
+            """Return the validated call of this task on the inputs."""
+            return self._call(
+                {
+                    "text": text,
+                },
+            )
+
+        def __call__(
+            self,
+            text: Text | str | PathLike[str],
+        ) -> Result:
+            """Run this task on the inputs on a warm pool and return its one result."""
+            return self._run(
+                {
+                    "text": text,
+                },
+            )
+
+        def map(
+            self,
+            dataset: Dataset,
+            *,
+            bind: Mapping[str, str] | None = None,
+        ) -> ResultSet:
+            """Run this task on every record of the dataset and return its `ResultSet`.
+
+            A port reads `bind[port]`, else the record input of its name; the one port with neither reads the
+            records' single input when no other port reads it. Kernel values in the records stay in memory, so such a
+            run cannot be resumed by another process.
+            """
+            return self._map(dataset, bind)
+
+    @with_models(Embeddings.models)
+    @staticmethod
+    @checked("text.embeddings")
+    def embeddings(
+        text: Text | str | PathLike[str],
+        *,
+        model: ModelRef | str | None = None,
+        long_text: Literal["window", "truncate"] = "window",
+        overlap_tokens: int | None = None,
+        pool: Literal["mean", "cls", "last", "none"] | None = None,
+        normalize: bool | None = None,
+        instruction: str | None = None,
+        backend_params: Mapping[str, Any] | None = None,
+    ) -> Result:
+        """Embed a text in the space of the model that produced it: one `Embedding` for the text, or a turn
+        given as it.
+
+        Limits:
+            - Accuracy is not evaluated.
+            - `pool` and `normalize`, when not given, are what the model's repository states, and a model
+              that states none that this tool has is refused until they are given.
+            - Scores named here are from the MTEB leaderboard
+              (https://huggingface.co/spaces/mteb/leaderboard, 2027-01-02), English v2 and then multilingual
+              v2. They are for written text, not transcribed talk.
+            - google/embeddinggemma-2 (67.5, 60.5) is multilingual, means its tokens, normalizes, and takes
+              8192 tokens at once. Its authors advise an `instruction`: `task: sentence similarity | query:
+              ` to compare texts, `task: search result | query: ` for search queries, `title: none | text: `
+              for the documents searched. Its authors describe its training data only broadly, so its
+              sources are unknown. Its card says deployments must follow the Gemma Prohibited Use Policy
+              (https://ai.google.dev/gemma/prohibited_use_policy).
+            - ibm-granite/granite-embedding-small-english-r2 (61.1), the smallest openly licensed one, is
+              for English, for computers with little memory. It pools the first token, does not normalize,
+              takes 8192 tokens, and asks no instruction.
+            - Qwen/Qwen3-Embedding-0.6B (70.5, 64.3) is multilingual, pools the last token, normalizes, and
+              takes 32768 tokens. Its authors advise an `instruction` before search queries only: `Instruct:
+              Given a web search query, retrieve relevant passages that answer the query`, a line break, and
+              `Query:`. Its paper lists MS MARCO, whose terms are non-commercial, among the training data,
+              so it is refused until you accept it:
+              `sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"Qwen/Qwen3-Embedding-0.6B"})))`.
+            - microsoft/harrier-oss-v1-270m (67.7, 66.5) is multilingual, pools the last token, normalizes,
+              and takes 32768 tokens. Its authors say queries need an `instruction`: `Instruct: ` and the
+              task in one sentence, a line break, and `Query: `; documents need nothing. The leaderboard
+              lists MS MARCO among its training data, so it is refused until you accept it:
+              `sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"microsoft/harrier-oss-v1-270m"})))`.
+            - sentence-transformers/all-MiniLM-L6-v2 (59.0) is for English, takes 256 tokens and normalizes
+              its mean over the tokens. Its card names training data with non-commercial terms, so it is
+              refused until you accept it:
+              `sl.use(config=sl.RunConfig(licenses=sl.LicensePolicy(accept={"sentence-transformers/all-MiniLM-L6-v2"})))`.
+            - Vectors made with and without an `instruction`, or with different ones, are not to be
+              compared. A text read in windows holds the instruction in the first only.
+            - A longer text is embedded in windows, whose vectors are averaged by their token counts;
+              `sentence-transformers` cuts it instead, as `long_text="truncate"` does.
+            - Only the last layer is given.
+            - A blank text has no vector.
+
+        Args:
+            text: The text to embed, such as an utterance or a turn.
+
+        Outputs:
+            embedding: A vector that places one text in the model's space: texts with similar meaning are
+                close.
+            tokens: One vector per token of the text, from the model's last layer, when `pool` is `none`.
+
+        `senselab.describe("text.embeddings")` has every setting, with its default and range.
+
+        Run `text.Embeddings` on the inputs: exactly `text.Embeddings(model, **params)(...)`.
+        """
+        return _text_Embeddings(
+            model,
+            long_text=long_text,
+            overlap_tokens=overlap_tokens,
+            pool=pool,
+            normalize=normalize,
+            instruction=instruction,
             backend_params=backend_params,
         )(text)
 
@@ -16059,6 +16237,7 @@ _text_Classify = text.Classify
 _text_Decide = text.Decide
 _text_DialogueActs = text.DialogueActs
 _text_Disfluencies = text.Disfluencies
+_text_Embeddings = text.Embeddings
 _text_JudgeMasking = text.JudgeMasking
 _text_PiiPatterns = text.PiiPatterns
 _text_PiiSpans = text.PiiSpans
@@ -16176,6 +16355,7 @@ _text_classify = text.classify
 _text_decide = text.decide
 _text_dialogue_acts = text.dialogue_acts
 _text_disfluencies = text.disfluencies
+_text_embeddings = text.embeddings
 _text_judge_masking = text.judge_masking
 _text_pii_patterns = text.pii_patterns
 _text_pii_spans = text.pii_spans

@@ -55,6 +55,27 @@ READ_BY = {
     syntax.MODEL_ID: tuple(f"models/{name}" for name in syntax.FILES),
     "AlexXu811/whisper-child-adult": (CHECKPOINT,),
     "3loi/SER-Odyssey-Baseline-WavLM-Multi-Attributes": ("config.json", "model.safetensors"),
+    "ibm-granite/granite-embedding-small-english-r2": (
+        "1_Pooling/config.json",
+        "config.json",
+        "model.safetensors",
+        "modules.json",
+        "sentence_bert_config.json",
+        "tokenizer.json",
+        "tokenizer_config.json",
+        "special_tokens_map.json",
+    ),
+    "sentence-transformers/all-MiniLM-L6-v2": (
+        "1_Pooling/config.json",
+        "modules.json",
+        "config.json",
+        "model.safetensors",
+        "sentence_bert_config.json",
+        "tokenizer.json",
+        "tokenizer_config.json",
+        "special_tokens_map.json",
+        "vocab.txt",
+    ),
 }
 """What the worker of each model with files left out reads of it."""
 

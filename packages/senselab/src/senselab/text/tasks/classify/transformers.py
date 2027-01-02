@@ -81,6 +81,47 @@ def token_limit(model: Any, tokenizer: Any) -> int:  # noqa: ANN401 - transforme
     return min(limit, int(table.num_embeddings) - reserved)
 
 
+def token_windows(tokenizer: Any, text: str, max_tokens: int, overlap: int) -> list[Window]:  # noqa: ANN401
+    """Return the windows of at most `max_tokens` tokens that cover `text`, each sharing `overlap` with the last.
+
+    `tokenizer` is a fast tokenizer of transformers.
+    """
+    encoded = tokenizer(
+        text,
+        truncation=True,
+        max_length=max_tokens,
+        stride=overlap,
+        return_overflowing_tokens=True,
+        return_offsets_mapping=True,
+    )
+    found = []
+    for i, ids in enumerate(encoded["input_ids"]):
+        pairs = zip(encoded["offset_mapping"][i], encoded.sequence_ids(i), strict=True)
+        own = [offsets for offsets, sequence in pairs if sequence is not None]
+        if own:
+            found.append(Window(own[0][0], own[-1][1], tuple(ids)))
+    if found:
+        found[0] = replace(found[0], start=0)
+        found[-1] = replace(found[-1], end=len(text))
+    return found
+
+
+def padded(tokenizer: Any, windows: Sequence[Window], device: str) -> Any:  # noqa: ANN401 - transformers objects
+    """Return the ids and attention mask of `windows` on `device`, the shorter ones padded on the right."""
+    ids = {"input_ids": [list(w.ids) for w in windows]}
+    return tokenizer.pad(ids, padding_side="right", return_tensors="pt").to(device)
+
+
+def check_overlap(overlap: int, body_tokens: int | None) -> None:
+    """Check windows of `body_tokens` tokens of text that share `overlap` still advance; None holds any text.
+
+    Raises:
+        ValueError: the overlap leaves a window no new token.
+    """
+    if body_tokens is not None and overlap >= body_tokens:
+        raise ValueError(f"overlap_tokens={overlap} must be under the {body_tokens} tokens of text the model takes")
+
+
 class Classifier:
     """A transformers sequence classifier and its fast tokenizer on one device, scoring the windows of a text."""
 
@@ -128,25 +169,8 @@ class Classifier:
         return cls(loaded, AutoTokenizer.from_pretrained(name, revision=commit), device)
 
     def windows(self, text: str, overlap: int) -> list[Window]:
-        """Return the windows of at most `max_tokens` tokens that cover `text`, each sharing `overlap` with the last."""
-        encoded = self.tokenizer(
-            text,
-            truncation=True,
-            max_length=self.max_tokens,
-            stride=overlap,
-            return_overflowing_tokens=True,
-            return_offsets_mapping=True,
-        )
-        found = []
-        for i, ids in enumerate(encoded["input_ids"]):
-            pairs = zip(encoded["offset_mapping"][i], encoded.sequence_ids(i), strict=True)
-            own = [offsets for offsets, sequence in pairs if sequence is not None]
-            if own:
-                found.append(Window(own[0][0], own[-1][1], tuple(ids)))
-        if found:
-            found[0] = replace(found[0], start=0)
-            found[-1] = replace(found[-1], end=len(text))
-        return found
+        """Return the windows of `text`, as `token_windows`."""
+        return token_windows(self.tokenizer, text, self.max_tokens, overlap)
 
     def logits(self, windows: Sequence[Window]) -> numpy.ndarray:
         """Return the model's `(windows, labels)` float32 logits, at most `windows_per_pass` windows to a pass."""
@@ -157,9 +181,7 @@ class Classifier:
         """Return the logits of `windows` from one forward pass, the shorter ones padded and masked."""
         import torch  # noqa: PLC0415 - loads when the classifier is built
 
-        given = self.tokenizer.pad(
-            {"input_ids": [list(w.ids) for w in windows]}, padding_side="right", return_tensors="pt"
-        ).to(self.device)
+        given = padded(self.tokenizer, windows, self.device)
         with torch.inference_mode():
             out = self.model(input_ids=given["input_ids"], attention_mask=given["attention_mask"])
         return out.logits.float().cpu().numpy()  # type: ignore[no-any-return]
@@ -214,9 +236,8 @@ def handle(state: State, items: list[dict[str, Any]], params: dict[str, Any]) ->
     task = TextClassifyParams.model_validate({k: v for k, v in without_fault(params).items() if k != "backend_params"})
     BackendParams.model_validate(params.get("backend_params", {}))
     truncate = task.long_text == "truncate"
-    overlap, body = task.overlap_tokens or 0, state.model.body_tokens
-    if body is not None and overlap >= body:
-        raise ValueError(f"overlap_tokens={overlap} must be under the {body} tokens of text the model takes")
+    overlap = task.overlap_tokens or 0
+    check_overlap(overlap, state.model.body_tokens)
     return per_item(
         items,
         injected(params),

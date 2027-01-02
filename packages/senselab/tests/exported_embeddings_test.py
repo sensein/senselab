@@ -37,8 +37,11 @@ VALUES["Trials"] = ["first", "second"]
 """The fields that hold the numbers of each type with embeddings."""
 ANY_EMBEDDINGS, NO_VECTORS = "Embedded", "EmbeddingGroups"
 """The protocol of the first two, and the type that names a space and holds no vector of it."""
-MORE = {("audio.embeddings", "transformers"): [{"layers": "all"}]}
-"""The params, beside the default ones, of a further call of a backend: with these it gives `LayerEmbeddings`."""
+MORE = {
+    ("audio.embeddings", "transformers"): [{"layers": "all"}],
+    ("text.embeddings", "transformers"): [{"pool": "none"}],
+}
+"""The params, beside the default ones, of a further call of a backend, which fills what the default ones do not."""
 RUN = 4  # invariant: so many numbers of a vector in a row are not there by chance
 PLACES = 3  # invariant: with as many decimals in one of them, `RUN` numbers alike are not there by chance
 NUMBER = re.compile(rb"-?\d+\.(\d+)(?:[eE][-+]?\d+)?")

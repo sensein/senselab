@@ -5912,3 +5912,17 @@ probability, `valence` or `arousal` was 7e-7 on the CPU and 6.2e-4 on the A100.
 ### device_memory_bytes
 
 2498 MiB, 2619342848 bytes: the most `nvidia-smi` showed on an A100 for `nvidia/gliner-PII` in float32 over texts of up to 5,600 tokens, read in windows of 384, one window at a time. A card with less is refused at placement.
+
+## packages/senselab/src/senselab/text/data/embeddings.yaml
+
+### tokens_per_pass
+
+32768: one window of the longest model in the catalogue (Qwen3-Embedding-0.6B, 32768 positions). A
+causal model pads a batch of unequal windows with a square mask over the window length, so two windows of 32768 tokens
+would hold a mask of 2 x 32768 x 32768 values before any hidden state. Models with short windows still batch (four of
+8192, or the 32 of `windows_per_pass`).
+
+### longest_window
+
+`google/embeddinggemma-2: 8192`: its card gives one context of 8192 tokens for every input, and no file of the
+repository states it (`text_config.max_position_embeddings` is 262144, the tokenizer sets no limit).

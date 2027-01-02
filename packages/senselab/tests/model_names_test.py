@@ -47,6 +47,13 @@ NAMES = {
     "text.classify": ["TwitterRoBERTaSentiment", "EmotionDistilRoBERTa"],
     "text.decide": ["Clef", "ClefFlash"],
     "text.dialogue_acts": ["Gemma4_31B"],
+    "text.embeddings": [
+        "EmbeddingGemma2",
+        "GraniteEmbeddingSmallR2",
+        "AllMiniLML6V2",
+        "Qwen3Embedding0_6B",
+        "Harrier270M",
+    ],
     "text.judge_masking": ["Gemma4_31B", "Clef", "MuseGlimmer1_5"],
     "text.pii_spans": ["Gemma4_31B", "Clairic", "ClairicFlash", "GLiNERPII"],
     "text.syntax": ["SpacyEnglish", "StanzaEnglish"],

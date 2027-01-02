@@ -94,7 +94,8 @@ the first release: use WSL 2 there.
   (sentiment and English emotion models on the host), in overlapping windows when it is longer than the model takes, and
   `text.decide` gives the probability of each answer to typed questions about a text (Clef, in its own env),
   `text.judge_masking` lists the names, dates, and numbers that a masking left in a text (Gemma 4), and
-  `text.valence` reduces sentiment scores to one signed number per span.
+  `text.valence` reduces sentiment scores to one signed number per span, and `text.embeddings` gives a vector for each
+  text, in the space of the model that produced it.
   `text.pii_patterns` marks private details of a fixed form, such as e-mail addresses, with no model; it finds no names.
   `audio.speech_probability` gives the
   probability of speech in each 32 ms of a recording (Silero VAD, on the CPU). `audio.enhance` returns speech with its noise suppressed in the

@@ -57,6 +57,7 @@ DECLARED = {
     "text.judge_masking/clef": {"cuda": "bfloat16"},
     "text.dialogue_acts/vllm": {"cuda": "bfloat16"},
     "text.classify/transformers": CONV,
+    "text.embeddings/transformers": CONV,
     "video.embeddings/transformers": {"cuda": FULL, "cpu": FULL},
     "video.localize_events/vllm": {"cuda": "bfloat16"},
     "video.localize_events/glimmer": {"cuda": "bfloat16"},
