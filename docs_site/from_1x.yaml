@@ -152,23 +152,25 @@ rows:
   1x: enhance_audios (SepFormer)
   tasks: [audio.enhance]
   status: same
+  note: FRCRN is the default here; `model=sl.audio.enhance.models.SepFormer` gives the 1.x model, once you accept its terms.
 - area: Enhancement and separation
   1x: enhance_audios (MetricGAN+, spectral masks)
   tasks: []
   status: planned
 - area: Enhancement and separation
   1x: ClearVoice enhancement and residual
-  tasks: []
-  status: planned
+  tasks: [audio.enhance]
+  status: partial
+  note: Of the three ClearVoice enhancers, FRCRN_SE_16K only. `residual` is the input minus `enhanced` sample by sample, with no lag alignment or gain fit.
 - area: Enhancement and separation
   1x: DriftSE
   tasks: []
   status: planned
 - area: Enhancement and separation
   1x: separate_audios (ClearVoice)
-  tasks: []
-  in_2x: audio.separate
-  status: planned
+  tasks: [audio.separate]
+  status: partial
+  note: MossFormer2_SS_16K gives two channels of one `Audio`, in the model's order, not a list of two `Audio` values; each channel is scaled to the input's level.
 - area: Enhancement and separation
   1x: UNASDiff separation
   tasks: []

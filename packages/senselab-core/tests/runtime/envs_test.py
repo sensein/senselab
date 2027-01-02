@@ -1075,6 +1075,7 @@ def test_lock_inputs_file_is_read(tmp_path: Path) -> None:
         "qwen-asr",
         "maai",
         "clairic",
+        "clearvoice",
     }
     assert inputs["vllm-server"].max_cuda == (13, 0) and inputs["pii-spans"].quarantined
     assert inputs["nemo"].quarantined == ("lightning!=2.6.2,!=2.6.3", "pytorch-lightning!=2.6.2,!=2.6.3")

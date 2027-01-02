@@ -93,11 +93,13 @@ the first release: use WSL 2 there.
   arousal, and dominance heard in a voice, window by window, in the whole recording or in spans you give. `text.classify` scores a text against a model's labels
   (sentiment and English emotion models on the host), in overlapping windows when it is longer than the model takes, and
   `text.decide` gives the probability of each answer to typed questions about a text (Clef, in its own env),
-  `text.judge_masking` lists the names, dates, and numbers that a masking left in a text (Gemma 4),
+  `text.judge_masking` lists the names, dates, and numbers that a masking left in a text (Gemma 4), and
   `text.valence` reduces sentiment scores to one signed number per span, and `text.embeddings` gives a vector for each
-  text, in the space of the model that produced it. `audio.speech_probability` gives the probability of speech in each
-  32 ms of a recording (Silero VAD, on the CPU). `audio.enhance` returns speech with its noise suppressed in the
-  input's rate, length and clock (SepFormer, in the SpeechBrain env), and `audio.scene_quality` gives a row per model
+  text, in the space of the model that produced it. `audio.speech_probability` gives the
+  probability of speech in each 32 ms of a recording (Silero VAD, on the CPU). `audio.enhance` returns speech with its noise suppressed in the
+  input's rate, length and clock (FRCRN, in the ClearVoice env, or SepFormer, in the SpeechBrain env), with the
+  residual when asked, and `audio.separate` gives the two voices of overlapping speech as two channels of one
+  audio (MossFormer2_SS_16K, in the ClearVoice env); `audio.scene_quality` gives a row per model
   frame with voice activity, SNR and C50 (Brouhaha, in its own env). `Video` is a container file read lazily, stamped
   and identified by its content, with the metadata of its streams and no decoded frame; `multimodal.demux` takes its
   audio on the video's clock (PyAV, in its own env). `video.track_people` finds the people in a video and follows each

@@ -22,6 +22,7 @@ from senselab.audio.tasks.isolated_host import ISOLATED_CUDA_CPU
 _HERE = Path(__file__).parent
 _WORKER_SOURCES = {
     WORKER_MODULE: str(_HERE / "speechbrain.py"),
+    "senselab.audio.tasks.enhancement.common": str(_HERE / "common.py"),
     "senselab.audio.tasks.enhancement.data.sepformer_memory": str(_HERE / "data" / "sepformer_memory.py"),
     "senselab.audio.tasks.pinned_speechbrain": str(_HERE.parent / "pinned_speechbrain.py"),
     "senselab.item_faults": str(_HERE.parents[2] / "item_faults.py"),

@@ -51,6 +51,8 @@ POSE_MODELS = (
     "Tau-J/RTMPose",
 )
 ENHANCE_MODEL = "speechbrain/sepformer-wham16k-enhancement"
+FRCRN_MODEL = "alibabasglab/FRCRN_SE_16K"
+SEPARATE_MODEL = "alibabasglab/MossFormer2_SS_16K"
 SCENE_QUALITY_MODEL = "pyannote/brouhaha"
 NEMO_MODELS = (
     "nvidia/diar_sortformer_4spk-v1",
@@ -94,6 +96,7 @@ SOURCES = (
     "Qwen",
     "Tau-J",
     "akhaliq",
+    "alibabasglab",
     "cardiffnlp",
     "coml",
     "dl.fbaipublicfiles.com",
@@ -135,6 +138,8 @@ def test_packaged_catalogue_loads() -> None:
         + TEXT_CLASSIFY_MODELS
         + (
             ENHANCE_MODEL,
+            FRCRN_MODEL,
+            SEPARATE_MODEL,
             SCENE_QUALITY_MODEL,
             LOCALIZE_MODEL,
             GLIMMER_MODEL,
@@ -179,7 +184,11 @@ def test_packaged_catalogue_loads() -> None:
         assert catalogue.entry(model).license.commercial_use == "yes"
     assert [catalogue.entry(m).license.commercial_use for m in TEXT_CLASSIFY_MODELS] == ["yes", "unknown"]
     assert catalogue.entry(ENHANCE_MODEL).license.commercial_use == "yes"
-    assert catalogue.default("audio.enhance").id == ENHANCE_MODEL
+    assert catalogue.default("audio.enhance").id == FRCRN_MODEL
+    assert catalogue.entry(ENHANCE_MODEL).tasks == ("audio.enhance",)
+    assert catalogue.entry(FRCRN_MODEL).backends == ("clearvoice",)
+    assert catalogue.entry(FRCRN_MODEL).license.expression == "Apache-2.0"
+    assert catalogue.default("audio.separate").id == SEPARATE_MODEL
     assert catalogue.entry(SCENE_QUALITY_MODEL).license.commercial_use == "unknown"
     assert catalogue.entry(SCENE_QUALITY_MODEL).license.gated
     assert catalogue.default("audio.scene_quality").id == SCENE_QUALITY_MODEL
