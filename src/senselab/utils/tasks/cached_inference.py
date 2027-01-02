@@ -71,7 +71,7 @@ __all__ = [
     "write_json",
 ]
 
-CACHE_SCHEMA_VERSION = 28
+CACHE_SCHEMA_VERSION = 29
 """Bump to invalidate every on-disk entry (see :func:`sync_cache_with_schema_version`).
 
 Bumped 1 → 2 when ``wrapper_hash`` became ``code_version``: the key payload
@@ -279,6 +279,10 @@ Kaiser-windowed sinc resampler (issue #630), changing every resampled input.
 
 Bumped 27 → 28 when ``resample_audios`` began computing in float64 by default (issue #650), changing
 resampled inputs by up to one float32 step.
+
+Bumped 28 → 29 when Whisper stopped running with the transformers pipeline's chunking by default, changing the
+words and times of recordings over 30 s, and ``no_speech_prob`` began to be read at the start token and to take the
+least over windows.
 """
 
 

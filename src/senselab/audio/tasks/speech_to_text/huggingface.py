@@ -27,6 +27,15 @@ from senselab.utils.data_structures.logging import logger
 from senselab.utils.data_structures.model import get_huggingface_token
 from senselab.utils.dependencies import load_hf_resilient
 
+_LONGEST_PROMPT = 4  # Whisper's start, language, task and no-timestamps tokens
+
+
+def _most_new_tokens(model: Any) -> int:  # noqa: ANN401 — a transformers Whisper model
+    """Return the most tokens a Whisper model can generate for one window."""
+    positions = model.config.max_target_positions
+    previous_text = positions // 2 if getattr(model.generation_config, "condition_on_prev_tokens", False) else 0
+    return positions - _LONGEST_PROMPT - previous_text
+
 
 def _attach_token_confidence(script_lines: List[ScriptLine], confidences: List[Dict[str, Any]]) -> None:
     """Attach captured per-token confidence onto the emitted `ScriptLine`s, in place.
@@ -37,7 +46,7 @@ def _attach_token_confidence(script_lines: List[ScriptLine], confidences: List[D
     2. **Single line, many blocks** — Whisper long-form calls ``generate`` once per
        30 s window, so one transcript accumulates several blocks. Merge them:
        concatenate the entropies, average the log-probabilities, and keep the
-       maximum no-speech probability (the most silence-like window dominates).
+       least no-speech probability (speech in one window is speech in the recording).
     3. **Anything else** — counts we can't map confidently; leave the fields
        ``None`` rather than risk attributing one audio's confidence to another.
     """
@@ -82,7 +91,7 @@ class HuggingFaceASR:
         model: HFModel,
         return_timestamps: Union[str, bool, None],
         max_new_tokens: int,
-        chunk_length_s: int,
+        chunk_length_s: Optional[int],
         batch_size: int,
         device: Optional[DeviceType] = None,
     ) -> Pipeline:
@@ -92,7 +101,8 @@ class HuggingFaceASR:
             model (HFModel): The Hugging Face model.
             return_timestamps (Optional[str]): The level of timestamp details.
             max_new_tokens (int): The maximum number of new tokens.
-            chunk_length_s (int): The length of audio chunks in seconds.
+            chunk_length_s (int, optional): The length of audio chunks in seconds, or ``None`` to leave it
+                to each call.
             batch_size (int): The batch size for processing.
             device (Optional[DeviceType]): The device to run the model on.
 
@@ -126,11 +136,12 @@ class HuggingFaceASR:
                 "task": "automatic-speech-recognition",
                 "model": model.path_or_uri,
                 "max_new_tokens": max_new_tokens,
-                "chunk_length_s": chunk_length_s,
                 "batch_size": batch_size,
                 "device": device.value,
                 "token": get_huggingface_token(),
             }
+            if chunk_length_s is not None:
+                pipeline_kwargs["chunk_length_s"] = chunk_length_s
             if return_timestamps is not False:
                 pipeline_kwargs["return_timestamps"] = return_timestamps
             cls._pipelines[key] = cast(
@@ -151,8 +162,8 @@ class HuggingFaceASR:
         model: Optional[HFModel] = None,
         language: Optional[Language] = None,
         return_timestamps: Union[str, bool, None] = "word",
-        max_new_tokens: int = 128,
-        chunk_length_s: int = 30,
+        max_new_tokens: Optional[int] = None,
+        chunk_length_s: Optional[int] = None,
         batch_size: int = 1,
         device: Optional[DeviceType] = None,
     ) -> List[ScriptLine]:
@@ -181,9 +192,17 @@ class HuggingFaceASR:
                 Speech 3.3 — the underlying pipeline raises if you ask for
                 timestamps it cannot produce).
             max_new_tokens (int, optional):
-                Decoder limit per chunk. Defaults to ``128``.
+                Decoder limit per chunk or window. Defaults to ``128``, and for a Whisper
+                model without chunking to the most the model allows. Without chunking, a
+                warning is logged when a window reaches the limit without an end token.
             chunk_length_s (int, optional):
-                Chunk length (seconds). Defaults to ``30``.
+                Chunk length (seconds) of the pipeline's chunking; ``0`` turns it off.
+                Defaults to ``0`` for Whisper models, which then decode long audio
+                with their own sequential long-form algorithm, and to ``30`` for other
+                models. Without chunking, if any input of a Whisper model is over
+                30 s, the inputs are decoded one at a time. ``30`` brings back chunked
+                decoding of Whisper, which a checkpoint without ``no_timestamps_token_id``
+                needs for long audio.
             batch_size (int, optional):
                 Pipeline batch size. Defaults to ``1``.
                 Note: large values can degrade timestamp quality for long audios
@@ -281,7 +300,7 @@ class HuggingFaceASR:
         pipe = HuggingFaceASR._get_hf_asr_pipeline(
             model=model,
             return_timestamps=return_timestamps,
-            max_new_tokens=max_new_tokens,
+            max_new_tokens=128 if max_new_tokens is None else max_new_tokens,
             chunk_length_s=chunk_length_s,
             batch_size=batch_size,
             device=device,
@@ -311,26 +330,64 @@ class HuggingFaceASR:
                     f"Incorrect sampling rate. Expected {expected_sampling_rate}, got {audio.sampling_rate}"
                 )
 
-        # Convert the audio objects to dictionaries that can be used by the pipeline
-        formatted_audios = [_audio_to_huggingface_dict(audio) for audio in audios]
+        is_whisper = getattr(pipe, "type", None) == "seq2seq_whisper"
+        call_kwargs: Dict[str, Any] = {}
+        if chunk_length_s is None and not is_whisper:
+            call_kwargs["chunk_length_s"] = 30
+        sequential = is_whisper and not chunk_length_s
+        generate_kwargs: Dict[str, Any] = {"num_beams": 1}
+        if language:
+            generate_kwargs["language"] = f"{language.name.lower()}"
+        if sequential and max_new_tokens is None:
+            generate_kwargs["max_new_tokens"] = _most_new_tokens(pipe.model)
+        # Whisper's sequential long-form decoding takes inputs longer than the feature extractor's window.
+        is_long = [sequential and audio.waveform.shape[-1] > feature_extractor.n_samples for audio in audios]
+        # The pipeline cannot stack input features of different lengths into one batch.
+        groups = [[i] for i in range(len(audios))] if any(is_long) else [list(range(len(audios)))]
 
         # Take the start time of the transcription
         start_time_transcription = time.time()
-        # Run the pipeline, observing the decoder's own per-token confidence as it
-        # goes (FR-017). The pipeline discards generate's scores before postprocess,
-        # so the seam wraps `model.generate` rather than passing `output_scores`
-        # through `generate_kwargs` — see token_confidence.py for why.
         no_speech_token_id, special_token_ids = whisper_token_ids(pipe)
-        with capture_token_confidence(
-            pipe,
-            no_speech_token_id=no_speech_token_id,
-            special_token_ids=special_token_ids,
-        ) as token_confidences:
-            transcriptions = pipe(
-                formatted_audios,
-                generate_kwargs=(
-                    {"language": f"{language.name.lower()}", "num_beams": 1} if language else {"num_beams": 1}
-                ),
+        script_lines: List[ScriptLine] = []
+        at_limit: Optional[List[int]] = [] if is_whisper else None
+        for group in groups:
+            # Long-form decoding predicts timestamps even when the caller wants none.
+            text_only_long = not return_timestamps and any(is_long[i] for i in group)
+            # Run the pipeline, observing the decoder's own per-token confidence as it
+            # goes (FR-017). The pipeline discards generate's scores before postprocess,
+            # so the seam wraps `model.generate` rather than passing `output_scores`
+            # through `generate_kwargs` — see token_confidence.py for why.
+            with capture_token_confidence(
+                pipe,
+                no_speech_token_id=no_speech_token_id,
+                special_token_ids=special_token_ids,
+                at_limit=at_limit,
+            ) as token_confidences:
+                transcriptions = pipe(
+                    [_audio_to_huggingface_dict(audios[i]) for i in group],
+                    generate_kwargs=dict(generate_kwargs),
+                    **call_kwargs,
+                    **({"return_timestamps": True} if text_only_long else {}),
+                )
+            if text_only_long:
+                for transcription in transcriptions:
+                    transcription.pop("chunks", None)
+
+            # Rename the "timestamp" key to "timestamps"
+            transcriptions = _rename_key_recursive(transcriptions, "timestamp", "timestamps")
+            # Whisper can emit tiny negative timestamps (for example -0.02s) on short clips.
+            # Clamp them here so ScriptLine keeps enforcing non-negative times.
+            transcriptions = _sanitize_timestamps_recursive(transcriptions)
+
+            # Convert the pipeline output to ScriptLine objects
+            lines = [ScriptLine.from_dict(cast(Dict[str, Any], t)) for t in cast(List, transcriptions)]
+            _attach_token_confidence(lines, token_confidences)
+            script_lines.extend(lines)
+
+        if at_limit:
+            logger.warning(
+                f"{len(at_limit)} decoding window(s) reached max_new_tokens without an end token; "
+                "speech after that point may be missing."
             )
 
         # Take the end time of the transcription
@@ -339,13 +396,4 @@ class HuggingFaceASR:
         elapsed_time_transcription = end_time_transcription - start_time_transcription
         logger.info(f"Time taken for transcribing the audios: {elapsed_time_transcription:.2f} seconds")
 
-        # Rename the "timestamp" key to "timestamps"
-        transcriptions = _rename_key_recursive(transcriptions, "timestamp", "timestamps")
-        # Whisper can emit tiny negative timestamps (for example -0.02s) on short clips.
-        # Clamp them here so ScriptLine keeps enforcing non-negative times.
-        transcriptions = _sanitize_timestamps_recursive(transcriptions)
-
-        # Convert the pipeline output to ScriptLine objects
-        script_lines = [ScriptLine.from_dict(cast(Dict[str, Any], t)) for t in cast(List, transcriptions)]
-        _attach_token_confidence(script_lines, token_confidences)
         return script_lines
