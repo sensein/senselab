@@ -1,8 +1,10 @@
 """Worker of backend `patterns` of `text.pii_patterns`: the general forms of 1.x's `rules.py`, and nothing else.
 
-The patterns are those of 1.x's `REGEX_PATTERNS` and its age scan, in categories of `text.pii_spans`: contact
-details, identifying numbers, numeric dates and ages over 89. A number given a label holds a digit, and may have
-`is` after the label. No name, place, organization, condition or other list is searched, and no model is loaded.
+The patterns hold those of 1.x's `REGEX_PATTERNS` and its age scan, in categories of `text.pii_spans`: contact
+details, identifying numbers, numeric dates and ages over 89. A number given a label holds a digit, may have `is`
+after the label, and is marked over all its groups of digits. Repeated white space is read up to a bound, so that no
+pattern slows down on a long text. No name, place, organization, condition or other list is searched, and no model is
+loaded.
 `load` checks `init`; `handle` is that of the engine of `text.pii_spans`, over the text as a call gives it or as its
 wire form.
 """
@@ -22,10 +24,25 @@ WORKER_MODULE = "senselab.text.tasks.pii_patterns.patterns"
 COVERED: frozenset[str] = frozenset({"CONTACT", "DATE_TIME", "ID"})
 """The categories the patterns mark."""
 
+_HYPHENS = "\\-\u2010-\u2015"
+"""The hyphen, and the hyphens and dashes that text programs put in its place, for a character class."""
+_BETWEEN = rf"[{_HYPHENS}.\s]"
+_IN_NAME = "\\w.+\\-'\u2019\u0300-\u036f"
+"""What an e-mail name holds: word characters with their accents, and the marks allowed in it."""
+LEAST_ID = 4
+"""The least characters of a labeled number, spaces not counted."""
+
 _PATTERNS: tuple[tuple[str, float, re.Pattern[str]], ...] = (
-    ("CONTACT", 0.95, re.compile(r"\b[\w.+-]+@[\w-]+\.[\w.-]+\b")),
-    ("CONTACT", 0.90, re.compile(r"(?<!\d)(?:\+?1[-.\s]?)?(?:\(\d{3}\)[-.\s]?|\d{3}[-.\s])\d{3}[-.\s]\d{4}(?!\d)")),
-    ("ID", 0.95, re.compile(r"\b\d{3}-\d{2}-\d{4}\b")),
+    ("CONTACT", 0.95, re.compile(rf"\b[{_IN_NAME}]{{1,64}}@[\w-]+\.[\w.-]+\b")),
+    (
+        "CONTACT",
+        0.90,
+        re.compile(
+            rf"(?<!\d)(?:\+?1{_BETWEEN}?)?(?:\(?\d{{3}}\){_BETWEEN}?|\d{{3}}{_BETWEEN})"
+            rf"\d{{3}}{_BETWEEN}\d{{4}}(?!\d)"
+        ),
+    ),
+    ("ID", 0.95, re.compile(rf"\b\d{{3}}[{_HYPHENS} ]\d{{2}}[{_HYPHENS} ]\d{{4}}\b")),
     ("CONTACT", 0.95, re.compile(r"\b(?:https?://|www\.)[^\s,]+", re.IGNORECASE)),
     ("CONTACT", 0.90, re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")),
     (
@@ -34,7 +51,8 @@ _PATTERNS: tuple[tuple[str, float, re.Pattern[str]], ...] = (
         re.compile(
             r"\b(?:MRN|medical record(?:\s+number)?|account number|patient id|"
             r"certificate number|license number|policy number|member id|health plan number)"
-            r"(?:\s+is\b)?\s*[:#]?\s*((?=[A-Za-z-]*\d)[A-Za-z0-9-]{4,})\b",
+            r"[\s:#]{0,8}(?:\bis\b[\s:#]{0,8})?"
+            r"((?:(?-i:[A-Z]{1,3})\s)?(?=[A-Za-z-]*\d)[A-Za-z0-9-]+(?:\s{1,2}(?=[A-Za-z-]*\d)[A-Za-z0-9-]+)*)\b",
             re.IGNORECASE,
         ),
     ),
@@ -65,17 +83,24 @@ _AGE_WORD_NUM = (
     rf"|(?:{_TENS_RE})(?:[-\s](?:{_UNIT_RE}))?)"
 )
 _AGE_VALUE = rf"(\d{{1,3}}|{_AGE_WORD_NUM})"
-_AGE_CONTEXT_RES = (
-    re.compile(rf"\b{_AGE_VALUE}\s*-?\s*years?[\s-]*old\b", re.IGNORECASE),
-    re.compile(rf"\b{_AGE_VALUE}\s*-?\s*y[\s.]?o\.?\b", re.IGNORECASE),
-    re.compile(rf"\bage[d]?\s*(?:is|of|:)?\s*{_AGE_VALUE}\b", re.IGNORECASE),
-    re.compile(rf"\b(?:turned|turning|turns)\s+{_AGE_VALUE}\b", re.IGNORECASE),
+_YEARS_OLD = r"(?:years?|yrs?\.?)(?:[\s-]{0,5}old|\s{1,5}of\s{1,5}age)"
+_AGE_SAID_RE = re.compile(
+    r"\b(?:I\s{1,5}am|(?:he|she)\s{1,5}(?:is|was)|they\s{1,5}(?:are|were)|(?:I['\u2019]m|(?:he|she)['\u2019]s|they['\u2019]re))"
+    rf"\s{{1,5}}{_AGE_VALUE}\b(?!\s{{0,5}}(?:%|percent)|[.,]\d)",
+    re.IGNORECASE,
 )
-"""The age phrasings of 1.x's age scan, each anchored to an age meaning."""
+"""An age said of a person, as in `I am 94`, of which the number alone is marked; a share or a decimal is no age."""
+_AGE_CONTEXT_RES = (
+    re.compile(rf"\b{_AGE_VALUE}\s{{0,5}}-?\s{{0,5}}{_YEARS_OLD}\b", re.IGNORECASE),
+    re.compile(rf"\b{_AGE_VALUE}\s{{0,5}}-?\s{{0,5}}y[\s./]?o\b", re.IGNORECASE),
+    re.compile(rf"\bage[d]?\s{{0,5}}(?:(?:is|of|:)\s{{0,5}})?{_AGE_VALUE}\b", re.IGNORECASE),
+    re.compile(rf"\b(?:turned|turning|turns)\s{{1,5}}{_AGE_VALUE}\b", re.IGNORECASE),
+)
+"""The age phrasings, each anchored to an age meaning."""
 _AGE_OVER_PHRASE_RE = re.compile(
-    r"\b(?:in\s+(?:his|her|their|my|the)\s+(?:nineties|hundreds)"
-    r"|centenarian|centenarians|nonagenarian|nonagenarians"
-    r"|over\s+(?:ninety|90|the\s+age\s+of\s+(?:ninety|90)))\b",
+    r"\b(?:in\s{1,5}(?:his|her|their|my|the)\s{1,5}(?:(?:early|mid|late)[\s-]{1,5})?(?:nineties|90s|hundreds)"
+    r"|centenarians?|nonagenarians?"
+    rf"|over\s{{1,5}}(?:the\s{{1,5}}age\s{{1,5}}of\s{{1,5}})?(?:9\d|ninety(?:[-\s](?:{_UNIT_RE}))?))\b",
     re.IGNORECASE,
 )
 
@@ -109,12 +134,12 @@ def _age_spans(text: str) -> list[tuple[int, int, str, float]]:
             seen.add((start, end))
             found.append((start, end, "DATE_TIME", score))
 
-    for pattern in _AGE_CONTEXT_RES:
+    for pattern in (*_AGE_CONTEXT_RES, _AGE_SAID_RE):
         for match in pattern.finditer(text):
             raw = match.group(1)
             value = int(raw) if raw.isdigit() else _age_word_to_int(raw)
             if value is not None and AGE_LIMIT < value <= _MAX_AGE:
-                add(match.start(), match.end(), 0.9)
+                add(match.start(1) if pattern is _AGE_SAID_RE else match.start(), match.end(), 0.9)
     for match in _AGE_OVER_PHRASE_RE.finditer(text):
         add(match.start(), match.end(), 0.8)
     return found
@@ -126,6 +151,8 @@ def find_spans(text: str, counts: dict[str, int]) -> list[tuple[int, int, str, f
     for category, score, pattern in _PATTERNS:
         for match in pattern.finditer(text):
             start, end = match.span(1) if match.groups() else match.span()
+            if match.groups() and len("".join(match.group(1).split())) < LEAST_ID:
+                continue
             found.append((start, end, category, score))
     found.extend(_age_spans(text))
     found.sort(key=lambda span: (span[0], span[1]))

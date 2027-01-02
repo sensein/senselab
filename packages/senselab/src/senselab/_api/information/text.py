@@ -42,6 +42,8 @@ ABOUT: dict[str, About] = {
             "`gliner` refuses a `profile` with a category outside the packaged one's, or with none that it finds. It "
             "takes no guidance from it.",
             "The accuracy of the `gliner` backend is not evaluated.",
+            "Positions count the characters of the text in the Unicode form NFC, where a letter and its accent are one "
+            'character. To cut your own text by them, first use `unicodedata.normalize("NFC", text)`.',
         ),
         backends={
             "vllm": "Gemma 4 31B served by vLLM, the faster choice when the GPU has room.",
@@ -78,14 +80,19 @@ ABOUT: dict[str, About] = {
             "words or years, ZIP codes, card numbers, or bare ten-digit numbers. It is never enough alone to make a "
             "text safe to share.",
             "It finds e-mail addresses, web and IPv4 addresses, telephone numbers of ten digits with separators, such "
-            "as 617-555-0142, US social security numbers written 123-45-6789, dates written 4/5/1971 or 1971-04-05, "
-            "ages over 89, and a number with a digit after a label such as `MRN` or `account number`. IPv6 addresses, "
-            "other telephone forms and other numbers without a label are not found.",
+            "as 617-555-0142, US social security numbers written 123-45-6789 or 123 45 6789, dates written 4/5/1971 or "
+            "1971-04-05, and a number after a label such as `MRN` or `account number`, over all its groups of digits. "
+            "IPv6 addresses, other telephone forms, other labels, and other numbers without a label are not found.",
+            "It finds ages over 89 only in these phrasings: `94 years old`, `94 years of age`, `94 yrs old`, `94 y/o`, "
+            "`aged 94`, `turned 94`, `I am 94` and `she is 94`, `over 94`, `in her late nineties`, and the same with "
+            "the number in words. Another phrasing, such as `94 last May`, is not found.",
             "The labels and the age phrases are English.",
             "Its spans are of the type and categories of those of `text.pii_spans`, so `audio.redact` takes either. "
             "No tool joins two such results: to mask a recording by both, give `audio.redact` one of them, then give "
             "its masked audio to `audio.redact` again with the other.",
             "Its accuracy is not evaluated.",
+            "Positions count the characters of the text in the Unicode form NFC, where a letter and its accent are one "
+            'character. To cut your own text by them, first use `unicodedata.normalize("NFC", text)`.',
         ),
         backends={"patterns": "Regular expressions, on any computer, with no model."},
     ),

@@ -11,11 +11,11 @@ from senselab_core.kernel.signals import Text
     kind="transform",
     other_counts={
         "two_categories": "spans joined to an overlapping span of another category, which names both",
-        "PERSON_not_looked_for": "always 1: no name is found",
-        "LOCATION_not_looked_for": "always 1: no place is found",
-        "ORGANIZATION_not_looked_for": "always 1: no organization is found",
-        "CONDITION_not_looked_for": "always 1: no health condition is found",
-        "OTHER_not_looked_for": "always 1: no other identifying detail is found",
+        "PERSON_not_looked_for": "1 for a text with words: no name is found",
+        "LOCATION_not_looked_for": "1 for a text with words: no place is found",
+        "ORGANIZATION_not_looked_for": "1 for a text with words: no organization is found",
+        "CONDITION_not_looked_for": "1 for a text with words: no health condition is found",
+        "OTHER_not_looked_for": "1 for a text with words: no other identifying detail is found",
     },
 )
 class PiiPatterns:
@@ -25,7 +25,8 @@ class PiiPatterns:
     ZIP codes, card numbers and bare ten-digit numbers. So this is never enough alone to make a text safe to share.
 
     Found: e-mail addresses, web and IPv4 addresses, telephone numbers of ten digits with separators, US social
-    security numbers written with hyphens, numeric dates, ages over 89, and a number after a label such as `MRN`.
+    security numbers in three groups, numeric dates, ages over 89 in common phrasings, and a number after a label such
+    as `MRN`, over all its groups of digits.
     `spans` are `TextSpans` in the categories `CONTACT`, `DATE_TIME` and `ID` of `text.pii_spans`, each with a score.
     """
 

@@ -1,5 +1,7 @@
 """`text.pii_patterns`: spans found by their form, and nothing else."""
 
+import time
+import unicodedata
 from typing import Any
 
 import pytest
@@ -67,10 +69,17 @@ def test_patterns_mark_contact_id_date_and_old_age() -> None:
         ("A centenarian lives here.", "centenarian"),
         ("My age is 90.", "age is 90"),
         ("Call at 95 y.o. please.", "95 y.o"),
+        ("She is 94 years of age.", "94 years of age"),
+        ("A man, 94 yrs old.", "94 yrs old"),
+        ("A 94 y/o man.", "94 y/o"),
+        ("I am 94 and well.", "94"),
+        ("I'm ninety-four now.", "ninety-four"),
+        ("He is over 95.", "over 95"),
+        ("She is in her late nineties.", "in her late nineties"),
     ],
 )
-def test_ages_over_89_are_marked_in_the_phrasings_1x_scanned(text: str, span: str) -> None:
-    """The age scan of 1.x, over 89."""
+def test_ages_over_89_are_marked_in_the_phrasings_on_the_page(text: str, span: str) -> None:
+    """Each phrasing that the page lists, over 89."""
     assert [(words, label) for words, label, _ in _found(_run(text), text)] == [(span, "DATE_TIME")]
 
 
@@ -85,6 +94,9 @@ def test_ages_over_89_are_marked_in_the_phrasings_1x_scanned(text: str, span: st
         "Maria Lindqvist lives in Springfield.",
         "The meeting was on Tuesday.",
         "Call 555-0142.",
+        "I am 100 percent sure.",
+        "She is 98.6 by the thermometer.",
+        "I am 42.",
     ],
 )
 def test_no_name_place_month_date_or_age_of_89_or_under_is_marked(text: str) -> None:
@@ -200,3 +212,44 @@ def test_a_telephone_number_may_have_no_separator_after_its_parenthesis() -> Non
     """A form 1.x did not match."""
     text = "call (617)555-0142"
     assert _found(_run(text), text) == [("(617)555-0142", "CONTACT", 0.9)]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("number", ["617) 555-0142", "617)-555-0142", "617\u2011555\u20110142", "+1 617.555.0142"])
+def test_a_telephone_number_is_marked_whole_in_forms_that_lose_a_mark(number: str) -> None:
+    """An opening parenthesis that is missing, or a hyphen that does not break the line, hides no number."""
+    text = f"call {number} today"
+    assert _found(_run(text), text) == [(number, "CONTACT", 0.9)]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize(
+    ("text", "number"),
+    [
+        ("account number 4417 8290 1111 was closed", "4417 8290 1111"),
+        ("MRN#: 4417829", "4417829"),
+        ("MRN 441 782 9 on file", "441 782 9"),
+        ("policy number AB 4417-829.", "AB 4417-829"),
+    ],
+)
+def test_a_labeled_number_is_marked_over_all_its_groups(text: str, number: str) -> None:
+    """No group of digits after the label is left in the text."""
+    assert _found(_run(text), text) == [(number, "ID", 0.85)]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("text", ["o'hara@example.com", "jose\u0301@example.com", "x\u0301@example.com"])
+def test_an_email_name_is_marked_with_its_apostrophe_and_accents(text: str) -> None:
+    """No part of the name stays in the text, whose letters and accents are joined where one character holds both."""
+    joined = unicodedata.normalize("NFC", text)
+    assert _found(_run(text), joined) == [(joined, "CONTACT", 0.95)]
+
+
+@pytest.mark.logic
+@pytest.mark.parametrize("fill", ["a.", " ", "age ", "MRN ", "1-", "4 4", "I am "])
+def test_no_pattern_slows_down_on_a_long_text_of_one_kind(fill: str) -> None:
+    """A pattern that reads its text again from each position would take minutes here; the cap is generous."""
+    text = "age MRN" + fill * 100_000
+    started = time.perf_counter()
+    _run(text)
+    assert time.perf_counter() - started < 60
