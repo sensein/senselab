@@ -95,7 +95,8 @@ the first release: use WSL 2 there.
   `text.decide` gives the probability of each answer to typed questions about a text (Clef, in its own env),
   `text.judge_masking` lists the names, dates, and numbers that a masking left in a text (Gemma 4),
   `text.valence` reduces sentiment scores to one signed number per span, and `text.embeddings` gives a vector for each
-  text, in the space of the model that produced it. `audio.enhance` returns speech with its noise suppressed in the
+  text, in the space of the model that produced it. `audio.speech_probability` gives the probability of speech in each
+  32 ms of a recording (Silero VAD, on the CPU). `audio.enhance` returns speech with its noise suppressed in the
   input's rate, length and clock (SepFormer, in the SpeechBrain env), and `audio.scene_quality` gives a row per model
   frame with voice activity, SNR and C50 (Brouhaha, in its own env). `Video` is a container file read lazily, stamped
   and identified by its content, with the metadata of its streams and no decoded frame; `multimodal.demux` takes its
